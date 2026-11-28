@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { CornerDownRight, Heart, X } from "lucide-react";
+import { CornerDownRight, Heart, Lock, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -9,6 +9,7 @@ import { ReportButton } from "@/components/ReportButton";
 import { findHighlightedCommentId, type HighlightCommentTarget } from "@/lib/inboxNotifications";
 import { GifGridSkeleton, ListRowSkeleton } from "@/components/Skeletons";
 import { closeCommentsOverlay, openCommentsOverlay } from "@/lib/commentsOverlay";
+import { isVideoOwnerPrivateAndLocked } from "@/lib/privateAccount";
 
 const GifPicker = lazy(() =>
   import("@/components/GifPicker").then((m) => ({ default: m.GifPicker })),
@@ -45,6 +46,7 @@ export function Comments({
 }) {
   const [items, setItems] = useState<Comment[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [privateLocked, setPrivateLocked] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [text, setText] = useState("");
@@ -124,9 +126,18 @@ export function Comments({
 
   const load = useCallback(async () => {
     setLoadError(null);
+    setPrivateLocked(false);
     setItems(null);
     offsetRef.current = 0;
     setHasMore(false);
+
+    const locked = await isVideoOwnerPrivateAndLocked(videoId, user?.id, "videos");
+    if (locked) {
+      setPrivateLocked(true);
+      setItems([]);
+      return;
+    }
+
     const ordered = supabase
       .from("comments")
       .select(COLS)
@@ -154,7 +165,7 @@ export function Comments({
     }
 
     setItems(await fetchLikesForRows(rows));
-  }, [videoId, fetchLikesForRows]);
+  }, [videoId, user?.id, fetchLikesForRows]);
 
   const loadMore = useCallback(async () => {
     if (loadingMoreRef.current || !hasMore) return;
@@ -383,62 +394,74 @@ export function Comments({
             ref={commentsScrollRef}
             className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4"
           >
-            {items === null && <ListRowSkeleton count={4} />}
-            {loadError && (
-              <div className="space-y-2">
-                <p className="text-sm text-white/80">Couldn't load comments: {loadError}</p>
-                <button
-                  type="button"
-                  onClick={() => void load()}
-                  className="rounded-full bg-white px-4 py-1.5 text-xs font-bold text-black"
-                >
-                  Try again
-                </button>
+            {privateLocked ? (
+              <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+                <span className="flex h-12 w-12 items-center justify-center rounded-full border border-white/25 bg-white/10 text-white">
+                  <Lock className="h-5 w-5" />
+                </span>
+                <p className="text-sm font-bold text-white">This account is private</p>
+                <p className="text-xs text-white/75">Follow to see their videos and comments</p>
               </div>
-            )}
-            {!loadError && items?.length === 0 && (
-              <p className="text-sm text-white/75">No comments yet. Be the first.</p>
-            )}
-            {topLevel.map((c) => (
-              <div key={c.id} className="space-y-3">
-                <div ref={c.id === highlightedId ? highlightedElRef : undefined}>
-                  <CommentRow
-                    c={c}
-                    videoId={videoId}
-                    onReply={(target) => {
-                      setReplyTo(target);
-                      inputRef.current?.focus();
-                    }}
-                    onLike={likeComment}
-                    highlighted={c.id === highlightedId}
-                  />
-                </div>
-                {repliesTo(c.id).map((r) => (
-                  <div
-                    key={r.id}
-                    ref={r.id === highlightedId ? highlightedElRef : undefined}
-                    className="ml-11"
-                  >
-                    <CommentRow
-                      c={r}
-                      videoId={videoId}
-                      onReply={(target) => {
-                        setReplyTo(target);
-                        inputRef.current?.focus();
-                      }}
-                      onLike={likeComment}
-                      highlighted={r.id === highlightedId}
-                    />
+            ) : (
+              <>
+                {items === null && <ListRowSkeleton count={4} />}
+                {loadError && (
+                  <div className="space-y-2">
+                    <p className="text-sm text-white/80">Couldn't load comments: {loadError}</p>
+                    <button
+                      type="button"
+                      onClick={() => void load()}
+                      className="rounded-full bg-white px-4 py-1.5 text-xs font-bold text-black"
+                    >
+                      Try again
+                    </button>
+                  </div>
+                )}
+                {!loadError && items?.length === 0 && (
+                  <p className="text-sm text-white/75">No comments yet. Be the first.</p>
+                )}
+                {topLevel.map((c) => (
+                  <div key={c.id} className="space-y-3">
+                    <div ref={c.id === highlightedId ? highlightedElRef : undefined}>
+                      <CommentRow
+                        c={c}
+                        videoId={videoId}
+                        onReply={(target) => {
+                          setReplyTo(target);
+                          inputRef.current?.focus();
+                        }}
+                        onLike={likeComment}
+                        highlighted={c.id === highlightedId}
+                      />
+                    </div>
+                    {repliesTo(c.id).map((r) => (
+                      <div
+                        key={r.id}
+                        ref={r.id === highlightedId ? highlightedElRef : undefined}
+                        className="ml-11"
+                      >
+                        <CommentRow
+                          c={r}
+                          videoId={videoId}
+                          onReply={(target) => {
+                            setReplyTo(target);
+                            inputRef.current?.focus();
+                          }}
+                          onLike={likeComment}
+                          highlighted={r.id === highlightedId}
+                        />
+                      </div>
+                    ))}
                   </div>
                 ))}
-              </div>
-            ))}
-            {hasMore && <div ref={sentinelRef} className="h-2 w-full" aria-hidden="true" />}
-            {loadingMore && <ListRowSkeleton count={2} />}
+                {hasMore && <div ref={sentinelRef} className="h-2 w-full" aria-hidden="true" />}
+                {loadingMore && <ListRowSkeleton count={2} />}
+              </>
+            )}
           </div>
         )}
 
-        {!handle ? (
+        {privateLocked ? null : !handle ? (
           <div
             style={{
               backgroundColor: "var(--background)",

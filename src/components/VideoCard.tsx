@@ -73,6 +73,7 @@ import {
   unrepostVideo,
 } from "@/lib/reposts";
 import { followUser, unfollowUser } from "@/lib/follow";
+import { cancelFollowRequest, getFollowRelation } from "@/lib/privateAccount";
 import { useChristmasMode } from "@/lib/christmas";
 import { QUALITY_OPTIONS, resolveQualitySource, useVideoQuality } from "@/lib/videoQuality";
 import { QualitySelector } from "@/components/QualitySelector";
@@ -660,25 +661,65 @@ function VideoCardImpl({
   const [retry, setRetry] = useState(0);
   const [loadState, setLoadState] = useState<"idle" | "loading" | "ready" | "error">("idle");
 
+  const [followRequested, setFollowRequested] = useState(false);
+
+  useEffect(() => {
+    if (!auth.user || !myUsername || video.username === myUsername || isFollowing) {
+      setFollowRequested(false);
+      return;
+    }
+    let active = true;
+    void getFollowRelation(auth.user.id, video.username).then((status) => {
+      if (active) setFollowRequested(status === "requested");
+    });
+    return () => {
+      active = false;
+    };
+  }, [auth.user?.id, myUsername, video.username, isFollowing]);
+
   const toggleFollow = useCallback(async () => {
     if (!auth.user || !myUsername) return auth.signIn();
-    const next = !isFollowing;
-    setIsFollowing(next);
-    onFollowChange?.(video.username, next);
-    // The $1 first-follower reward is granted by a database trigger on
-    // `follows`, so a plain follow is all this needs to do.
-    const result = next
-      ? await followUser({
-          followerId: auth.user.id,
-          followerUsername: myUsername,
-          followingUsername: video.username,
-        })
-      : await unfollowUser({ followerId: auth.user.id, followingUsername: video.username });
+    if (isFollowing) {
+      setIsFollowing(false);
+      onFollowChange?.(video.username, false);
+      const result = await unfollowUser({
+        followerId: auth.user.id,
+        followingUsername: video.username,
+      });
+      if (!result.ok) {
+        setIsFollowing(true);
+        onFollowChange?.(video.username, true);
+        toast.error("Couldn't update follow");
+      }
+      return;
+    }
+    if (followRequested) {
+      setFollowRequested(false);
+      const result = await cancelFollowRequest(auth.user.id, video.username);
+      if (!result.ok) {
+        setFollowRequested(true);
+        toast.error("Couldn't cancel follow request");
+      } else {
+        toast.success("Follow request cancelled");
+      }
+      return;
+    }
+
+    const result = await followUser({
+      followerId: auth.user.id,
+      followerUsername: myUsername,
+      followingUsername: video.username,
+    });
     if (!result.ok) {
-      setIsFollowing(!next);
-      onFollowChange?.(video.username, !next);
-      toast.error("Couldn't update follow");
-    } else if (next) {
+      toast.error(result.error || "Couldn't update follow");
+      return;
+    }
+    if (result.status === "requested") {
+      setFollowRequested(true);
+      toast.success(`Requested to follow @${video.username}`);
+    } else {
+      setIsFollowing(true);
+      onFollowChange?.(video.username, true);
       const ownerId = await profileIdForHandle(video.username);
       if (ownerId) {
         await notifyUser({
@@ -690,7 +731,15 @@ function VideoCardImpl({
         });
       }
     }
-  }, [auth.user, auth.signIn, isFollowing, myUsername, onFollowChange, video.username]);
+  }, [
+    auth.user,
+    auth.signIn,
+    isFollowing,
+    followRequested,
+    myUsername,
+    onFollowChange,
+    video.username,
+  ]);
 
   // Single shared observer decides whether this card is close enough to load.
   useEffect(() => {
@@ -1722,11 +1771,11 @@ function VideoCardImpl({
               <button
                 type="button"
                 onClick={toggleFollow}
-                aria-label={isFollowing ? "Unfollow" : "Follow"}
-                aria-pressed={isFollowing}
+                aria-label={isFollowing ? "Unfollow" : followRequested ? "Requested" : "Follow"}
+                aria-pressed={isFollowing || followRequested}
                 className="-mt-2.5 flex h-5 w-5 items-center justify-center rounded-full bg-white text-[12px] font-bold leading-none text-black"
               >
-                {isFollowing ? "✓" : "+"}
+                {isFollowing ? "✓" : followRequested ? "⋯" : "+"}
               </button>
             )}
           </div>

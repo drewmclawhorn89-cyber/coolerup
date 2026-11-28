@@ -24,6 +24,7 @@ import { DmAttachmentSheet } from "@/components/DmAttachmentSheet";
 import { DmMediaLightbox, type LightboxMediaItem } from "@/components/DmMediaLightbox";
 import { DmMediaActionSheet } from "@/components/DmMediaActionSheet";
 import {
+  checkDmConversationPermission,
   checkDmMediaPermission,
   fetchDirectMessages,
   isImageMediaFile,
@@ -34,6 +35,7 @@ import {
   uploadDmMediaFile,
   type CoolerupVideoChoice,
   type DirectMessage,
+  type DmConversationPermission,
   type DmMediaPermission,
 } from "@/lib/dmMedia";
 
@@ -88,6 +90,7 @@ function Messages() {
 
   // Media privacy permission for current conversation
   const [mediaPermission, setMediaPermission] = useState<DmMediaPermission | null>(null);
+  const [dmPermission, setDmPermission] = useState<DmConversationPermission | null>(null);
 
   // Fullscreen swipeable viewer
   const [lightboxState, setLightboxState] = useState<{
@@ -186,20 +189,29 @@ function Messages() {
     };
   }, [convo, resolvedUrls]);
 
-  // Check mutual-follow / "Allow messages from everyone" whenever conversation target changes
+  // Check Private Account DM & media permissions whenever conversation target changes
   useEffect(() => {
     if (!auth.user?.id || !cleanMe || !cleanTo) {
       setMediaPermission(null);
+      setDmPermission(null);
       return;
     }
     let active = true;
     const t = window.setTimeout(() => {
-      void checkDmMediaPermission({
-        myUserId: auth.user?.id,
-        myHandle: cleanMe,
-        targetHandle: cleanTo,
-      }).then((perm) => {
-        if (active) setMediaPermission(perm);
+      void Promise.all([
+        checkDmMediaPermission({
+          myUserId: auth.user?.id,
+          myHandle: cleanMe,
+          targetHandle: cleanTo,
+        }),
+        checkDmConversationPermission({
+          myUserId: auth.user?.id,
+          targetHandle: cleanTo,
+        }),
+      ]).then(([perm, convPerm]) => {
+        if (!active) return;
+        setMediaPermission(perm);
+        setDmPermission(convPerm);
       });
     }, 180);
     return () => {
@@ -225,6 +237,17 @@ function Messages() {
     const to = cleanTo;
     const hasDraft = Boolean(body || draftGif || draftFile || draftCoolerupVideo);
     if (!hasDraft || !to || !auth.user || !me || sending) return;
+
+    const convPerm =
+      dmPermission ??
+      (await checkDmConversationPermission({
+        myUserId: auth.user.id,
+        targetHandle: to,
+      }));
+    if (!convPerm.allowed) {
+      toast.error(convPerm.reason || `@${to} has a Private Account. Follow them to send messages.`);
+      return;
+    }
 
     setSending(true);
     try {
@@ -603,11 +626,19 @@ function Messages() {
               </button>
             </div>
 
-            {mediaPermission && !mediaPermission.allowed && (
-              <div className="flex items-center gap-2 border-b border-white/10 bg-zinc-950 px-3 py-2 text-xs text-white/70">
+            {dmPermission && !dmPermission.allowed ? (
+              <div className="flex items-center gap-2 border-b border-white/10 bg-zinc-950 px-3 py-2 text-xs text-white/75">
                 <Lock className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                <span>{mediaPermission.reason}</span>
+                <span>{dmPermission.reason}</span>
               </div>
+            ) : (
+              mediaPermission &&
+              !mediaPermission.allowed && (
+                <div className="flex items-center gap-2 border-b border-white/10 bg-zinc-950 px-3 py-2 text-xs text-white/70">
+                  <Lock className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                  <span>{mediaPermission.reason}</span>
+                </div>
+              )
             )}
 
             <div className="flex-1 space-y-2.5 overflow-y-auto p-3">
@@ -871,13 +902,14 @@ function Messages() {
             <div className="flex items-center gap-2 border-t border-white/15 p-3">
               <button
                 type="button"
+                disabled={Boolean(dmPermission && !dmPermission.allowed)}
                 onClick={() => {
                   setShowGifs(false);
                   setShowAttachMenu((v) => !v);
                 }}
                 aria-label="Add attachment"
                 aria-expanded={showAttachMenu}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-white"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-white disabled:opacity-50"
               >
                 <Plus className="h-5 w-5" />
               </button>
@@ -885,13 +917,16 @@ function Messages() {
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && void send()}
-                placeholder="Message..."
+                disabled={Boolean(dmPermission && !dmPermission.allowed)}
+                placeholder={
+                  dmPermission && !dmPermission.allowed ? "Follow to send messages" : "Message..."
+                }
                 maxLength={2000}
-                className="min-w-0 flex-1 rounded-full border border-white/20 bg-white/10 px-4 py-2.5 text-base text-white placeholder:text-white/50 outline-none focus:border-white sm:text-sm"
+                className="min-w-0 flex-1 rounded-full border border-white/20 bg-white/10 px-4 py-2.5 text-base text-white placeholder:text-white/50 outline-none focus:border-white disabled:opacity-50 sm:text-sm"
               />
               <Button
                 onClick={() => void send()}
-                disabled={sending}
+                disabled={sending || Boolean(dmPermission && !dmPermission.allowed)}
                 className="h-11 rounded-full px-5"
               >
                 {sending ? "Sending..." : "Send"}

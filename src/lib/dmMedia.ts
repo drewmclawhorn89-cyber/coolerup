@@ -41,6 +41,16 @@ export type DmMediaPermission = {
   reason?: string;
 };
 
+export type DmConversationPermission = {
+  allowed: boolean;
+  isPrivate: boolean;
+  allowEveryone: boolean;
+  isFollower: boolean;
+  recipientId: string | null;
+  recipientHandle: string;
+  reason?: string;
+};
+
 export type CoolerupVideoChoice = {
   id: string;
   username: string;
@@ -369,6 +379,7 @@ export async function checkDmMediaPermission(params: {
   const profile = rawProfile as {
     id?: string;
     handle?: string;
+    is_private?: boolean;
     allow_messages_from_everyone?: boolean;
   } | null;
 
@@ -427,6 +438,17 @@ export async function checkDmMediaPermission(params: {
       .maybeSingle(),
   ]);
 
+  if (profile.is_private === true && !iFollowRow) {
+    return {
+      allowed: false,
+      isMutual: false,
+      allowEveryone: false,
+      recipientId: profile.id,
+      recipientHandle: profile.handle,
+      reason: `@${profile.handle} has a Private Account. Follow them to send messages.`,
+    };
+  }
+
   const isMutual = Boolean(iFollowRow && theyFollowRow);
   if (isMutual) {
     return {
@@ -445,6 +467,93 @@ export async function checkDmMediaPermission(params: {
     recipientId: profile.id,
     recipientHandle: profile.handle,
     reason: `Pics & videos are only allowed between people who follow each other unless @${profile.handle} turns on "Allow messages from everyone" in Settings.`,
+  };
+}
+
+/**
+ * Checks whether `myUserId` is allowed to send any DM (text, GIF, or media) to `targetHandle`.
+ * Rule: Private accounts only accept DMs from approved followers unless "Allow everyone to DM" is ON.
+ */
+export async function checkDmConversationPermission(params: {
+  myUserId: string | null | undefined;
+  targetHandle: string;
+}): Promise<DmConversationPermission> {
+  const target = cleanHandle(params.targetHandle);
+  if (!target || !params.myUserId) {
+    return {
+      allowed: true,
+      isPrivate: false,
+      allowEveryone: false,
+      isFollower: false,
+      recipientId: null,
+      recipientHandle: target,
+    };
+  }
+
+  const { data: rawProfile } = await untypedDb
+    .from("profiles")
+    .select("*")
+    .ilike("handle", target)
+    .maybeSingle();
+
+  const profile = rawProfile as {
+    id?: string;
+    handle?: string;
+    is_private?: boolean;
+    allow_messages_from_everyone?: boolean;
+  } | null;
+
+  if (!profile?.id || !profile.handle) {
+    return {
+      allowed: true,
+      isPrivate: false,
+      allowEveryone: false,
+      isFollower: false,
+      recipientId: null,
+      recipientHandle: target,
+    };
+  }
+
+  const isPrivate = Boolean(profile.is_private);
+  const allowEveryone = Boolean(profile.allow_messages_from_everyone);
+  if (profile.id === params.myUserId || !isPrivate || allowEveryone) {
+    return {
+      allowed: true,
+      isPrivate,
+      allowEveryone,
+      isFollower: profile.id === params.myUserId,
+      recipientId: profile.id,
+      recipientHandle: profile.handle,
+    };
+  }
+
+  const { data: followRow } = await supabase
+    .from("follows")
+    .select("id")
+    .eq("follower_id", params.myUserId)
+    .ilike("following_username", profile.handle)
+    .limit(1)
+    .maybeSingle();
+
+  if (followRow) {
+    return {
+      allowed: true,
+      isPrivate: true,
+      allowEveryone: false,
+      isFollower: true,
+      recipientId: profile.id,
+      recipientHandle: profile.handle,
+    };
+  }
+
+  return {
+    allowed: false,
+    isPrivate: true,
+    allowEveryone: false,
+    isFollower: false,
+    recipientId: profile.id,
+    recipientHandle: profile.handle,
+    reason: `@${profile.handle} has a Private Account. Follow them to send messages.`,
   };
 }
 
@@ -586,9 +695,7 @@ export async function resolveDmMediaUrl(rawUrl: string | null | undefined): Prom
     const path = rawUrl.slice(DM_MEDIA_PREFIX.length);
     const hit = signedDmUrlCache.get(path);
     if (hit && hit.expiresAt > Date.now()) return hit.url;
-    const { data, error } = await supabase.storage
-      .from("dm-media")
-      .createSignedUrl(path, 3600);
+    const { data, error } = await supabase.storage.from("dm-media").createSignedUrl(path, 3600);
     if (error || !data?.signedUrl) return "";
     signedDmUrlCache.set(path, {
       url: data.signedUrl,
@@ -634,6 +741,19 @@ export async function sendDirectMessage(params: {
 
   if (!targetProfile) {
     return { ok: false, error: `@${toHandle} hasn't joined Coolerup yet.` };
+  }
+
+  const convoPerm = await checkDmConversationPermission({
+    myUserId: params.fromId,
+    targetHandle: targetProfile.handle,
+  });
+  if (!convoPerm.allowed) {
+    return {
+      ok: false,
+      error:
+        convoPerm.reason ||
+        `@${targetProfile.handle} has a Private Account. Follow them to send messages.`,
+    };
   }
 
   // Block pics/videos between strangers unless recipient allows everyone in Settings.

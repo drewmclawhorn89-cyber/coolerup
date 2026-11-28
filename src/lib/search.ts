@@ -16,6 +16,7 @@ import { parseCaption, type Video } from "@/lib/loop";
 import type { Sound } from "@/lib/sounds";
 import type { LiveHost } from "@/lib/liveDirectory";
 import { isBannedAuthor, loadBannedHandles } from "@/lib/safety";
+import { filterVideosForPrivacy } from "@/lib/privateAccount";
 
 export type SearchTab = "top" | "videos" | "users" | "sounds" | "hashtags" | "live";
 
@@ -176,9 +177,10 @@ export async function searchVideos(
     .range(from, to);
   if (error) return [];
   const banned = await bannedHandles();
-  return ((data ?? []) as unknown as Video[]).filter(
+  const visible = ((data ?? []) as unknown as Video[]).filter(
     (video) => !isBannedAuthor(banned, video.username),
   );
+  return filterVideosForPrivacy(visible);
 }
 
 /** Profiles whose username, handle or display name match. */

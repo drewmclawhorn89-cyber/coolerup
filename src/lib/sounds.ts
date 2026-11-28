@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { resolveVideoUrl, type Video } from "@/lib/loop";
+import { filterVideosForPrivacy } from "@/lib/privateAccount";
 
 /**
  * A copyright-safe "original sound". `audio_url` always points at the audio
@@ -218,7 +219,9 @@ export async function getSoundVideos(soundId: string): Promise<Video[]> {
     .order("created_at", { ascending: false });
 
   if (error) throw error;
-  return ((data ?? []) as Video[]).map((v) => ({ ...v, reposts: v.reposts_count ?? 0 }));
+  return filterVideosForPrivacy(
+    ((data ?? []) as Video[]).map((v) => ({ ...v, reposts: v.reposts_count ?? 0 })),
+  );
 }
 
 /**

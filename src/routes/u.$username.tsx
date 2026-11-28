@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import {
   ArrowLeft,
   Bookmark,
+  Clock,
   Eye,
   EyeOff,
   Grid3x3,
@@ -47,7 +48,18 @@ import { StoryViewer } from "@/components/StoryViewer";
 import { fetchStories, postStory, type Story } from "@/lib/stories";
 import { useChristmasMode } from "@/lib/christmas";
 import { toast } from "sonner";
-import { followUser, isFollowing as checkIsFollowing, unfollowUser } from "@/lib/follow";
+import { followUser, unfollowUser } from "@/lib/follow";
+import { notifyUser } from "@/lib/notify";
+import {
+  cancelFollowRequest,
+  canViewAccountContent,
+  fetchLockedPrivateFollowerCount,
+  FOLLOW_REQUESTS_CHANGED_EVENT,
+  getFollowRelation,
+  PRIVATE_ACCOUNT_CHANGED_EVENT,
+  removeFollower,
+  type FollowRelationStatus,
+} from "@/lib/privateAccount";
 import type { Profile as ProfileRow } from "@/hooks/useAuth";
 import { OnlineDot, OnlineStatusSubtitle } from "@/components/OnlineStatusBadge";
 import { normalizePresenceHandle, useOnlineStatus, useOnlineStatuses } from "@/lib/onlineStatus";
@@ -333,8 +345,11 @@ function Profile() {
   const [storyOpen, setStoryOpen] = useState(false);
   const [storyUploading, setStoryUploading] = useState(false);
   const storyFile = useRef<HTMLInputElement>(null);
-  const [following, setFollowing] = useState(false);
+  const [followStatus, setFollowStatus] = useState<FollowRelationStatus>("none");
+  const following = followStatus === "following";
   const [followBusy, setFollowBusy] = useState(false);
+  const [lockedFollowerCount, setLockedFollowerCount] = useState<number | null>(null);
+  const [removingFollower, setRemovingFollower] = useState<string | null>(null);
   const [followingOpen, setFollowingOpen] = useState(false);
   const [followingUsers, setFollowingUsers] = useState<FollowingUser[] | null>(null);
   const [followingHasMore, setFollowingHasMore] = useState(false);
@@ -378,7 +393,12 @@ function Profile() {
     };
   }, [paidPreview]);
   const showLiked = profile?.show_liked !== false;
-  const canSeeLiked = showLiked || isOwn;
+  const isLockedPrivate = !canViewAccountContent({
+    isPrivate: profile?.is_private,
+    isOwn,
+    isFollowing: followStatus === "following",
+  });
+  const canSeeLiked = !isLockedPrivate && (showLiked || isOwn);
   const profilePresence = useOnlineStatus(username);
   const dialogHandles = useMemo(
     () => [
@@ -391,15 +411,22 @@ function Profile() {
 
   useEffect(() => {
     if (!username || !auth.user || isOwn) {
-      setFollowing(false);
+      setFollowStatus("none");
       return;
     }
     let active = true;
-    void checkIsFollowing(auth.user.id, username).then((value) => {
-      if (active) setFollowing(value);
-    });
+    const refreshRelation = () => {
+      void getFollowRelation(auth.user?.id, username).then((status) => {
+        if (active) setFollowStatus(status);
+      });
+    };
+    refreshRelation();
+    window.addEventListener(FOLLOW_REQUESTS_CHANGED_EVENT, refreshRelation);
+    window.addEventListener(PRIVATE_ACCOUNT_CHANGED_EVENT, refreshRelation);
     return () => {
       active = false;
+      window.removeEventListener(FOLLOW_REQUESTS_CHANGED_EVENT, refreshRelation);
+      window.removeEventListener(PRIVATE_ACCOUNT_CHANGED_EVENT, refreshRelation);
     };
   }, [username, auth.user?.id, isOwn]);
 
@@ -413,19 +440,52 @@ function Profile() {
       toast.error("Complete your profile before following accounts");
       return;
     }
-    const next = !following;
+    const prev = followStatus;
     setFollowBusy(true);
-    setFollowing(next);
-    const result = next
-      ? await followUser({
-          followerId: auth.user.id,
-          followerUsername: auth.handle,
-          followingUsername: username,
-        })
-      : await unfollowUser({ followerId: auth.user.id, followingUsername: username });
-    if (!result.ok) {
-      setFollowing(!next);
-      toast.error(result.error || "Couldn't update follow");
+    if (prev === "following") {
+      setFollowStatus("none");
+      const result = await unfollowUser({ followerId: auth.user.id, followingUsername: username });
+      if (!result.ok) {
+        setFollowStatus(prev);
+        toast.error(result.error || "Couldn't update follow");
+      }
+    } else if (prev === "requested") {
+      setFollowStatus("none");
+      const result = await cancelFollowRequest(auth.user.id, username);
+      if (!result.ok) {
+        setFollowStatus(prev);
+        toast.error(result.error || "Couldn't cancel follow request");
+      } else {
+        toast.success("Follow request cancelled");
+      }
+    } else {
+      const targetPrivate = Boolean(profile?.is_private);
+      setFollowStatus(targetPrivate ? "requested" : "following");
+      const result = await followUser({
+        followerId: auth.user.id,
+        followerUsername: auth.handle,
+        followingUsername: username,
+      });
+      if (!result.ok) {
+        setFollowStatus(prev);
+        toast.error(result.error || "Couldn't update follow");
+      } else {
+        const nextStatus: FollowRelationStatus =
+          result.status === "requested" ? "requested" : "following";
+        setFollowStatus(nextStatus);
+        if (nextStatus === "requested") {
+          toast.success(`Requested to follow @${username}`);
+        } else if (profile?.id) {
+          void notifyUser({
+            targetUserId: profile.id,
+            actorUserId: auth.user.id,
+            type: "follow",
+            text: `@${auth.handle} started following you`,
+            url: `/u/${auth.handle}`,
+            title: "New follower",
+          });
+        }
+      }
     }
     setFollowBusy(false);
   }
@@ -453,6 +513,11 @@ function Profile() {
   const loadFollowingPage = useCallback(
     async (append: boolean) => {
       if (!username || followingLoadingRef.current) return;
+      if (isLockedPrivate) {
+        setFollowingUsers([]);
+        setFollowingHasMore(false);
+        return;
+      }
       if (append && !followingHasMore) return;
       followingLoadingRef.current = true;
       if (append) setFollowingLoadingMore(true);
@@ -479,7 +544,7 @@ function Profile() {
         setFollowingLoadingMore(false);
       }
     },
-    [username, followingHasMore, hydrateFollowProfiles],
+    [username, followingHasMore, hydrateFollowProfiles, isLockedPrivate],
   );
 
   useEffect(() => {
@@ -488,7 +553,7 @@ function Profile() {
     setFollowingHasMore(false);
     setFollowingUsers(null);
     void loadFollowingPage(false);
-  }, [followingOpen, username]);
+  }, [followingOpen, username, isLockedPrivate]);
 
   useEffect(() => {
     const root = followingScrollRef.current;
@@ -515,6 +580,11 @@ function Profile() {
   const loadFollowersPage = useCallback(
     async (append: boolean) => {
       if (!username || followersLoadingRef.current) return;
+      if (isLockedPrivate) {
+        setFollowersUsers([]);
+        setFollowersHasMore(false);
+        return;
+      }
       if (append && !followersHasMore) return;
       followersLoadingRef.current = true;
       if (append) setFollowersLoadingMore(true);
@@ -541,7 +611,7 @@ function Profile() {
         setFollowersLoadingMore(false);
       }
     },
-    [username, followersHasMore, hydrateFollowProfiles],
+    [username, followersHasMore, hydrateFollowProfiles, isLockedPrivate],
   );
 
   useEffect(() => {
@@ -550,7 +620,7 @@ function Profile() {
     setFollowersHasMore(false);
     setFollowersUsers(null);
     void loadFollowersPage(false);
-  }, [followersOpen, username]);
+  }, [followersOpen, username, isLockedPrivate]);
 
   useEffect(() => {
     const root = followersScrollRef.current;
@@ -577,18 +647,18 @@ function Profile() {
   useEffect(() => {
     if (!username) return;
     let alive = true;
-    void (async () => {
+    const loadProfile = async () => {
       try {
         const initial = await supabase
           .from("profiles")
           .select(
-            "id, handle, username, display_name, bio, avatar_url, cover_url, cover_hidden, cover_deleted_at, links, created_at, onboarding_complete, show_liked, is_admin",
+            "id, handle, username, display_name, bio, avatar_url, cover_url, cover_hidden, cover_deleted_at, links, created_at, onboarding_complete, show_liked, is_admin, is_private, allow_messages_from_everyone",
           )
           .eq("handle", username)
           .maybeSingle();
         let data = initial.data;
         if (initial.error) {
-          // Graceful fallback if the remote DB hasn't applied the cover_url migration yet.
+          // Graceful fallback if the remote DB hasn't applied the latest columns yet.
           const legacy = await supabase
             .from("profiles")
             .select(
@@ -612,9 +682,13 @@ function Profile() {
         setProfile(null);
         setAvatar(null);
       }
-    })();
+    };
+    void loadProfile();
+    const onPrivChange = () => void loadProfile();
+    window.addEventListener(PRIVATE_ACCOUNT_CHANGED_EVENT, onPrivChange);
     return () => {
       alive = false;
+      window.removeEventListener(PRIVATE_ACCOUNT_CHANGED_EVENT, onPrivChange);
     };
   }, [
     username,
@@ -623,6 +697,7 @@ function Profile() {
     auth.profile?.cover_hidden,
     auth.profile?.display_name,
     auth.profile?.bio,
+    auth.profile?.is_private,
   ]);
 
   // Exact totals for every profile number. `count: "exact"` ignores the 1000
@@ -642,7 +717,21 @@ function Profile() {
     return () => {
       alive = false;
     };
-  }, [username, profile?.id, reloadKey]);
+  }, [username, profile?.id, reloadKey, followStatus]);
+
+  useEffect(() => {
+    if (!username || !isLockedPrivate) {
+      setLockedFollowerCount(null);
+      return;
+    }
+    let alive = true;
+    void fetchLockedPrivateFollowerCount(username).then((count) => {
+      if (alive) setLockedFollowerCount(count);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [username, isLockedPrivate, reloadKey]);
 
   // Re-read the exact counts when the tab regains focus, so a device that was
   // showing a stale cached number (the old "1000" cap) snaps to the same total
@@ -691,7 +780,7 @@ function Profile() {
 
   const loadPage = useCallback(
     async (key: TabKey, offset: number): Promise<{ rows: Video[]; hasMore: boolean }> => {
-      if (!username) return { rows: [], hasMore: false };
+      if (!username || isLockedPrivate) return { rows: [], hasMore: false };
       if (key === "videos")
         return fetchProfileVideosPage(username, offset, PROFILE_PAGE_SIZE, profile?.id);
       if (!profile?.id) return { rows: [], hasMore: false };
@@ -706,7 +795,7 @@ function Profile() {
       }
       return fetchRepostedVideosPage(profile.id, offset, PROFILE_PAGE_SIZE);
     },
-    [username, profile?.id, canSeeLiked, isOwn],
+    [username, profile?.id, canSeeLiked, isOwn, isLockedPrivate],
   );
 
   const applyRows = useCallback((key: TabKey, rows: Video[], replace: boolean) => {
@@ -792,26 +881,37 @@ function Profile() {
   // exact count-query values — never `array.length`, which is only one page and
   // used to freeze at 1000. Header formats compact, tabs stay exact, but the
   // underlying number is the same variable.
-  const videoCount = counts?.videos ?? 0;
+  const videoCount = isLockedPrivate ? 0 : (counts?.videos ?? 0);
   // Liked tab is private when the owner hides it — don't leak the number either.
-  const likesGivenCount = canSeeLiked ? (counts?.likes ?? 0) : 0;
-  const likesReceivedCount = counts?.likesReceived ?? 0;
-  const repostsCount = counts?.reposts ?? 0;
+  const likesGivenCount = isLockedPrivate ? 0 : canSeeLiked ? (counts?.likes ?? 0) : 0;
+  const likesReceivedCount = isLockedPrivate ? 0 : (counts?.likesReceived ?? 0);
+  const repostsCount = isLockedPrivate ? 0 : (counts?.reposts ?? 0);
   // Vault/Saved is private, like TikTok: owner sees their real total, everyone
   // else gets 0 and no tab at all.
   const savedCount = isOwn ? (counts?.saved ?? 0) : 0;
+  const followerDisplayCount = isLockedPrivate
+    ? Math.max(counts?.followers ?? 0, lockedFollowerCount ?? 0)
+    : (counts?.followers ?? 0);
   const statCounts: ProfileCounts | null = counts
     ? {
         ...counts,
+        followers: followerDisplayCount,
+        following: isLockedPrivate ? 0 : counts.following,
         videos: videoCount,
         likes: likesGivenCount,
         likesReceived: likesReceivedCount,
         reposts: repostsCount,
         saved: savedCount,
       }
-    : null;
-  const shownVideos =
-    tab === "saved"
+    : lockedFollowerCount !== null
+      ? {
+          ...EMPTY_PROFILE_COUNTS,
+          followers: lockedFollowerCount,
+        }
+      : null;
+  const shownVideos = isLockedPrivate
+    ? []
+    : tab === "saved"
       ? saved
       : tab === "reposts"
         ? reposts
@@ -996,11 +1096,15 @@ function Profile() {
                 onClick={() => void toggleProfileFollow()}
                 disabled={followBusy}
                 className="min-w-36 rounded-full bg-white font-bold text-black"
-                aria-pressed={following}
+                aria-pressed={followStatus !== "none"}
               >
-                {following ? (
+                {followStatus === "following" ? (
                   <>
                     <UserRoundCheck className="mr-2 h-4 w-4" /> Following
+                  </>
+                ) : followStatus === "requested" ? (
+                  <>
+                    <Clock className="mr-2 h-4 w-4" /> Requested
                   </>
                 ) : (
                   <>
@@ -1090,7 +1194,15 @@ function Profile() {
           })}
         </div>
 
-        {tab === "liked" && !canSeeLiked ? (
+        {isLockedPrivate ? (
+          <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
+            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
+              <Lock className="h-7 w-7 text-muted-foreground" />
+            </span>
+            <p className="text-base font-bold text-white">This account is private</p>
+            <p className="max-w-xs text-sm text-white/70">Follow to see their videos</p>
+          </div>
+        ) : tab === "liked" && !canSeeLiked ? (
           <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
             <span className="flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
               <Lock className="h-7 w-7 text-muted-foreground" />
@@ -1300,7 +1412,13 @@ function Profile() {
             }}
             className="-mx-6 max-h-[60dvh] overflow-y-auto px-6"
           >
-            {followingUsers === null ? (
+            {isLockedPrivate ? (
+              <div className="flex flex-col items-center gap-2 py-10 text-center">
+                <Lock className="h-6 w-6 text-muted-foreground" />
+                <p className="text-sm font-semibold">This account is private</p>
+                <p className="text-xs text-muted-foreground">Follow to see their videos</p>
+              </div>
+            ) : followingUsers === null ? (
               <ListRowSkeleton count={5} />
             ) : followingUsers.length === 0 ? (
               <p className="py-10 text-center text-sm text-muted-foreground">
@@ -1383,7 +1501,13 @@ function Profile() {
             }}
             className="-mx-6 max-h-[60dvh] overflow-y-auto px-6"
           >
-            {followersUsers === null ? (
+            {isLockedPrivate ? (
+              <div className="flex flex-col items-center gap-2 py-10 text-center">
+                <Lock className="h-6 w-6 text-muted-foreground" />
+                <p className="text-sm font-semibold">This account is private</p>
+                <p className="text-xs text-muted-foreground">Follow to see their videos</p>
+              </div>
+            ) : followersUsers === null ? (
               <ListRowSkeleton count={5} />
             ) : followersUsers.length === 0 ? (
               <p className="py-10 text-center text-sm text-muted-foreground">
@@ -1399,12 +1523,12 @@ function Profile() {
                       statusText: null,
                     };
                     return (
-                      <li key={u.handle}>
+                      <li key={u.handle} className="flex items-center justify-between gap-2">
                         <Link
                           to="/u/$username"
                           params={{ username: u.handle }}
                           onClick={() => setFollowersOpen(false)}
-                          className="flex items-center gap-3 py-3"
+                          className="flex min-w-0 flex-1 items-center gap-3 py-3"
                         >
                           <div className="relative shrink-0">
                             <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-primary text-sm uppercase text-primary-foreground">
@@ -1433,6 +1557,38 @@ function Profile() {
                             )}
                           </div>
                         </Link>
+                        {isOwn && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={removingFollower === u.handle}
+                            onClick={async () => {
+                              setRemovingFollower(u.handle);
+                              const res = await removeFollower({
+                                ownerHandle: username,
+                                followerUsername: u.handle,
+                              });
+                              setRemovingFollower(null);
+                              if (!res.ok) {
+                                toast.error(res.error ?? "Couldn't remove follower");
+                                return;
+                              }
+                              setFollowersUsers((prev) =>
+                                prev ? prev.filter((item) => item.handle !== u.handle) : prev,
+                              );
+                              setCounts((prev) =>
+                                prev
+                                  ? { ...prev, followers: Math.max(0, prev.followers - 1) }
+                                  : prev,
+                              );
+                              toast.success(`Removed @${u.handle}`);
+                            }}
+                            className="shrink-0 border-white/25 text-xs"
+                          >
+                            {removingFollower === u.handle ? "..." : "Remove"}
+                          </Button>
+                        )}
                       </li>
                     );
                   })}

@@ -36,6 +36,11 @@ import {
   syncAllowMessagesFromEveryone,
 } from "@/lib/dmMedia";
 import {
+  fetchPrivateAccount,
+  PRIVATE_ACCOUNT_CHANGED_EVENT,
+  setPrivateAccount as savePrivateAccountSetting,
+} from "@/lib/privateAccount";
+import {
   backgroundPlayPlan,
   getSubscription,
   hasBackgroundPlayAccess,
@@ -288,9 +293,32 @@ function Settings() {
     window.addEventListener(THEME_CHANGED_EVENT, onThemeChanged);
     return () => window.removeEventListener(THEME_CHANGED_EVENT, onThemeChanged);
   }, []);
+  const [savingPrivateAccount, setSavingPrivateAccount] = useState(false);
+  useEffect(() => {
+    if (!auth.user?.id) {
+      setPrivateAccount(false);
+      return;
+    }
+    let active = true;
+    void fetchPrivateAccount(auth.user.id).then((enabled) => {
+      if (active) setPrivateAccount(enabled);
+    });
+    const onChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{ userId?: string; isPrivate?: boolean }>).detail;
+      if (!detail?.userId || detail.userId === auth.user?.id) {
+        if (typeof detail?.isPrivate === "boolean") {
+          setPrivateAccount(detail.isPrivate);
+        }
+      }
+    };
+    window.addEventListener(PRIVATE_ACCOUNT_CHANGED_EVENT, onChanged);
+    return () => {
+      active = false;
+      window.removeEventListener(PRIVATE_ACCOUNT_CHANGED_EVENT, onChanged);
+    };
+  }, [auth.user?.id]);
   useEffect(() => {
     try {
-      setPrivateAccount(localStorage.getItem("settings:private") === "true");
       setPhone(localStorage.getItem("settings:phone") || auth.user?.phone || "");
       setTiktokLink(localStorage.getItem("settings:tiktok") || "");
       setInstagramLink(localStorage.getItem("settings:instagram") || "");
@@ -768,9 +796,91 @@ function Settings() {
           </div>
         </div>
 
-        {/* Privacy / Online status & Blocked users */}
+        {/* Privacy / Private Account, Online status & Blocked users */}
         <div className="rounded-2xl border bg-card p-4">
           <h2 className="font-semibold">Privacy</h2>
+          <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-white/20 bg-white/10 px-4 py-3 text-white">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-white">Private Account</p>
+              <p className="mt-0.5 text-xs text-white/60">
+                When your account is private, only people you approve can follow you and see your
+                videos.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={privateAccount}
+              aria-label="Private Account"
+              disabled={savingPrivateAccount}
+              onClick={() => {
+                if (!auth.user?.id) {
+                  toast.error("Sign in to change Private Account");
+                  return;
+                }
+                const next = !privateAccount;
+                setPrivateAccount(next);
+                setSavingPrivateAccount(true);
+                void savePrivateAccountSetting(auth.user.id, next, auth.handle).then((res) => {
+                  setSavingPrivateAccount(false);
+                  if (!res.ok) {
+                    setPrivateAccount(!next);
+                    toast.error(res.error ?? "Couldn't update Private Account");
+                    return;
+                  }
+                  void refreshProfile();
+                  toast.success(next ? "Private Account ON" : "Private Account OFF");
+                });
+              }}
+              className="flex h-7 w-12 shrink-0 items-center rounded-full p-1 transition disabled:opacity-60"
+              style={{ backgroundColor: privateAccount ? "#ffffff" : "#333333" }}
+            >
+              <span
+                className="h-5 w-5 rounded-full transition"
+                style={{
+                  backgroundColor: privateAccount ? "#000000" : "#ffffff",
+                  transform: privateAccount ? "translateX(20px)" : "translateX(0)",
+                }}
+              />
+            </button>
+          </div>
+          <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-white/20 bg-white/10 px-4 py-3 text-white">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-white">Allow everyone to DM</p>
+              <p className="mt-0.5 text-xs text-white/60">
+                When off on a private account, only your approved followers can DM you.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={allowMessagesFromEveryone}
+              aria-label="Allow everyone to DM"
+              onClick={() => {
+                const next = !allowMessagesFromEveryone;
+                setAllowMessagesFromEveryone(next);
+                void syncAllowMessagesFromEveryone(auth.user?.id, next).then((res) => {
+                  if (!res.ok) {
+                    toast.error(res.error ?? "Couldn't update message privacy setting");
+                    return;
+                  }
+                  toast.success(
+                    next ? "Allow everyone to DM: ON" : "DMs restricted to followers when private",
+                  );
+                });
+              }}
+              className="flex h-7 w-12 shrink-0 items-center rounded-full p-1 transition"
+              style={{ backgroundColor: allowMessagesFromEveryone ? "#ffffff" : "#333333" }}
+            >
+              <span
+                className="h-5 w-5 rounded-full transition"
+                style={{
+                  backgroundColor: allowMessagesFromEveryone ? "#000000" : "#ffffff",
+                  transform: allowMessagesFromEveryone ? "translateX(20px)" : "translateX(0)",
+                }}
+              />
+            </button>
+          </div>
           <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-white/20 bg-white/10 px-4 py-3 text-white">
             <div className="min-w-0">
               <p className="text-sm font-medium text-white">Show when I&apos;m online</p>

@@ -7,12 +7,22 @@ import { supabase } from "@/integrations/supabase/client";
 import { sendNotificationPush } from "@/lib/push.functions";
 
 export type NotifyKind =
-  "like" | "comment" | "follow" | "repost" | "story_like" | "message" | "mention" | "live" | "gift";
+  | "like"
+  | "comment"
+  | "follow"
+  | "follow_request"
+  | "repost"
+  | "story_like"
+  | "message"
+  | "mention"
+  | "live"
+  | "gift";
 
 const TITLES: Record<string, string> = {
   like: "New like",
   comment: "New comment",
   follow: "New follower",
+  follow_request: "Follow request",
   repost: "New repost",
   story_like: "New story like",
   message: "New message",
@@ -74,7 +84,22 @@ async function canNotify(targetUserId: string, actorUserId: string): Promise<boo
     )
     .limit(1)
     .maybeSingle();
-  return Boolean(follow);
+  if (follow) return true;
+
+  try {
+    const { data: req } = await supabase
+      .from("follow_requests")
+      .select("id")
+      .eq("status", "pending")
+      .or(
+        `and(requester_id.eq.${actorUserId},target_id.eq.${targetUserId}),and(requester_id.eq.${targetUserId},target_id.eq.${actorUserId})`,
+      )
+      .limit(1)
+      .maybeSingle();
+    return Boolean(req);
+  } catch {
+    return false;
+  }
 }
 
 /**

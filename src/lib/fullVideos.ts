@@ -4,6 +4,7 @@ import { resolveSupabaseUrl } from "@/integrations/supabase/project";
 import { requestOfflineSync } from "./offlineEvents";
 import { untypedDb } from "@/lib/untypedDb";
 import { isBannedAuthor, loadBannedHandles } from "@/lib/safety";
+import { filterVideosForPrivacy } from "@/lib/privateAccount";
 
 /**
  * Long-form ("YouTube style") videos.
@@ -259,7 +260,8 @@ export async function listFullVideos(opts: ListOptions = {}): Promise<FullVideo[
   if (missingStatusColumn(error)) ({ data, error } = await build(false));
 
   if (error) throw error;
-  return withoutBannedAuthors((data ?? []) as FullVideo[]);
+  const visible = await withoutBannedAuthors((data ?? []) as FullVideo[]);
+  return filterVideosForPrivacy(visible);
 }
 
 export async function getFullVideo(id: string): Promise<FullVideo | null> {
@@ -300,7 +302,8 @@ export async function listRelatedVideos(video: FullVideo, limit = 10): Promise<F
   if (missingStatusColumn(error)) ({ data, error } = await build(false));
   if (error) throw error;
 
-  const rows = await withoutBannedAuthors((data ?? []) as FullVideo[]);
+  const bannedFiltered = await withoutBannedAuthors((data ?? []) as FullVideo[]);
+  const rows = await filterVideosForPrivacy(bannedFiltered);
   // Same-category matches float to the top, keeping recency within each group.
   return [...rows]
     .sort((a, b) => {

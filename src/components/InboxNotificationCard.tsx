@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { Play } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { isImageUrl, type Video } from "@/lib/loop";
 import { useCompressedThumbnail } from "@/lib/thumbnailCache";
 import type { InboxActor, NotificationRow } from "@/lib/inboxNotifications";
+import type { FollowRequestRow } from "@/lib/privateAccount";
 
 function VideoThumbnail({ video }: { video: Video }) {
   const isTikTok = Boolean(video.is_tiktok && video.tiktok_id);
@@ -51,6 +53,7 @@ function typeBadge(type: string | null): string {
     case "like":
       return "❤️";
     case "follow":
+    case "follow_request":
       return "👤";
     case "gift":
       return "🎁";
@@ -66,13 +69,22 @@ export function InboxNotificationCard({
   actor,
   video,
   onSelect,
+  pendingRequest,
+  responding = false,
+  onRespondFollowRequest,
 }: {
   notification: NotificationRow;
   actor?: InboxActor | undefined;
   video?: Video | undefined;
   onSelect: (notification: NotificationRow) => void;
+  pendingRequest?: FollowRequestRow | undefined;
+  responding?: boolean;
+  onRespondFollowRequest?: (req: FollowRequestRow, accept: boolean) => void;
 }) {
-  const isFollow = notification.type === "follow";
+  const isFollow = notification.type === "follow" || notification.type === "follow_request";
+  const showFollowActions = Boolean(
+    notification.type === "follow_request" && pendingRequest && onRespondFollowRequest,
+  );
   const showVideoThumb = Boolean(
     notification.video_id &&
     (notification.type === "like" ||
@@ -86,14 +98,12 @@ export function InboxNotificationCard({
     enabled: Boolean(actor?.avatar_url),
   });
 
-  return (
-    <button
-      type="button"
-      onClick={() => onSelect(notification)}
-      className={`flex w-full cursor-pointer items-center gap-3 rounded-xl border bg-card p-4 text-left text-card-foreground ${
-        notification.read ? "opacity-75" : ""
-      }`}
-    >
+  const cardClass = `flex w-full items-center gap-3 rounded-xl border bg-card p-4 text-left text-card-foreground ${
+    notification.read ? "opacity-75" : ""
+  }`;
+
+  const avatarAndText = (
+    <>
       <div className="relative h-11 w-11 shrink-0">
         {avatarSrc ? (
           <img
@@ -128,6 +138,52 @@ export function InboxNotificationCard({
           {notification.created_at ? new Date(notification.created_at).toLocaleString() : ""}
         </p>
       </div>
+    </>
+  );
+
+  if (showFollowActions && pendingRequest && onRespondFollowRequest) {
+    return (
+      <div className={cardClass}>
+        <button
+          type="button"
+          onClick={() => onSelect(notification)}
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
+        >
+          {avatarAndText}
+        </button>
+
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            disabled={responding}
+            onClick={() => onRespondFollowRequest(pendingRequest, true)}
+            className="h-8 rounded-full bg-white px-3 text-xs font-bold text-black"
+          >
+            Approve
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={responding}
+            onClick={() => onRespondFollowRequest(pendingRequest, false)}
+            className="h-8 rounded-full border-white/25 bg-transparent px-3 text-xs font-semibold text-white"
+          >
+            Decline
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(notification)}
+      className={`${cardClass} cursor-pointer`}
+    >
+      {avatarAndText}
 
       {!notification.read && <div className="h-2 w-2 shrink-0 rounded-full bg-primary" />}
 

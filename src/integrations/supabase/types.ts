@@ -606,6 +606,39 @@ export type Database = {
           },
         ]
       }
+      follow_requests: {
+        Row: {
+          created_at: string
+          id: string
+          requester_id: string
+          requester_username: string
+          status: string
+          target_id: string
+          target_username: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          requester_id: string
+          requester_username: string
+          status?: string
+          target_id: string
+          target_username: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          requester_id?: string
+          requester_username?: string
+          status?: string
+          target_id?: string
+          target_username?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       follows: {
         Row: {
           created_at: string
@@ -1837,6 +1870,7 @@ export type Database = {
       }
       profiles: {
         Row: {
+          allow_messages_from_everyone: boolean
           avatar_url: string | null
           bio: string | null
           birthday: string | null
@@ -1848,6 +1882,7 @@ export type Database = {
           handle: string
           id: string
           is_admin: boolean
+          is_private: boolean
           links: Json
           onboarding_complete: boolean
           show_liked: boolean
@@ -1855,6 +1890,7 @@ export type Database = {
           venmo_handle: string | null
         }
         Insert: {
+          allow_messages_from_everyone?: boolean
           avatar_url?: string | null
           bio?: string | null
           birthday?: string | null
@@ -1866,6 +1902,7 @@ export type Database = {
           handle: string
           id: string
           is_admin?: boolean
+          is_private?: boolean
           links?: Json
           onboarding_complete?: boolean
           show_liked?: boolean
@@ -1873,6 +1910,7 @@ export type Database = {
           venmo_handle?: string | null
         }
         Update: {
+          allow_messages_from_everyone?: boolean
           avatar_url?: string | null
           bio?: string | null
           birthday?: string | null
@@ -1884,6 +1922,7 @@ export type Database = {
           handle?: string
           id?: string
           is_admin?: boolean
+          is_private?: boolean
           links?: Json
           onboarding_complete?: boolean
           show_liked?: boolean
@@ -3356,6 +3395,7 @@ export type Database = {
       my_profile: {
         Args: never
         Returns: {
+          allow_messages_from_everyone: boolean
           avatar_url: string | null
           bio: string | null
           birthday: string | null
@@ -3367,6 +3407,7 @@ export type Database = {
           handle: string
           id: string
           is_admin: boolean
+          is_private: boolean
           links: Json
           onboarding_complete: boolean
           show_liked: boolean
@@ -3436,6 +3477,10 @@ export type Database = {
       record_video_view: { Args: { p_video_id: string }; Returns: Json }
       redeem_subscription_code: { Args: { _code: string }; Returns: Json }
       register_device: { Args: { p_device_id: string }; Returns: Json }
+      remove_follower: {
+        Args: { _follower_username: string }
+        Returns: Json
+      }
       remove_live_mod: {
         Args: { p_live_id: string; p_user_id: string }
         Returns: number
@@ -3449,6 +3494,10 @@ export type Database = {
         }
         Returns: Json
       }
+      request_follow: {
+        Args: { _target_username: string }
+        Returns: Json
+      }
       request_follower_payout: {
         Args: { _venmo_handle: string }
         Returns: Json
@@ -3456,6 +3505,10 @@ export type Database = {
       request_join_live: { Args: { p_live_id: string }; Returns: string }
       request_payout: {
         Args: { p_amount?: number; p_destination?: string; p_method?: string }
+        Returns: Json
+      }
+      respond_follow_request: {
+        Args: { _accept: boolean; _request_id: string }
         Returns: Json
       }
       respond_join_request: {

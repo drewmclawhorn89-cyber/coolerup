@@ -8,6 +8,11 @@ import { VideoCard } from "@/components/VideoCard";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { followUser, unfollowUser } from "@/lib/follow";
+import {
+  cancelFollowRequest,
+  FOLLOW_REQUESTS_CHANGED_EVENT,
+  getFollowRelationMap,
+} from "@/lib/privateAccount";
 import { fetchMyLikes } from "@/lib/loop";
 import type { Video } from "@/lib/loop";
 import { useLiveDirectory } from "@/lib/liveDirectory";
@@ -65,6 +70,7 @@ function SearchPage() {
   const loadingMoreRef = useRef(false);
   const [suggestions, setSuggestions] = useState<SearchUser[]>([]);
   const [following, setFollowing] = useState<Set<string>>(new Set());
+  const [requested, setRequested] = useState<Set<string>>(new Set());
 
   // Full-screen video viewer opened from a result tile.
   const [viewIndex, setViewIndex] = useState<number | null>(null);
@@ -96,26 +102,27 @@ function SearchPage() {
     };
   }, []);
 
-  // Who the viewer already follows, so the Follow buttons start correct.
+  // Who the viewer already follows or has requested, so the Follow buttons start correct.
   useEffect(() => {
     const userId = auth.user?.id;
     if (!userId) {
       setFollowing(new Set());
+      setRequested(new Set());
       return;
     }
     let alive = true;
-    void supabase
-      .from("follows")
-      .select("following_username")
-      .eq("follower_id", userId)
-      .then(({ data }) => {
+    const loadRelations = () => {
+      void getFollowRelationMap(userId).then((map) => {
         if (!alive) return;
-        setFollowing(
-          new Set((data ?? []).map((row) => String(row.following_username).toLowerCase())),
-        );
+        setFollowing(map.following);
+        setRequested(map.requested);
       });
+    };
+    loadRelations();
+    window.addEventListener(FOLLOW_REQUESTS_CHANGED_EVENT, loadRelations);
     return () => {
       alive = false;
+      window.removeEventListener(FOLLOW_REQUESTS_CHANGED_EVENT, loadRelations);
     };
   }, [auth.user?.id]);
 
@@ -286,30 +293,47 @@ function SearchPage() {
         return;
       }
       const key = user.handle.toLowerCase();
-      const wasFollowing = following.has(key);
-      setFollowing((prev) => {
-        const next = new Set(prev);
-        if (wasFollowing) next.delete(key);
-        else next.add(key);
-        return next;
-      });
-      const result = wasFollowing
-        ? await unfollowUser({ followerId: auth.user.id, followingUsername: user.handle })
-        : await followUser({
-            followerId: auth.user.id,
-            followerUsername: auth.handle,
-            followingUsername: user.handle,
-          });
-      if (!result.ok) {
+      if (following.has(key)) {
         setFollowing((prev) => {
           const next = new Set(prev);
-          if (wasFollowing) next.add(key);
-          else next.delete(key);
+          next.delete(key);
           return next;
         });
+        const result = await unfollowUser({
+          followerId: auth.user.id,
+          followingUsername: user.handle,
+        });
+        if (!result.ok) {
+          setFollowing((prev) => new Set(prev).add(key));
+        }
+        return;
+      }
+      if (requested.has(key)) {
+        setRequested((prev) => {
+          const next = new Set(prev);
+          next.delete(key);
+          return next;
+        });
+        const result = await cancelFollowRequest(auth.user.id, user.handle);
+        if (!result.ok) {
+          setRequested((prev) => new Set(prev).add(key));
+        }
+        return;
+      }
+
+      const result = await followUser({
+        followerId: auth.user.id,
+        followerUsername: auth.handle,
+        followingUsername: user.handle,
+      });
+      if (!result.ok) return;
+      if (result.status === "requested") {
+        setRequested((prev) => new Set(prev).add(key));
+      } else {
+        setFollowing((prev) => new Set(prev).add(key));
       }
     },
-    [auth, following],
+    [auth, following, requested],
   );
 
   return (
@@ -357,6 +381,7 @@ function SearchPage() {
           onOpenHashtag={openHashtag}
           onWatchLive={watchLive}
           following={following}
+          requested={requested}
           onToggleFollow={(user) => void toggleFollow(user)}
           isSignedIn={Boolean(auth.user)}
         />

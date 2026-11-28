@@ -56,7 +56,13 @@ import {
   type FullVideoComment,
   type Reaction,
 } from "@/lib/fullVideos";
-import { untypedDb } from "@/lib/untypedDb";
+import { followUser, unfollowUser } from "@/lib/follow";
+import {
+  cancelFollowRequest,
+  getFollowRelation,
+  isVideoOwnerPrivateAndLocked,
+  type FollowRelationStatus,
+} from "@/lib/privateAccount";
 
 const AgeVerificationDialog = lazy(() =>
   import("@/components/AgeVerificationDialog").then((m) => ({ default: m.AgeVerificationDialog })),
@@ -111,7 +117,8 @@ function WatchPage() {
   const [dislikes, setDislikes] = useState(0);
   const [myReaction, setMyReaction] = useState<Reaction | null>(null);
 
-  const [subscribed, setSubscribed] = useState(false);
+  const [followStatus, setFollowStatus] = useState<FollowRelationStatus>("none");
+  const [privateLocked, setPrivateLocked] = useState(false);
   // Saved state lives in a shared store, so a video saved here shows the same
   // yellow button on the /videos grid and in the "Up next" rail.
   const { saved, toggle: toggleSave } = useFullVideoSave(video?.id ?? id);
@@ -160,6 +167,18 @@ function WatchPage() {
           return;
         }
         setVideo(row);
+
+        const locked = await isVideoOwnerPrivateAndLocked(row.id, auth.user?.id, "full_videos");
+        if (!alive) return;
+        setPrivateLocked(locked);
+        if (locked) {
+          setSrc("");
+          setPoster("");
+          setComments([]);
+          setCommentsHasMore(false);
+          setLoading(false);
+          return;
+        }
 
         // Still uploading? If this tab did the upload we have the file on
         // disk, so play that instead of waiting for the object to exist.
@@ -357,21 +376,17 @@ function WatchPage() {
     };
   }, [auth.user?.id, video?.id, video?.is_youtube, video?.youtube_id, recordWatchedVideo]);
 
-  /* ---------------- subscription state ---------------- */
+  /* ---------------- subscription / follow state ---------------- */
 
   useEffect(() => {
-    if (!auth.user || !video) return;
+    if (!auth.user || !video) {
+      setFollowStatus("none");
+      return;
+    }
     let alive = true;
-    void (async () => {
-      const db = untypedDb;
-      const { data } = await db
-        .from("follows")
-        .select("id")
-        .eq("follower_id", auth.user!.id)
-        .eq("following_username", video.username)
-        .maybeSingle();
-      if (alive) setSubscribed(Boolean(data));
-    })();
+    void getFollowRelation(auth.user.id, video.username).then((status) => {
+      if (alive) setFollowStatus(status);
+    });
     return () => {
       alive = false;
     };
@@ -466,31 +481,43 @@ function WatchPage() {
       return;
     }
     if (!video) return;
-    const db = untypedDb;
     const handle = auth.handle ?? auth.name ?? "you";
 
-    if (subscribed) {
-      setSubscribed(false);
-      const { error } = await db
-        .from("follows")
-        .delete()
-        .eq("follower_id", auth.user.id)
-        .eq("following_username", video.username);
-      if (error) {
-        setSubscribed(true);
-        toast.error("Could not unsubscribe.");
+    if (followStatus === "following") {
+      setFollowStatus("none");
+      const res = await unfollowUser(auth.user.id, video.username);
+      if (!res.ok) {
+        setFollowStatus("following");
+        toast.error(res.error ?? "Could not unfollow.");
       }
+      return;
+    }
+
+    if (followStatus === "requested") {
+      setFollowStatus("none");
+      const res = await cancelFollowRequest(auth.user.id, video.username);
+      if (!res.ok) {
+        setFollowStatus("requested");
+        toast.error(res.error ?? "Could not cancel request.");
+      }
+      return;
+    }
+
+    const res = await followUser({
+      followerId: auth.user.id,
+      followerUsername: handle,
+      followingUsername: video.username,
+    });
+    if (!res.ok) {
+      toast.error(res.error ?? "Could not follow.");
+      return;
+    }
+    if (res.status === "requested") {
+      setFollowStatus("requested");
+      toast.success("Follow request sent");
     } else {
-      setSubscribed(true);
-      const { error } = await db.from("follows").insert({
-        follower_id: auth.user.id,
-        follower_username: handle,
-        following_username: video.username,
-      });
-      if (error) {
-        setSubscribed(false);
-        toast.error("Could not subscribe.");
-      }
+      setFollowStatus("following");
+      setPrivateLocked(false);
     }
   };
 
@@ -615,7 +642,17 @@ function WatchPage() {
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-6">
         <div className="min-w-0">
           <div ref={playerWrapRef} className="relative">
-            {matureLocked ? (
+            {privateLocked ? (
+              <div className="mx-3 mt-2 flex aspect-video flex-col items-center justify-center gap-3 rounded-xl border border-white/15 bg-black text-center text-white sm:mx-0">
+                <span className="flex h-14 w-14 items-center justify-center rounded-full border border-white/25 bg-white/10">
+                  <Lock className="h-6 w-6" />
+                </span>
+                <div className="px-6">
+                  <p className="text-base font-bold">This account is private</p>
+                  <p className="mt-1 text-sm text-white/75">Follow to see their videos</p>
+                </div>
+              </div>
+            ) : matureLocked ? (
               <div className="relative mx-3 mt-2 aspect-video overflow-hidden rounded-xl bg-black text-center sm:mx-0">
                 {poster && (
                   <img
@@ -883,10 +920,12 @@ function WatchPage() {
                   onClick={() => void toggleSubscribe()}
                   className="shrink-0 rounded-full bg-white px-4 py-2 text-sm font-semibold text-black"
                 >
-                  {subscribed ? (
+                  {followStatus === "following" ? (
                     <span className="flex items-center gap-1">
                       <Check className="h-4 w-4" /> Following
                     </span>
+                  ) : followStatus === "requested" ? (
+                    "Requested"
                   ) : (
                     "Follow"
                   )}
@@ -1030,136 +1069,150 @@ function WatchPage() {
 
             {/* Comments — a list below the player, not an overlay. */}
             <section className="mt-5">
-              <h2 className="text-sm font-bold">{comments.length} Comments</h2>
+              {privateLocked ? (
+                <div className="rounded-xl border border-white/15 bg-secondary/40 p-6 text-center">
+                  <p className="text-sm font-bold">This account is private</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Follow @{video.username} to see comments.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <h2 className="text-sm font-bold">{comments.length} Comments</h2>
 
-              {commentGif && (
-                <div className="relative mt-2 inline-block">
-                  <img src={commentGif} alt="Selected GIF" className="max-h-32 rounded-lg" />
-                  {commentGifCredit && (
-                    <p className="mt-1 text-[10px] font-semibold text-muted-foreground">
-                      Made by {commentGifCredit}
-                    </p>
+                  {commentGif && (
+                    <div className="relative mt-2 inline-block">
+                      <img src={commentGif} alt="Selected GIF" className="max-h-32 rounded-lg" />
+                      {commentGifCredit && (
+                        <p className="mt-1 text-[10px] font-semibold text-muted-foreground">
+                          Made by {commentGifCredit}
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCommentGif(null);
+                          setCommentGifCredit(null);
+                        }}
+                        aria-label="Remove GIF"
+                        className="absolute right-1 top-1 rounded-full bg-background/80 p-1"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCommentGif(null);
-                      setCommentGifCredit(null);
-                    }}
-                    aria-label="Remove GIF"
-                    className="absolute right-1 top-1 rounded-full bg-background/80 p-1"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </div>
-              )}
-              {showGifs && (
-                <Suspense
-                  fallback={<GifGridSkeleton className="mt-2 rounded-xl bg-secondary/40 p-3" />}
-                >
-                  <GifPicker
-                    className="mt-2 rounded-xl bg-secondary/40"
-                    onPick={(url, meta) => {
-                      setCommentGif(url);
-                      setCommentGifCredit(meta?.username ? `@${meta.username}` : null);
-                      setShowGifs(false);
-                    }}
-                    onClose={() => setShowGifs(false)}
-                  />
-                </Suspense>
-              )}
-              <form onSubmit={submitComment} className="mt-2 flex items-start gap-2">
-                <input
-                  value={commentText}
-                  onChange={(e) => setCommentText(e.target.value)}
-                  placeholder={
-                    replyTo
-                      ? `Reply to @${replyTo.username}…`
-                      : auth.user
-                        ? "Add a comment…"
-                        : "Sign in to comment"
-                  }
-                  aria-label="Add a comment"
-                  className="min-w-0 flex-1 border-b bg-transparent pb-1 text-sm outline-none focus:border-foreground"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowGifs((v) => !v)}
-                  aria-pressed={showGifs}
-                  className="rounded-full bg-secondary px-3 py-1.5 text-sm font-semibold"
-                >
-                  GIF
-                </button>
-                <button
-                  type="submit"
-                  disabled={(!commentText.trim() && !commentGif) || posting}
-                  className="rounded-full bg-secondary px-3 py-1.5 text-sm font-semibold disabled:opacity-50"
-                >
-                  {posting ? "Posting…" : replyTo ? "Reply" : "Comment"}
-                </button>
-              </form>
-
-              {replyTo && (
-                <div className="mt-1.5 flex items-center justify-between text-[12px] text-muted-foreground">
-                  <span>Replying to @{replyTo.username}</span>
-                  <button
-                    type="button"
-                    onClick={() => setReplyTo(null)}
-                    aria-label="Cancel reply"
-                    className="flex items-center gap-0.5 font-semibold hover:text-foreground"
-                  >
-                    <X className="h-3 w-3" /> Cancel
-                  </button>
-                </div>
-              )}
-
-              <ul className="mt-4 space-y-4">
-                {comments
-                  .filter((c) => !c.parent_id)
-                  .map((c) => (
-                    <li key={c.id}>
-                      <CommentRow
-                        comment={c}
-                        videoId={video.id}
-                        onReply={() => setReplyTo(c)}
-                        onLike={() => void likeComment(c)}
+                  {showGifs && (
+                    <Suspense
+                      fallback={<GifGridSkeleton className="mt-2 rounded-xl bg-secondary/40 p-3" />}
+                    >
+                      <GifPicker
+                        className="mt-2 rounded-xl bg-secondary/40"
+                        onPick={(url, meta) => {
+                          setCommentGif(url);
+                          setCommentGifCredit(meta?.username ? `@${meta.username}` : null);
+                          setShowGifs(false);
+                        }}
+                        onClose={() => setShowGifs(false)}
                       />
-                      {comments
-                        .filter((r) => r.parent_id === c.id)
-                        .slice()
-                        .reverse()
-                        .map((r) => (
-                          <div key={r.id} className="mt-3 pl-10">
-                            <CommentRow
-                              comment={r}
-                              videoId={video.id}
-                              onReply={() => setReplyTo(r)}
-                              onLike={() => void likeComment(r)}
-                            />
-                          </div>
-                        ))}
-                    </li>
-                  ))}
-                {comments.length === 0 && (
-                  <li className="text-sm text-muted-foreground">
-                    No comments yet. Start the conversation.
-                  </li>
-                )}
-              </ul>
-              {commentsHasMore && (
-                <div ref={commentsSentinelRef} className="mt-3 flex flex-col items-center gap-2">
-                  {loadingMoreComments ? (
-                    <ListRowSkeleton count={2} />
-                  ) : (
+                    </Suspense>
+                  )}
+                  <form onSubmit={submitComment} className="mt-2 flex items-start gap-2">
+                    <input
+                      value={commentText}
+                      onChange={(e) => setCommentText(e.target.value)}
+                      placeholder={
+                        replyTo
+                          ? `Reply to @${replyTo.username}…`
+                          : auth.user
+                            ? "Add a comment…"
+                            : "Sign in to comment"
+                      }
+                      aria-label="Add a comment"
+                      className="min-w-0 flex-1 border-b bg-transparent pb-1 text-sm outline-none focus:border-foreground"
+                    />
                     <button
                       type="button"
-                      onClick={() => void loadMoreComments()}
-                      className="rounded-full bg-secondary px-4 py-1.5 text-xs font-semibold text-secondary-foreground"
+                      onClick={() => setShowGifs((v) => !v)}
+                      aria-pressed={showGifs}
+                      className="rounded-full bg-secondary px-3 py-1.5 text-sm font-semibold"
                     >
-                      Load more comments
+                      GIF
                     </button>
+                    <button
+                      type="submit"
+                      disabled={(!commentText.trim() && !commentGif) || posting}
+                      className="rounded-full bg-secondary px-3 py-1.5 text-sm font-semibold disabled:opacity-50"
+                    >
+                      {posting ? "Posting…" : replyTo ? "Reply" : "Comment"}
+                    </button>
+                  </form>
+
+                  {replyTo && (
+                    <div className="mt-1.5 flex items-center justify-between text-[12px] text-muted-foreground">
+                      <span>Replying to @{replyTo.username}</span>
+                      <button
+                        type="button"
+                        onClick={() => setReplyTo(null)}
+                        aria-label="Cancel reply"
+                        className="flex items-center gap-0.5 font-semibold hover:text-foreground"
+                      >
+                        <X className="h-3 w-3" /> Cancel
+                      </button>
+                    </div>
                   )}
-                </div>
+
+                  <ul className="mt-4 space-y-4">
+                    {comments
+                      .filter((c) => !c.parent_id)
+                      .map((c) => (
+                        <li key={c.id}>
+                          <CommentRow
+                            comment={c}
+                            videoId={video.id}
+                            onReply={() => setReplyTo(c)}
+                            onLike={() => void likeComment(c)}
+                          />
+                          {comments
+                            .filter((r) => r.parent_id === c.id)
+                            .slice()
+                            .reverse()
+                            .map((r) => (
+                              <div key={r.id} className="mt-3 pl-10">
+                                <CommentRow
+                                  comment={r}
+                                  videoId={video.id}
+                                  onReply={() => setReplyTo(r)}
+                                  onLike={() => void likeComment(r)}
+                                />
+                              </div>
+                            ))}
+                        </li>
+                      ))}
+                    {comments.length === 0 && (
+                      <li className="text-sm text-muted-foreground">
+                        No comments yet. Start the conversation.
+                      </li>
+                    )}
+                  </ul>
+                  {commentsHasMore && (
+                    <div
+                      ref={commentsSentinelRef}
+                      className="mt-3 flex flex-col items-center gap-2"
+                    >
+                      {loadingMoreComments ? (
+                        <ListRowSkeleton count={2} />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void loadMoreComments()}
+                          className="rounded-full bg-secondary px-4 py-1.5 text-xs font-semibold text-secondary-foreground"
+                        >
+                          Load more comments
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </>
               )}
             </section>
           </div>

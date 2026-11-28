@@ -101,6 +101,12 @@ import {
   type InboxActor,
   type NotificationRow,
 } from "@/lib/inboxNotifications";
+import {
+  fetchPendingFollowRequests,
+  FOLLOW_REQUESTS_CHANGED_EVENT,
+  respondToFollowRequest,
+  type FollowRequestRow,
+} from "@/lib/privateAccount";
 import { useCommentsSheetOpen } from "@/lib/commentsOverlay";
 
 export const Route = createFileRoute("/")({
@@ -564,6 +570,8 @@ function Index() {
     };
   }, [query]);
   const [notifications, setNotifications] = useState<NotificationRow[]>([]);
+  const [followRequests, setFollowRequests] = useState<FollowRequestRow[]>([]);
+  const [respondingRequestId, setRespondingRequestId] = useState<string | null>(null);
   const [notificationFilter, setNotificationFilter] = useState<NotificationFilter>("all");
   const [inboxVideos, setInboxVideos] = useState<Map<string, Video>>(() => new Map());
   const [inboxActors, setInboxActors] = useState<Map<string, InboxActor>>(() => new Map());
@@ -873,6 +881,47 @@ function Index() {
     };
   }, [auth.user?.id]);
 
+  // Pending Follow Requests for private accounts (top of Inbox).
+  useEffect(() => {
+    const uid = auth.user?.id;
+    if (!uid) {
+      setFollowRequests([]);
+      return;
+    }
+    let mounted = true;
+    const loadRequests = () => {
+      void fetchPendingFollowRequests(uid).then((rows) => {
+        if (mounted) setFollowRequests(rows);
+      });
+    };
+    loadRequests();
+    window.addEventListener(FOLLOW_REQUESTS_CHANGED_EVENT, loadRequests);
+
+    const reqChannel = supabase
+      .channel(`follow-requests:target=${uid}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "follow_requests",
+          filter: `target_id=eq.${uid}`,
+        },
+        () => loadRequests(),
+      )
+      .subscribe();
+
+    return () => {
+      mounted = false;
+      window.removeEventListener(FOLLOW_REQUESTS_CHANGED_EVENT, loadRequests);
+      try {
+        supabase.removeChannel(reqChannel);
+      } catch {
+        /* best-effort channel cleanup */
+      }
+    };
+  }, [auth.user?.id]);
+
   // Observe Inbox bottom sentinel to load next 10 notifications on scroll.
   useEffect(() => {
     if (tab !== "inbox" || !inboxHasMore || typeof IntersectionObserver === "undefined") return;
@@ -926,11 +975,32 @@ function Index() {
     setInboxUnreadTotal(0);
   };
 
+  const handleRespondFollowRequest = async (req: FollowRequestRow, accept: boolean) => {
+    setRespondingRequestId(req.id);
+    const res = await respondToFollowRequest(req.id, accept);
+    setRespondingRequestId(null);
+    if (!res.ok) {
+      toast.error(res.error ?? "Couldn't update follow request");
+      return;
+    }
+    setFollowRequests((prev) => prev.filter((item) => item.id !== req.id));
+    setNotifications((prev) =>
+      prev.map((n) =>
+        n.type === "follow_request" && n.actor_user_id === req.requester_id
+          ? { ...n, read: true }
+          : n,
+      ),
+    );
+    toast.success(
+      accept ? `Approved @${req.requester_username}` : `Declined @${req.requester_username}`,
+    );
+  };
+
   const handleNotificationClick = async (n: NotificationRow) => {
     if (!n.read) void markRead(n.id);
     const actor = n.actor_user_id ? inboxActors.get(n.actor_user_id) : undefined;
 
-    if (n.type === "follow") {
+    if (n.type === "follow" || n.type === "follow_request") {
       let handle = parseFollowHandle(n.text, actor?.handle);
       if (!handle && n.actor_user_id) {
         const fetched = await hydrateNotificationActors([n.actor_user_id]);
@@ -1594,24 +1664,104 @@ function Index() {
               </div>
 
               <div className="mx-auto w-full max-w-2xl space-y-3 px-6 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-6">
+                {followRequests.length > 0 && (
+                  <section
+                    aria-label="Follow Requests"
+                    className="mb-4 space-y-2 rounded-2xl border border-white/15 bg-card p-4"
+                  >
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-base font-bold text-white">Follow Requests</h3>
+                      <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-bold text-white">
+                        {followRequests.length}
+                      </span>
+                    </div>
+                    <div className="divide-y divide-white/10">
+                      {followRequests.map((req) => (
+                        <div
+                          key={req.id}
+                          className="flex items-center justify-between gap-3 py-2.5 first:pt-1 last:pb-0"
+                        >
+                          <Link
+                            to="/u/$username"
+                            params={{ username: req.requester_username }}
+                            className="flex min-w-0 flex-1 items-center gap-3"
+                          >
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-sm font-bold uppercase text-primary-foreground">
+                              {req.avatar_url ? (
+                                <img
+                                  src={req.avatar_url}
+                                  alt={`@${req.requester_username}`}
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                req.requester_username[0]?.toUpperCase() || "?"
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-bold text-white">
+                                @{req.requester_username}
+                              </p>
+                              {req.display_name && (
+                                <p className="truncate text-xs text-white/60">{req.display_name}</p>
+                              )}
+                            </div>
+                          </Link>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={respondingRequestId === req.id}
+                              onClick={() => void handleRespondFollowRequest(req, true)}
+                              className="h-8 rounded-full bg-white px-3 text-xs font-bold text-black"
+                            >
+                              Approve
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={respondingRequestId === req.id}
+                              onClick={() => void handleRespondFollowRequest(req, false)}
+                              className="h-8 rounded-full border-white/25 bg-transparent px-3 text-xs font-semibold text-white"
+                            >
+                              Decline
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
                 {inboxLoading && notifications.length === 0 ? (
                   <InboxSkeleton count={5} />
-                ) : filteredNotifications.length === 0 ? (
+                ) : filteredNotifications.length === 0 && followRequests.length === 0 ? (
                   <div className="rounded-xl border bg-card p-4 text-sm text-card-foreground">
                     {notificationFilter === "unread"
                       ? "No unread notifications"
                       : "No notifications"}
                   </div>
                 ) : (
-                  filteredNotifications.map((n) => (
-                    <InboxNotificationCard
-                      key={n.id}
-                      notification={n}
-                      actor={n.actor_user_id ? inboxActors.get(n.actor_user_id) : undefined}
-                      video={n.video_id ? inboxVideos.get(n.video_id) : undefined}
-                      onSelect={(item) => void handleNotificationClick(item)}
-                    />
-                  ))
+                  filteredNotifications.map((n) => {
+                    const matchedReq =
+                      n.type === "follow_request" && n.actor_user_id
+                        ? followRequests.find((r) => r.requester_id === n.actor_user_id)
+                        : undefined;
+                    return (
+                      <InboxNotificationCard
+                        key={n.id}
+                        notification={n}
+                        actor={n.actor_user_id ? inboxActors.get(n.actor_user_id) : undefined}
+                        video={n.video_id ? inboxVideos.get(n.video_id) : undefined}
+                        onSelect={(item) => void handleNotificationClick(item)}
+                        pendingRequest={matchedReq}
+                        responding={matchedReq ? respondingRequestId === matchedReq.id : false}
+                        onRespondFollowRequest={(req, accept) =>
+                          void handleRespondFollowRequest(req, accept)
+                        }
+                      />
+                    );
+                  })
                 )}
                 {inboxLoadingMore && <ListRowSkeleton count={2} />}
                 <div id="inbox-scroll-sentinel" className="h-8 w-full" />

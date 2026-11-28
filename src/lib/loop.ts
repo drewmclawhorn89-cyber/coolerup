@@ -3,6 +3,7 @@ import { createQualityVersions, qualityColumns } from "./videoQuality";
 import { requestOfflineSync } from "./offlineEvents";
 import { paidColumns } from "./paidVideos";
 import { detectExternalWatermark } from "./smartWatermark";
+import { filterVideosForPrivacy } from "./privateAccount";
 
 export type Video = {
   id: string;
@@ -325,7 +326,7 @@ export async function fetchVideos(page = 0, pageSize = 20) {
   // Skip rows with empty/null video_url (unless they are TikTok embeds) so a
   // broken database row never stalls the feed on a loading screen.
   const byId = new Map((data ?? []).map((v) => [v.id as string, v]));
-  return ids
+  const mapped = ids
     .map((id) => byId.get(id))
     .filter((v): v is NonNullable<typeof v> => {
       if (!v) return false;
@@ -337,6 +338,7 @@ export async function fetchVideos(page = 0, pageSize = 20) {
       reposts: v.reposts_count ?? 0,
       sound: ((v as { sounds?: SoundSummary | null }).sounds ?? null) as SoundSummary | null,
     })) as Video[];
+  return filterVideosForPrivacy(mapped);
 }
 
 /**
@@ -677,7 +679,7 @@ export async function fetchRepostsByHandles(handles: string[]) {
           }
         : null,
   );
-  return videoRows.filter((v): v is Video => v !== null);
+  return filterVideosForPrivacy(videoRows.filter((v): v is Video => v !== null));
 }
 
 export async function deleteVideo(video: Video) {

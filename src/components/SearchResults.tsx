@@ -32,6 +32,8 @@ type Props = {
   onWatchLive: (host: LiveHost) => void;
   /** Handles of people the viewer already follows. */
   following: Set<string>;
+  /** Handles of private accounts with a pending follow request. */
+  requested?: Set<string>;
   onToggleFollow: (user: SearchUser) => void;
   isSignedIn: boolean;
 };
@@ -128,12 +130,14 @@ function VideoTile({ video, onOpen }: { video: Video; onOpen: (video: Video) => 
 function UserRow({
   user,
   following,
+  requested = false,
   onOpen,
   onToggleFollow,
   isSignedIn,
 }: {
   user: SearchUser;
   following: boolean;
+  requested?: boolean;
   onOpen: (user: SearchUser) => void;
   onToggleFollow: (user: SearchUser) => void;
   isSignedIn: boolean;
@@ -159,7 +163,7 @@ function UserRow({
         title={isSignedIn ? undefined : "Sign in to follow"}
         className="shrink-0 rounded-full bg-white px-4 py-1.5 text-[13px] font-bold text-black"
       >
-        {following ? "Following" : "Follow"}
+        {following ? "Following" : requested ? "Requested" : "Follow"}
       </button>
     </div>
   );
@@ -302,6 +306,7 @@ export function SearchResults({
   onOpenHashtag,
   onWatchLive,
   following,
+  requested,
   onToggleFollow,
   isSignedIn,
 }: Props) {
@@ -431,6 +436,7 @@ export function SearchResults({
                       key={user.id}
                       user={user}
                       following={following.has(user.handle.toLowerCase())}
+                      requested={requested?.has(user.handle.toLowerCase()) ?? false}
                       onOpen={onOpenUser}
                       onToggleFollow={onToggleFollow}
                       isSignedIn={isSignedIn}
@@ -509,6 +515,7 @@ export function SearchResults({
                   key={user.id}
                   user={user}
                   following={following.has(user.handle.toLowerCase())}
+                  requested={requested?.has(user.handle.toLowerCase()) ?? false}
                   onOpen={onOpenUser}
                   onToggleFollow={onToggleFollow}
                   isSignedIn={isSignedIn}

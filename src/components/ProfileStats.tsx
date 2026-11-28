@@ -5,6 +5,7 @@ type Props = {
   username: string;
   onOpenFollowers?: () => void;
   onOpenFollowing?: () => void;
+  align?: "center" | "start";
 };
 
 /**
@@ -22,7 +23,13 @@ type Props = {
  * full number in `title`. The tabs show the exact number, but both read from
  * the same source, so "1.5K" and "1542" can never contradict each other.
  */
-export function ProfileStats({ counts, username, onOpenFollowers, onOpenFollowing }: Props) {
+export function ProfileStats({
+  counts,
+  username,
+  onOpenFollowers,
+  onOpenFollowing,
+  align = "center",
+}: Props) {
   const ready = counts !== null;
   const videos = counts?.videos ?? 0;
   const likes = counts?.likes ?? 0;
@@ -31,7 +38,11 @@ export function ProfileStats({ counts, username, onOpenFollowers, onOpenFollowin
   const following = counts?.following ?? 0;
 
   return (
-    <div className="flex flex-wrap justify-center gap-x-6 gap-y-1 text-sm">
+    <div
+      className={`flex flex-wrap gap-x-5 gap-y-1 text-sm ${
+        align === "start" ? "justify-start" : "justify-center"
+      }`}
+    >
       <span title={`${videos} videos`}>
         <b className="tabular-nums">{ready ? formatProfileCount(videos) : "-"}</b> videos
       </span>

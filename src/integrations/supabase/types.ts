@@ -1840,6 +1840,9 @@ export type Database = {
           avatar_url: string | null
           bio: string | null
           birthday: string | null
+          cover_deleted_at: string | null
+          cover_hidden: boolean
+          cover_url: string | null
           created_at: string
           display_name: string | null
           handle: string
@@ -1855,6 +1858,9 @@ export type Database = {
           avatar_url?: string | null
           bio?: string | null
           birthday?: string | null
+          cover_deleted_at?: string | null
+          cover_hidden?: boolean
+          cover_url?: string | null
           created_at?: string
           display_name?: string | null
           handle: string
@@ -1870,6 +1876,9 @@ export type Database = {
           avatar_url?: string | null
           bio?: string | null
           birthday?: string | null
+          cover_deleted_at?: string | null
+          cover_hidden?: boolean
+          cover_url?: string | null
           created_at?: string
           display_name?: string | null
           handle?: string
@@ -3350,6 +3359,9 @@ export type Database = {
           avatar_url: string | null
           bio: string | null
           birthday: string | null
+          cover_deleted_at: string | null
+          cover_hidden: boolean
+          cover_url: string | null
           created_at: string
           display_name: string | null
           handle: string

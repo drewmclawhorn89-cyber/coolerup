@@ -12,6 +12,9 @@ export type Profile = {
   display_name: string | null;
   bio: string | null;
   avatar_url: string | null;
+  cover_url?: string | null;
+  cover_hidden?: boolean | null;
+  cover_deleted_at?: string | null;
   links?: Record<string, string> | null;
   /** Whether the user's liked videos are visible on their profile. */
   show_liked?: boolean | null;

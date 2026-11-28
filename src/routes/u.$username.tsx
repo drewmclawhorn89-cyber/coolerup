@@ -1,5 +1,5 @@
 import { findItem, useEquipped } from "@/lib/shop";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import {
   Grid3x3,
   Heart,
   Lock,
+  MessageCircle,
   Pencil,
   Plus,
   Repeat2,
@@ -38,6 +39,7 @@ import {
   fetchSavedVideosPage,
   type ProfileCounts,
 } from "@/lib/profile";
+import { ProfileCover } from "@/components/ProfileCover";
 import { ProfileStats } from "@/components/ProfileStats";
 import { TikTokProfileCard } from "@/components/TikTokProfileCard";
 import { VideoCard } from "@/components/VideoCard";
@@ -294,6 +296,7 @@ function PaidShelf({
 
 function Profile() {
   const { username } = Route.useParams();
+  const navigate = useNavigate();
   // A banned account keeps no public profile: no grid, no counts, no videos.
   const banned = useIsBanned(username);
   const auth = useAuth();
@@ -576,13 +579,25 @@ function Profile() {
     let alive = true;
     void (async () => {
       try {
-        const { data } = await supabase
+        const initial = await supabase
           .from("profiles")
           .select(
-            "id, handle, username, display_name, bio, avatar_url, links, created_at, onboarding_complete, show_liked, is_admin",
+            "id, handle, username, display_name, bio, avatar_url, cover_url, cover_hidden, cover_deleted_at, links, created_at, onboarding_complete, show_liked, is_admin",
           )
           .eq("handle", username)
           .maybeSingle();
+        let data = initial.data;
+        if (initial.error) {
+          // Graceful fallback if the remote DB hasn't applied the cover_url migration yet.
+          const legacy = await supabase
+            .from("profiles")
+            .select(
+              "id, handle, username, display_name, bio, avatar_url, links, created_at, onboarding_complete, show_liked, is_admin",
+            )
+            .eq("handle", username)
+            .maybeSingle();
+          data = legacy.data as typeof data;
+        }
         if (!alive) return;
         const row = (data as ProfileRow | null) ?? null;
         setProfile(row);
@@ -601,7 +616,14 @@ function Profile() {
     return () => {
       alive = false;
     };
-  }, [username, auth.profile?.avatar_url, auth.profile?.display_name, auth.profile?.bio]);
+  }, [
+    username,
+    auth.profile?.avatar_url,
+    auth.profile?.cover_url,
+    auth.profile?.cover_hidden,
+    auth.profile?.display_name,
+    auth.profile?.bio,
+  ]);
 
   // Exact totals for every profile number. `count: "exact"` ignores the 1000
   // row response cap that used to freeze counts at "1000".
@@ -836,30 +858,53 @@ function Profile() {
     );
   }
 
-  return (
-    <div className="min-h-dvh w-full bg-background pb-[calc(2rem+env(safe-area-inset-bottom))] pt-[env(safe-area-inset-top)] text-white">
-      <div className="mx-auto max-w-4xl px-4 pt-4">
-        <Link to="/" className="inline-flex items-center gap-2 text-sm text-white">
-          <ArrowLeft className="h-4 w-4" /> Home
-        </Link>
+  const effectiveCoverUrl =
+    profile?.cover_url ??
+    (isOwn
+      ? (auth.profile?.cover_url ??
+        (typeof auth.user?.user_metadata?.["cover_url"] === "string"
+          ? auth.user.user_metadata["cover_url"]
+          : null))
+      : null);
+  const effectiveCoverHidden = Boolean(
+    profile?.cover_hidden ??
+    (isOwn ? (auth.profile?.cover_hidden ?? auth.user?.user_metadata?.["cover_hidden"]) : false),
+  );
 
-        <div className="flex flex-col items-center gap-3 py-8 text-center">
-          <div className="relative">
+  return (
+    <div className="min-h-dvh w-full bg-background pb-[calc(2rem+env(safe-area-inset-bottom))] text-white">
+      <ProfileCover
+        userId={profile?.id ?? (isOwn ? auth.user?.id : null)}
+        username={username}
+        displayName={displayName}
+        coverUrl={effectiveCoverUrl}
+        coverHidden={effectiveCoverHidden}
+        isOwn={isOwn}
+        onCoverChanged={(nextRawUrl, nextHidden) =>
+          setProfile((prev) =>
+            prev ? { ...prev, cover_url: nextRawUrl, cover_hidden: nextHidden } : prev,
+          )
+        }
+      />
+
+      <div className="mx-auto max-w-4xl px-4">
+        <div className="flex flex-col items-start gap-3 pb-6 text-left">
+          <div className="relative z-10 -mt-[50px]">
             <button
               type="button"
               disabled={stories.length === 0}
               onClick={() => setStoryOpen(true)}
               aria-label={stories.length ? "View story" : "Profile photo"}
-              className={`rounded-full p-1 ${
+              className={`rounded-full border-[3px] border-white bg-background ${
                 christmas
-                  ? "christmas-ring"
+                  ? "christmas-ring p-0.5"
                   : stories.length
-                    ? "bg-gradient-to-tr from-primary to-pink-500"
+                    ? "bg-gradient-to-tr from-primary to-pink-500 p-0.5"
                     : ""
               }`}
             >
               <div
-                className={`flex h-24 w-24 items-center justify-center overflow-hidden rounded-full bg-primary ${findItem(equipped.top)?.className ?? ""} text-4xl uppercase text-primary-foreground`}
+                className={`flex h-[100px] w-[100px] items-center justify-center overflow-hidden rounded-full bg-primary ${findItem(equipped.top)?.className ?? ""} text-4xl uppercase text-primary-foreground`}
               >
                 {shownAvatar ? (
                   <img
@@ -885,7 +930,7 @@ function Profile() {
                   onClick={() => storyFile.current?.click()}
                   disabled={storyUploading}
                   aria-label="Add to your story"
-                  className="absolute bottom-0 right-0 flex h-8 w-8 items-center justify-center rounded-full border-2 border-background bg-primary text-primary-foreground disabled:opacity-50"
+                  className="absolute bottom-0 right-0 flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-primary text-primary-foreground disabled:opacity-50"
                 >
                   <Plus className="h-4 w-4" />
                 </button>
@@ -899,17 +944,17 @@ function Profile() {
               </>
             )}
           </div>
-          <div>
+          <div className="min-w-0 max-w-full">
             <h1
-              className={`flex flex-wrap items-center justify-center gap-2 text-2xl ${findItem(equipped.name)?.className ?? ""}`}
+              className={`flex flex-wrap items-center gap-2 break-words text-2xl font-bold text-white ${findItem(equipped.name)?.className ?? ""}`}
             >
               {findItem(equipped.top)?.emoji} {displayName}
             </h1>
-            <p className="flex flex-wrap items-center justify-center gap-1.5 text-sm text-muted-foreground">
+            <p className="flex flex-wrap items-center gap-1.5 text-sm text-white/75">
               <span>@{username}</span>
             </p>
             {isOwn && mySubscription?.status === "active" && (
-              <p className="mt-1 flex justify-center">
+              <p className="mt-1 flex justify-start">
                 <span className="rounded-full border border-border bg-secondary/60 px-2 py-0.5 text-xs font-medium">
                   {mySubscription.isLifetime
                     ? "Lifetime"
@@ -919,13 +964,33 @@ function Profile() {
               </p>
             )}
             {profilePresence.visible && !profilePresence.isOnline && (
-              <div className="mt-0.5 flex justify-center">
+              <div className="mt-0.5 flex justify-start">
                 <OnlineStatusSubtitle status={profilePresence} />
               </div>
             )}
           </div>
+          {profile?.bio && (
+            <p className="max-w-lg break-words text-sm text-white/80">{profile.bio}</p>
+          )}
+          {profile?.links && Object.keys(profile.links).length > 0 && (
+            <div className="flex flex-wrap justify-start gap-2">
+              {LINK_FIELDS.filter(
+                (f) => profile.links?.[f.key] && normalizeLink(profile.links[f.key] as string),
+              ).map((f) => (
+                <a
+                  key={f.key}
+                  href={normalizeLink(profile.links![f.key] as string)!}
+                  target="_blank"
+                  rel="noopener noreferrer nofollow"
+                  className="rounded-full border border-border px-3 py-1 text-xs font-semibold text-white"
+                >
+                  {f.label}
+                </a>
+              ))}
+            </div>
+          )}
           {!isOwn && auth.ready && (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 pt-1">
               <Button
                 type="button"
                 onClick={() => void toggleProfileFollow()}
@@ -943,38 +1008,35 @@ function Profile() {
                   </>
                 )}
               </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  void navigate({ to: "/messages", search: { user: username } as never })
+                }
+                className="rounded-full border-white/25 bg-black/40 font-bold text-white"
+              >
+                <MessageCircle className="mr-2 h-4 w-4" /> Message
+              </Button>
               <ReportButton
                 username={username}
                 target="profile"
                 targetUrl={typeof window !== "undefined" ? window.location.href : null}
                 targetText={profile?.bio?.trim() || profile?.display_name?.trim() || `@${username}`}
                 thumbnailUrl={avatar}
-                className="rounded-full border border-border p-2 text-muted-foreground"
+                className="rounded-full border border-border p-2 text-white/80"
                 iconClassName="h-4 w-4"
               />
             </div>
           )}
-          {profile?.bio && <p className="max-w-md text-sm text-muted-foreground">{profile.bio}</p>}
-          {profile?.links && Object.keys(profile.links).length > 0 && (
-            <div className="flex flex-wrap justify-center gap-2">
-              {LINK_FIELDS.filter(
-                (f) => profile.links?.[f.key] && normalizeLink(profile.links[f.key] as string),
-              ).map((f) => (
-                <a
-                  key={f.key}
-                  href={normalizeLink(profile.links![f.key] as string)!}
-                  target="_blank"
-                  rel="noopener noreferrer nofollow"
-                  className="rounded-full border border-border px-3 py-1 text-xs font-semibold"
-                >
-                  {f.label}
-                </a>
-              ))}
-            </div>
-          )}
           {isOwn && (
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setEditing(true)}
+                className="border-white/25 bg-transparent text-white"
+              >
                 <Pencil className="mr-2 h-3.5 w-3.5" /> Edit profile
               </Button>
               <Link
@@ -988,6 +1050,7 @@ function Profile() {
           <ProfileStats
             counts={statCounts}
             username={username}
+            align="start"
             onOpenFollowers={() => setFollowersOpen(true)}
             onOpenFollowing={() => setFollowingOpen(true)}
           />

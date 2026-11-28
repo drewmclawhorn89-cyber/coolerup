@@ -506,7 +506,18 @@ function Index() {
   }, [auth.user?.id, followingList]);
   const [query, setQuery] = useState("");
   const [photoOpen, setPhotoOpen] = useState(false);
-  const [muted, setMuted] = useState(false);
+  // Start muted so iPhone Safari & standalone PWA can autoplay immediately;
+  // viewers unmute with one tap on the floating sound button.
+  const [muted, setMuted] = useState(true);
+  const [brokenVideoIds, setBrokenVideoIds] = useState<Set<string>>(() => new Set());
+  const handleBrokenVideo = useCallback((id: string) => {
+    setBrokenVideoIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  }, []);
   const [uploading, setUploading] = useState(false);
   const [uploadFull, setUploadFull] = useState(false);
   const [recordingOpen, setRecordingOpen] = useState(false);
@@ -604,8 +615,13 @@ function Index() {
           setHasMore(false);
           if (!append) setVideos([]);
         } else {
-          if (append) setVideos((prev) => [...(prev ?? []), ...v]);
-          else {
+          if (append) {
+            setVideos((prev) => {
+              const cur = prev ?? [];
+              const seen = new Set(cur.map((item) => item.id));
+              return [...cur, ...v.filter((item) => !seen.has(item.id))];
+            });
+          } else {
             setVideos(v);
             writeFeedCache(v);
           }
@@ -622,12 +638,12 @@ function Index() {
       });
   }, []);
 
-  const loadMore = () => {
+  const loadMore = useCallback(() => {
     // `page === 0` means the first page has not landed yet — never append
     // before it does or the cached order survives the refresh.
     if (!hasMore || loadingRef.current || page === 0) return;
     load(page, true);
-  };
+  }, [hasMore, load, page]);
 
   useEffect(() => {
     if (typeof IntersectionObserver === "undefined") return;
@@ -1013,6 +1029,10 @@ function Index() {
       if (readBool("restricted"))
         list = list.filter((v) => !/\b(nsfw|18\+|gore|explicit)\b/i.test(v.caption ?? ""));
     }
+    // Skip broken/deleted storage URLs so the feed never stalls on a dead slot.
+    if (activeTab !== "saved" && brokenVideoIds.size > 0) {
+      list = list.filter((v) => !brokenVideoIds.has(v.id));
+    }
     return list;
   }, [
     videos,
@@ -1027,6 +1047,41 @@ function Index() {
     notInterested,
     blocked,
     bannedHandles,
+    brokenVideoIds,
+  ]);
+
+  // If broken videos get skipped and the remaining buffer shrinks near the end
+  // of the loaded batch, automatically fetch the next 10-video batch.
+  useEffect(() => {
+    if (
+      activeTab === "saved" ||
+      offlineMode ||
+      query.trim() ||
+      feedTab === "live" ||
+      !hasMore ||
+      page === 0 ||
+      loadingRef.current
+    ) {
+      return;
+    }
+    if (
+      (activeTab === "foryou" || activeTab === "explore") &&
+      ((shown.length > 0 && shown.length - activeVideoIndex <= 3) ||
+        (brokenVideoIds.size > 0 && shown.length === 0))
+    ) {
+      loadMore();
+    }
+  }, [
+    activeTab,
+    activeVideoIndex,
+    brokenVideoIds.size,
+    feedTab,
+    hasMore,
+    loadMore,
+    offlineMode,
+    page,
+    query,
+    shown.length,
   ]);
 
   // Who reposted what — one batched query per feed page. The label names a
@@ -1666,6 +1721,7 @@ function Index() {
                     repostedBy={repostBy.get(v.id) ?? v.reposted_by ?? null}
                     posterUsername={v.poster_username ?? v.username}
                     preloadMode={preloadModeFor(idx, activeVideoIndex, { lite, lowData })}
+                    onBrokenVideo={handleBrokenVideo}
                     overlayBottomNav
                   />
                 ))}

@@ -10,11 +10,23 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Bookmark, Heart, MessageCircle, Music, Play, Repeat2, Share2 } from "lucide-react";
+import {
+  Bookmark,
+  Heart,
+  Loader2,
+  MessageCircle,
+  Music,
+  Play,
+  Repeat2,
+  Share2,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import {
   formatCount,
+  invalidateResolvedVideoUrl,
   isImageUrl,
   parseCaption,
   resolveVideoUrl,
@@ -81,6 +93,54 @@ const AgeVerificationDialog = lazy(() =>
 const avatarCache = new Map<string, string | null>();
 /** Dedupe concurrent avatar lookups for the same handle. */
 const avatarInflight = new Map<string, Promise<string | null>>();
+/** In-memory first-frame poster cache so videos show an image immediately while buffering. */
+const videoPosterCache = new Map<string, string>();
+/** Ensures strictly 1 feed video plays at a time across swipes/views. */
+let currentlyPlayingVideo: HTMLVideoElement | null = null;
+
+function claimActivePlayback(el: HTMLVideoElement) {
+  if (currentlyPlayingVideo && currentlyPlayingVideo !== el) {
+    try {
+      currentlyPlayingVideo.pause();
+    } catch {
+      /* ignore */
+    }
+  }
+  currentlyPlayingVideo = el;
+}
+
+function releaseActivePlayback(el: HTMLVideoElement | null) {
+  if (el && currentlyPlayingVideo === el) {
+    currentlyPlayingVideo = null;
+  }
+}
+
+function captureVideoPoster(videoId: string, el: HTMLVideoElement): string | null {
+  const existing = videoPosterCache.get(videoId);
+  if (existing) return existing;
+  if (typeof document === "undefined" || !el.videoWidth || !el.videoHeight) return null;
+  try {
+    const scale = Math.min(1, 480 / Math.max(el.videoWidth, el.videoHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(el.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(el.videoHeight * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(el, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+    if (dataUrl && dataUrl.startsWith("data:image/")) {
+      if (videoPosterCache.size >= 80) {
+        const oldest = videoPosterCache.keys().next().value;
+        if (oldest) videoPosterCache.delete(oldest);
+      }
+      videoPosterCache.set(videoId, dataUrl);
+      return dataUrl;
+    }
+  } catch {
+    /* cross-origin video without CORS headers cannot draw to canvas */
+  }
+  return null;
+}
 
 async function loadAvatar(username: string): Promise<string | null> {
   if (avatarCache.has(username)) return avatarCache.get(username) ?? null;
@@ -134,10 +194,12 @@ export type VideoCardProps = {
   initialShowComments?: boolean;
   /** Optional comment target to scroll to and highlight when Comments opens. */
   highlightComment?: HighlightCommentTarget | null;
-  /** Feed controller hint: only "active" and "next" (+1) may load; "idle" unloads. */
+  /** Feed controller hint: active, next (preload 2), or idle (unloaded). */
   preloadMode?: "active" | "next" | "idle";
   /** True when rendered behind the overlaid phone bottom nav on the main feed. */
   overlayBottomNav?: boolean;
+  /** Called when video_url is missing, deleted, or unplayable so the feed can skip it cleanly. */
+  onBrokenVideo?: (videoId: string) => void;
 };
 
 function VideoCardImpl({
@@ -156,9 +218,14 @@ function VideoCardImpl({
   highlightComment = null,
   preloadMode,
   overlayBottomNav = false,
+  onBrokenVideo,
 }: VideoCardProps) {
   const ref = useRef<HTMLVideoElement>(null);
   const [src, setSrc] = useState("");
+  const [posterSrc, setPosterSrc] = useState<string>(() => videoPosterCache.get(video.id) ?? "");
+  const [showRetryPrompt, setShowRetryPrompt] = useState(false);
+  const autoRetriedRef = useRef(false);
+  const brokenReportedRef = useRef(false);
   // Owner edits (new caption / re-cut file) patched in without refetching the
   // feed. Cleared whenever the card is recycled for a different video.
   const [edits, setEdits] = useState<{
@@ -224,6 +291,10 @@ function VideoCardImpl({
     setFullImageLoaded(false);
     setEdits({});
     setShowComments(Boolean(initialShowComments));
+    setPosterSrc(videoPosterCache.get(video.id) ?? "");
+    setShowRetryPrompt(false);
+    autoRetriedRef.current = false;
+    brokenReportedRef.current = false;
   }, [video.id, initialShowComments]);
 
   // The row as the card should render it: server data plus any in-session edit.
@@ -660,6 +731,33 @@ function VideoCardImpl({
     },
   );
 
+  const reportBrokenVideo = useCallback(() => {
+    if (brokenReportedRef.current) return;
+    brokenReportedRef.current = true;
+    onBrokenVideo?.(video.id);
+  }, [onBrokenVideo, video.id]);
+
+  const playVideoSafely = useCallback(
+    (el: HTMLVideoElement | null) => {
+      if (!el || isImage || matureLocked) return;
+      claimActivePlayback(el);
+      const p = el.play();
+      if (p && typeof p.catch === "function") {
+        p.catch(() => {
+          // iOS Safari / standalone PWA blocks unmuted autoplay without a tap.
+          // Fall back to muted autoplay so the clip plays immediately instead
+          // of hanging on a loading overlay.
+          if (!el.muted) {
+            el.muted = true;
+            if (!muted) onToggleMute();
+            el.play().catch(() => {});
+          }
+        });
+      }
+    },
+    [isImage, matureLocked, muted, onToggleMute],
+  );
+
   // Drop a manually-started video once the card is well off screen so it stops
   // holding a network connection and memory.
   useEffect(() => {
@@ -673,6 +771,7 @@ function VideoCardImpl({
       if (v) {
         try {
           v.pause();
+          releaseActivePlayback(v);
           v.removeAttribute("src");
           v.load();
         } catch {
@@ -683,9 +782,19 @@ function VideoCardImpl({
       if (songRef.current) songRef.current.pause();
       setPlaying(false);
       setSrc("");
+      setShowRetryPrompt(false);
       setLoadState("idle");
       return;
     }
+
+    const rawCandidate = typeof qualitySource.url === "string" ? qualitySource.url.trim() : "";
+    if (!rawCandidate) {
+      setSrc("");
+      setLoadState("error");
+      reportBrokenVideo();
+      return;
+    }
+
     let blobUrl = "";
     let alive = true;
     setLoadState("loading");
@@ -696,53 +805,113 @@ function VideoCardImpl({
         if (saved) {
           blobUrl = URL.createObjectURL(saved.blob);
           setSrc(blobUrl);
-        } else {
-          const u = await resolveVideoUrl(qualitySource.url);
-          if (!alive) return;
-          setSrc(u);
-          if (!u) setLoadState("error");
+          return;
         }
+        const u = await resolveVideoUrl(rawCandidate);
+        if (!alive) return;
+        if (!u) {
+          setSrc("");
+          setLoadState("error");
+          reportBrokenVideo();
+          return;
+        }
+        setSrc(u);
       })
       .catch(() => {
-        if (alive) setLoadState("error");
+        if (!alive) return;
+        setLoadState("error");
+        reportBrokenVideo();
       });
     return () => {
       alive = false;
       if (blobUrl) URL.revokeObjectURL(blobUrl);
     };
-  }, [video.id, qualitySource.url, shouldLoad, retry, isTikTok]);
+  }, [video.id, qualitySource.url, shouldLoad, retry, isTikTok, reportBrokenVideo]);
+
+  // 3-second watchdog for active videos: if not ready within 3s, show
+  // "Tap to retry" and retry automatically once so nothing hangs forever.
+  useEffect(() => {
+    if (isImage || isTikTok || !isCardActive || matureLocked || loadState !== "loading") return;
+    const timer = window.setTimeout(() => {
+      const el = ref.current;
+      if (el && el.readyState >= 2) {
+        setLoadState("ready");
+        setShowRetryPrompt(false);
+        if (autoplay && el.paused) playVideoSafely(el);
+        return;
+      }
+      setShowRetryPrompt(true);
+      if (!autoRetriedRef.current) {
+        autoRetriedRef.current = true;
+        invalidateResolvedVideoUrl(qualitySource.url);
+        setRetry((r) => r + 1);
+      } else {
+        setLoadState("error");
+      }
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [
+    autoplay,
+    isCardActive,
+    isImage,
+    isTikTok,
+    loadState,
+    matureLocked,
+    playVideoSafely,
+    qualitySource.url,
+    retry,
+  ]);
 
   // If the user tapped "play" on a card that wasn't auto-loading, start it once
   // the source is ready.
   useEffect(() => {
     if (!manualLoad || !src) return;
-    const el = ref.current;
-    if (el) el.play().catch(() => {});
-  }, [manualLoad, src]);
+    playVideoSafely(ref.current);
+  }, [manualLoad, playVideoSafely, src]);
 
   useEffect(() => {
     const el = ref.current;
     if (!el || isImage) return;
-    if (preloadMode && preloadMode !== "active") {
-      el.pause();
+    if (preloadMode) {
+      if (preloadMode !== "active") {
+        el.pause();
+        releaseActivePlayback(el);
+        if (soundAudioRef.current) soundAudioRef.current.pause();
+        if (songRef.current) songRef.current.pause();
+        return;
+      }
+      if (autoplay && !matureLocked && src) {
+        playVideoSafely(el);
+      }
       return;
     }
     return observeIntersection(
       el,
       (e) => {
         if (e && e.isIntersecting && e.intersectionRatio > 0.6) {
-          if (autoplay && !matureLocked) el.play().catch(() => {});
-        } else el.pause();
+          if (autoplay && !matureLocked) playVideoSafely(el);
+        } else {
+          el.pause();
+          releaseActivePlayback(el);
+        }
       },
       { threshold: [0, 0.6, 1] },
     );
-  }, [src, isImage, autoplay, matureLocked, preloadMode]);
+  }, [src, isImage, autoplay, matureLocked, preloadMode, playVideoSafely]);
 
   // A locked 18+ video must never keep playing, even if it started before the
   // gate settled (for example a cached row that arrived without the flag).
   useEffect(() => {
-    if (matureLocked) ref.current?.pause();
+    if (matureLocked) {
+      ref.current?.pause();
+      releaseActivePlayback(ref.current);
+    }
   }, [matureLocked]);
+
+  useEffect(() => {
+    const el = ref.current;
+    return () => releaseActivePlayback(el);
+  }, []);
 
   useEffect(() => {
     const el = cardRef.current;
@@ -778,8 +947,12 @@ function VideoCardImpl({
     }
     const el = ref.current;
     if (!el) return;
-    if (el.paused) el.play();
-    else el.pause();
+    if (el.paused) {
+      claimActivePlayback(el);
+      void el.play().catch(() => {});
+    } else {
+      el.pause();
+    }
   };
 
   const toggleLike = useCallback(async () => {
@@ -1077,87 +1250,121 @@ function VideoCardImpl({
               </div>
             )}
             {src && !isImage && !isTikTok && (
-              <video
-                ref={ref}
-                src={src}
-                loop={!full}
-                controls={full}
-                muted={muted || hasBorrowedSound}
-                playsInline
-                preload={
-                  isCardActive && (!lowData || manualLoad)
-                    ? "auto"
-                    : preloadMode === "next"
-                      ? "metadata"
-                      : "none"
-                }
-                disableRemotePlayback
-                onClick={togglePlay}
-                onDoubleClick={() => !liked && toggleLike()}
-                onLoadedData={(e) => {
-                  setLoadState("ready");
-                  const v = e.currentTarget;
-                  if (resumeRef.current > 0.5 && Number.isFinite(v.duration)) {
-                    v.currentTime = Math.min(resumeRef.current, v.duration - 0.25);
-                  }
-                }}
-                onError={() => {
-                  setLoadState("error");
-                  watchTrackerRef.current?.pause();
-                }}
-                onPlay={() => {
-                  setPlaying(true);
-                  syncSound(true);
-                  // Count a view once the video has actually played for two
-                  // seconds. The database dedupes per viewer, ignores
-                  // self-views, and only pays the creator fund for signed-in
-                  // viewers, so refreshing can't farm views.
-                  if (viewRecordedRef.current !== video.id) {
-                    const id = video.id;
-                    window.setTimeout(() => {
-                      if (viewRecordedRef.current === id) return;
-                      viewRecordedRef.current = id;
-                      void recordVideoView(id);
-                    }, 2000);
-                  }
-                  if (auth.user?.id) {
-                    watchTrackerRef.current?.start();
-                  }
-                }}
-                onPause={() => {
-                  setPlaying(false);
-                  syncSound(false);
-                  watchTrackerRef.current?.pause();
-                }}
-                onEnded={() => {
-                  watchTrackerRef.current?.pause();
-                }}
-                onSeeking={() => syncSound(true)}
-                onSeeked={() => syncSound(true)}
-                onTimeUpdate={(e) => {
-                  const v = e.currentTarget;
-                  resumeRef.current = v.currentTime;
-                  // Paid videos play the first 10 seconds, then stop and lock.
-                  if (isPaid && !paidOwned && v.currentTime >= FREE_PREVIEW_SECONDS) {
-                    v.pause();
-                    setPreviewEnded(true);
-                    return;
-                  }
-                  if (auth.user?.id && !v.paused) {
-                    watchTrackerRef.current?.tick();
-                  }
-                  if (v.duration && progressRef.current) {
-                    progressRef.current.style.width = `${(v.currentTime / v.duration) * 100}%`;
-                  }
-                  const a = soundAudioRef.current;
-                  if (a && !a.paused && a.readyState > 0) {
-                    const duration = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
-                    const target = duration ? v.currentTime % duration : v.currentTime;
-                    if (Math.abs(a.currentTime - target) > 0.45) a.currentTime = target;
-                  }
-                }}
-                className={`absolute inset-0 h-full w-full cursor-pointer ${full ? "object-contain" : "object-cover"} ${matureLocked ? "scale-110 blur-2xl" : ""}`}
-              />
+              <div className="absolute inset-0 h-full w-full bg-black">
+                <video
+                  ref={ref}
+                  src={src}
+                  poster={posterSrc || undefined}
+                  autoPlay={isCardActive && autoplay && !matureLocked}
+                  loop={!full}
+                  controls={full}
+                  muted={muted || hasBorrowedSound}
+                  playsInline
+                  preload={shouldLoad && (!lowData || manualLoad) ? "auto" : "none"}
+                  disableRemotePlayback
+                  onClick={togglePlay}
+                  onDoubleClick={() => !liked && toggleLike()}
+                  onLoadedData={(e) => {
+                    const v = e.currentTarget;
+                    setLoadState("ready");
+                    setShowRetryPrompt(false);
+                    const captured = captureVideoPoster(video.id, v);
+                    if (captured) setPosterSrc(captured);
+                    if (resumeRef.current > 0.5 && Number.isFinite(v.duration)) {
+                      v.currentTime = Math.min(resumeRef.current, v.duration - 0.25);
+                    }
+                    if (isCardActive && autoplay && !matureLocked && v.paused) {
+                      playVideoSafely(v);
+                    }
+                  }}
+                  onCanPlay={(e) => {
+                    const v = e.currentTarget;
+                    setLoadState("ready");
+                    setShowRetryPrompt(false);
+                    if (isCardActive && autoplay && !matureLocked && v.paused) {
+                      playVideoSafely(v);
+                    }
+                  }}
+                  onPlaying={(e) => {
+                    const v = e.currentTarget;
+                    setLoadState("ready");
+                    setShowRetryPrompt(false);
+                    claimActivePlayback(v);
+                  }}
+                  onError={() => {
+                    watchTrackerRef.current?.pause();
+                    if (!autoRetriedRef.current) {
+                      autoRetriedRef.current = true;
+                      invalidateResolvedVideoUrl(qualitySource.url);
+                      setRetry((r) => r + 1);
+                      return;
+                    }
+                    setLoadState("error");
+                    setShowRetryPrompt(true);
+                    reportBrokenVideo();
+                  }}
+                  onPlay={(e) => {
+                    claimActivePlayback(e.currentTarget);
+                    setPlaying(true);
+                    syncSound(true);
+                    // Count a view once the video has actually played for two
+                    // seconds. The database dedupes per viewer, ignores
+                    // self-views, and only pays the creator fund for signed-in
+                    // viewers, so refreshing can't farm views.
+                    if (viewRecordedRef.current !== video.id) {
+                      const id = video.id;
+                      window.setTimeout(() => {
+                        if (viewRecordedRef.current === id) return;
+                        viewRecordedRef.current = id;
+                        void recordVideoView(id);
+                      }, 2000);
+                    }
+                    if (auth.user?.id) {
+                      watchTrackerRef.current?.start();
+                    }
+                  }}
+                  onPause={(e) => {
+                    releaseActivePlayback(e.currentTarget);
+                    setPlaying(false);
+                    syncSound(false);
+                    watchTrackerRef.current?.pause();
+                  }}
+                  onEnded={(e) => {
+                    releaseActivePlayback(e.currentTarget);
+                    watchTrackerRef.current?.pause();
+                  }}
+                  onSeeking={() => syncSound(true)}
+                  onSeeked={() => syncSound(true)}
+                  onTimeUpdate={(e) => {
+                    const v = e.currentTarget;
+                    if (v.readyState >= 2) {
+                      setLoadState((prev) => (prev === "ready" ? prev : "ready"));
+                      setShowRetryPrompt(false);
+                    }
+                    resumeRef.current = v.currentTime;
+                    // Paid videos play the first 10 seconds, then stop and lock.
+                    if (isPaid && !paidOwned && v.currentTime >= FREE_PREVIEW_SECONDS) {
+                      v.pause();
+                      setPreviewEnded(true);
+                      return;
+                    }
+                    if (auth.user?.id && !v.paused) {
+                      watchTrackerRef.current?.tick();
+                    }
+                    if (v.duration && progressRef.current) {
+                      progressRef.current.style.width = `${(v.currentTime / v.duration) * 100}%`;
+                    }
+                    const a = soundAudioRef.current;
+                    if (a && !a.paused && a.readyState > 0) {
+                      const duration =
+                        Number.isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
+                      const target = duration ? v.currentTime % duration : v.currentTime;
+                      if (Math.abs(a.currentTime - target) > 0.45) a.currentTime = target;
+                    }
+                  }}
+                  className={`absolute inset-0 h-full w-full cursor-pointer object-cover ${matureLocked ? "scale-110 blur-2xl" : ""}`}
+                />
+              </div>
             )}
 
             {matureGate.mature && (
@@ -1297,25 +1504,57 @@ function VideoCardImpl({
               </button>
             )}
 
-            {!isImage && loadState !== "ready" && (
-              <div className="absolute inset-0 z-[5] flex flex-col items-center justify-center gap-3 bg-gradient-to-b from-zinc-900 via-black to-black px-6 text-center">
-                {loadState === "error" ? (
+            {!isImage && !isTikTok && !matureLocked && (
+              <button
+                type="button"
+                aria-label={muted ? "Tap for sound" : "Mute sound"}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleMute();
+                  const v = ref.current;
+                  if (v && isCardActive && v.paused) playVideoSafely(v);
+                }}
+                className="absolute right-3 top-[calc(env(safe-area-inset-top)+4rem)] z-20 flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1.5 text-xs font-semibold text-white backdrop-blur-sm md:top-3"
+              >
+                {muted ? (
                   <>
-                    <p className="text-sm text-white/70">Couldn't load this video.</p>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setLoadState("loading");
-                        setRetry((r) => r + 1);
-                      }}
-                      className="rounded-full border border-white/30 px-4 py-1.5 text-xs font-bold text-white"
-                    >
-                      Try again
-                    </button>
+                    <VolumeX className="h-4 w-4" aria-hidden />
+                    <span>Tap for sound</span>
                   </>
+                ) : (
+                  <Volume2 className="h-4 w-4" aria-hidden />
+                )}
+              </button>
+            )}
+
+            {!isImage && !isTikTok && (loadState !== "ready" || showRetryPrompt) && (
+              <div className="absolute inset-0 z-[5] flex flex-col items-center justify-center bg-black">
+                {posterSrc && (
+                  <img
+                    src={posterSrc}
+                    alt=""
+                    aria-hidden
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                )}
+                {loadState === "error" || showRetryPrompt ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      autoRetriedRef.current = false;
+                      setShowRetryPrompt(false);
+                      setLoadState("loading");
+                      invalidateResolvedVideoUrl(qualitySource.url);
+                      setRetry((r) => r + 1);
+                    }}
+                    className="relative z-10 flex flex-col items-center gap-2 rounded-full bg-black/65 px-5 py-2.5 text-sm font-bold text-white backdrop-blur-sm"
+                  >
+                    <span>Tap to retry</span>
+                  </button>
                 ) : loadState === "idle" ? (
-                  <>
+                  <div className="relative z-10 flex flex-col items-center gap-2">
                     <button
                       type="button"
                       aria-label="Play video"
@@ -1323,29 +1562,17 @@ function VideoCardImpl({
                         e.stopPropagation();
                         setManualLoad(true);
                       }}
-                      className="flex h-14 w-14 items-center justify-center rounded-full bg-white/15 text-white backdrop-blur"
+                      className="flex h-14 w-14 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur"
                     >
                       <Play className="h-7 w-7 fill-current" />
                     </button>
-                    <p className="text-xs text-white/60">
-                      {lowData
-                        ? "Tap to play · low data"
-                        : lite
-                          ? "Tap to play · lite mode"
-                          : "Tap to play"}
-                    </p>
-                  </>
+                  </div>
                 ) : (
-                  <div className="flex w-full max-w-xs flex-col items-center gap-3">
-                    <div className="h-64 w-full animate-pulse rounded-2xl bg-zinc-800/80" />
-                    <div className="h-3.5 w-36 animate-pulse rounded bg-zinc-800/90" />
-                    <p className="text-xs text-white/60">
-                      {lowData
-                        ? "Loading lower quality…"
-                        : lite
-                          ? "Loading in lite mode…"
-                          : "Loading…"}
-                    </p>
+                  <div className="relative z-10 flex items-center justify-center">
+                    <Loader2
+                      className="h-8 w-8 animate-spin text-white/80"
+                      aria-label="Loading video"
+                    />
                   </div>
                 )}
               </div>
@@ -1375,13 +1602,19 @@ function VideoCardImpl({
                 username into the middle of the frame. Order here is
                 top→bottom: caption, sound, @handle, repost attribution. */}
             <div
-              className={`video-caption absolute inset-x-0 bottom-0 z-20 pl-3 pr-20 pt-16 md:pb-4 ${
+              className={`video-caption absolute inset-x-0 bottom-0 z-20 pl-3 pr-[90px] pt-16 md:pb-4 md:pr-20 ${
                 overlayBottomNav
                   ? "pb-[calc(5rem+env(safe-area-inset-bottom))]"
                   : "pb-[max(1rem,env(safe-area-inset-bottom))]"
               }`}
             >
-              <div className={showCaptions ? "" : "md:hidden"}>
+              <div
+                className={
+                  showCaptions
+                    ? "max-w-[calc(100vw-90px)] md:max-w-full"
+                    : "max-w-[calc(100vw-90px)] md:hidden"
+                }
+              >
                 <p className="line-clamp-3 break-words text-sm">{captionText}</p>
               </div>
               {soundId && (
@@ -1389,12 +1622,12 @@ function VideoCardImpl({
                   soundId={soundId}
                   title={sound?.title ?? `Original sound - @${video.username}`}
                   creatorUsername={sound?.creator_username ?? video.username}
-                  className="mt-1"
+                  className="mt-1 max-w-[calc(100vw-90px)] md:max-w-full"
                 />
               )}
               {/* Always visible on every breakpoint: the handle is part of the
                   video chrome, not the optional caption text. */}
-              <div>
+              <div className="max-w-[calc(100vw-90px)] md:max-w-full">
                 {/* Poster handle — big, bold, white over the video, pinned to
                     the bottom-left just above the phone nav. Tapping it opens
                     the uploader's profile. */}

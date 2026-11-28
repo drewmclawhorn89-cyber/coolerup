@@ -8,21 +8,18 @@ export function FeedSkeleton() {
     <div
       role="status"
       aria-label="Loading feed"
-      className="relative flex h-full w-full flex-col justify-between bg-black p-4 pb-24 pt-20 text-white"
+      className="relative flex h-full w-full flex-col justify-end bg-black px-3 pb-[calc(5rem+env(safe-area-inset-bottom))] text-white"
     >
-      <div className="mx-auto flex w-full max-w-md flex-1 items-center justify-center">
-        <div className="h-full max-h-[70dvh] w-full animate-pulse rounded-2xl bg-zinc-800/80" />
-      </div>
-      <div className="mx-auto mt-4 flex w-full max-w-md items-end justify-between gap-4">
-        <div className="flex-1 space-y-2.5">
-          <div className="h-4 w-32 animate-pulse rounded bg-zinc-800/90" />
-          <div className="h-3.5 w-3/4 animate-pulse rounded bg-zinc-800/80" />
-          <div className="h-3.5 w-1/2 animate-pulse rounded bg-zinc-800/70" />
+      <div className="pointer-events-none absolute inset-0 animate-pulse bg-zinc-950/60" />
+      <div className="relative z-10 flex w-full items-end justify-between gap-4">
+        <div className="max-w-[calc(100vw-90px)] flex-1 space-y-2">
+          <div className="h-4 w-32 animate-pulse rounded bg-zinc-800/80" />
+          <div className="h-3.5 w-52 max-w-full animate-pulse rounded bg-zinc-800/70" />
         </div>
         <div className="flex flex-col items-center gap-3">
-          <div className="h-10 w-10 animate-pulse rounded-full bg-zinc-800/90" />
-          <div className="h-8 w-8 animate-pulse rounded-full bg-zinc-800/80" />
-          <div className="h-8 w-8 animate-pulse rounded-full bg-zinc-800/80" />
+          <div className="h-10 w-10 animate-pulse rounded-full bg-zinc-800/80" />
+          <div className="h-8 w-8 animate-pulse rounded-full bg-zinc-800/70" />
+          <div className="h-8 w-8 animate-pulse rounded-full bg-zinc-800/70" />
         </div>
       </div>
     </div>

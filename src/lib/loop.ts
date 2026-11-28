@@ -132,27 +132,64 @@ export function isImageUrl(url: string) {
   return /\.(jpe?g|png|webp|gif|avif)(\?|#|$)/i.test(url);
 }
 
+const PUBLIC_VIDEOS_MARKER = "/object/public/videos/";
 const signedUrlCache = new Map<string, { promise: Promise<string>; at: number }>();
 const SIGNED_TTL = 60 * 60 * 6;
 
+function extractVideosBucketPath(url: string): string | null {
+  if (!url) return null;
+  if (url.startsWith(STORAGE_PREFIX)) {
+    const raw = url.slice(STORAGE_PREFIX.length).trim();
+    return raw || null;
+  }
+  const idx = url.indexOf(PUBLIC_VIDEOS_MARKER);
+  if (idx !== -1) {
+    const raw =
+      url
+        .slice(idx + PUBLIC_VIDEOS_MARKER.length)
+        .split("?")[0]
+        ?.split("#")[0] ?? "";
+    if (!raw) return null;
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  }
+  return null;
+}
+
+export function invalidateResolvedVideoUrl(url: string): void {
+  if (!url) return;
+  signedUrlCache.delete(url);
+}
+
 export function resolveVideoUrl(url: string): Promise<string> {
-  if (!url.startsWith(STORAGE_PREFIX)) return Promise.resolve(url);
-  const hit = signedUrlCache.get(url);
+  const trimmed = typeof url === "string" ? url.trim() : "";
+  if (!trimmed) return Promise.resolve("");
+
+  const storagePath = extractVideosBucketPath(trimmed);
+  if (!storagePath) return Promise.resolve(trimmed);
+
+  const hit = signedUrlCache.get(trimmed);
   // Reuse for up to 5h so the 6h signed link never expires while cached.
   if (hit && Date.now() - hit.at < (SIGNED_TTL - 3600) * 1000) return hit.promise;
   const promise = supabase.storage
     .from("videos")
-    .createSignedUrl(url.slice(STORAGE_PREFIX.length), SIGNED_TTL)
-    .then(({ data }) => {
+    .createSignedUrl(storagePath, SIGNED_TTL)
+    .then(({ data, error }) => {
       const out = data?.signedUrl ?? "";
-      if (!out) signedUrlCache.delete(url);
+      if (!out || error) {
+        signedUrlCache.delete(trimmed);
+        return "";
+      }
       return out;
     })
     .catch(() => {
-      signedUrlCache.delete(url);
+      signedUrlCache.delete(trimmed);
       return "";
     });
-  signedUrlCache.set(url, { promise, at: Date.now() });
+  signedUrlCache.set(trimmed, { promise, at: Date.now() });
   return promise;
 }
 
@@ -285,10 +322,16 @@ export async function fetchVideos(page = 0, pageSize = 20) {
   if (error) throw error;
 
   // `.in()` does not preserve order, so re-apply the shuffled queue order.
+  // Skip rows with empty/null video_url (unless they are TikTok embeds) so a
+  // broken database row never stalls the feed on a loading screen.
   const byId = new Map((data ?? []).map((v) => [v.id as string, v]));
   return ids
     .map((id) => byId.get(id))
-    .filter((v): v is NonNullable<typeof v> => !!v)
+    .filter((v): v is NonNullable<typeof v> => {
+      if (!v) return false;
+      if (v.is_tiktok && v.tiktok_id) return true;
+      return typeof v.video_url === "string" && v.video_url.trim().length > 0;
+    })
     .map((v) => ({
       ...v,
       reposts: v.reposts_count ?? 0,

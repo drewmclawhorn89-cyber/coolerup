@@ -49,22 +49,17 @@ export function SoundBar({ soundId, title, creatorUsername, className = "" }: So
         }
       `}</style>
       <div
-        className={`repost-sound-bar pointer-events-auto flex max-w-[85%] items-center gap-2 ${className}`}
+        className={`repost-sound-bar pointer-events-auto flex max-w-[calc(100vw-90px)] items-center gap-2 md:max-w-[85%] ${className}`}
       >
         <Link
           to="/sound/$soundId"
           params={{ soundId }}
           aria-label={`Open sound: ${label}`}
-          className="flex min-w-0 items-center gap-1 rounded-full bg-black/35 px-1.5 py-0.5 backdrop-blur-sm transition hover:bg-black/50"
+          className="flex min-w-0 max-w-full items-center gap-1.5 rounded-full bg-black/35 px-2 py-0.5 backdrop-blur-sm"
         >
           <Music className="h-3 w-3 shrink-0 text-white drop-shadow" aria-hidden />
-          <span className="relative block w-[min(52vw,210px)] overflow-hidden">
-            <span className="animate-marquee flex w-max text-white text-[11px] font-medium leading-4">
-              <span className="whitespace-nowrap pr-8">{label}</span>
-              <span aria-hidden className="whitespace-nowrap pr-8">
-                {label}
-              </span>
-            </span>
+          <span className="min-w-0 truncate text-[12px] font-medium leading-4 text-white">
+            {label}
           </span>
         </Link>
       </div>

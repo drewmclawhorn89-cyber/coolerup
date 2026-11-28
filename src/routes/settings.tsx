@@ -77,7 +77,7 @@ import {
   announcePushPref,
   disablePushSubscription,
   ensurePushSubscription,
-  pushConfigured,
+  pushConfiguredAsync,
   pushDiagnostics,
   pushPermission,
   pushStatus,
@@ -531,7 +531,7 @@ function Settings() {
         announcePushPref(true);
         return;
       }
-      if (!pushConfigured()) {
+      if (!(await pushConfiguredAsync())) {
         toast.error(
           "Out-of-app push isn't configured yet (missing VAPID key). In-app alerts only.",
         );

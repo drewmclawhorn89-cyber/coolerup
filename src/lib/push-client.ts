@@ -11,17 +11,46 @@ import {
   removePushSubscription,
   sendTestPush as sendTestPushFn,
   getPushStatus as getPushStatusFn,
+  getPushPublicKey as getPushPublicKeyFn,
 } from "@/lib/push.functions";
 
-const VAPID_PUBLIC_KEY = import.meta.env["VITE_VAPID_PUBLIC_KEY"] as string | undefined;
+const BUILD_VAPID_PUBLIC_KEY = import.meta.env["VITE_VAPID_PUBLIC_KEY"] as string | undefined;
+
+/** Cached key for this page load, from the build or from the server. */
+let cachedPublicKey: string | null = BUILD_VAPID_PUBLIC_KEY || null;
 
 /**
- * True when this build was given a VAPID public key. If it's false, the browser
- * cannot create a subscription at all, so out-of-app notifications are
- * impossible until the key is configured and the app is redeployed.
+ * Resolve the VAPID public key.
+ *
+ * A build-time `VITE_VAPID_PUBLIC_KEY` wins, but it is not required: when the
+ * build has no key we ask the server for it. That means push can be switched on
+ * by adding the keys to the server environment (or the `push_config` row) with
+ * no rebuild — which is what makes it work on hosting where build env vars
+ * aren't editable.
+ */
+export async function resolveVapidPublicKey(): Promise<string | null> {
+  if (cachedPublicKey) return cachedPublicKey;
+  try {
+    const { publicKey } = await getPushPublicKeyFn();
+    if (publicKey) cachedPublicKey = publicKey;
+    return cachedPublicKey;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * True when a VAPID public key is available to this build. Synchronous, so it
+ * only sees the build-time key; prefer `pushConfiguredAsync()` when you can
+ * await, because that also finds a server-side key.
  */
 export function pushConfigured(): boolean {
-  return Boolean(VAPID_PUBLIC_KEY);
+  return Boolean(cachedPublicKey);
+}
+
+/** True when a VAPID public key can be found, from the build or the server. */
+export async function pushConfiguredAsync(): Promise<boolean> {
+  return Boolean(await resolveVapidPublicKey());
 }
 
 /** Ask the server whether it can send push and how many devices we have. */
@@ -83,7 +112,9 @@ async function registerServiceWorker(): Promise<ServiceWorkerRegistration> {
  * Returns true when this device is subscribed.
  */
 export async function ensurePushSubscription(): Promise<boolean> {
-  if (!pushSupported() || !VAPID_PUBLIC_KEY) return false;
+  if (!pushSupported()) return false;
+  const vapidPublicKey = await resolveVapidPublicKey();
+  if (!vapidPublicKey) return false;
 
   if (Notification.permission === "default") {
     const permission = await Notification.requestPermission();
@@ -98,7 +129,7 @@ export async function ensurePushSubscription(): Promise<boolean> {
       existing ??
       (await reg.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: urlBase64ToBytes(VAPID_PUBLIC_KEY),
+        applicationServerKey: urlBase64ToBytes(vapidPublicKey),
       }));
 
     const json = sub.toJSON();

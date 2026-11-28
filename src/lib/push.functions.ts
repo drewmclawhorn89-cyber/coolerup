@@ -359,6 +359,21 @@ export const deleteMyAccount = createServerFn({ method: "POST" })
  * keys present) and how many devices has this user registered? Without this,
  * a missing key silently turns every notification into a no-op.
  */
+/**
+ * Hands the browser the VAPID *public* key so it can create a subscription.
+ *
+ * A public key is public by design (it's sent to every push service anyway), so
+ * exposing it is safe. Serving it at runtime means out-of-app push works even
+ * when the build has no `VITE_VAPID_PUBLIC_KEY` — the key only has to exist in
+ * the server environment or the `push_config` row.
+ */
+export const getPushPublicKey = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async () => {
+    const config = await loadVapidConfig();
+    return { publicKey: config?.publicKey ?? null };
+  });
+
 export const getPushStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {

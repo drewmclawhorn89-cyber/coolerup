@@ -28,6 +28,8 @@ import {
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "@/hooks/useAuth";
+import { MusicFollowerGate } from "@/components/MusicFollowerGate";
+import { useMusicAccess } from "@/lib/musicAccess";
 import { ListRowSkeleton } from "@/components/Skeletons";
 import { SongCard, SongRow, SoundCover } from "@/components/SongCard";
 import { RemoveDownloadButton, ReplaceAudioButton } from "@/components/DownloadButton";
@@ -125,6 +127,7 @@ function MusicPage() {
   const navigate = useNavigate();
   const auth = useAuth();
   const player = useSongPlayer();
+  const musicAccess = useMusicAccess();
 
   const [tab, setTab] = useState<MusicTab>("top");
   const [query, setQuery] = useState("");
@@ -670,6 +673,49 @@ function MusicPage() {
       </div>
     );
   };
+
+  // Music tab is gated behind a follower requirement. While the count loads we
+  // show a neutral shell so the catalog never flashes before the lock appears.
+  if (musicAccess.loading) {
+    return (
+      <div className="min-h-dvh bg-background" data-testid="music-access-loading">
+        <div className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur">
+          <div className="mx-auto flex max-w-2xl items-center gap-2 px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
+            <button
+              type="button"
+              onClick={() => void navigate({ to: "/" })}
+              aria-label="Back"
+              className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/10"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+            <h1 className="flex items-center gap-1.5 text-lg font-black tracking-tight">
+              <Music2 className="h-5 w-5 text-primary" /> Music
+            </h1>
+          </div>
+        </div>
+        <div className="flex items-center justify-center pt-24">
+          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+        </div>
+      </div>
+    );
+  }
+
+  if (!musicAccess.unlocked) {
+    return (
+      <MusicFollowerGate
+        followers={musicAccess.followers}
+        remaining={musicAccess.remaining}
+        signedIn={musicAccess.signedIn}
+        onBack={() => void navigate({ to: "/" })}
+        onSignIn={() => void auth.signIn()}
+        onViewProfile={() => {
+          if (!auth.handle) return;
+          void navigate({ to: "/u/$username", params: { username: auth.handle } });
+        }}
+      />
+    );
+  }
 
   return (
     <div className="min-h-dvh bg-background pb-[calc(8rem+env(safe-area-inset-bottom))]">

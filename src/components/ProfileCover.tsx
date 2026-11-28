@@ -16,6 +16,7 @@ import {
   type GalleryPhotoItem,
 } from "@/lib/profileCover";
 import { refreshProfile } from "@/hooks/useAuth";
+import { DefaultBannerArt } from "@/components/ProfileBanner";
 
 type Props = {
   userId?: string | null | undefined;
@@ -45,6 +46,7 @@ export function ProfileCover({
   onCoverChanged,
 }: Props) {
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(null);
+  const [imageFailed, setImageFailed] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [galleryLoading, setGalleryLoading] = useState(false);
@@ -106,7 +108,11 @@ export function ProfileCover({
   }, [cropDraft]);
 
   const activeCoverUrl = effectiveHidden ? null : (resolvedUrl ?? directCover);
-  const hasCover = Boolean(activeCoverUrl);
+  const hasCover = Boolean(activeCoverUrl) && !imageFailed;
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [activeCoverUrl]);
 
   const startCropWithFile = (file: File | null) => {
     if (!file || !isOwn) return;
@@ -242,6 +248,7 @@ export function ProfileCover({
             <img
               src={activeCoverUrl}
               alt={`${displayName} cover`}
+              onError={() => setImageFailed(true)}
               className="h-full w-full object-cover"
             />
             <div
@@ -250,27 +257,7 @@ export function ProfileCover({
             />
           </>
         ) : (
-          <div data-testid="profile-default-cover" className="relative h-full w-full bg-background">
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0"
-              style={{
-                background:
-                  "linear-gradient(135deg, rgba(63, 63, 70, 0.45) 0%, rgba(0, 0, 0, 0.72) 100%)",
-              }}
-            />
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 flex select-none items-center justify-center gap-2 opacity-15"
-            >
-              <img
-                src="/icon-192-coolerup.png"
-                alt=""
-                className="h-9 w-9 rounded-lg object-contain grayscale"
-              />
-              <span className="font-display text-lg tracking-wider text-white">Coolerup</span>
-            </div>
-          </div>
+          <DefaultBannerArt />
         )}
 
         <Link

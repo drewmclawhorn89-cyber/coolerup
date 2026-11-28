@@ -700,6 +700,44 @@ function Profile() {
     auth.profile?.is_private,
   ]);
 
+  // Live banner sync: when the owner changes their cover anywhere, every open
+  // profile view updates instantly from the database (no refresh, no device
+  // cache). The banner is account data, so it is always loaded from the owner.
+  useEffect(() => {
+    const profileId = profile?.id;
+    if (!profileId) return;
+    const channel = supabase
+      .channel(`profile-cover-${profileId}`)
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "profiles", filter: `id=eq.${profileId}` },
+        (payload) => {
+          const next = payload.new as {
+            cover_url?: string | null;
+            cover_hidden?: boolean | null;
+          };
+          if (!("cover_url" in next) && !("cover_hidden" in next)) return;
+          setProfile((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  cover_url:
+                    "cover_url" in next ? (next.cover_url ?? null) : (prev.cover_url ?? null),
+                  cover_hidden:
+                    "cover_hidden" in next
+                      ? Boolean(next.cover_hidden)
+                      : Boolean(prev.cover_hidden),
+                }
+              : prev,
+          );
+        },
+      )
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [profile?.id]);
+
   // Exact totals for every profile number. `count: "exact"` ignores the 1000
   // row response cap that used to freeze counts at "1000".
   useEffect(() => {

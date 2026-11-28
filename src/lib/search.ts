@@ -55,6 +55,9 @@ export type SearchUser = {
   handle: string;
   display_name: string | null;
   avatar_url: string | null;
+  /** Always-public profile banner (custom or default). */
+  cover_url?: string | null;
+  cover_hidden?: boolean | null;
 };
 
 export type SearchHashtag = {
@@ -195,12 +198,22 @@ export async function searchUsers(
   const to = from + Math.max(1, Math.min(50, limit)) - 1;
   const { data, error } = await supabase
     .from("profiles")
-    .select("id, handle, display_name, avatar_url")
+    .select("id, handle, display_name, avatar_url, cover_url, cover_hidden")
     .or(`username.ilike.%${term}%,handle.ilike.%${term}%,display_name.ilike.%${term}%`)
     .range(from, to);
-  if (error) return [];
+  let rows = data;
+  if (error) {
+    // Graceful fallback if the banner columns haven't been migrated yet.
+    const legacy = await supabase
+      .from("profiles")
+      .select("id, handle, display_name, avatar_url")
+      .or(`username.ilike.%${term}%,handle.ilike.%${term}%,display_name.ilike.%${term}%`)
+      .range(from, to);
+    if (legacy.error) return [];
+    rows = legacy.data as typeof data;
+  }
   const banned = await bannedHandles();
-  return ((data ?? []) as SearchUser[]).filter((user) => !isBannedAuthor(banned, user.handle));
+  return ((rows ?? []) as SearchUser[]).filter((user) => !isBannedAuthor(banned, user.handle));
 }
 
 /** Sounds whose title or creator matches. */
@@ -244,12 +257,21 @@ export async function searchHashtags(
 export async function suggestedUsers(limit = 6): Promise<SearchUser[]> {
   const { data, error } = await supabase
     .from("profiles")
-    .select("id, handle, display_name, avatar_url")
+    .select("id, handle, display_name, avatar_url, cover_url, cover_hidden")
     .order("created_at", { ascending: false })
     .limit(Math.max(1, Math.min(20, limit)));
-  if (error) return [];
+  let rows = data;
+  if (error) {
+    const legacy = await supabase
+      .from("profiles")
+      .select("id, handle, display_name, avatar_url")
+      .order("created_at", { ascending: false })
+      .limit(Math.max(1, Math.min(20, limit)));
+    if (legacy.error) return [];
+    rows = legacy.data as typeof data;
+  }
   const banned = await bannedHandles();
-  return ((data ?? []) as SearchUser[]).filter((user) => !isBannedAuthor(banned, user.handle));
+  return ((rows ?? []) as SearchUser[]).filter((user) => !isBannedAuthor(banned, user.handle));
 }
 
 /** One call for the Top tab: everything at once, in parallel. */

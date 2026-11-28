@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { Link } from "@tanstack/react-router";
 import { CornerDownRight, Heart, Lock, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -602,11 +603,22 @@ function CommentRow({
         highlighted ? "-mx-2.5 rounded-xl bg-white/15 px-2.5 py-2 ring-1 ring-white/60" : ""
       }`}
     >
-      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/15 text-xs font-bold uppercase text-white">
+      <Link
+        to="/u/$username"
+        params={{ username: c.username }}
+        aria-label={`View @${c.username} profile`}
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/15 text-xs font-bold uppercase text-white"
+      >
         {initial}
-      </div>
+      </Link>
       <div className="min-w-0 flex-1 break-words">
-        <p className="text-xs font-bold text-white/80">@{c.username}</p>
+        <Link
+          to="/u/$username"
+          params={{ username: c.username }}
+          className="text-xs font-bold text-white/80"
+        >
+          @{c.username}
+        </Link>
         {c.body && <p className="mt-0.5 text-sm leading-snug text-white">{c.body}</p>}
         {c.gif_url && (
           <>

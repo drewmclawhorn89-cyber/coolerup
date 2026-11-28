@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Heart, Music2, Pause, Play, Radio, SearchX, Hash } from "lucide-react";
 import { SearchAvatar } from "@/components/SearchAvatar";
+import { ProfileBanner } from "@/components/ProfileBanner";
 import { formatCount, isImageUrl, parseCaption, resolveVideoUrl, type Video } from "@/lib/loop";
 import { soundAudioUrl, type Sound } from "@/lib/sounds";
 import type { LiveHost } from "@/lib/liveDirectory";
@@ -143,28 +144,42 @@ function UserRow({
   isSignedIn: boolean;
 }) {
   return (
-    <div className="flex items-center gap-3 py-2.5">
-      <button
-        type="button"
-        onClick={() => onOpen(user)}
-        className="flex min-w-0 flex-1 items-center gap-3 text-left"
-      >
-        <SearchAvatar name={user.handle} avatarUrl={user.avatar_url} size={48} />
-        <span className="min-w-0">
-          <span className="block truncate text-[14px] font-bold text-white">@{user.handle}</span>
-          <span className="block truncate text-[12px] text-white/45">
-            {user.display_name || "Coolerup creator"}
+    <div className="relative my-1 overflow-hidden rounded-xl">
+      {/* Always-public banner behind the name, exactly like the profile top. */}
+      <div aria-hidden="true" className="absolute inset-0">
+        <ProfileBanner
+          coverUrl={user.cover_url}
+          coverHidden={user.cover_hidden}
+          alt={`${user.display_name || user.handle} banner`}
+          testId="search-user-banner"
+        />
+        <div className="absolute inset-0 bg-black/45" />
+      </div>
+      <div className="relative flex items-center gap-3 px-2 py-2">
+        <button
+          type="button"
+          onClick={() => onOpen(user)}
+          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+        >
+          <SearchAvatar name={user.handle} avatarUrl={user.avatar_url} size={48} />
+          <span className="min-w-0">
+            <span className="block truncate text-[14px] font-bold text-white drop-shadow">
+              @{user.handle}
+            </span>
+            <span className="block truncate text-[12px] text-white/70 drop-shadow">
+              {user.display_name || "Coolerup creator"}
+            </span>
           </span>
-        </span>
-      </button>
-      <button
-        type="button"
-        onClick={() => onToggleFollow(user)}
-        title={isSignedIn ? undefined : "Sign in to follow"}
-        className="shrink-0 rounded-full bg-white px-4 py-1.5 text-[13px] font-bold text-black"
-      >
-        {following ? "Following" : requested ? "Requested" : "Follow"}
-      </button>
+        </button>
+        <button
+          type="button"
+          onClick={() => onToggleFollow(user)}
+          title={isSignedIn ? undefined : "Sign in to follow"}
+          className="shrink-0 rounded-full bg-white px-4 py-1.5 text-[13px] font-bold text-black"
+        >
+          {following ? "Following" : requested ? "Requested" : "Follow"}
+        </button>
+      </div>
     </div>
   );
 }

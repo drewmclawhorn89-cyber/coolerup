@@ -19,6 +19,9 @@ export type FollowRequestRow = {
   updated_at: string;
   display_name?: string | null;
   avatar_url?: string | null;
+  /** Always-public banner so the requester is recognizable before approval. */
+  cover_url?: string | null;
+  cover_hidden?: boolean | null;
 };
 
 function cleanHandle(raw: string | null | undefined): string {
@@ -415,16 +418,46 @@ export async function fetchPendingFollowRequests(
     if (rows.length === 0) return [];
 
     const requesterIds = [...new Set(rows.map((r) => r.requester_id).filter(Boolean))];
-    const { data: profiles } = await supabase
+    const { data: profiles, error: profilesError } = await supabase
       .from("profiles")
-      .select("id, handle, display_name, avatar_url")
+      .select("id, handle, display_name, avatar_url, cover_url, cover_hidden")
       .in("id", requesterIds);
 
-    const byId = new Map<string, { display_name: string | null; avatar_url: string | null }>();
+    let profileRows = profiles;
+    if (profilesError) {
+      // Graceful fallback if the banner columns haven't been migrated yet.
+      const legacy = await supabase
+        .from("profiles")
+        .select("id, handle, display_name, avatar_url")
+        .in("id", requesterIds);
+      profileRows = legacy.data as typeof profiles;
+    }
+
+    const byId = new Map<
+      string,
+      {
+        display_name: string | null;
+        avatar_url: string | null;
+        cover_url: string | null;
+        cover_hidden: boolean;
+      }
+    >();
     await Promise.all(
-      (profiles ?? []).map(async (p) => {
-        const resolved = await resolveAvatarUrl(p.avatar_url).catch(() => null);
-        byId.set(p.id, { display_name: p.display_name, avatar_url: resolved });
+      (profileRows ?? []).map(async (p) => {
+        const row = p as {
+          id: string;
+          display_name: string | null;
+          avatar_url: string | null;
+          cover_url?: string | null;
+          cover_hidden?: boolean | null;
+        };
+        const resolved = await resolveAvatarUrl(row.avatar_url).catch(() => null);
+        byId.set(row.id, {
+          display_name: row.display_name,
+          avatar_url: resolved,
+          cover_url: row.cover_url ?? null,
+          cover_hidden: Boolean(row.cover_hidden),
+        });
       }),
     );
 
@@ -434,6 +467,8 @@ export async function fetchPendingFollowRequests(
         ...r,
         display_name: meta?.display_name ?? null,
         avatar_url: meta?.avatar_url ?? null,
+        cover_url: meta?.cover_url ?? null,
+        cover_hidden: meta?.cover_hidden ?? false,
       };
     });
   } catch {

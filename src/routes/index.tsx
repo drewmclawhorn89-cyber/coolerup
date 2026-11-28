@@ -92,6 +92,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { InboxNotificationCard } from "@/components/InboxNotificationCard";
+import { ProfileBanner } from "@/components/ProfileBanner";
 import {
   hydrateNotificationActors,
   hydrateNotificationVideos,
@@ -1675,57 +1676,71 @@ function Index() {
                         {followRequests.length}
                       </span>
                     </div>
-                    <div className="divide-y divide-white/10">
+                    <div className="space-y-3">
                       {followRequests.map((req) => (
                         <div
                           key={req.id}
-                          className="flex items-center justify-between gap-3 py-2.5 first:pt-1 last:pb-0"
+                          data-testid="follow-request-card"
+                          className="overflow-hidden rounded-xl border border-white/15 bg-black/40"
                         >
-                          <Link
-                            to="/u/$username"
-                            params={{ username: req.requester_username }}
-                            className="flex min-w-0 flex-1 items-center gap-3"
-                          >
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-sm font-bold uppercase text-primary-foreground">
-                              {req.avatar_url ? (
-                                <img
-                                  src={req.avatar_url}
-                                  alt={`@${req.requester_username}`}
-                                  className="h-full w-full object-cover"
-                                />
-                              ) : (
-                                req.requester_username[0]?.toUpperCase() || "?"
-                              )}
-                            </div>
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-bold text-white">
-                                @{req.requester_username}
-                              </p>
-                              {req.display_name && (
-                                <p className="truncate text-xs text-white/60">{req.display_name}</p>
-                              )}
-                            </div>
-                          </Link>
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <Button
-                              type="button"
-                              size="sm"
-                              disabled={respondingRequestId === req.id}
-                              onClick={() => void handleRespondFollowRequest(req, true)}
-                              className="h-8 rounded-full bg-white px-3 text-xs font-bold text-black"
+                          {/* Requester's always-public banner — visible before approval. */}
+                          <div className="relative h-20 w-full">
+                            <ProfileBanner
+                              coverUrl={req.cover_url}
+                              coverHidden={req.cover_hidden}
+                              alt={`@${req.requester_username} banner`}
+                              testId="follow-request-banner"
+                            />
+                          </div>
+                          <div className="flex items-center justify-between gap-3 px-3 py-2.5">
+                            <Link
+                              to="/u/$username"
+                              params={{ username: req.requester_username }}
+                              className="flex min-w-0 flex-1 items-center gap-3"
                             >
-                              Approve
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              disabled={respondingRequestId === req.id}
-                              onClick={() => void handleRespondFollowRequest(req, false)}
-                              className="h-8 rounded-full border-white/25 bg-transparent px-3 text-xs font-semibold text-white"
-                            >
-                              Decline
-                            </Button>
+                              <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-white bg-primary text-sm font-bold uppercase text-primary-foreground">
+                                {req.avatar_url ? (
+                                  <img
+                                    src={req.avatar_url}
+                                    alt={`@${req.requester_username}`}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  req.requester_username[0]?.toUpperCase() || "?"
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-bold text-white">
+                                  @{req.requester_username}
+                                </p>
+                                {req.display_name && (
+                                  <p className="truncate text-xs text-white/60">
+                                    {req.display_name}
+                                  </p>
+                                )}
+                              </div>
+                            </Link>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={respondingRequestId === req.id}
+                                onClick={() => void handleRespondFollowRequest(req, true)}
+                                className="h-8 rounded-full bg-white px-3 text-xs font-bold text-black"
+                              >
+                                Approve
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={respondingRequestId === req.id}
+                                onClick={() => void handleRespondFollowRequest(req, false)}
+                                className="h-8 rounded-full border-white/25 bg-transparent px-3 text-xs font-semibold text-white"
+                              >
+                                Decline
+                              </Button>
+                            </div>
                           </div>
                         </div>
                       ))}

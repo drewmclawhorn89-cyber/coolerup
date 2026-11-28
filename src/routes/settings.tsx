@@ -64,6 +64,7 @@ import {
 import { syncOfflineLibrary, type OfflineSyncProgress } from "@/lib/offlineAutoDownload";
 import { setOfflineModeOn, useOfflineMode } from "@/lib/offlineMode";
 import { ThemePicker } from "@/components/ThemePicker";
+import { ConnectedAccounts } from "@/components/ConnectedAccounts";
 import { TikTokLinkedAccounts } from "@/components/TikTokLinkedAccounts";
 import { QUALITY_OPTIONS, useVideoQuality } from "@/lib/videoQuality";
 import {
@@ -696,6 +697,9 @@ function Settings() {
             </Button>
           </div>
         </div>
+
+        {/* Connected Accounts — sits directly under Account / Profile, above Themes */}
+        <ConnectedAccounts />
 
         {auth.isAdmin && (
           <Link

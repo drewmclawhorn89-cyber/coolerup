@@ -309,7 +309,7 @@ function MicrosoftLogo({ className }: { className?: string }) {
 export function PhoneAuthDialog() {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState("phone");
-  const [oauth, setOauth] = useState<"apple" | "google" | "microsoft" | null>(null);
+  const [oauth, setOauth] = useState<"apple" | "google" | "microsoft" | "facebook" | null>(null);
 
   useEffect(() => {
     const show = () => {
@@ -325,15 +325,24 @@ export function PhoneAuthDialog() {
     toast.success("You're signed in");
   }, []);
 
-  const signInWithOAuth = async (provider: "apple" | "google" | "microsoft") => {
+  const signInWithOAuth = async (provider: "apple" | "google" | "microsoft" | "facebook") => {
     if (oauth) return;
     setOauth(provider);
     const label =
-      provider === "apple" ? "Apple" : provider === "google" ? "Google" : "Microsoft";
+      provider === "apple"
+        ? "Apple"
+        : provider === "google"
+          ? "Google"
+          : provider === "facebook"
+            ? "Facebook"
+            : "Microsoft";
     try {
-      const result = await lovable.auth.signInWithOAuth(provider, {
-        redirect_uri: window.location.origin,
-      });
+      const result = await lovable.auth.signInWithOAuth(
+        provider as Parameters<typeof lovable.auth.signInWithOAuth>[0],
+        {
+          redirect_uri: window.location.origin,
+        },
+      );
       if (result.error) {
         const raw = result.error.message || "";
         const m = raw.toLowerCase();
@@ -415,6 +424,22 @@ export function PhoneAuthDialog() {
               <GoogleLogo className="h-4 w-4" />
             )}
             Continue with Google
+          </Button>
+          <Button
+            variant="outline"
+            className="w-full rounded-full"
+            onClick={() => void signInWithOAuth("facebook")}
+            disabled={oauth !== null}
+            aria-label="Continue with Facebook"
+          >
+            {oauth === "facebook" ? (
+              <Loader2 className="animate-spin" />
+            ) : (
+              <span className="flex h-4 w-4 items-center justify-center rounded-[3px] bg-[#1877F2] text-[11px] font-bold leading-none text-white">
+                f
+              </span>
+            )}
+            Continue with Facebook
           </Button>
           <Button
             variant="outline"

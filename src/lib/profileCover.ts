@@ -165,7 +165,7 @@ export async function cropCoverToBannerBlob(
       if (objectUrl) URL.revokeObjectURL(objectUrl);
       reject(new Error("Couldn't read that photo"));
     };
-    el.src = objectUrl || source;
+    el.src = typeof source === "string" ? source : objectUrl;
   });
 
   const canvas = document.createElement("canvas");

@@ -245,4 +245,42 @@ describe("Profile layout, migration & non-interference guarantees", () => {
     expect(sql).toContain("'profile-covers'");
     expect(sql).toContain("(storage.foldername(name))[1] = auth.uid()::text");
   });
+
+  it("falls back to default cover if custom image fails to load", () => {
+    render(
+      <ProfileCover
+        userId="user-3"
+        username="alex"
+        displayName="Alex"
+        coverUrl="https://cdn.example/broken-banner.jpg"
+        isOwn={false}
+      />,
+    );
+    const img = screen.getByAltText("Alex cover");
+    fireEvent.error(img);
+    expect(screen.queryByAltText("Alex cover")).not.toBeInTheDocument();
+    expect(screen.getByTestId("profile-default-cover")).toBeInTheDocument();
+  });
+
+  it("shows profile banners publicly on Profile (above Private lock), Search, Follow Requests, and Comments navigation", () => {
+    const profileTsx = read("src/routes/u.$username.tsx");
+    const coverIdx = profileTsx.indexOf("<ProfileCover");
+    const privateLockIdx = profileTsx.indexOf("This account is private");
+    expect(coverIdx).toBeGreaterThan(-1);
+    expect(privateLockIdx).toBeGreaterThan(coverIdx);
+    expect(profileTsx).toContain("postgres_changes");
+
+    const searchTsx = read("src/components/SearchResults.tsx");
+    expect(searchTsx).toContain("ProfileBannerBackdrop");
+    expect(searchTsx).toContain(
+      "shrink-0 rounded-full bg-white px-4 py-1.5 text-[13px] font-bold text-black",
+    );
+
+    const indexTsx = read("src/routes/index.tsx");
+    expect(indexTsx).toContain("ProfileBannerBackdrop");
+    expect(indexTsx).toContain("follow-request-card-");
+
+    const commentsTsx = read("src/components/Comments.tsx");
+    expect(commentsTsx).toContain("/u/");
+  });
 });

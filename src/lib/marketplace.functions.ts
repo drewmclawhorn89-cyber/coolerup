@@ -134,6 +134,7 @@ export const createMarketplacePaymentIntent = createServerFn({ method: "POST" })
       const intent = await stripe.stripeRequest("payment_intents", {
         amount: String(check.priceCents),
         currency: "usd",
+        capture_method: "automatic",
         "automatic_payment_methods[enabled]": "false",
         "payment_method_types[0]": "card",
         description: `Coolerup Marketplace · ${title}`,
@@ -200,6 +201,36 @@ export const confirmMarketplacePaymentIntent = createServerFn({ method: "POST" }
       return { ok: false, message: "Card payments aren't set up yet" };
     }
 
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const db = supabaseAdmin as unknown as {
+      from: (table: string) => {
+        select: (cols: string) => {
+          eq: (
+            col: string,
+            val: unknown,
+          ) => {
+            maybeSingle: () => Promise<{ data: Record<string, unknown> | null; error: unknown }>;
+          };
+        };
+      };
+    };
+
+    const { data: orderRow } = await db
+      .from("marketplace_orders")
+      .select("id, buyer_id, amount_cents, payment_intent_id")
+      .eq("id", data.orderId)
+      .maybeSingle();
+
+    if (!orderRow || String(orderRow["buyer_id"] ?? "") !== context.userId) {
+      return { ok: false, message: "Couldn't find that order" };
+    }
+    if (
+      orderRow["payment_intent_id"] &&
+      String(orderRow["payment_intent_id"]) !== data.paymentIntentId
+    ) {
+      return { ok: false, message: "That payment doesn't match this order" };
+    }
+
     let intent: Record<string, unknown>;
     try {
       intent = await stripe.stripeRequest(
@@ -214,22 +245,20 @@ export const confirmMarketplacePaymentIntent = createServerFn({ method: "POST" }
       };
     }
 
-    const metadata = (intent["metadata"] as Record<string, unknown> | undefined) ?? {};
-    if (
-      String(metadata["kind"] ?? "") !== "marketplace_order" ||
-      String(metadata["buyer_id"] ?? "") !== context.userId ||
-      String(metadata["order_id"] ?? "") !== data.orderId
-    ) {
-      return { ok: false, message: "That payment doesn't match this order" };
+    const expectedCents = Number(orderRow["amount_cents"] ?? 0);
+    const verified = stripe.verifySucceededCardIntent(intent, {
+      amountCents: expectedCents,
+      metadata: {
+        kind: "marketplace_order",
+        buyer_id: context.userId,
+        order_id: data.orderId,
+      },
+    });
+    if (!verified.ok) {
+      return { ok: false, message: verified.message };
     }
 
-    const status = String(intent["status"] ?? "");
-    if (status !== "succeeded") {
-      return { ok: false, message: "That card payment hasn't completed yet" };
-    }
-
-    const card = stripe.cardSummaryFromPaymentIntent(intent);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const card = verified.card;
     const admin = supabaseAdmin as unknown as {
       rpc: (
         fn: string,
@@ -415,7 +444,10 @@ export const confirmMarketplaceCheckout = createServerFn({ method: "POST" })
     try {
       session = await stripe.stripeRequest(
         `checkout/sessions/${encodeURIComponent(data.sessionId)}`,
-        { "expand[0]": "payment_intent.payment_method" },
+        {
+          "expand[0]": "payment_intent.payment_method",
+          "expand[1]": "payment_intent.latest_charge",
+        },
         "GET",
       );
     } catch (err) {
@@ -426,24 +458,51 @@ export const confirmMarketplaceCheckout = createServerFn({ method: "POST" })
     }
 
     const metadata = (session["metadata"] as Record<string, unknown> | undefined) ?? {};
-    if (
-      String(metadata["kind"] ?? "") !== "marketplace_order" ||
-      String(metadata["buyer_id"] ?? "") !== context.userId
-    ) {
-      return { ok: false, message: "That payment belongs to a different account" };
-    }
-
-    if (String(session["payment_status"] ?? "") !== "paid") {
-      return { ok: false, message: "That payment hasn't completed yet" };
-    }
-
     const orderId = String(metadata["order_id"] ?? "");
-    const piRaw = session["payment_intent"];
-    const piObj = piRaw && typeof piRaw === "object" ? (piRaw as Record<string, unknown>) : null;
-    const paymentIntentId = piObj ? String(piObj["id"] ?? "") : String(piRaw ?? data.sessionId);
-    const card = piObj ? stripe.cardSummaryFromPaymentIntent(piObj) : stripe.EMPTY_CARD_SUMMARY;
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const db = supabaseAdmin as unknown as {
+      from: (table: string) => {
+        select: (cols: string) => {
+          eq: (
+            col: string,
+            val: unknown,
+          ) => {
+            maybeSingle: () => Promise<{ data: Record<string, unknown> | null; error: unknown }>;
+          };
+        };
+      };
+    };
+
+    const { data: orderRow } = await db
+      .from("marketplace_orders")
+      .select("id, buyer_id, amount_cents, stripe_session_id")
+      .eq("id", orderId)
+      .maybeSingle();
+
+    if (!orderRow || String(orderRow["buyer_id"] ?? "") !== context.userId) {
+      return { ok: false, message: "Couldn't find that order" };
+    }
+    if (orderRow["stripe_session_id"] && String(orderRow["stripe_session_id"]) !== data.sessionId) {
+      return { ok: false, message: "That checkout session doesn't match this order" };
+    }
+
+    const expectedCents = Number(orderRow["amount_cents"] ?? 0);
+    const verified = stripe.verifyPaidCheckoutSession(session, {
+      amountCents: expectedCents,
+      metadata: {
+        kind: "marketplace_order",
+        buyer_id: context.userId,
+        order_id: orderId,
+      },
+    });
+    if (!verified.ok) {
+      return { ok: false, message: verified.message };
+    }
+
+    const paymentIntentId = verified.intentId;
+    const card = verified.card;
+
     const admin = supabaseAdmin as unknown as {
       rpc: (
         fn: string,

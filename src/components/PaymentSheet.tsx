@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { PaymentMethodForm } from "@/components/PaymentMethodForm";
+import { useEffect, useRef, useState } from "react";
+import { CardCheckoutForm } from "@/components/CardCheckoutForm";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,7 +15,13 @@ import {
   resetGooglePay,
   type GooglePayReason,
 } from "@/lib/googlepay";
-import { chargePlanWithGooglePay, saveCardForTrial } from "@/lib/payments.functions";
+import {
+  chargePlanWithGooglePay,
+  confirmPlanPaymentIntent,
+  createPlanPaymentIntent,
+  paymentStatus,
+  saveCardForTrial,
+} from "@/lib/payments.functions";
 import {
   confirmPayment,
   maskCard,
@@ -119,8 +125,8 @@ function GooglePayButton({
 }
 
 /**
- * Tap-to-pay sheet: opens from a plan's button, offers Google Pay first
- * and falls back to card details or Venmo.
+ * Tap-to-pay sheet: opens from a plan's button, offers Google Pay, live
+ * Stripe card checkout, or Venmo. Plans only activate after funds succeed.
  */
 export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
   const open = Boolean(plan);
@@ -135,6 +141,8 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [publishableKeyHint, setPublishableKeyHint] = useState<string | null>(null);
+  const verifiedCardRef = useRef<{ amountCents: number; pm: PaymentMethod } | null>(null);
 
   // Reset whenever a new plan opens the sheet.
   useEffect(() => {
@@ -143,6 +151,7 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
     setError(null);
     setDone(null);
     setBusy(false);
+    verifiedCardRef.current = null;
   }, [open, plan?.id, manage]);
 
   const checkGooglePay = () => {
@@ -160,31 +169,22 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
       setGpayReady(d.ready);
       setGpayReason(d.reason);
     });
+    if (handle) {
+      paymentStatus()
+        .then((s) => {
+          if (alive && s.publishableKey) setPublishableKeyHint(s.publishableKey);
+        })
+        .catch(() => {});
+    }
     return () => {
       alive = false;
     };
-  }, [open]);
+  }, [open, handle]);
 
   if (!plan) return null;
 
   const amount = plan.price;
-
-  const applyPaymentMethod = (pm: PaymentMethod) => {
-    setError(null);
-    if (!handle) {
-      onSignIn?.();
-      return;
-    }
-    if (manage) {
-      updatePaymentMethod(handle, pm);
-      setDone(`Payment method (${maskCard(pm)}) saved.`);
-      return;
-    }
-    requestPayment(handle, plan.id);
-    updatePaymentMethod(handle, pm);
-    confirmPayment(handle);
-    setDone(`${plan.label} is active (${maskCard(pm)}).`);
-  };
+  const amountCents = Math.round(amount * 100);
 
   const payWithGoogle = async () => {
     setError(null);
@@ -231,8 +231,12 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
       const charge = await chargePlanWithGooglePay({
         data: { planId: plan.id, paymentToken: result.token },
       });
-      if (!charge.ok) {
-        setError(charge.message);
+      if (!charge.ok || charge.status !== "succeeded") {
+        setError(
+          charge.ok
+            ? "Your card payment hasn't cleared yet — plan wasn't activated."
+            : charge.message,
+        );
         return;
       }
 
@@ -245,12 +249,8 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
       };
       requestPayment(handle, plan.id);
       updatePaymentMethod(handle, pm);
-      if (charge.status === "succeeded") {
-        confirmPayment(handle);
-        setDone(`Paid $${(charge.amountCents / 100).toFixed(2)} \u2014 ${plan.label} is active.`);
-      } else {
-        setDone("Payment is processing \u2014 your plan activates as soon as it clears.");
-      }
+      confirmPayment(handle);
+      setDone(`Paid $${(charge.amountCents / 100).toFixed(2)} \u2014 ${plan.label} is active.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Google Pay couldn't complete that payment.");
     } finally {
@@ -267,6 +267,15 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
     requestPayment(handle, plan.id);
     window.open(venmoUrl(plan, handle), "_blank", "noopener,noreferrer");
     setDone("Opened Venmo — send the payment there, then return here while it clears.");
+  };
+
+  const openCardStage = () => {
+    setError(null);
+    if (!handle) {
+      onSignIn?.();
+      return;
+    }
+    setStage("card");
   };
 
   const title = manage ? "Payment method" : `Pay for ${plan.label}`;
@@ -291,16 +300,63 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
             </Button>
           </div>
         ) : stage === "card" ? (
-          <div className="space-y-3">
-            <PaymentMethodForm
-              planLabel={plan.label}
-              price={amount}
-              submitLabel={manage ? "Save card" : `Pay $${amount.toFixed(2)}`}
+          manage ? (
+            <div className="space-y-3">
+              <div className="rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground">
+                Use Google Pay on the previous screen to vault a verified card for plan renewals.
+              </div>
+              <Button variant="outline" className="w-full" onClick={() => setStage("choose")}>
+                Back
+              </Button>
+            </div>
+          ) : (
+            <CardCheckoutForm
+              title={`${plan.label} (monthly)`}
+              amountCents={amountCents}
+              theme="light"
+              publishableKeyHint={publishableKeyHint}
+              submitLabel={`Pay $${amount.toFixed(2)}`}
+              onCreateIntent={async () => {
+                const res = await createPlanPaymentIntent({ data: { planId: plan.id } });
+                if (!res.ok) return { ok: false, configured: res.configured, message: res.message };
+                return {
+                  ok: true,
+                  clientSecret: res.clientSecret,
+                  publishableKey: res.publishableKey,
+                };
+              }}
+              onConfirmPayment={async (paymentIntentId) => {
+                const res = await confirmPlanPaymentIntent({
+                  data: { planId: plan.id, paymentIntentId },
+                });
+                if (!res.ok) return { ok: false, message: res.message };
+                verifiedCardRef.current = {
+                  amountCents: res.amountCents,
+                  pm: {
+                    brand: cardBrandFrom(res.card.brand, "visa"),
+                    last4: res.card.last4,
+                    expMonth: res.card.expMonth || 12,
+                    expYear: res.card.expYear || new Date().getFullYear() + 3,
+                    holder: handle || "Cardholder",
+                    addedAt: new Date().toISOString(),
+                  },
+                };
+                return { ok: true };
+              }}
+              onSuccess={() => {
+                const settled = verifiedCardRef.current;
+                verifiedCardRef.current = null;
+                if (!handle || !settled) return;
+                requestPayment(handle, plan.id);
+                updatePaymentMethod(handle, settled.pm);
+                confirmPayment(handle);
+                setDone(
+                  `Paid $${(settled.amountCents / 100).toFixed(2)} \u2014 ${plan.label} is active (${maskCard(settled.pm)}).`,
+                );
+              }}
               onCancel={() => setStage("choose")}
-              onSubmit={applyPaymentMethod}
             />
-            {error && <p className="text-center text-xs text-destructive">{error}</p>}
-          </div>
+          )
         ) : (
           <div className="space-y-3">
             {!handle && (
@@ -348,8 +404,8 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
             )}
             {!HAS_STRIPE && gpayReady && (
               <p className="text-center text-[11px] text-muted-foreground">
-                Test mode: the Google Pay sheet is real, but no card is charged until a payment
-                gateway key is added.
+                Live card charging isn&apos;t connected on this deployment yet — a verified payment
+                gateway charge is required to activate a plan by card.
               </p>
             )}
 
@@ -359,12 +415,7 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
               <span className="h-px flex-1 bg-border" />
             </div>
 
-            <Button
-              variant="secondary"
-              className="w-full"
-              disabled={busy}
-              onClick={() => setStage("card")}
-            >
+            <Button variant="secondary" className="w-full" disabled={busy} onClick={openCardStage}>
               {manage ? "Use a card instead" : "Pay with card"}
             </Button>
 

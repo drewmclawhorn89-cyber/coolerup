@@ -8,7 +8,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { PaymentMethodForm } from "@/components/PaymentMethodForm";
 import { CardCheckoutForm } from "@/components/CardCheckoutForm";
 import {
   HAS_STRIPE,
@@ -21,7 +20,6 @@ import {
   createGiftCardPaymentIntent,
   giftCardStatus,
   purchaseGiftCard,
-  reserveGiftCardOrder,
 } from "@/lib/giftcards.functions";
 import {
   formatUsd,
@@ -210,37 +208,6 @@ export function GiftCardSheet({ card, handle, onClose, onPurchased, onSignIn }: 
     }
   };
 
-  /**
-   * Fallback when Stripe isn't connected on the deployment.
-   */
-  const payWithOfflineCardFallback = async () => {
-    setError(null);
-    if (!handle) {
-      onSignIn?.();
-      return;
-    }
-    if (!emailOk) {
-      setError("Enter a valid email so we know where to send the code.");
-      return;
-    }
-    setBusy(true);
-    try {
-      const reserved = await reserveGiftCardOrder({
-        data: { cardId: card.id, amount, recipientEmail: email.trim() },
-      });
-      if (!reserved.ok) {
-        setError(reserved.message);
-        return;
-      }
-      finish(reserved.order);
-      toast.success("Order placed \u2014 we'll email your code once payment clears.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't place that order.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const openCardStage = () => {
     setError(null);
     if (!handle) {
@@ -334,57 +301,47 @@ export function GiftCardSheet({ card, handle, onClose, onPurchased, onSignIn }: 
             </Button>
           </div>
         ) : stage === "card" ? (
-          stripeLive ? (
-            <CardCheckoutForm
-              title={`${card.name} gift card ($${amount})`}
-              amountCents={priceCents}
-              theme="light"
-              publishableKeyHint={publishableKeyHint}
-              submitLabel={`Pay ${formatUsd(priceCents)}`}
-              onCreateIntent={async () => {
-                const res = await createGiftCardPaymentIntent({
-                  data: { cardId: card.id, amount, recipientEmail: email.trim() },
-                });
-                if (!res.ok) return { ok: false, configured: res.configured, message: res.message };
-                return {
-                  ok: true,
-                  clientSecret: res.clientSecret,
-                  publishableKey: res.publishableKey,
-                  meta: { orderId: res.orderId },
-                };
-              }}
-              onConfirmPayment={async (paymentIntentId, meta) => {
-                const orderId = String(meta?.["orderId"] ?? "");
-                const res = await confirmGiftCardPaymentIntent({
-                  data: { orderId, paymentIntentId },
-                });
-                if (!res.ok) return { ok: false, message: res.message };
-                cardPurchaseRef.current = { order: res.order, delivered: res.delivered };
-                return { ok: true };
-              }}
-              onSuccess={() => {
-                const completed = cardPurchaseRef.current;
-                cardPurchaseRef.current = null;
-                if (completed) {
-                  finish(completed.order);
-                  if (completed.delivered) {
-                    toast.success(`${card.name} gift card sent to ${email.trim()}`);
-                  } else {
-                    toast.success("Card charged \u2014 your code is on the way.");
-                  }
+          <CardCheckoutForm
+            title={`${card.name} gift card ($${amount})`}
+            amountCents={priceCents}
+            theme="light"
+            publishableKeyHint={publishableKeyHint}
+            submitLabel={`Pay ${formatUsd(priceCents)}`}
+            onCreateIntent={async () => {
+              const res = await createGiftCardPaymentIntent({
+                data: { cardId: card.id, amount, recipientEmail: email.trim() },
+              });
+              if (!res.ok) return { ok: false, configured: res.configured, message: res.message };
+              return {
+                ok: true,
+                clientSecret: res.clientSecret,
+                publishableKey: res.publishableKey,
+                meta: { orderId: res.orderId },
+              };
+            }}
+            onConfirmPayment={async (paymentIntentId, meta) => {
+              const orderId = String(meta?.["orderId"] ?? "");
+              const res = await confirmGiftCardPaymentIntent({
+                data: { orderId, paymentIntentId },
+              });
+              if (!res.ok) return { ok: false, message: res.message };
+              cardPurchaseRef.current = { order: res.order, delivered: res.delivered };
+              return { ok: true };
+            }}
+            onSuccess={() => {
+              const completed = cardPurchaseRef.current;
+              cardPurchaseRef.current = null;
+              if (completed) {
+                finish(completed.order);
+                if (completed.delivered) {
+                  toast.success(`${card.name} gift card sent to ${email.trim()}`);
+                } else {
+                  toast.success("Card charged \u2014 your code is on the way.");
                 }
-              }}
-              onCancel={() => setStage("choose")}
-            />
-          ) : (
-            <PaymentMethodForm
-              planLabel={`${card.name} gift card`}
-              price={price}
-              submitLabel={`Pay ${formatUsd(priceCents)}`}
-              onSubmit={() => void payWithOfflineCardFallback()}
-              onCancel={() => setStage("choose")}
-            />
-          )
+              }
+            }}
+            onCancel={() => setStage("choose")}
+          />
         ) : (
           <div className="space-y-4">
             <div>
@@ -473,8 +430,8 @@ export function GiftCardSheet({ card, handle, onClose, onPurchased, onSignIn }: 
             ) : null}
             {!stripeLive && !HAS_STRIPE ? (
               <p className="text-xs text-muted-foreground">
-                Live card charging isn't connected on this deployment yet \u2014 orders are recorded
-                and confirmed by the team.
+                Live card charging isn&apos;t connected on this deployment yet \u2014 a verified
+                card charge is required before a gift card order can be placed.
               </p>
             ) : null}
             <p className="text-[11px] leading-relaxed text-muted-foreground">

@@ -230,11 +230,26 @@ export const confirmCoinPurchase = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<CoinConfirmResult> => {
     if (!stripeKey()) return { ok: false, message: "Card payments aren't set up yet" };
 
+    const server = await import("@/lib/stripe.server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const { data: purchase } = await supabaseAdmin
+      .from("coin_purchases")
+      .select("id, user_id, coins, amount_cents, status")
+      .eq("stripe_session_id", data.sessionId)
+      .maybeSingle();
+
+    if (!purchase || purchase.user_id !== context.userId) {
+      return { ok: false, message: "Couldn't find that purchase" };
+    }
 
     let session: Record<string, unknown>;
     try {
-      session = await stripe(`checkout/sessions/${encodeURIComponent(data.sessionId)}`, {}, "GET");
+      session = await stripe(
+        `checkout/sessions/${encodeURIComponent(data.sessionId)}`,
+        { "expand[0]": "payment_intent.latest_charge" },
+        "GET",
+      );
     } catch (err) {
       return {
         ok: false,
@@ -242,22 +257,15 @@ export const confirmCoinPurchase = createServerFn({ method: "POST" })
       };
     }
 
-    const metadata = (session["metadata"] as Record<string, unknown> | undefined) ?? {};
-    if (String(metadata["user_id"] ?? "") !== context.userId) {
-      return { ok: false, message: "That payment belongs to a different account" };
-    }
-    if (String(session["payment_status"] ?? "") !== "paid") {
-      return { ok: false, message: "That payment hasn't completed yet" };
-    }
-
-    const { data: purchase } = await supabaseAdmin
-      .from("coin_purchases")
-      .select("id, user_id, coins, status")
-      .eq("stripe_session_id", data.sessionId)
-      .maybeSingle();
-
-    if (!purchase || purchase.user_id !== context.userId) {
-      return { ok: false, message: "Couldn't find that purchase" };
+    const verified = server.verifyPaidCheckoutSession(session, {
+      amountCents: Number(purchase.amount_cents),
+      metadata: {
+        user_id: context.userId,
+        purchase_id: String(purchase.id),
+      },
+    });
+    if (!verified.ok) {
+      return { ok: false, message: verified.message };
     }
 
     const { data: wallet } = await supabaseAdmin
@@ -373,6 +381,7 @@ export const createCoinPaymentIntent = createServerFn({ method: "POST" })
       const intent = await stripe("payment_intents", {
         amount: String(pack.cents),
         currency: "usd",
+        capture_method: "automatic",
         "automatic_payment_methods[enabled]": "false",
         "payment_method_types[0]": "card",
         description: `${pack.coins.toLocaleString()} Coolerup coins`,
@@ -426,11 +435,26 @@ export const confirmCoinPaymentIntent = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<CoinConfirmResult> => {
     if (!stripeKey()) return { ok: false, message: "Card payments aren't set up yet" };
 
+    const server = await import("@/lib/stripe.server");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: purchase } = await supabaseAdmin
+      .from("coin_purchases")
+      .select("id, user_id, coins, amount_cents, status, stripe_session_id")
+      .eq("id", data.purchaseId)
+      .maybeSingle();
+
+    if (!purchase || purchase.user_id !== context.userId) {
+      return { ok: false, message: "Couldn't find that purchase" };
+    }
+    if (purchase.stripe_session_id && purchase.stripe_session_id !== data.paymentIntentId) {
+      return { ok: false, message: "That payment does not match this purchase" };
+    }
+
     let intent: Record<string, unknown>;
     try {
       intent = await stripe(
         `payment_intents/${encodeURIComponent(data.paymentIntentId)}`,
-        {},
+        { "expand[0]": "payment_method", "expand[1]": "latest_charge" },
         "GET",
       );
     } catch (err) {
@@ -440,27 +464,17 @@ export const confirmCoinPaymentIntent = createServerFn({ method: "POST" })
       };
     }
 
-    const metadata = (intent["metadata"] as Record<string, unknown> | undefined) ?? {};
-    if (
-      String(metadata["kind"] ?? "") !== "coin_purchase" ||
-      String(metadata["user_id"] ?? "") !== context.userId ||
-      String(metadata["purchase_id"] ?? "") !== data.purchaseId
-    ) {
-      return { ok: false, message: "That payment belongs to a different account" };
-    }
-    if (String(intent["status"] ?? "") !== "succeeded") {
-      return { ok: false, message: "That card payment hasn't completed yet" };
-    }
-
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: purchase } = await supabaseAdmin
-      .from("coin_purchases")
-      .select("id, user_id, coins, status, stripe_session_id")
-      .eq("id", data.purchaseId)
-      .maybeSingle();
-
-    if (!purchase || purchase.user_id !== context.userId) {
-      return { ok: false, message: "Couldn't find that purchase" };
+    const expectedCents = Number((purchase as { amount_cents?: number | null }).amount_cents ?? 0);
+    const verified = server.verifySucceededCardIntent(intent, {
+      amountCents: expectedCents,
+      metadata: {
+        kind: "coin_purchase",
+        user_id: context.userId,
+        purchase_id: data.purchaseId,
+      },
+    });
+    if (!verified.ok) {
+      return { ok: false, message: verified.message };
     }
 
     const { data: wallet } = await supabaseAdmin

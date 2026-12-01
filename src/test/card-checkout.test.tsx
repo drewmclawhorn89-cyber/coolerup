@@ -84,6 +84,20 @@ const mocks = vi.hoisted(() => ({
     amountCents: 99,
     coins: 100,
   })),
+  confirmMarketplacePaymentIntent: vi.fn(async () => ({
+    ok: true as const,
+    orderId: "mkt-1",
+    itemId: "item-paid",
+    amountCents: 4500,
+    alreadyPaid: false,
+    cardBrand: "VISA",
+    cardLast4: "4242",
+  })),
+  giftCardStripeConfigured: true,
+  stripePublishableKey: "pk_test_123",
+  confirmCardPayment: vi.fn<(...args: unknown[]) => Promise<unknown>>(async () => ({
+    paymentIntent: { id: "pi_test_123", status: "succeeded" },
+  })),
 }));
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -138,15 +152,7 @@ vi.mock("@/lib/marketplace.functions", () => ({
     amountCents: 4500,
     itemTitle: "Vintage Film Camera",
   }),
-  confirmMarketplacePaymentIntent: async () => ({
-    ok: true,
-    orderId: "mkt-1",
-    itemId: "item-paid",
-    amountCents: 4500,
-    alreadyPaid: false,
-    cardBrand: "VISA",
-    cardLast4: "4242",
-  }),
+  confirmMarketplacePaymentIntent: mocks.confirmMarketplacePaymentIntent,
   createMarketplaceCheckout: async () => ({
     ok: true,
     url: "https://checkout.stripe.com/test",
@@ -183,6 +189,24 @@ vi.mock("@/lib/payments.functions", () => ({
     configured: true,
     cardFormConfigured: true,
     publishableKey: "pk_test_123",
+  }),
+  chargePlanWithGooglePay: async () => ({
+    ok: false,
+    configured: true,
+    message: "unused",
+  }),
+  saveCardForTrial: async () => ({ ok: false, configured: true, message: "unused" }),
+  createPlanPaymentIntent: async () => ({
+    ok: true,
+    clientSecret: "pi_secret_plan",
+    publishableKey: "pk_test_123",
+    amountCents: 999,
+  }),
+  confirmPlanPaymentIntent: async () => ({
+    ok: true,
+    amountCents: 999,
+    paymentIntentId: "pi_test_123",
+    card: { brand: "VISA", last4: "4242", expMonth: 12, expYear: 2030 },
   }),
   chargeVideoWithGooglePay: async () => ({ ok: false, configured: true, message: "unused" }),
   createPaidVideoPaymentIntent: async () => ({
@@ -228,18 +252,25 @@ vi.mock("@/lib/coins.functions", () => ({
 vi.mock("@/lib/giftcards.functions", () => ({
   giftCardStatus: async () => ({
     providerConfigured: true,
-    stripeConfigured: true,
-    cardFormConfigured: true,
-    publishableKey: "pk_test_123",
+    stripeConfigured: mocks.giftCardStripeConfigured,
+    cardFormConfigured: mocks.giftCardStripeConfigured,
+    publishableKey: mocks.giftCardStripeConfigured ? "pk_test_123" : null,
   }),
   purchaseGiftCard: async () => ({ ok: false, message: "unused" }),
-  createGiftCardPaymentIntent: async () => ({
-    ok: true,
-    orderId: "gc-1",
-    clientSecret: "pi_secret_gc",
-    publishableKey: "pk_test_123",
-    amountCents: 2500,
-  }),
+  createGiftCardPaymentIntent: async () =>
+    mocks.giftCardStripeConfigured
+      ? {
+          ok: true,
+          orderId: "gc-1",
+          clientSecret: "pi_secret_gc",
+          publishableKey: "pk_test_123",
+          amountCents: 2500,
+        }
+      : {
+          ok: false,
+          configured: false,
+          message: "Live card payments aren't connected yet.",
+        },
   confirmGiftCardPaymentIntent: async () => ({
     ok: true,
     delivered: true,
@@ -257,7 +288,6 @@ vi.mock("@/lib/giftcards.functions", () => ({
       created_at: "2026-12-01T00:00:00Z",
     },
   }),
-  reserveGiftCardOrder: async () => ({ ok: false, message: "unused" }),
 }));
 
 vi.mock("@/lib/googlepay", () => ({
@@ -267,31 +297,36 @@ vi.mock("@/lib/googlepay", () => ({
 }));
 
 vi.mock("@/lib/stripeClient", () => {
+  const listeners: Record<string, Array<(payload?: unknown) => void>> = {};
   const mockCard = {
     mount: () => {},
     destroy: () => {},
     on: (ev: string, cb: (payload?: unknown) => void) => {
+      listeners[ev] = listeners[ev] ?? [];
+      listeners[ev].push(cb);
       if (ev === "ready") cb();
+      if (ev === "change") cb({ complete: true });
     },
   };
   return {
-    envStripePublishableKey: () => "pk_test_123",
+    envStripePublishableKey: () => mocks.stripePublishableKey,
     isRunningInIframe: () => false,
     getStripeClient: async () => ({
       elements: () => ({ create: () => mockCard }),
-      confirmCardPayment: async () => ({
-        paymentIntent: { id: "pi_test_123", status: "succeeded" },
-      }),
+      confirmCardPayment: (...args: unknown[]) => mocks.confirmCardPayment(...args),
     }),
   };
 });
 
 import { checkMarketplaceCardPurchase, marketplacePriceCents } from "@/lib/marketplace";
+import { verifyPaidCheckoutSession, verifySucceededCardIntent } from "@/lib/stripe.server";
 import { Marketplace } from "@/components/Marketplace";
 import { PaidVideoGate } from "@/components/PaidVideoGate";
 import { LiveCoinSheet } from "@/components/LiveCoinSheet";
 import { GiftCardSheet } from "@/components/GiftCardSheet";
+import { PaymentSheet } from "@/components/PaymentSheet";
 import { giftCardById } from "@/lib/giftcards";
+import { PLANS } from "@/lib/subscriptions";
 
 describe("marketplace pricing and eligibility", () => {
   it("converts dollar strings and numbers to integer cents", () => {
@@ -394,6 +429,11 @@ describe("LiveCoinSheet card checkout UI", () => {
 });
 
 describe("GiftCardSheet Stripe card checkout UI", () => {
+  beforeEach(() => {
+    mocks.giftCardStripeConfigured = true;
+    mocks.stripePublishableKey = "pk_test_123";
+  });
+
   it("renders Stripe card entry when stripeConfigured is true", async () => {
     const amazon = giftCardById("amazon")!;
     render(<GiftCardSheet card={amazon} handle="drew" onClose={() => {}} />);
@@ -403,5 +443,205 @@ describe("GiftCardSheet Stripe card checkout UI", () => {
     fireEvent.click(cardBtn);
 
     expect(await screen.findByText("Debit or credit card")).toBeInTheDocument();
+  });
+
+  it("never falls back to an unverified offline card form when Stripe is disabled", async () => {
+    mocks.giftCardStripeConfigured = false;
+    mocks.stripePublishableKey = "";
+    const amazon = giftCardById("amazon")!;
+    render(<GiftCardSheet card={amazon} handle="drew" onClose={() => {}} />);
+
+    const cardBtn = await screen.findByRole("button", { name: "Pay with a card" });
+    await waitFor(() => expect(cardBtn).toBeEnabled());
+    fireEvent.click(cardBtn);
+
+    expect(await screen.findByText(/Live card payments aren't connected yet/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/card number/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("PaymentSheet live card verification", () => {
+  beforeEach(() => {
+    mocks.stripePublishableKey = "pk_test_123";
+  });
+
+  it("uses Stripe CardCheckoutForm instead of unverified local card entry", async () => {
+    render(<PaymentSheet plan={PLANS[0]!} handle="buyer" sub={null} onClose={() => {}} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Pay with card" }));
+    expect(await screen.findByText("Debit or credit card")).toBeInTheDocument();
+  });
+});
+
+describe("Empty card / insufficient funds protection", () => {
+  beforeEach(() => {
+    mocks.stripePublishableKey = "pk_test_123";
+    mocks.confirmMarketplacePaymentIntent.mockClear();
+  });
+
+  it("rejects zero-balance, declined, processing, partial, or uncaptured intents", () => {
+    const declined = verifySucceededCardIntent(
+      {
+        id: "pi_1",
+        status: "requires_payment_method",
+        currency: "usd",
+        amount: 4500,
+        amount_received: 0,
+        last_payment_error: { message: "Your card has insufficient funds." },
+        metadata: { kind: "marketplace_order", order_id: "ord-1", buyer_id: "b-1" },
+      },
+      {
+        amountCents: 4500,
+        metadata: { kind: "marketplace_order", order_id: "ord-1", buyer_id: "b-1" },
+      },
+    );
+    expect(declined).toEqual({ ok: false, message: "Your card has insufficient funds." });
+
+    const processing = verifySucceededCardIntent(
+      {
+        id: "pi_2",
+        status: "processing",
+        currency: "usd",
+        amount: 4500,
+        amount_received: 0,
+        metadata: { kind: "marketplace_order", order_id: "ord-1", buyer_id: "b-1" },
+      },
+      {
+        amountCents: 4500,
+        metadata: { kind: "marketplace_order", order_id: "ord-1", buyer_id: "b-1" },
+      },
+    );
+    expect(processing.ok).toBe(false);
+
+    const zeroReceived = verifySucceededCardIntent(
+      {
+        id: "pi_3",
+        status: "succeeded",
+        currency: "usd",
+        amount: 4500,
+        amount_received: 0,
+        metadata: { kind: "marketplace_order", order_id: "ord-1", buyer_id: "b-1" },
+      },
+      { amountCents: 4500 },
+    );
+    expect(zeroReceived.ok).toBe(false);
+
+    const uncaptured = verifySucceededCardIntent(
+      {
+        id: "pi_4",
+        status: "succeeded",
+        currency: "usd",
+        amount: 4500,
+        amount_received: 4500,
+        latest_charge: { paid: true, captured: false, refunded: false, amount_captured: 0 },
+        metadata: { kind: "marketplace_order", order_id: "ord-1", buyer_id: "b-1" },
+      },
+      { amountCents: 4500 },
+    );
+    expect(uncaptured.ok).toBe(false);
+
+    const unpaidCharge = verifySucceededCardIntent(
+      {
+        id: "pi_5",
+        status: "succeeded",
+        currency: "usd",
+        amount: 4500,
+        amount_received: 4500,
+        latest_charge: { paid: false, captured: true, refunded: false, amount_captured: 4500 },
+      },
+      { amountCents: 4500 },
+    );
+    expect(unpaidCharge.ok).toBe(false);
+
+    const wrongOwner = verifySucceededCardIntent(
+      {
+        id: "pi_6",
+        status: "succeeded",
+        currency: "usd",
+        amount: 4500,
+        amount_received: 4500,
+        metadata: { kind: "marketplace_order", order_id: "ord-1", buyer_id: "attacker" },
+      },
+      {
+        amountCents: 4500,
+        metadata: { kind: "marketplace_order", order_id: "ord-1", buyer_id: "victim" },
+      },
+    );
+    expect(wrongOwner.ok).toBe(false);
+
+    const valid = verifySucceededCardIntent(
+      {
+        id: "pi_valid",
+        status: "succeeded",
+        currency: "usd",
+        amount: 4500,
+        amount_received: 4500,
+        latest_charge: { paid: true, captured: true, refunded: false, amount_captured: 4500 },
+        payment_method: {
+          card: { brand: "visa", last4: "4242", exp_month: 12, exp_year: 2030 },
+        },
+        metadata: { kind: "marketplace_order", order_id: "ord-1", buyer_id: "b-1" },
+      },
+      {
+        amountCents: 4500,
+        metadata: { kind: "marketplace_order", order_id: "ord-1", buyer_id: "b-1" },
+      },
+    );
+    expect(valid).toEqual({
+      ok: true,
+      intentId: "pi_valid",
+      amountReceivedCents: 4500,
+      card: { brand: "VISA", last4: "4242", expMonth: 12, expYear: 2030 },
+    });
+  });
+
+  it("rejects unpaid or partial Stripe Checkout sessions", () => {
+    const unpaid = verifyPaidCheckoutSession(
+      {
+        id: "cs_1",
+        payment_status: "unpaid",
+        status: "open",
+        currency: "usd",
+        amount_total: 2500,
+        metadata: { kind: "coin_purchase", user_id: "u1" },
+      },
+      { amountCents: 2500, metadata: { kind: "coin_purchase", user_id: "u1" } },
+    );
+    expect(unpaid.ok).toBe(false);
+
+    const underpaid = verifyPaidCheckoutSession(
+      {
+        id: "cs_2",
+        payment_status: "paid",
+        status: "complete",
+        currency: "usd",
+        amount_total: 100,
+        metadata: { kind: "coin_purchase", user_id: "u1" },
+      },
+      { amountCents: 2500, metadata: { kind: "coin_purchase", user_id: "u1" } },
+    );
+    expect(underpaid.ok).toBe(false);
+  });
+
+  it("blocks fulfillment in UI and surfaces insufficient-funds decline message", async () => {
+    mocks.confirmCardPayment.mockResolvedValueOnce({
+      error: { message: "Your card has insufficient funds." },
+    });
+    const onPurchased = vi.fn();
+
+    render(<Marketplace />);
+    fireEvent.click(await screen.findByText("Vintage Film Camera"));
+    fireEvent.click(await screen.findByRole("button", { name: /Buy with Card · \$45\.00/i }));
+
+    fireEvent.change(await screen.findByLabelText("Name on card"), {
+      target: { value: "Empty Card User" },
+    });
+    const payBtn = screen.getByRole("button", { name: "Pay $45.00" });
+    await waitFor(() => expect(payBtn).toBeEnabled());
+    fireEvent.click(payBtn);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Your card has insufficient funds.");
+    expect(mocks.confirmMarketplacePaymentIntent).not.toHaveBeenCalled();
+    expect(onPurchased).not.toHaveBeenCalled();
   });
 });

@@ -135,6 +135,148 @@ export async function refundPaymentIntent(paymentIntentId: string): Promise<bool
   }
 }
 
+export type VerifiedIntentResult =
+  | { ok: true; intentId: string; amountReceivedCents: number; card: StripeCardSummary }
+  | { ok: false; message: string };
+
+/**
+ * Verifies a retrieved or confirmed Stripe PaymentIntent actually collected the
+ * full expected USD amount via a paid, captured charge (rejects unverified,
+ * unpaid, insufficient-funds, `processing`, or partial/zero authorizations).
+ */
+export function verifySucceededCardIntent(
+  intent: Record<string, unknown>,
+  expected: {
+    amountCents: number;
+    currency?: string;
+    metadata?: Record<string, string>;
+  },
+): VerifiedIntentResult {
+  const intentId = String(intent["id"] ?? "");
+  if (!intentId.startsWith("pi_")) {
+    return { ok: false, message: "Missing payment confirmation from Stripe" };
+  }
+
+  const metadata = (intent["metadata"] as Record<string, unknown> | undefined) ?? {};
+  if (expected.metadata) {
+    for (const [k, want] of Object.entries(expected.metadata)) {
+      if (String(metadata[k] ?? "") !== want) {
+        return { ok: false, message: "That payment does not match this order or account" };
+      }
+    }
+  }
+
+  const status = String(intent["status"] ?? "");
+  if (status !== "succeeded") {
+    const lastError = intent["last_payment_error"] as Record<string, unknown> | undefined;
+    const declineMsg = lastError?.["message"] ? String(lastError["message"]) : null;
+    return {
+      ok: false,
+      message: declineMsg || "Your card was not charged — payment did not complete.",
+    };
+  }
+
+  const expectedCurrency = (expected.currency ?? "usd").toLowerCase();
+  const actualCurrency = String(intent["currency"] ?? "").toLowerCase();
+  if (actualCurrency !== expectedCurrency) {
+    return { ok: false, message: "Payment currency mismatch" };
+  }
+
+  const expectedCents = Math.round(expected.amountCents);
+  const intentAmount = Number(intent["amount"] ?? 0);
+  const amountReceived = Number(intent["amount_received"] ?? 0);
+  if (
+    !Number.isFinite(expectedCents) ||
+    expectedCents <= 0 ||
+    intentAmount !== expectedCents ||
+    amountReceived < expectedCents
+  ) {
+    return {
+      ok: false,
+      message: "Card charge did not cover the full order amount.",
+    };
+  }
+
+  const latestCharge = intent["latest_charge"];
+  if (latestCharge && typeof latestCharge === "object") {
+    const charge = latestCharge as Record<string, unknown>;
+    if (charge["paid"] !== true) {
+      return { ok: false, message: "Card charge was not marked paid by the processor." };
+    }
+    if (charge["captured"] === false) {
+      return { ok: false, message: "Card funds were not captured." };
+    }
+    if (charge["refunded"] === true) {
+      return { ok: false, message: "This payment has already been refunded." };
+    }
+    const capturedAmount = Number(charge["amount_captured"] ?? charge["amount"] ?? 0);
+    if (capturedAmount < expectedCents) {
+      return { ok: false, message: "Captured card amount was less than the item price." };
+    }
+  }
+
+  return {
+    ok: true,
+    intentId,
+    amountReceivedCents: amountReceived,
+    card: cardSummaryFromPaymentIntent(intent),
+  };
+}
+
+/**
+ * Verifies a Stripe Hosted Checkout Session is fully paid (`payment_status === "paid"`
+ * & `status === "complete"`) for the expected amount and metadata.
+ */
+export function verifyPaidCheckoutSession(
+  session: Record<string, unknown>,
+  expected: {
+    amountCents: number;
+    currency?: string;
+    metadata?: Record<string, string>;
+  },
+): VerifiedIntentResult {
+  const metadata = (session["metadata"] as Record<string, unknown> | undefined) ?? {};
+  if (expected.metadata) {
+    for (const [k, want] of Object.entries(expected.metadata)) {
+      if (String(metadata[k] ?? "") !== want) {
+        return { ok: false, message: "That payment belongs to a different order or account" };
+      }
+    }
+  }
+
+  if (String(session["payment_status"] ?? "") !== "paid") {
+    return { ok: false, message: "Your card payment has not cleared yet." };
+  }
+  const sessionStatus = String(session["status"] ?? "complete");
+  if (sessionStatus && sessionStatus !== "complete") {
+    return { ok: false, message: "Checkout session did not complete." };
+  }
+
+  const expectedCurrency = (expected.currency ?? "usd").toLowerCase();
+  const actualCurrency = String(session["currency"] ?? "").toLowerCase();
+  if (actualCurrency && actualCurrency !== expectedCurrency) {
+    return { ok: false, message: "Payment currency mismatch" };
+  }
+
+  const expectedCents = Math.round(expected.amountCents);
+  const total = Number(session["amount_total"] ?? 0);
+  if (!Number.isFinite(expectedCents) || expectedCents <= 0 || total < expectedCents) {
+    return { ok: false, message: "Paid checkout amount did not cover the item price." };
+  }
+
+  const piRaw = session["payment_intent"];
+  if (piRaw && typeof piRaw === "object") {
+    return verifySucceededCardIntent(piRaw as Record<string, unknown>, expected);
+  }
+
+  return {
+    ok: true,
+    intentId: String(piRaw ?? session["id"] ?? ""),
+    amountReceivedCents: total,
+    card: EMPTY_CARD_SUMMARY,
+  };
+}
+
 /** Where Stripe Checkout should redirect back after payment. */
 export function resolveAppOrigin(): string {
   const configured = process.env["APP_URL"] ?? process.env["VITE_APP_URL"];

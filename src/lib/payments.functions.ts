@@ -126,34 +126,39 @@ export const chargePlanWithGooglePay = createServerFn({ method: "POST" })
       const pm = await paymentMethodFromToken(data.paymentToken);
       const pmId = String(pm["id"]);
 
+      const server = await import("@/lib/stripe.server");
       const intent = await stripe("payment_intents", {
         amount: String(amountCents),
         currency: "usd",
+        capture_method: "automatic",
         payment_method: pmId,
         confirm: "true",
         description: `Coolerup ${plan.label} (monthly)`,
         "automatic_payment_methods[enabled]": "false",
         "payment_method_types[0]": "card",
+        "expand[0]": "latest_charge",
         "metadata[plan_id]": plan.id,
         "metadata[user_id]": context.userId,
         "metadata[source]": "google_pay",
       });
 
-      const status = String(intent["status"]);
-      if (status !== "succeeded" && status !== "processing") {
-        const lastError = intent["last_payment_error"] as Record<string, unknown> | undefined;
+      const verified = server.verifySucceededCardIntent(intent, {
+        amountCents,
+        metadata: { plan_id: plan.id, user_id: context.userId, source: "google_pay" },
+      });
+      if (!verified.ok) {
         return {
           ok: false,
           configured: true,
-          message: String(lastError?.["message"] ?? `Payment ${status}`),
+          message: verified.message,
         };
       }
 
       return {
         ok: true,
         configured: true,
-        status: status === "succeeded" ? "succeeded" : "processing",
-        paymentIntentId: String(intent["id"]),
+        status: "succeeded",
+        paymentIntentId: verified.intentId,
         amountCents,
         card: cardSummary(pm),
       };
@@ -244,6 +249,133 @@ export const paymentStatus = createServerFn({ method: "GET" })
     };
   });
 
+export type PlanCardIntentResult =
+  | {
+      ok: true;
+      clientSecret: string;
+      publishableKey: string | null;
+      amountCents: number;
+    }
+  | { ok: false; configured: boolean; message: string };
+
+/** Creates an automatic-capture Stripe PaymentIntent for a subscription plan. */
+export const createPlanPaymentIntent = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: { planId: string }) => {
+    if (!d?.planId || typeof d.planId !== "string") throw new Error("Unknown plan");
+    return d;
+  })
+  .handler(async ({ data, context }): Promise<PlanCardIntentResult> => {
+    const plan = planById(data.planId);
+    const amountCents = planPriceCents(data.planId);
+    if (!plan || amountCents == null || amountCents <= 0) {
+      return { ok: false, configured: stripeConfigured(), message: "Unknown plan" };
+    }
+    if (!stripeConfigured()) {
+      return {
+        ok: false,
+        configured: false,
+        message: "Card payments aren't set up yet — pay with Venmo instead.",
+      };
+    }
+
+    const server = await import("@/lib/stripe.server");
+    try {
+      const intent = await stripe("payment_intents", {
+        amount: String(amountCents),
+        currency: "usd",
+        capture_method: "automatic",
+        description: `Coolerup ${plan.label} (monthly)`,
+        "automatic_payment_methods[enabled]": "false",
+        "payment_method_types[0]": "card",
+        "metadata[kind]": "subscription_plan",
+        "metadata[plan_id]": plan.id,
+        "metadata[user_id]": context.userId,
+      });
+      const clientSecret = String(intent["client_secret"] ?? "");
+      if (!clientSecret) throw new Error("Stripe didn't return a payment intent");
+      return {
+        ok: true,
+        clientSecret,
+        publishableKey: server.stripePublishableKey(),
+        amountCents,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        configured: true,
+        message: err instanceof Error ? err.message : "Couldn't start card checkout",
+      };
+    }
+  });
+
+/** Verifies a Stripe PaymentIntent succeeded for the full subscription plan amount before activating. */
+export const confirmPlanPaymentIntent = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: { planId: string; paymentIntentId: string }) => {
+    if (!d?.planId || typeof d.planId !== "string") throw new Error("Unknown plan");
+    if (
+      !d?.paymentIntentId ||
+      typeof d.paymentIntentId !== "string" ||
+      !d.paymentIntentId.startsWith("pi_")
+    ) {
+      throw new Error("Missing payment intent");
+    }
+    return d;
+  })
+  .handler(
+    async ({
+      data,
+      context,
+    }): Promise<
+      | { ok: true; amountCents: number; paymentIntentId: string; card: CardSummary }
+      | { ok: false; message: string }
+    > => {
+      const plan = planById(data.planId);
+      const amountCents = planPriceCents(data.planId);
+      if (!plan || amountCents == null || amountCents <= 0) {
+        return { ok: false, message: "Unknown plan" };
+      }
+      if (!stripeConfigured()) {
+        return { ok: false, message: "Card payments aren't set up yet" };
+      }
+
+      const server = await import("@/lib/stripe.server");
+      let intent: Record<string, unknown>;
+      try {
+        intent = await stripe(
+          `payment_intents/${encodeURIComponent(data.paymentIntentId)}`,
+          { "expand[0]": "payment_method", "expand[1]": "latest_charge" },
+          "GET",
+        );
+      } catch (err) {
+        return {
+          ok: false,
+          message: err instanceof Error ? err.message : "Couldn't verify that payment",
+        };
+      }
+
+      const verified = server.verifySucceededCardIntent(intent, {
+        amountCents,
+        metadata: {
+          kind: "subscription_plan",
+          plan_id: plan.id,
+          user_id: context.userId,
+        },
+      });
+      if (!verified.ok) {
+        return { ok: false, message: verified.message };
+      }
+
+      return {
+        ok: true,
+        amountCents: verified.amountReceivedCents,
+        paymentIntentId: verified.intentId,
+        card: verified.card,
+      };
+    },
+  );
+
 /* -------------------------------------------------------------------------- */
 /*  Paid videos                                                               */
 /* -------------------------------------------------------------------------- */
@@ -313,27 +445,37 @@ export const chargeVideoWithGooglePay = createServerFn({ method: "POST" })
       const pm = await paymentMethodFromToken(data.paymentToken);
       const pmId = String(pm["id"]);
 
+      const server = await import("@/lib/stripe.server");
       const intent = await stripe("payment_intents", {
         amount: String(priceCents),
         currency: "usd",
+        capture_method: "automatic",
         payment_method: pmId,
         confirm: "true",
         description: `Coolerup paid video (${data.kind})`,
         "automatic_payment_methods[enabled]": "false",
         "payment_method_types[0]": "card",
+        "expand[0]": "latest_charge",
         "metadata[video_id]": data.videoId,
         "metadata[video_kind]": data.kind,
         "metadata[user_id]": context.userId,
         "metadata[source]": "paid_video",
       });
 
-      const status = String(intent["status"]);
-      if (status !== "succeeded" && status !== "processing") {
-        const lastError = intent["last_payment_error"] as Record<string, unknown> | undefined;
+      const verified = server.verifySucceededCardIntent(intent, {
+        amountCents: priceCents,
+        metadata: {
+          video_id: data.videoId,
+          video_kind: data.kind,
+          user_id: context.userId,
+          source: "paid_video",
+        },
+      });
+      if (!verified.ok) {
         return {
           ok: false,
           configured: true,
-          message: String(lastError?.["message"] ?? `Payment ${status}`),
+          message: verified.message,
         };
       }
 
@@ -488,6 +630,7 @@ export const createPaidVideoPaymentIntent = createServerFn({ method: "POST" })
       const intent = await stripe("payment_intents", {
         amount: String(priceCents),
         currency: "usd",
+        capture_method: "automatic",
         description: `Coolerup paid video (${data.kind})`,
         "automatic_payment_methods[enabled]": "false",
         "payment_method_types[0]": "card",
@@ -534,11 +677,32 @@ export const confirmPaidVideoPaymentIntent = createServerFn({ method: "POST" })
       return { ok: false, configured: false, message: "Card payments aren't set up yet" };
     }
 
+    const table = data.kind === "full" ? "full_videos" : "videos";
+    const { data: videoRow, error: readError } = await context.supabase
+      .from(table)
+      .select("is_paid, price_cents, user_id")
+      .eq("id", data.videoId)
+      .maybeSingle();
+
+    if (readError || !videoRow) {
+      return { ok: false, configured: true, message: "This video is no longer available" };
+    }
+    const vr = videoRow as {
+      price_cents?: number | null;
+      is_paid?: boolean | null;
+      user_id?: string | null;
+    };
+    const priceCents = Number(vr.price_cents ?? 0);
+    if (!vr.is_paid || priceCents <= 0) {
+      return { ok: false, configured: true, message: "This video is free" };
+    }
+
+    const server = await import("@/lib/stripe.server");
     let intent: Record<string, unknown>;
     try {
       intent = await stripe(
         `payment_intents/${encodeURIComponent(data.paymentIntentId)}`,
-        {},
+        { "expand[0]": "payment_method", "expand[1]": "latest_charge" },
         "GET",
       );
     } catch (err) {
@@ -549,17 +713,16 @@ export const confirmPaidVideoPaymentIntent = createServerFn({ method: "POST" })
       };
     }
 
-    const metadata = (intent["metadata"] as Record<string, unknown> | undefined) ?? {};
-    if (
-      String(metadata["user_id"] ?? "") !== context.userId ||
-      String(metadata["video_id"] ?? "") !== data.videoId ||
-      String(metadata["video_kind"] ?? "") !== data.kind
-    ) {
-      return { ok: false, configured: true, message: "That payment belongs to another video" };
-    }
-
-    if (String(intent["status"] ?? "") !== "succeeded") {
-      return { ok: false, configured: true, message: "That payment hasn't completed yet" };
+    const verified = server.verifySucceededCardIntent(intent, {
+      amountCents: priceCents,
+      metadata: {
+        user_id: context.userId,
+        video_id: data.videoId,
+        video_kind: data.kind,
+      },
+    });
+    if (!verified.ok) {
+      return { ok: false, configured: true, message: verified.message };
     }
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -700,11 +863,12 @@ export const confirmPaidVideoCheckout = createServerFn({ method: "POST" })
         return { ok: false, configured: false, message: "Card payments aren't set up yet" };
       }
 
+      const server = await import("@/lib/stripe.server");
       let session: Record<string, unknown>;
       try {
         session = await stripe(
           `checkout/sessions/${encodeURIComponent(data.sessionId)}`,
-          {},
+          { "expand[0]": "payment_intent.latest_charge" },
           "GET",
         );
       } catch (err) {
@@ -716,21 +880,36 @@ export const confirmPaidVideoCheckout = createServerFn({ method: "POST" })
       }
 
       const metadata = (session["metadata"] as Record<string, unknown> | undefined) ?? {};
-      if (
-        String(metadata["kind"] ?? "") !== "paid_video" ||
-        String(metadata["user_id"] ?? "") !== context.userId
-      ) {
-        return { ok: false, configured: true, message: "That payment belongs to another account" };
-      }
-
-      if (String(session["payment_status"] ?? "") !== "paid") {
-        return { ok: false, configured: true, message: "That payment hasn't completed yet" };
-      }
-
       const videoId = String(metadata["video_id"] ?? "");
       const kind = metadata["video_kind"] === "full" ? "full" : "short";
       if (!videoId) {
         return { ok: false, configured: true, message: "Missing video reference" };
+      }
+
+      const table = kind === "full" ? "full_videos" : "videos";
+      const { data: videoRow } = await context.supabase
+        .from(table)
+        .select("is_paid, price_cents")
+        .eq("id", videoId)
+        .maybeSingle();
+      const priceCents = Number(
+        (videoRow as { price_cents?: number | null } | null)?.price_cents ?? 0,
+      );
+      if (priceCents <= 0) {
+        return { ok: false, configured: true, message: "This video is no longer paid" };
+      }
+
+      const verified = server.verifyPaidCheckoutSession(session, {
+        amountCents: priceCents,
+        metadata: {
+          kind: "paid_video",
+          user_id: context.userId,
+          video_id: videoId,
+          video_kind: kind,
+        },
+      });
+      if (!verified.ok) {
+        return { ok: false, configured: true, message: verified.message };
       }
 
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");

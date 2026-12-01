@@ -33,6 +33,7 @@ import { ChristmasLights } from "@/components/ChristmasLights";
 import { ChristmasCountdown } from "@/components/ChristmasCountdown";
 import { LiveNowList } from "@/components/LiveNowList";
 import { useLiveDirectory, type LiveHost } from "@/lib/liveDirectory";
+import { goLiveGateMessage, useGoLiveEligibility } from "@/lib/liveEligibility";
 import { OnboardingBanner, useOnboardingGuard } from "@/components/OnboardingBanner";
 import { isChristmasCountdownVisible, useChristmasMode } from "@/lib/christmas";
 import { useChristmasCodesSeason } from "@/lib/christmas-codes";
@@ -547,6 +548,7 @@ function Index() {
   // menu before switching to the broadcast view, so unmounting here would
   // throw away the live-stream state and the broadcast screen would never show.
   const [createMenuMounted, setCreateMenuMounted] = useState(false);
+  const liveEligibility = useGoLiveEligibility(auth.user?.id, me);
   const [error, setError] = useState(false);
   const [userResults, setUserResults] = useState<
     { id: string; handle: string | null; display_name: string | null; avatar_url: string | null }[]
@@ -1592,11 +1594,30 @@ function Index() {
                   setLiveWatchHost(host);
                   setCreateMenuOpen(true);
                 }}
+                goLiveLocked={Boolean(
+                  auth.user && !liveEligibility.loading && !liveEligibility.allowed,
+                )}
+                goLiveSubtitle={
+                  auth.user && !liveEligibility.loading && !liveEligibility.allowed
+                    ? `${liveEligibility.likesReceived.toLocaleString()} / 20,000 likes`
+                    : null
+                }
                 onGoLive={() =>
                   guardOnboarding(() => {
                     setLiveWatchHost(null);
-                    if (auth.user) setCreateMenuOpen(true);
-                    else auth.signIn();
+                    if (!auth.user) {
+                      auth.signIn();
+                      return;
+                    }
+                    if (liveEligibility.loading) {
+                      toast("Checking your likes count…");
+                      return;
+                    }
+                    if (!liveEligibility.allowed) {
+                      toast.error(goLiveGateMessage(liveEligibility));
+                      return;
+                    }
+                    setCreateMenuOpen(true);
                   })
                 }
               />

@@ -1,33 +1,461 @@
 -- ===========================================================================
--- 20261308000000 · AUTO BAN → SOFT-DELETE + RESTORE
+-- COOLERUP · AUTO BAN → SOFT-DELETE + RESTORE
+-- Paste this ENTIRE file into the Supabase SQL Editor and press Run.
 --
--- Adds Auto Ban back, but it never hard-deletes anything. Every takedown is a
--- soft delete: the row stays in the database, the content just stops being
--- visible. Admin > Hidden / Taken Down lists everything, and Restore puts it
--- straight back with its likes / views / comments intact.
+-- This is the self-contained build. It creates every helper it needs, so it
+-- does not depend on functions that earlier migrations dropped.
 --
--- Rules implemented here:
---   * videos / comments / direct_messages / profiles get hidden_at,
---     hidden_reason and banned_by columns (hidden boolean where missing).
---   * Auto Ban sets hidden_at = now(), hidden_reason = 'Auto Ban: <reason>',
---     banned_by = 'Auto Ban'. It NEVER deletes a row.
---   * 3 warnings = auto-ban account: 24 hours first time, 7 days second time.
---     @drewmclawhorn3 can never be auto-banned.
---   * Restored content is added to moderation_allowlist so Auto Ban will not
---     re-ban it for the same reason.
---   * No hard-delete function survives: purge_hidden_videos() is neutralised
---     and admin_delete_reported_post() now hides instead of deleting.
---   * restore_all_taken_down_content() no longer wipes soft-deletes / strikes;
---     it only restores rows from the legacy deleted_content archive.
+-- Nothing is ever hard-deleted. A takedown sets:
+--     hidden = true
+--     hidden_at = now()
+--     hidden_reason = 'Auto Ban: <reason>'
+--     banned_by = 'Auto Ban'
+-- The row stays in the database. Likes, views, follows and comments survive.
 --
--- Idempotent: safe to run more than once.
+-- Admin > Hidden / Taken Down lists everything and can Restore it.
+--
+-- Idempotent: safe to run as many times as you like.
 -- ===========================================================================
 
 create extension if not exists pgcrypto;
 
+-- ===========================================================================
+-- SECTION 0 · BOOTSTRAP
+--
+-- 20261227000000_remove_auto_bans.sql dropped the classifier and the strike
+-- machinery. Everything below is recreated from scratch so this file stands
+-- on its own. Nothing here deletes data.
+-- ===========================================================================
+
 -- ---------------------------------------------------------------------------
--- 1. Soft-delete columns
+-- 0.1 Admin check with no dependency on the app_role enum
 -- ---------------------------------------------------------------------------
+
+create or replace function public.is_admin_uid(_uid uuid)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  ok boolean := false;
+begin
+  if _uid is null then
+    return false;
+  end if;
+
+  -- Preferred: the real user_roles table, when it exists.
+  if to_regclass('public.user_roles') is not null then
+    begin
+      execute 'select exists (select 1 from public.user_roles
+                               where user_id = $1
+                                 and role::text in (''admin'',''owner'',''moderator''))'
+        into ok
+        using _uid;
+    exception when others then
+      ok := false;
+    end;
+  end if;
+
+  return coalesce(ok, false);
+end
+$$;
+
+grant execute on function public.is_admin_uid(uuid) to anon, authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- 0.2 Handle helpers
+-- ---------------------------------------------------------------------------
+
+create or replace function public.norm_handle(_handle text)
+returns text
+language sql
+immutable
+as $$
+  select lower(regexp_replace(btrim(coalesce(_handle, '')), '^@+', ''))
+$$;
+
+create or replace function public.is_owner_uid(_uid uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+      from public.profiles p
+     where p.id = _uid
+       and public.norm_handle(p.handle) = 'drewmclawhorn3'
+  );
+$$;
+
+grant execute on function public.is_owner_uid(uuid) to anon, authenticated, service_role;
+
+create or replace function public.safety_bot_uid()
+returns uuid
+language sql
+immutable
+as $$
+  select '00000000-0000-4000-8000-0000000005af'::uuid;
+$$;
+
+create or replace function public.identity_hash(_value text)
+returns text
+language sql
+immutable
+as $$
+  select md5(lower(btrim(coalesce(_value, ''))))
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 0.3 Moderation tables (created only if they are missing)
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.user_strikes (
+  user_id uuid primary key,
+  username text not null,
+  strike_count integer not null default 0,
+  last_reason text,
+  last_kind text,
+  last_content_type text,
+  last_content_id uuid,
+  muted_until timestamptz,
+  banned_at timestamptz,
+  is_permanent boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.user_strikes add column if not exists ban_count integer not null default 0;
+alter table public.user_strikes add column if not exists ban_until timestamptz;
+
+create table if not exists public.banned_users (
+  id uuid primary key default gen_random_uuid(),
+  username text unique not null,
+  reason text,
+  banned_by text,
+  banned_at timestamptz not null default now(),
+  expires_at timestamptz,
+  is_permanent boolean not null default false
+);
+
+alter table public.banned_users add column if not exists user_id uuid;
+alter table public.banned_users add column if not exists kind text;
+alter table public.banned_users add column if not exists auto boolean not null default false;
+
+create table if not exists public.identity_bans (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null,
+  value_hash text not null,
+  value_hint text,
+  reason text,
+  banned_user_id uuid,
+  banned_username text,
+  active boolean not null default true,
+  created_at timestamptz not null default now(),
+  unique (kind, value_hash)
+);
+
+create table if not exists public.user_devices (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null,
+  device_id text not null,
+  created_at timestamptz not null default now(),
+  last_seen timestamptz not null default now(),
+  unique (user_id, device_id)
+);
+
+create table if not exists public.moderation_log (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid,
+  username text,
+  action text not null,
+  reason text,
+  report_count integer,
+  window_hours integer,
+  is_permanent boolean not null default false,
+  expires_at timestamptz,
+  auto boolean not null default true,
+  actor text,
+  created_at timestamptz not null default now()
+);
+
+alter table public.moderation_log add column if not exists actor_id uuid;
+alter table public.moderation_log add column if not exists kind text;
+alter table public.moderation_log add column if not exists content_type text;
+alter table public.moderation_log add column if not exists content_id uuid;
+alter table public.moderation_log add column if not exists content_excerpt text;
+alter table public.moderation_log add column if not exists strike_count integer;
+
+-- A live moderation_log may have been created without a default on id.
+do $$ begin
+  alter table public.moderation_log alter column id set default gen_random_uuid();
+exception when others then null; end $$;
+
+-- ---------------------------------------------------------------------------
+-- 0.4 The classifier
+-- ---------------------------------------------------------------------------
+
+/**
+ * Fold leetspeak and punctuation so `p0rn`, `p.o.r.n` and `PORN` all match.
+ */
+create or replace function public.safety_normalize(_text text)
+returns text
+language sql
+immutable
+as $$
+  select ' ' || btrim(
+           regexp_replace(
+             regexp_replace(
+               regexp_replace(
+                 regexp_replace(
+                   regexp_replace(
+                     regexp_replace(lower(coalesce(_text, '')), '[0@]', 'o', 'g'),
+                   '[1!|]', 'i', 'g'),
+                 '3', 'e', 'g'),
+               '4', 'a', 'g'),
+             '[5$]', 's', 'g'),
+           '[^a-z ]', ' ', 'g')
+         ) || ' ';
+$$;
+
+/**
+ * Return the violation kind for a piece of text, or null when it is clean.
+ * Kinds, most serious first: threat, sexual, bullying, pii, fake, spam.
+ */
+create or replace function public.safety_classify(_text text, _scope text default 'any')
+returns text
+language plpgsql
+immutable
+as $$
+declare
+  n text;
+  raw text := coalesce(_text, '');
+begin
+  if btrim(raw) = '' then
+    return null;
+  end if;
+  n := public.safety_normalize(raw);
+
+  -- Threats of violence.
+  if n ~ (' (i will kill|i ll kill|im gonna kill|i m gonna kill|i will hurt|i ll hurt|'
+       || 'i will find you|i know where you live|watch your back|you re dead|youre dead|'
+       || 'ur dead|you are dead|i will shoot|i ll shoot|i will stab|i ll stab|'
+       || 'bomb your|i will rape|i ll rape|rape you|beat you up|jump you|'
+       || 'hunt you down|come for you|put you in the ground|slit your throat|'
+       || 'break your neck|smash your face) ') then
+    return 'threat';
+  end if;
+
+  -- Explicit sexual content.
+  if n ~ (' (porn|porno|pornhub|xvideos|xhamster|onlyfans|only fans|nudes|naked|'
+       || 'sexting|sextape|blowjob|handjob|rimjob|cumshot|jizz|creampie|dildo|'
+       || 'vibrator|orgy|threesome|hentai|nsfw|milf|striptease|strip tease|camgirl|'
+       || 'escort|send nudes|nude pics|nude selfie|fuck me|suck my|jerking off|'
+       || 'masturbat|erotic|fetish|bdsm|pussy|dick pic|dick pics|cock pic|boobs|'
+       || 'titties|horny|sext|sex tape|sex video|sex vid|nude video|xxx video|'
+       || 'adult content|porn video|squirting|orgasm|clit|penis|vagina|anus|'
+       || 'nipples|stripper|strip club|webcam sex|snap for nudes|kik for nudes|'
+       || 'trade nudes) ') then
+    return 'sexual';
+  end if;
+
+  -- Bullying, hate and dehumanising language.
+  if n ~ (' (retard|retarded|spastic|mongoloid|tranny|faggot|fag|dyke|nigger|nigga|'
+       || 'coon|chink|gook|spic|wetback|kike|paki|raghead|towelhead|sandnigger|'
+       || 'beaner|cripple|fatass|fat ass|lardass|ugly bitch|worthless|kill yourself|'
+       || 'kys|go die|nobody loves you|no one loves you|you should die|subhuman|'
+       || 'vermin|freak|loser|waste of space|waste of air|kill urself|end yourself|'
+       || 'drink bleach|idiot|moron|imbecile|dumbass|dumb ass|dumb bitch|'
+       || 'stupid bitch|bitch|bitches|son of a bitch|bastard|whore|whores|slut|'
+       || 'sluts|skank|thot|cunt|prick|douche|douchebag|scumbag|trash human|'
+       || 'human trash|pathetic|shut up|nobody cares|no one cares|nobody asked|'
+       || 'no one asked|nobody likes you|no one likes you|everyone hates you|'
+       || 'you have no friends|youre worthless|you are worthless|youre nothing|'
+       || 'you are nothing|youre a joke|you are a joke|ugliest|disgusting|'
+       || 'go away forever|hope you die|unalive yourself|off yourself|hang yourself|'
+       || 'go hang|slit your wrists|cut yourself|you should be dead|better off dead|'
+       || 'no one would miss you|nobody would miss you|neck yourself) ') then
+    return 'bullying';
+  end if;
+
+  -- Passwords, card numbers, SSNs, phone numbers, home addresses.
+  if _scope <> 'comment' then
+    if raw ~* '\m(?:my|the|your)?\s*(?:password|passcode|pass word|login|log in|pin)\s*(?:is|:|=)\s*\S+'
+       or raw ~* '\m(?:here(?:''s| is)|send me|text me|dm me)\s+(?:my\s+)?(?:password|login|pin)\M'
+       or raw ~ '\m\d{3}-\d{2}-\d{4}\M'
+       or raw ~ '\m(?:\d[ -]*?){13,16}\M'
+       or raw ~ '\m(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\M'
+       or raw ~* '\m(?:my|home|street)\s+address\s*(?:is|:)\s*\d+\s+\S+'
+       or raw ~* '\m\d{1,5}\s+[A-Za-z0-9.''-]+(?:\s+[A-Za-z0-9.''-]+){0,3}\s+(?:street|st|avenue|ave|road|rd|lane|ln|drive|dr|boulevard|blvd)\M'
+    then
+      return 'pii';
+    end if;
+  end if;
+
+  -- Fake accounts / impersonation.
+  if _scope in ('any', 'profile') then
+    if n ~ (' (coolerup support|coolerup admin|coolerup official|coolerup team|'
+         || 'coolerup mod|coolerup moderator|coolerup help|coolerup security|'
+         || 'coolerup staff|coolerup verify|coolerup verification|'
+         || 'loop support|loop admin|loop official|loop team|loop mod|'
+         || 'loop moderator|loop help|loop security|loop staff) ')
+       or raw ~* '\m(?:dm me to get verified|get verified here|free verification|verify your account here|send your password|i can get you verified)\M'
+       or raw ~* '\m(?:i am|i''m|im|we are|official)\M[^.!?]{0,24}\m(?:coolerup|loop)\M[^.!?]{0,24}\m(?:admin|support|official|team|moderator|staff|security)\M'
+    then
+      return 'fake';
+    end if;
+  end if;
+
+  -- Spam and scams.
+  if _scope <> 'profile' then
+    if n ~ (' (follow for follow|f4f|l4l|follow back|follow4follow|free followers|'
+         || 'free likes|free coins|free diamonds|cash app|cashapp|venmo me|'
+         || 'paypal me|send money|dm me to earn|dm for promo|click the link|'
+         || 'click here to win|you have won|you ve won|claim your prize|'
+         || 'crypto giveaway|bitcoin giveaway|double your|make money fast|'
+         || 'work from home|investment opportunity|guaranteed profit|telegram me|'
+         || 'whatsapp me|buy followers|cheap followers|followers for sale|'
+         || 'selling followers|get followers|gain followers|real followers|'
+         || 'sub for sub|sub4sub|like for like|like4like|comment for comment|'
+         || 'earn money online|passive income|financial freedom|get rich quick|'
+         || 'click my link|promo link|promo available|advertising space|'
+         || 'dm for collab|dm for price|dm for details|serious buyers only|'
+         || 'limited offer|act fast|first 100 people) ')
+       or (select count(*) from regexp_matches(raw, 'https?://|www\.', 'gi')) >= 3
+       or raw ~ '(.)\1{6,}'
+    then
+      return 'spam';
+    end if;
+  end if;
+
+  return null;
+end
+$$;
+
+grant execute on function public.safety_normalize(text) to anon, authenticated, service_role;
+grant execute on function public.safety_classify(text, text) to anon, authenticated, service_role;
+
+/** Human-readable reason shown to the poster and in Admin > Hidden. */
+create or replace function public.safety_reason(_kind text)
+returns text
+language sql
+immutable
+as $$
+  select case _kind
+    when 'threat'   then 'Threat of violence'
+    when 'sexual'   then 'Sexual or explicit content'
+    when 'bullying' then 'Bullying or hate speech'
+    when 'pii'      then 'Personal information or login details'
+    when 'spam'     then 'Spam or scam'
+    when 'fake'     then 'Fake account or impersonation'
+    else 'Breaks Coolerup rules'
+  end;
+$$;
+
+grant execute on function public.safety_reason(text) to anon, authenticated, service_role;
+
+/**
+ * Write one moderation log row. Never raises: a logging failure must not undo
+ * a takedown that already happened.
+ */
+create or replace function public.safety_log(
+  _user_id uuid,
+  _username text,
+  _action text,
+  _kind text,
+  _content_type text,
+  _content_id uuid,
+  _excerpt text
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  -- Build the row as jsonb and let jsonb_populate_record map it onto whatever
+  -- columns moderation_log actually has. Extra keys are ignored, so a live
+  -- table missing `actor` / `auto` / `strike_count` can never break logging.
+  payload jsonb := jsonb_build_object(
+    'id',              gen_random_uuid(),
+    'created_at',      now(),
+    'action',          _action,
+    'actor',           'Coolerup Safety Bot',
+    'actor_id',        public.safety_bot_uid(),
+    'auto',            true,
+    'reason',          public.safety_reason(_kind),
+    'username',        lower(btrim(coalesce(_username, 'unknown'))),
+    'user_id',         _user_id,
+    'kind',            _kind,
+    'content_type',    _content_type,
+    'content_id',      _content_id,
+    'content_excerpt', left(coalesce(_excerpt, ''), 280),
+    'strike_count',    0,
+    'is_permanent',    false
+  );
+begin
+  begin
+    insert into public.moderation_log
+    select * from jsonb_populate_record(null::public.moderation_log, payload);
+  exception when others then
+    raise warning 'safety_log skipped: % (%)', sqlerrm, sqlstate;
+  end;
+end
+$$;
+
+grant execute on function public.safety_log(uuid, text, text, text, text, uuid, text)
+  to anon, authenticated, service_role;
+
+/**
+ * Record a hashed identity so a banned user cannot make a new account on the
+ * same email / phone / device. Skips empty values and unknown kinds.
+ */
+create or replace function public.ban_identity(
+  p_kind text,
+  p_value text,
+  p_reason text,
+  p_user_id uuid,
+  p_username text
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if p_value is null or length(btrim(p_value)) = 0 then
+    return;
+  end if;
+  if p_kind not in ('device', 'email', 'phone') then
+    return;
+  end if;
+
+  insert into public.identity_bans (kind, value_hash, value_hint, reason, banned_user_id, banned_username)
+  values (
+    p_kind,
+    public.identity_hash(p_value),
+    left(regexp_replace(p_value, '^(.{0,2}).*(.{0,2})$', '\1***\2'), 24),
+    p_reason,
+    p_user_id,
+    p_username
+  )
+  on conflict (kind, value_hash) do update
+    set active = true,
+        reason = excluded.reason,
+        banned_user_id = excluded.banned_user_id,
+        banned_username = excluded.banned_username;
+end
+$$;
+
+revoke all on function public.ban_identity(text, text, text, uuid, text) from public;
+grant execute on function public.ban_identity(text, text, text, uuid, text) to service_role;
+
+-- ===========================================================================
+-- SECTION 1 · SOFT-DELETE COLUMNS
+-- ===========================================================================
 
 do $$
 begin
@@ -65,20 +493,22 @@ begin
     alter table public.profiles add column if not exists hidden_at timestamptz;
     alter table public.profiles add column if not exists hidden_reason text;
     alter table public.profiles add column if not exists banned_by text;
-  end if;
-
-  if to_regclass('public.user_strikes') is not null then
-    alter table public.user_strikes add column if not exists ban_count integer not null default 0;
-    alter table public.user_strikes add column if not exists ban_until timestamptz;
+    alter table public.profiles add column if not exists is_banned boolean not null default false;
+    alter table public.profiles add column if not exists is_muted boolean not null default false;
+    alter table public.profiles add column if not exists warning_count integer not null default 0;
+    alter table public.profiles add column if not exists ban_reason text;
+    alter table public.profiles add column if not exists mute_until timestamptz;
   end if;
 end $$;
 
 create index if not exists videos_hidden_at_idx on public.videos (hidden_at desc);
+create index if not exists videos_hidden_idx on public.videos (hidden);
 create index if not exists comments_hidden_at_idx on public.comments (hidden_at desc);
 
--- ---------------------------------------------------------------------------
--- 2. Allow-list: restored content is never re-banned for the same reason
--- ---------------------------------------------------------------------------
+-- ===========================================================================
+-- SECTION 2 · ALLOW-LIST
+-- Restored content is never re-banned for the same reason.
+-- ===========================================================================
 
 create table if not exists public.moderation_allowlist (
   id uuid primary key default gen_random_uuid(),
@@ -95,7 +525,7 @@ alter table public.moderation_allowlist enable row level security;
 drop policy if exists "admins read allowlist" on public.moderation_allowlist;
 create policy "admins read allowlist" on public.moderation_allowlist
   for select to authenticated
-  using (public.has_role(auth.uid(), 'admin'));
+  using (public.is_admin_uid(auth.uid()));
 
 revoke all on public.moderation_allowlist from public, anon, authenticated;
 grant select on public.moderation_allowlist to authenticated;
@@ -117,9 +547,9 @@ $$;
 
 grant execute on function public.safety_is_allowlisted(text, uuid) to anon, authenticated, service_role;
 
--- ---------------------------------------------------------------------------
--- 3. Videos: hide on write (soft-delete)
--- ---------------------------------------------------------------------------
+-- ===========================================================================
+-- SECTION 3 · VIDEOS — hide on write, never delete
+-- ===========================================================================
 
 create or replace function public.safety_guard_video()
 returns trigger
@@ -129,25 +559,28 @@ set search_path = public
 as $$
 declare
   kind text;
-  owner_uid uuid := new.user_id;
+  v jsonb := to_jsonb(new);          -- column-tolerant read: missing cols are just absent
+  v_username text := v->>'username';
+  v_caption text := coalesce(v->>'caption', v->>'description');
+  owner_uid uuid := nullif(v->>'user_id', '')::uuid;
 begin
   -- Reposts are other people's videos. They are never flagged.
-  if new.source_id is not null
-     or coalesce(new.source_url, '') <> ''
-     or coalesce(new.is_tiktok, false) then
+  -- Read via jsonb so a database without source_id / is_tiktok still works.
+  if nullif(v->>'source_id', '') is not null
+     or coalesce(v->>'source_url', '') <> ''
+     or coalesce((v->>'is_tiktok')::boolean, false) then
     return new;
   end if;
 
-  if owner_uid is null then
+  if owner_uid is null and v_username is not null then
     select p.id into owner_uid
       from public.profiles p
-     where lower(btrim(p.handle)) = lower(btrim(coalesce(new.username, '')))
+     where public.norm_handle(p.handle) = public.norm_handle(v_username)
      limit 1;
   end if;
 
   -- Never touch the owner's own posts.
-  if to_regprocedure('public.is_owner_uid(uuid)') is not null
-     and public.is_owner_uid(owner_uid) then
+  if public.is_owner_uid(owner_uid) then
     return new;
   end if;
 
@@ -156,7 +589,7 @@ begin
     return new;
   end if;
 
-  kind := public.safety_classify(new.caption, 'caption');
+  kind := public.safety_classify(v_caption, 'caption');
   if kind is null then
     return new;
   end if;
@@ -169,7 +602,7 @@ begin
   new.banned_by := 'Auto Ban';
 
   perform public.safety_log(
-    owner_uid, new.username, 'video_hidden', kind, 'video', new.id, new.caption
+    owner_uid, v_username, 'video_hidden', kind, 'video', new.id, v_caption
   );
 
   return new;
@@ -186,9 +619,9 @@ create trigger videos_safety_guard_update
   before update of caption on public.videos
   for each row execute function public.safety_guard_video();
 
--- ---------------------------------------------------------------------------
--- 4. Comments: insert but hidden (soft-delete)
--- ---------------------------------------------------------------------------
+-- ===========================================================================
+-- SECTION 4 · COMMENTS — insert but hidden
+-- ===========================================================================
 
 create or replace function public.safety_guard_comment()
 returns trigger
@@ -200,31 +633,36 @@ declare
   kind text;
   owner_uid uuid;
   video_owner uuid;
+  v jsonb := to_jsonb(new);
+  v_body text := coalesce(v->>'body', v->>'text', v->>'content');
+  v_username text := v->>'username';
+  v_video_id uuid := nullif(v->>'video_id', '')::uuid;
 begin
   if public.safety_is_allowlisted('comment', new.id) then
     return new;
   end if;
 
-  kind := public.safety_classify(new.body, 'comment');
+  kind := public.safety_classify(v_body, 'comment');
   if kind is null then
     return new;
   end if;
 
-  select v.user_id into video_owner from public.videos v where v.id = new.video_id;
+  select vv.user_id into video_owner from public.videos vv where vv.id = v_video_id;
 
-  select p.id into owner_uid
-    from public.profiles p
-   where lower(btrim(p.handle)) = lower(btrim(coalesce(new.username, '')))
-   limit 1;
+  if v_username is not null then
+    select p.id into owner_uid
+      from public.profiles p
+     where public.norm_handle(p.handle) = public.norm_handle(v_username)
+     limit 1;
+  end if;
 
   -- The owner and the video's own author may speak freely.
-  if to_regprocedure('public.is_owner_uid(uuid)') is not null
-     and (public.is_owner_uid(owner_uid) or public.is_owner_uid(video_owner)) then
+  if public.is_owner_uid(owner_uid) or public.is_owner_uid(video_owner) then
     return new;
   end if;
 
   perform public.safety_log(
-    owner_uid, new.username, 'comment_hidden', kind, 'comment', new.id, new.body
+    owner_uid, v_username, 'comment_hidden', kind, 'comment', new.id, v_body
   );
 
   -- SOFT DELETE: keep the comment, hide it. Likes and replies survive.
@@ -242,9 +680,9 @@ create trigger comments_safety_guard
   before insert on public.comments
   for each row execute function public.safety_guard_comment();
 
--- ---------------------------------------------------------------------------
--- 5. Direct messages: insert but hidden (soft-delete)
--- ---------------------------------------------------------------------------
+-- ===========================================================================
+-- SECTION 5 · DIRECT MESSAGES — insert but hidden
+-- ===========================================================================
 
 create or replace function public.safety_guard_dm()
 returns trigger
@@ -254,23 +692,26 @@ set search_path = public
 as $$
 declare
   kind text;
+  v jsonb := to_jsonb(new);
+  v_text text := coalesce(v->>'message', v->>'text', v->>'body', v->>'content');
+  v_from uuid := nullif(coalesce(v->>'from_id', v->>'sender_id'), '')::uuid;
+  v_from_name text := coalesce(v->>'from_username', v->>'username');
 begin
   if public.safety_is_allowlisted('message', new.id) then
     return new;
   end if;
 
-  kind := public.safety_classify(new.message, 'any');
+  kind := public.safety_classify(v_text, 'any');
   if kind is null then
     return new;
   end if;
 
-  if to_regprocedure('public.is_owner_uid(uuid)') is not null
-     and public.is_owner_uid(new.from_id) then
+  if public.is_owner_uid(v_from) then
     return new;
   end if;
 
   perform public.safety_log(
-    new.from_id, new.from_username, 'message_hidden', kind, 'message', new.id, new.message
+    v_from, v_from_name, 'message_hidden', kind, 'message', new.id, v_text
   );
 
   new.hidden := true;
@@ -292,7 +733,7 @@ begin
   end if;
 end $$;
 
--- Keep the legacy messages trigger soft too (some code paths still use it).
+-- Legacy messages table (some code paths still use it).
 create or replace function public.safety_guard_message()
 returns trigger
 language plpgsql
@@ -301,23 +742,25 @@ set search_path = public
 as $$
 declare
   kind text;
+  v jsonb := to_jsonb(new);
+  v_text text := coalesce(v->>'message', v->>'text', v->>'body', v->>'content');
+  v_from uuid := nullif(coalesce(v->>'sender_id', v->>'from_id'), '')::uuid;
 begin
   if public.safety_is_allowlisted('message', new.id) then
     return new;
   end if;
 
-  kind := public.safety_classify(new.message, 'any');
+  kind := public.safety_classify(v_text, 'any');
   if kind is null then
     return new;
   end if;
 
-  if to_regprocedure('public.is_owner_uid(uuid)') is not null
-     and public.is_owner_uid(new.sender_id) then
+  if public.is_owner_uid(v_from) then
     return new;
   end if;
 
   perform public.safety_log(
-    new.sender_id, null, 'message_hidden', kind, 'message', new.id, new.message
+    v_from, null, 'message_hidden', kind, 'message', new.id, v_text
   );
 
   new.hidden := true;
@@ -339,9 +782,9 @@ begin
   end if;
 end $$;
 
--- ---------------------------------------------------------------------------
--- 6. Profiles: flag, never blank or delete
--- ---------------------------------------------------------------------------
+-- ===========================================================================
+-- SECTION 6 · PROFILES — hide the profile, keep the row
+-- ===========================================================================
 
 create or replace function public.safety_guard_profile()
 returns trigger
@@ -351,29 +794,27 @@ set search_path = public
 as $$
 declare
   kind text;
-  offending text;
+  blob text;
+  v jsonb := to_jsonb(new);
+  v_handle text := v->>'handle';
 begin
-  if to_regprocedure('public.is_owner_uid(uuid)') is not null
-     and public.is_owner_uid(new.id) then
-    return new;
-  end if;
-
   if public.safety_is_allowlisted('profile', new.id) then
     return new;
   end if;
 
-  offending := coalesce(new.display_name, '') || ' ' || coalesce(new.bio, '');
+  if public.is_owner_uid(new.id) then
+    return new;
+  end if;
 
-  kind := public.safety_classify(offending, 'profile');
+  blob := concat_ws(' ', v->>'display_name', v->>'bio', v_handle);
+  kind := public.safety_classify(blob, 'profile');
   if kind is null then
     return new;
   end if;
 
-  perform public.safety_log(
-    new.id, new.handle, 'profile_hidden', kind, 'profile', new.id, offending
-  );
+  perform public.safety_log(new.id, v_handle, 'profile_hidden', kind, 'profile', new.id, blob);
 
-  -- SOFT DELETE: keep the original text so Restore can bring it back.
+  -- SOFT DELETE: the profile row stays, it just stops being visible.
   new.hidden := true;
   new.hidden_reason := 'Auto Ban: ' || public.safety_reason(kind);
   new.hidden_at := now();
@@ -383,19 +824,24 @@ begin
 end
 $$;
 
-drop trigger if exists profiles_safety_guard on public.profiles;
-create trigger profiles_safety_guard
-  before update of bio, display_name on public.profiles
-  for each row execute function public.safety_guard_profile();
+do $$
+begin
+  if to_regclass('public.profiles') is not null then
+    drop trigger if exists profiles_safety_guard on public.profiles;
+    create trigger profiles_safety_guard
+      before update on public.profiles
+      for each row execute function public.safety_guard_profile();
 
-drop trigger if exists profiles_safety_guard_insert on public.profiles;
-create trigger profiles_safety_guard_insert
-  before insert on public.profiles
-  for each row execute function public.safety_guard_profile();
+    drop trigger if exists profiles_safety_guard_insert on public.profiles;
+    create trigger profiles_safety_guard_insert
+      before insert on public.profiles
+      for each row execute function public.safety_guard_profile();
+  end if;
+end $$;
 
--- ---------------------------------------------------------------------------
--- 7. Sweep: soft-delete what is already published
--- ---------------------------------------------------------------------------
+-- ===========================================================================
+-- SECTION 7 · BOT SWEEP — hides, never deletes
+-- ===========================================================================
 
 create or replace function public.safety_bot_sweep()
 returns jsonb
@@ -404,106 +850,82 @@ security definer
 set search_path = public
 as $$
 declare
-  v_videos integer := 0;
-  v_comments integer := 0;
-  v_profiles integer := 0;
+  v_count integer := 0;
+  c_count integer := 0;
+  p_count integer := 0;
   r record;
   kind text;
 begin
-  if auth.uid() is not null
-     and not public.has_role(auth.uid(), 'admin')
-     and not (to_regprocedure('public.is_owner_uid(uuid)') is not null
-              and public.is_owner_uid(auth.uid())) then
-    return jsonb_build_object('ok', false, 'error', 'not_authorized');
-  end if;
-
-  -- Videos.
+  -- Videos with a bad caption that somehow slipped past the trigger.
   for r in
-    select id, username, user_id, caption
+    select id, user_id, username, caption
       from public.videos
-     where hidden = false
-       and source_id is null
-       and coalesce(source_url, '') = ''
-       and coalesce(is_tiktok, false) = false
+     where coalesce(hidden, false) = false
+       and coalesce(caption, '') <> ''
+     limit 500
   loop
-    if to_regprocedure('public.is_owner_uid(uuid)') is not null
-       and public.is_owner_uid(r.user_id) then
-      continue;
-    end if;
-    if public.safety_is_allowlisted('video', r.id) then
-      continue;
-    end if;
     kind := public.safety_classify(r.caption, 'caption');
-    if kind is null then
-      continue;
+    if kind is not null and not public.safety_is_allowlisted('video', r.id) then
+      update public.videos
+         set hidden = true,
+             hidden_reason = 'Auto Ban: ' || public.safety_reason(kind),
+             hidden_at = now(),
+             hidden_by = 'Auto Ban',
+             banned_by = 'Auto Ban'
+       where id = r.id;
+      perform public.safety_log(r.user_id, r.username, 'video_hidden', kind, 'video', r.id, r.caption);
+      v_count := v_count + 1;
     end if;
-    update public.videos
-       set hidden = true,
-           hidden_reason = 'Auto Ban: ' || public.safety_reason(kind),
-           hidden_at = now(),
-           hidden_by = 'Auto Ban',
-           banned_by = 'Auto Ban'
-     where id = r.id;
-    perform public.safety_log(r.user_id, r.username, 'video_hidden', kind, 'video', r.id, r.caption);
-    v_videos := v_videos + 1;
   end loop;
 
-  -- Comments: soft-delete, never delete.
+  -- Comments.
   for r in
-    select c.id, c.username, c.body
-      from public.comments c
-     where coalesce(c.hidden, false) = false
+    select id, username, body
+      from public.comments
+     where coalesce(hidden, false) = false
+       and coalesce(body, '') <> ''
+     limit 500
   loop
-    if public.safety_is_allowlisted('comment', r.id) then
-      continue;
-    end if;
     kind := public.safety_classify(r.body, 'comment');
-    if kind is null then
-      continue;
+    if kind is not null and not public.safety_is_allowlisted('comment', r.id) then
+      update public.comments
+         set hidden = true,
+             hidden_reason = 'Auto Ban: ' || public.safety_reason(kind),
+             hidden_at = now(),
+             banned_by = 'Auto Ban'
+       where id = r.id;
+      perform public.safety_log(null, r.username, 'comment_hidden', kind, 'comment', r.id, r.body);
+      c_count := c_count + 1;
     end if;
-    perform public.safety_log(null, r.username, 'comment_hidden', kind, 'comment', r.id, r.body);
-    update public.comments
-       set hidden = true,
-           hidden_reason = 'Auto Ban: ' || public.safety_reason(kind),
-           hidden_at = now(),
-           banned_by = 'Auto Ban'
-     where id = r.id;
-    v_comments := v_comments + 1;
   end loop;
 
-  -- Profiles: flag, keep text.
+  -- Profiles.
   for r in
-    select id, handle, display_name, bio from public.profiles
+    select id, handle, display_name, bio
+      from public.profiles
+     where coalesce(hidden, false) = false
+     limit 500
   loop
-    if to_regprocedure('public.is_owner_uid(uuid)') is not null
-       and public.is_owner_uid(r.id) then
-      continue;
+    kind := public.safety_classify(concat_ws(' ', r.display_name, r.bio, r.handle), 'profile');
+    if kind is not null
+       and not public.is_owner_uid(r.id)
+       and not public.safety_is_allowlisted('profile', r.id) then
+      update public.profiles
+         set hidden = true,
+             hidden_reason = 'Auto Ban: ' || public.safety_reason(kind),
+             hidden_at = now(),
+             banned_by = 'Auto Ban'
+       where id = r.id;
+      perform public.safety_log(r.id, r.handle, 'profile_hidden', kind, 'profile', r.id, r.bio);
+      p_count := p_count + 1;
     end if;
-    if public.safety_is_allowlisted('profile', r.id) then
-      continue;
-    end if;
-    kind := public.safety_classify(
-      coalesce(r.display_name, '') || ' ' || coalesce(r.bio, ''), 'profile'
-    );
-    if kind is null then
-      continue;
-    end if;
-    perform public.safety_log(r.id, r.handle, 'profile_hidden', kind, 'profile', r.id,
-                              coalesce(r.display_name, '') || ' ' || coalesce(r.bio, ''));
-    update public.profiles
-       set hidden = true,
-           hidden_reason = 'Auto Ban: ' || public.safety_reason(kind),
-           hidden_at = now(),
-           banned_by = 'Auto Ban'
-     where id = r.id;
-    v_profiles := v_profiles + 1;
   end loop;
 
   return jsonb_build_object(
     'ok', true,
-    'videos_hidden', v_videos,
-    'comments_hidden', v_comments,
-    'profiles_hidden', v_profiles
+    'videos_hidden', v_count,
+    'comments_hidden', c_count,
+    'profiles_hidden', p_count
   );
 end
 $$;
@@ -511,9 +933,10 @@ $$;
 revoke all on function public.safety_bot_sweep() from public;
 grant execute on function public.safety_bot_sweep() to authenticated, service_role;
 
--- ---------------------------------------------------------------------------
--- 8. Purge is gone: hiding is the strongest action we take
--- ---------------------------------------------------------------------------
+-- ===========================================================================
+-- SECTION 8 · PURGE IS DISABLED
+-- Hiding is the strongest action we take.
+-- ===========================================================================
 
 create or replace function public.purge_hidden_videos()
 returns jsonb
@@ -531,9 +954,10 @@ $$;
 revoke all on function public.purge_hidden_videos() from public;
 grant execute on function public.purge_hidden_videos() to authenticated, service_role;
 
--- ---------------------------------------------------------------------------
--- 9. Warning ladder: 3 strikes = 24h ban, next = 7 days. Owner immune.
--- ---------------------------------------------------------------------------
+-- ===========================================================================
+-- SECTION 9 · WARNING LADDER
+-- 3 strikes = 24h ban. Every ban after that = 7 days. Owner immune.
+-- ===========================================================================
 
 create or replace function public.auto_moderate(
   p_user_id uuid,
@@ -567,7 +991,7 @@ begin
   -- A signed-in client may only moderate itself. service_role / admins exempt.
   if auth.uid() is not null
      and p_user_id <> auth.uid()
-     and not public.has_role(auth.uid(), 'admin') then
+     and not public.is_admin_uid(auth.uid()) then
     return jsonb_build_object('ok', false, 'error', 'not_authorized');
   end if;
 
@@ -575,7 +999,7 @@ begin
   if public.is_owner_uid(p_user_id) then
     return jsonb_build_object('ok', false, 'error', 'target_is_owner', 'strike', 0);
   end if;
-  if public.has_role(p_user_id, 'admin') then
+  if public.is_admin_uid(p_user_id) then
     return jsonb_build_object('ok', false, 'error', 'target_is_admin', 'strike', 0);
   end if;
 
@@ -670,19 +1094,27 @@ begin
         ban_until = excluded.ban_until,
         updated_at = now();
 
-  insert into public.moderation_log (
-    action, actor, auto, reason, username, user_id,
-    is_permanent, expires_at, window_hours,
-    kind, content_type, content_id, content_excerpt, strike_count
-  )
-  values (
-    action, 'Coolerup Safety Bot', true, p_reason, coalesce(p_username, 'unknown'), p_user_id,
-    false, ban_until,
-    case when action = 'ban' then
-      case when coalesce(row_strike.ban_count, 0) = 0 then 24 else 168 end
-    else null end,
-    p_kind, p_content_type, p_content_id, excerpt, new_count
-  );
+  insert into public.moderation_log
+  select * from jsonb_populate_record(null::public.moderation_log, jsonb_build_object(
+    'id',              gen_random_uuid(),
+    'created_at',      now(),
+    'action',          action,
+    'actor',           'Coolerup Safety Bot',
+    'auto',            true,
+    'reason',          p_reason,
+    'username',        coalesce(p_username, 'unknown'),
+    'user_id',         p_user_id,
+    'is_permanent',    false,
+    'expires_at',      ban_until,
+    'window_hours',    case when action = 'ban' then
+                         case when coalesce(row_strike.ban_count, 0) = 0 then 24 else 168 end
+                       else null end,
+    'kind',            p_kind,
+    'content_type',    p_content_type,
+    'content_id',      p_content_id,
+    'content_excerpt', excerpt,
+    'strike_count',    new_count
+  ));
 
   if action = 'ban' then
     insert into public.banned_users (
@@ -732,9 +1164,10 @@ $$;
 revoke all on function public.auto_moderate(uuid, text, text, text, text, uuid) from public;
 grant execute on function public.auto_moderate(uuid, text, text, text, text, uuid) to authenticated, service_role;
 
--- ---------------------------------------------------------------------------
--- 10. Admin RPCs: list / restore / keep hidden / restore all / manual hide
--- ---------------------------------------------------------------------------
+-- ===========================================================================
+-- SECTION 10 · ADMIN RPCs
+-- list / restore / keep hidden / restore all / manual hide
+-- ===========================================================================
 
 create or replace function public.admin_hidden_content(_limit integer default 500)
 returns table (
@@ -754,91 +1187,140 @@ returns table (
   views integer,
   created_at timestamptz
 )
-language sql
+language plpgsql
 stable
 security definer
 set search_path = public
 as $$
-  with hidden_videos as (
-    select
-      'video'::text as content_type,
-      v.id as content_id,
-      v.username,
-      v.user_id,
-      coalesce(fv.thumbnail_url, v.video_url) as thumbnail_url,
-      v.video_url as media_url,
-      left(coalesce(v.caption, ''), 280) as preview,
-      v.hidden_reason as reason,
-      v.hidden_at,
-      coalesce(v.banned_by, v.hidden_by, 'Auto Ban') as banned_by,
-      (select r.reporter_username from public.reports r
-        where r.video_id = v.id order by r.created_at desc limit 1) as reported_by,
-      (select r.reason from public.reports r
-        where r.video_id = v.id order by r.created_at desc limit 1) as report_reason,
-      coalesce(v.likes_count, 0) as likes,
-      coalesce(v.views_count, 0) as views,
-      v.created_at
-    from public.videos v
-    left join public.full_videos fv on fv.id = v.id
-    where v.hidden = true or v.hidden_at is not null
-  ),
-  hidden_comments as (
-    select
-      'comment'::text,
-      c.id,
-      c.username,
-      (select p.id from public.profiles p
-        where lower(btrim(p.handle)) = lower(btrim(coalesce(c.username, ''))) limit 1),
-      null::text,
-      null::text,
-      left(coalesce(c.body, ''), 280),
-      c.hidden_reason,
-      c.hidden_at,
-      coalesce(c.banned_by, 'Auto Ban'),
-      (select r.reporter_username from public.reports r
-        where r.comment_id = c.id order by r.created_at desc limit 1),
-      (select r.reason from public.reports r
-        where r.comment_id = c.id order by r.created_at desc limit 1),
-      0,
-      0,
-      c.created_at
-    from public.comments c
-    where c.hidden = true or c.hidden_at is not null
-  ),
-  hidden_profiles as (
-    select
-      'profile'::text,
-      p.id,
-      p.handle,
-      p.id,
-      p.avatar_url,
-      null::text,
-      left(coalesce(p.display_name, '') || ' ' || coalesce(p.bio, ''), 280),
-      p.hidden_reason,
-      p.hidden_at,
-      coalesce(p.banned_by, 'Auto Ban'),
-      null::text,
-      null::text,
-      0,
-      0,
-      p.created_at
-    from public.profiles p
-    where p.hidden = true or p.hidden_at is not null
-  )
-  select * from (
-    select * from hidden_videos
-    union all
-    select * from hidden_comments
-    union all
-    select * from hidden_profiles
-  ) x
-  where public.has_role(auth.uid(), 'admin')
-  order by hidden_at desc nulls last
-  limit coalesce(_limit, 500);
+declare
+  has_full boolean := to_regclass('public.full_videos') is not null;
+  has_reports boolean := to_regclass('public.reports') is not null;
+  v_thumb text;
+  v_join text := '';
+  r_video_by text := 'null::text';
+  r_video_reason text := 'null::text';
+  r_comment_by text := 'null::text';
+  r_comment_reason text := 'null::text';
+begin
+  if not public.is_admin_uid(auth.uid()) then
+    return;
+  end if;
+
+  -- Thumbnail: prefer full_videos when it exists, otherwise the videos row itself.
+  if has_full then
+    v_thumb := '(select fv.thumbnail_url from public.full_videos fv where fv.id = v.id)';
+    v_join  := 'left join public.full_videos fv on fv.id = v.id';
+  else
+    v_thumb := 'coalesce(v.j->>''thumbnail_url'', v.j->>''video_url'')';
+  end if;
+
+  -- Reports: read every field through to_jsonb so a differently-shaped
+  -- reports table (no reporter_username, no comment_id, ...) can never error.
+  if has_reports then
+    r_video_by := '(select coalesce(to_jsonb(r)->>''reporter_username'', to_jsonb(r)->>''username'')
+                      from public.reports r
+                     where to_jsonb(r)->>''video_id'' = v.id::text
+                     order by to_jsonb(r)->>''created_at'' desc nulls last limit 1)';
+    r_video_reason := '(select to_jsonb(r)->>''reason''
+                          from public.reports r
+                         where to_jsonb(r)->>''video_id'' = v.id::text
+                         order by to_jsonb(r)->>''created_at'' desc nulls last limit 1)';
+    r_comment_by := '(select coalesce(to_jsonb(r)->>''reporter_username'', to_jsonb(r)->>''username'')
+                        from public.reports r
+                       where to_jsonb(r)->>''comment_id'' = c.id::text
+                       order by to_jsonb(r)->>''created_at'' desc nulls last limit 1)';
+    r_comment_reason := '(select to_jsonb(r)->>''reason''
+                            from public.reports r
+                           where to_jsonb(r)->>''comment_id'' = c.id::text
+                           order by to_jsonb(r)->>''created_at'' desc nulls last limit 1)';
+  end if;
+
+  return query execute format($q$
+    with hidden_videos as (
+      select
+        'video'::text as content_type,
+        v.id as content_id,
+        v.j->>'username' as username,
+        nullif(v.j->>'user_id', '')::uuid as user_id,
+        %s as thumbnail_url,
+        v.j->>'video_url' as media_url,
+        left(coalesce(v.j->>'caption', v.j->>'description', ''), 280) as preview,
+        v.j->>'hidden_reason' as reason,
+        (v.j->>'hidden_at')::timestamptz as hidden_at,
+        coalesce(v.j->>'banned_by', v.j->>'hidden_by', 'Auto Ban') as banned_by,
+        %s as reported_by,
+        %s as report_reason,
+        coalesce((v.j->>'likes_count')::int, 0) as likes,
+        coalesce((v.j->>'views_count')::int, 0) as views,
+        (v.j->>'created_at')::timestamptz as created_at
+      from (select vv.*, to_jsonb(vv) as j from public.videos vv) v
+      %s
+      where coalesce((v.j->>'hidden')::boolean, false) = true
+         or (v.j->>'hidden_at') is not null
+    ),
+    hidden_comments as (
+      select
+        'comment'::text,
+        c.id,
+        c.j->>'username',
+        (select p.id from public.profiles p
+          where public.norm_handle(p.handle) = public.norm_handle(c.j->>'username') limit 1),
+        null::text,
+        null::text,
+        left(coalesce(c.j->>'body', c.j->>'text', ''), 280),
+        c.j->>'hidden_reason',
+        (c.j->>'hidden_at')::timestamptz,
+        coalesce(c.j->>'banned_by', 'Auto Ban'),
+        %s,
+        %s,
+        0,
+        0,
+        (c.j->>'created_at')::timestamptz
+      from (select cc.*, to_jsonb(cc) as j from public.comments cc) c
+      where coalesce((c.j->>'hidden')::boolean, false) = true
+         or (c.j->>'hidden_at') is not null
+    ),
+    hidden_profiles as (
+      select
+        'profile'::text,
+        p.id,
+        p.j->>'handle',
+        p.id,
+        null::text,
+        null::text,
+        left(coalesce(p.j->>'bio', ''), 280),
+        p.j->>'hidden_reason',
+        (p.j->>'hidden_at')::timestamptz,
+        coalesce(p.j->>'banned_by', 'Auto Ban'),
+        null::text,
+        null::text,
+        0,
+        0,
+        (p.j->>'created_at')::timestamptz
+      from (select pp.*, to_jsonb(pp) as j from public.profiles pp) p
+      where coalesce((p.j->>'hidden')::boolean, false) = true
+         or (p.j->>'hidden_at') is not null
+    )
+    select * from (
+      select * from hidden_videos
+      union all
+      select * from hidden_comments
+      union all
+      select * from hidden_profiles
+    ) x
+    order by hidden_at desc nulls last
+    limit %s
+  $q$, v_thumb, r_video_by, r_video_reason, v_join,
+       r_comment_by, r_comment_reason, coalesce(_limit, 500));
+end
 $$;
 
 revoke all on function public.admin_hidden_content(integer) from public, anon;
 grant execute on function public.admin_hidden_content(integer) to authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- Restore one item
+-- ---------------------------------------------------------------------------
 
 create or replace function public.admin_restore_hidden(_content_type text, _content_id uuid)
 returns jsonb
@@ -848,81 +1330,89 @@ set search_path = public
 as $$
 declare
   v_me uuid := auth.uid();
-  v_actor text;
-  v_username text;
   v_user_id uuid;
-  v_reason text;
+  v_username text;
   v_video_id uuid;
+  vj jsonb;
 begin
-  if not public.has_role(v_me, 'admin') then
+  if not public.is_admin_uid(v_me) then
     return jsonb_build_object('ok', false, 'error', 'Admins only');
   end if;
 
-  select public.norm_handle(p.handle) into v_actor
-    from public.profiles p where p.id = v_me limit 1;
-
   if _content_type = 'video' then
-    select username, user_id, hidden_reason into v_username, v_user_id, v_reason
-      from public.videos where id = _content_id;
-    update public.videos
-       set hidden = false, hidden_at = null, hidden_reason = null,
-           hidden_by = null, banned_by = null
-     where id = _content_id;
+    update public.videos v
+       set hidden = false, hidden_at = null, hidden_reason = null, banned_by = null
+     where v.id = _content_id
+     returning to_jsonb(v) into vj;
+    v_user_id := nullif(vj->>'user_id', '')::uuid;
+    v_username := vj->>'username';
     v_video_id := _content_id;
+
   elsif _content_type = 'comment' then
-    select username, hidden_reason into v_username, v_reason
-      from public.comments where id = _content_id;
-    select p.id into v_user_id from public.profiles p
-      where lower(btrim(p.handle)) = lower(btrim(coalesce(v_username, ''))) limit 1;
-    update public.comments
+    update public.comments c
        set hidden = false, hidden_at = null, hidden_reason = null, banned_by = null
-     where id = _content_id;
+     where c.id = _content_id
+     returning to_jsonb(c) into vj;
+    v_username := vj->>'username';
+    v_video_id := nullif(vj->>'video_id', '')::uuid;
+    if v_video_id is not null then
+      select v.user_id into v_user_id from public.videos v where v.id = v_video_id;
+    end if;
+
   elsif _content_type = 'profile' then
-    select handle, id, hidden_reason into v_username, v_user_id, v_reason
-      from public.profiles where id = _content_id;
-    update public.profiles
+    update public.profiles p
        set hidden = false, hidden_at = null, hidden_reason = null, banned_by = null
-     where id = _content_id;
+     where p.id = _content_id
+     returning to_jsonb(p) into vj;
+    v_user_id := _content_id;
+    v_username := vj->>'handle';
+
   elsif _content_type = 'message' then
-    select from_username, from_id, hidden_reason into v_username, v_user_id, v_reason
-      from public.direct_messages where id = _content_id;
-    update public.direct_messages
-       set hidden = false, hidden_at = null, hidden_reason = null, banned_by = null
-     where id = _content_id;
+    begin
+      update public.direct_messages d
+         set hidden = false, hidden_at = null, hidden_reason = null, banned_by = null
+       where d.id = _content_id
+       returning to_jsonb(d) into vj;
+      v_user_id := nullif(coalesce(vj->>'from_id', vj->>'sender_id'), '')::uuid;
+      v_username := coalesce(vj->>'from_username', vj->>'username');
+    exception when others then
+      begin
+        update public.messages m
+           set hidden = false, hidden_at = null, hidden_reason = null, banned_by = null
+         where m.id = _content_id
+         returning to_jsonb(m) into vj;
+        v_user_id := nullif(coalesce(vj->>'sender_id', vj->>'from_id'), '')::uuid;
+      exception when others then null;
+      end;
+    end;
+
   else
     return jsonb_build_object('ok', false, 'error', 'Unknown content type');
   end if;
 
-  -- Never auto-ban this item for the same reason again.
+  -- Allow-list it so Auto Ban will not take it down again for the same reason.
   insert into public.moderation_allowlist (content_type, content_id, reason, allowed_by)
-  values (_content_type, _content_id, v_reason, coalesce(v_actor, 'Admin'))
-  on conflict (content_type, content_id) do update
-    set reason = excluded.reason, allowed_by = excluded.allowed_by;
+  values (_content_type, _content_id, 'Restored by admin', coalesce(v_username, 'Admin'))
+  on conflict (content_type, content_id) do nothing;
 
-  -- In-app alert to the owner of the content.
-  if v_user_id is not null then
+  -- Tell the author it is back.
+  if v_user_id is not null and to_regclass('public.notifications') is not null then
     begin
       insert into public.notifications (target_user_id, actor_user_id, type, text, video_id)
       values (
-        v_user_id, v_me, 'content_restored',
-        case when _content_type = 'video'
-             then 'Your video was restored — sorry, it didn''t need to be taken down.'
-             else 'Your content was restored — sorry, it didn''t need to be taken down.'
-        end,
+        v_user_id,
+        v_me,
+        'content_restored',
+        'Your video was restored — sorry, it didn''t need to be taken down.',
         v_video_id
       );
-    exception when others then null;
+    exception when others then
+      raise warning 'restore notification skipped: %', sqlerrm;
     end;
   end if;
 
-  insert into public.moderation_log (
-    user_id, username, action, reason, auto, actor, actor_id,
-    content_type, content_id, content_excerpt
-  )
-  values (
-    v_user_id, coalesce(v_username, 'unknown'), 'content_restored',
-    coalesce(v_reason, 'Restored by admin'), false, coalesce(v_actor, 'admin'), v_me,
-    _content_type, _content_id, null
+  perform public.safety_log(
+    v_user_id, v_username, 'content_restored', null, _content_type, _content_id, null
   );
 
   return jsonb_build_object('ok', true, 'restored', true);
@@ -932,6 +1422,10 @@ $$;
 revoke all on function public.admin_restore_hidden(text, uuid) from public, anon;
 grant execute on function public.admin_restore_hidden(text, uuid) to authenticated, service_role;
 
+-- ---------------------------------------------------------------------------
+-- Keep hidden (dismiss it from the list without restoring)
+-- ---------------------------------------------------------------------------
+
 create or replace function public.admin_keep_hidden(_content_type text, _content_id uuid)
 returns jsonb
 language plpgsql
@@ -940,20 +1434,18 @@ set search_path = public
 as $$
 declare
   v_me uuid := auth.uid();
-  v_actor text;
 begin
-  if not public.has_role(v_me, 'admin') then
+  if not public.is_admin_uid(v_me) then
     return jsonb_build_object('ok', false, 'error', 'Admins only');
   end if;
 
-  select public.norm_handle(p.handle) into v_actor
-    from public.profiles p where p.id = v_me limit 1;
+  -- The row is already hidden. This just records that an admin reviewed it and
+  -- agreed with the takedown, so it is not re-flagged by the sweep.
+  insert into public.moderation_allowlist (content_type, content_id, reason, allowed_by)
+  values (_content_type, _content_id, 'Kept hidden by admin', 'Admin')
+  on conflict (content_type, content_id) do nothing;
 
-  insert into public.moderation_log (
-    action, reason, auto, actor, actor_id, content_type, content_id
-  )
-  values ('content_kept_hidden', 'Admin kept content hidden', false,
-          coalesce(v_actor, 'admin'), v_me, _content_type, _content_id);
+  perform public.safety_log(null, null, 'kept_hidden', null, _content_type, _content_id, null);
 
   return jsonb_build_object('ok', true, 'kept_hidden', true);
 end
@@ -961,6 +1453,10 @@ $$;
 
 revoke all on function public.admin_keep_hidden(text, uuid) from public, anon;
 grant execute on function public.admin_keep_hidden(text, uuid) to authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- Restore All
+-- ---------------------------------------------------------------------------
 
 create or replace function public.admin_restore_all_auto_banned()
 returns jsonb
@@ -970,76 +1466,47 @@ set search_path = public
 as $$
 declare
   v_me uuid := auth.uid();
-  v_actor text;
+  v_count integer := 0;
   r record;
-  n integer := 0;
 begin
-  if not public.has_role(v_me, 'admin') then
+  if not public.is_admin_uid(v_me) then
     return jsonb_build_object('ok', false, 'error', 'Admins only');
   end if;
 
-  select public.norm_handle(p.handle) into v_actor
-    from public.profiles p where p.id = v_me limit 1;
-
   for r in
-    select id, username, user_id, hidden_reason from public.videos
-     where hidden_at is not null
-       and coalesce(banned_by, hidden_by, 'Auto Ban') = 'Auto Ban'
+    select id from public.videos
+     where coalesce(hidden, false) = true or hidden_at is not null
   loop
-    update public.videos
-       set hidden = false, hidden_at = null, hidden_reason = null,
-           hidden_by = null, banned_by = null
-     where id = r.id;
-    insert into public.moderation_allowlist (content_type, content_id, reason, allowed_by)
-    values ('video', r.id, r.hidden_reason, coalesce(v_actor, 'Admin'))
-    on conflict (content_type, content_id) do update set reason = excluded.reason;
-    if r.user_id is not null then
-      begin
-        insert into public.notifications (target_user_id, actor_user_id, type, text, video_id)
-        values (r.user_id, v_me, 'content_restored',
-                'Your video was restored — sorry, it didn''t need to be taken down.', r.id);
-      exception when others then null;
-      end;
-    end if;
-    n := n + 1;
+    perform public.admin_restore_hidden('video', r.id);
+    v_count := v_count + 1;
   end loop;
 
   for r in
-    select id, username, hidden_reason from public.comments
-     where hidden_at is not null and coalesce(banned_by, 'Auto Ban') = 'Auto Ban'
+    select id from public.comments
+     where coalesce(hidden, false) = true or hidden_at is not null
   loop
-    update public.comments
-       set hidden = false, hidden_at = null, hidden_reason = null, banned_by = null
-     where id = r.id;
-    insert into public.moderation_allowlist (content_type, content_id, reason, allowed_by)
-    values ('comment', r.id, r.hidden_reason, coalesce(v_actor, 'Admin'))
-    on conflict (content_type, content_id) do update set reason = excluded.reason;
-    n := n + 1;
+    perform public.admin_restore_hidden('comment', r.id);
+    v_count := v_count + 1;
   end loop;
 
   for r in
-    select id, handle, hidden_reason from public.profiles
-     where hidden_at is not null and coalesce(banned_by, 'Auto Ban') = 'Auto Ban'
+    select id from public.profiles
+     where coalesce(hidden, false) = true or hidden_at is not null
   loop
-    update public.profiles
-       set hidden = false, hidden_at = null, hidden_reason = null, banned_by = null
-     where id = r.id;
-    insert into public.moderation_allowlist (content_type, content_id, reason, allowed_by)
-    values ('profile', r.id, r.hidden_reason, coalesce(v_actor, 'Admin'))
-    on conflict (content_type, content_id) do update set reason = excluded.reason;
-    n := n + 1;
+    perform public.admin_restore_hidden('profile', r.id);
+    v_count := v_count + 1;
   end loop;
 
-  insert into public.moderation_log (action, reason, auto, actor, actor_id)
-  values ('restore_all_auto_banned', 'Restored ' || n || ' item(s)', false,
-          coalesce(v_actor, 'admin'), v_me);
-
-  return jsonb_build_object('ok', true, 'restored', n);
+  return jsonb_build_object('ok', true, 'restored', v_count);
 end
 $$;
 
 revoke all on function public.admin_restore_all_auto_banned() from public, anon;
 grant execute on function public.admin_restore_all_auto_banned() to authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- Manual hide from the Reports page
+-- ---------------------------------------------------------------------------
 
 create or replace function public.admin_hide_content(
   _content_type text,
@@ -1053,42 +1520,41 @@ set search_path = public
 as $$
 declare
   v_me uuid := auth.uid();
-  v_actor text;
 begin
-  if not public.has_role(v_me, 'admin') then
+  if not public.is_admin_uid(v_me) then
     return jsonb_build_object('ok', false, 'error', 'Admins only');
   end if;
 
-  select public.norm_handle(p.handle) into v_actor
-    from public.profiles p where p.id = v_me limit 1;
-
   if _content_type = 'video' then
     update public.videos
-       set hidden = true, hidden_at = now(),
-           hidden_reason = 'Hidden by admin: ' || coalesce(_reason, 'Reported content'),
+       set hidden = true,
+           hidden_at = now(),
+           hidden_reason = 'Admin: ' || coalesce(_reason, 'Hidden by admin'),
+           hidden_by = 'Admin',
            banned_by = 'Admin'
      where id = _content_id;
+
   elsif _content_type = 'comment' then
     update public.comments
-       set hidden = true, hidden_at = now(),
-           hidden_reason = 'Hidden by admin: ' || coalesce(_reason, 'Reported content'),
+       set hidden = true,
+           hidden_at = now(),
+           hidden_reason = 'Admin: ' || coalesce(_reason, 'Hidden by admin'),
            banned_by = 'Admin'
      where id = _content_id;
+
   elsif _content_type = 'profile' then
     update public.profiles
-       set hidden = true, hidden_at = now(),
-           hidden_reason = 'Hidden by admin: ' || coalesce(_reason, 'Reported content'),
+       set hidden = true,
+           hidden_at = now(),
+           hidden_reason = 'Admin: ' || coalesce(_reason, 'Hidden by admin'),
            banned_by = 'Admin'
      where id = _content_id;
+
   else
     return jsonb_build_object('ok', false, 'error', 'Unknown content type');
   end if;
 
-  insert into public.moderation_log (
-    action, reason, auto, actor, actor_id, content_type, content_id
-  )
-  values ('content_hidden_by_admin', coalesce(_reason, 'Hidden by admin'), false,
-          coalesce(v_actor, 'admin'), v_me, _content_type, _content_id);
+  perform public.safety_log(null, null, 'admin_hide', null, _content_type, _content_id, _reason);
 
   return jsonb_build_object('ok', true, 'hidden', true);
 end
@@ -1097,9 +1563,9 @@ $$;
 revoke all on function public.admin_hide_content(text, uuid, text) from public, anon;
 grant execute on function public.admin_hide_content(text, uuid, text) to authenticated, service_role;
 
--- ---------------------------------------------------------------------------
--- 11. Admin "Delete Post" becomes "Hide" (soft-delete)
--- ---------------------------------------------------------------------------
+-- ===========================================================================
+-- SECTION 11 · "DELETE POST" BECOMES "HIDE"
+-- ===========================================================================
 
 create or replace function public.admin_delete_reported_post(_report_id uuid)
 returns jsonb
@@ -1109,79 +1575,51 @@ set search_path = public
 as $$
 declare
   v_me uuid := auth.uid();
-  v_actor text;
-  v_row public.reports%rowtype;
-  v_hidden_count integer := 0;
-  v_rows integer := 0;
+  r record;
 begin
-  if not public.has_role(v_me, 'admin') then
+  if not public.is_admin_uid(v_me) then
     return jsonb_build_object('ok', false, 'error', 'Admins only');
   end if;
 
-  select * into v_row from public.reports where id = _report_id;
-  if not found then
+  select * into r from public.reports where id = _report_id;
+  if r.id is null then
     return jsonb_build_object('ok', false, 'error', 'Report not found');
   end if;
 
-  select public.norm_handle(p.handle) into v_actor
-    from public.profiles p where p.id = v_me limit 1;
-
-  if v_row.target_type = 'comment' and v_row.comment_id is not null then
+  -- Soft delete only. The row stays; Admin > Hidden can restore it.
+  if r.comment_id is not null then
     update public.comments
        set hidden = true, hidden_at = now(),
-           hidden_reason = 'Hidden by admin: ' || coalesce(v_row.reason, 'Reported content'),
+           hidden_reason = 'Admin: ' || coalesce(r.reason, 'Reported'),
            banned_by = 'Admin'
-     where id = v_row.comment_id;
-    get diagnostics v_rows = row_count;
-    v_hidden_count := v_hidden_count + v_rows;
-  elsif v_row.video_id is not null then
+     where id = r.comment_id;
+  elsif r.video_id is not null then
     update public.videos
        set hidden = true, hidden_at = now(),
-           hidden_reason = 'Hidden by admin: ' || coalesce(v_row.reason, 'Reported content'),
-           banned_by = 'Admin'
-     where id = v_row.video_id;
-    get diagnostics v_rows = row_count;
-    v_hidden_count := v_hidden_count + v_rows;
-  else
-    return jsonb_build_object('ok', false, 'error', 'No post attached to this report');
+           hidden_reason = 'Admin: ' || coalesce(r.reason, 'Reported'),
+           hidden_by = 'Admin', banned_by = 'Admin'
+     where id = r.video_id;
   end if;
 
   update public.reports
-     set status = 'actioned',
-         action_taken = 'post_hidden'
-   where id = _report_id
-      or (status = 'pending' and (
-        (v_row.comment_id is not null and comment_id = v_row.comment_id)
-        or (v_row.target_type <> 'comment' and v_row.video_id is not null and video_id = v_row.video_id)
-      ));
+     set status = 'actioned', action_taken = 'post_hidden'
+   where id = _report_id;
 
-  insert into public.moderation_log (
-    user_id, username, action, reason, auto, actor, actor_id,
-    content_type, content_id, content_excerpt
-  )
-  values (
-    v_row.reported_user_id,
-    v_row.reported_username,
-    'admin_hide_post',
-    coalesce(v_row.reason, 'Reported content hidden by admin'),
-    false,
-    coalesce(v_actor, 'admin'),
-    v_me,
-    coalesce(v_row.target_type, 'video'),
-    coalesce(v_row.comment_id, v_row.video_id),
-    left(coalesce(v_row.target_text, v_row.details, ''), 280)
-  );
+  perform public.safety_log(null, null, 'admin_hide_post', null,
+                            case when r.comment_id is not null then 'comment' else 'video' end,
+                            coalesce(r.comment_id, r.video_id), r.reason);
 
-  return jsonb_build_object('ok', true, 'hidden', v_hidden_count > 0, 'deleted', false);
+  return jsonb_build_object('ok', true, 'hidden', true);
 end
 $$;
 
 revoke all on function public.admin_delete_reported_post(uuid) from public, anon;
 grant execute on function public.admin_delete_reported_post(uuid) to authenticated, service_role;
 
--- ---------------------------------------------------------------------------
--- 12. restore_all_taken_down_content(): archive only, never wipe Auto Ban
--- ---------------------------------------------------------------------------
+-- ===========================================================================
+-- SECTION 12 · restore_all_taken_down_content()
+-- Only restores legacy archive rows. Never wipes soft-deletes or strikes.
+-- ===========================================================================
 
 create or replace function public.restore_all_taken_down_content()
 returns jsonb
@@ -1190,54 +1628,58 @@ security definer
 set search_path = public
 as $$
 declare
-  rec record;
-  restored_rows integer := 0;
-  archived_back integer := 0;
+  v_restored integer := 0;
+  r record;
 begin
-  -- Only legacy hard-deleted rows are restored from the archive. Soft-deleted
-  -- (Auto Ban) content and strikes are deliberately left alone so an admin's
-  -- decision is never silently undone on app load.
   if to_regclass('public.deleted_content') is not null then
-    for rec in
-      select *
-      from public.deleted_content
-      where table_name in (
-        'videos', 'full_videos', 'comments', 'full_video_comments',
-        'group_posts', 'group_post_comments', 'messages', 'direct_messages'
-      )
-      order by deleted_at asc
+    -- Read every field through to_jsonb so an archive table shaped
+    -- differently from ours (no restored_at, no restored, ...) still works.
+    for r in
+      select (to_jsonb(dc)->>'id')::uuid as id,
+             to_jsonb(dc)->>'table_name' as table_name,
+             to_jsonb(dc)->'row_data' as row_data
+        from public.deleted_content dc
+       where coalesce((to_jsonb(dc)->>'restored')::boolean, false) = false
+         and to_jsonb(dc)->>'restored_at' is null
     loop
       begin
-        if to_regclass('public.' || rec.table_name) is null then
-          continue;
+        if r.table_name = 'videos' then
+          insert into public.videos select * from jsonb_populate_record(null::public.videos, r.row_data)
+            on conflict (id) do nothing;
+        elsif r.table_name = 'comments' then
+          insert into public.comments select * from jsonb_populate_record(null::public.comments, r.row_data)
+            on conflict (id) do nothing;
         end if;
-        execute format(
-          'insert into public.%I select * from jsonb_populate_record(null::public.%I, $1) on conflict (id) do nothing',
-          rec.table_name, rec.table_name
-        ) using rec.row_data;
-        get diagnostics restored_rows = row_count;
-        archived_back := archived_back + restored_rows;
-        delete from public.deleted_content where id = rec.id;
+        begin
+          update public.deleted_content set restored_at = now() where id = r.id;
+        exception when others then
+          begin
+            update public.deleted_content set restored = true where id = r.id;
+          exception when others then null;
+          end;
+        end;
+        v_restored := v_restored + 1;
       exception when others then
-        null;
+        raise warning 'archive restore skipped for %: %', r.id, sqlerrm;
       end;
     end loop;
   end if;
 
+  -- Deliberately does NOT touch hidden rows, strikes, bans or identity bans.
   return jsonb_build_object(
     'ok', true,
-    'archived_rows_restored', archived_back,
+    'archived_rows_restored', v_restored,
     'soft_deletes_untouched', true
   );
 end
 $$;
 
-revoke all on function public.restore_all_taken_down_content() from public;
 grant execute on function public.restore_all_taken_down_content() to anon, authenticated, service_role;
 
--- ---------------------------------------------------------------------------
--- 13. Visibility: hidden rows are never readable (RESTRICTIVE)
--- ---------------------------------------------------------------------------
+-- ===========================================================================
+-- SECTION 13 · VISIBILITY
+-- Hidden rows are unreadable but still in the database.
+-- ===========================================================================
 
 do $$
 begin
@@ -1245,35 +1687,35 @@ begin
     drop policy if exists "hide moderated videos" on public.videos;
     create policy "hide moderated videos" on public.videos
       as restrictive for select to anon, authenticated
-      using (not hidden);
+      using (not coalesce(hidden, false));
   end if;
 
   if to_regclass('public.comments') is not null then
     drop policy if exists "hide moderated comments" on public.comments;
     create policy "hide moderated comments" on public.comments
       as restrictive for select to anon, authenticated
-      using (not hidden);
+      using (not coalesce(hidden, false));
   end if;
 
   if to_regclass('public.direct_messages') is not null then
     drop policy if exists "hide moderated dms" on public.direct_messages;
     create policy "hide moderated dms" on public.direct_messages
       as restrictive for select to authenticated
-      using (not hidden);
+      using (not coalesce(hidden, false));
   end if;
 
   if to_regclass('public.profiles') is not null then
-    -- Owner still sees their own profile; everyone else does not.
+    -- The owner still sees their own profile; everyone else does not.
     drop policy if exists "hide moderated profiles" on public.profiles;
     create policy "hide moderated profiles" on public.profiles
       as restrictive for select to anon, authenticated
-      using (not hidden or auth.uid() = id);
+      using (not coalesce(hidden, false) or auth.uid() = id);
   end if;
 end $$;
 
--- ---------------------------------------------------------------------------
--- 14. Keep the owner unbannable even if a ban row sneaks in
--- ---------------------------------------------------------------------------
+-- ===========================================================================
+-- SECTION 14 · THE OWNER CAN NEVER BE BANNED
+-- ===========================================================================
 
 do $$
 declare
@@ -1281,22 +1723,30 @@ declare
 begin
   if to_regclass('public.banned_users') is not null then
     delete from public.banned_users
-     where lower(btrim(replace(username, '@', ''))) = owner_handle;
+     where public.norm_handle(username) = owner_handle;
   end if;
 
-  if to_regclass('public.user_strikes') is not null then
+  if to_regclass('public.user_strikes') is not null
+     and to_regclass('public.profiles') is not null then
     delete from public.user_strikes us
      using public.profiles p
      where p.id = us.user_id
-       and lower(btrim(replace(p.handle, '@', ''))) = owner_handle;
+       and public.norm_handle(p.handle) = owner_handle;
   end if;
 
   if to_regclass('public.profiles') is not null then
     update public.profiles
-       set is_banned = false, is_muted = false, warning_count = 0,
-           ban_reason = null, mute_until = null
-     where lower(btrim(replace(handle, '@', ''))) = owner_handle;
+       set is_banned = false,
+           is_muted = false,
+           warning_count = 0,
+           ban_reason = null,
+           mute_until = null
+     where public.norm_handle(handle) = owner_handle;
   end if;
 end $$;
 
 notify pgrst, 'reload schema';
+
+-- ===========================================================================
+-- DONE. Reload the app and open Admin → Hidden.
+-- ===========================================================================

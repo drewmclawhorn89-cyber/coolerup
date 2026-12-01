@@ -1,5 +1,5 @@
 /* Coolerup service worker: offline app shell + incoming-call push alerts. */
-const CACHE = "coolerup-shell-v14";
+const CACHE = "coolerup-shell-v15";
 const SHELL = [
   "/",
   "/manifest.json",

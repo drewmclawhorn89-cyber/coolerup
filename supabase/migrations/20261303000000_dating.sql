@@ -17,7 +17,7 @@
 -- 1. Dating Profiles (18+ strictly enforced)
 -- ---------------------------------------------------------------------------
 create table if not exists public.dating_profiles (
-  user_id uuid primary key references public.profiles(id) on delete cascade,
+  user_id uuid primary key references auth.users(id) on delete cascade,
   handle text not null,
   display_name text not null,
   age integer not null check (age >= 18 and age <= 120),
@@ -75,8 +75,8 @@ create policy "dating_profiles delete own"
 -- ---------------------------------------------------------------------------
 create table if not exists public.dating_swipes (
   id uuid primary key default gen_random_uuid(),
-  from_user_id uuid not null references public.profiles(id) on delete cascade,
-  to_user_id uuid not null references public.profiles(id) on delete cascade,
+  from_user_id uuid not null references auth.users(id) on delete cascade,
+  to_user_id uuid not null references auth.users(id) on delete cascade,
   action text not null check (action in ('like', 'pass', 'secret_crush')),
   note text,
   created_at timestamptz not null default now(),
@@ -128,8 +128,8 @@ create policy "dating_swipes delete own"
 -- ---------------------------------------------------------------------------
 create table if not exists public.dating_matches (
   id uuid primary key default gen_random_uuid(),
-  user_a uuid not null references public.profiles(id) on delete cascade,
-  user_b uuid not null references public.profiles(id) on delete cascade,
+  user_a uuid not null references auth.users(id) on delete cascade,
+  user_b uuid not null references auth.users(id) on delete cascade,
   created_at timestamptz not null default now(),
   unique (user_a, user_b),
   check (user_a < user_b)
@@ -158,7 +158,7 @@ create policy "dating_matches delete participants"
 create table if not exists public.dating_messages (
   id uuid primary key default gen_random_uuid(),
   match_id uuid not null references public.dating_matches(id) on delete cascade,
-  sender_id uuid not null references public.profiles(id) on delete cascade,
+  sender_id uuid not null references auth.users(id) on delete cascade,
   body text not null check (char_length(btrim(body)) between 1 and 1000),
   created_at timestamptz not null default now()
 );
@@ -203,8 +203,8 @@ create policy "dating_messages insert match participants"
 -- ---------------------------------------------------------------------------
 create table if not exists public.dating_blocks (
   id uuid primary key default gen_random_uuid(),
-  blocker_id uuid not null references public.profiles(id) on delete cascade,
-  blocked_id uuid not null references public.profiles(id) on delete cascade,
+  blocker_id uuid not null references auth.users(id) on delete cascade,
+  blocked_id uuid not null references auth.users(id) on delete cascade,
   created_at timestamptz not null default now(),
   unique (blocker_id, blocked_id),
   check (blocker_id <> blocked_id)
@@ -359,5 +359,16 @@ create policy "dating-photos owner delete"
     bucket_id = 'dating-photos'
     and (storage.foldername(name))[1] = auth.uid()::text
   );
+
+do $$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    begin
+      alter publication supabase_realtime add table public.dating_messages;
+    exception when duplicate_object then
+      null;
+    end;
+  end if;
+end $$;
 
 notify pgrst, 'reload schema';

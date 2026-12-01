@@ -2,7 +2,11 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { matchesDatingPreference, validateDatingProfileInput } from "@/lib/dating";
+import {
+  isDatingSchemaMissingError,
+  matchesDatingPreference,
+  validateDatingProfileInput,
+} from "@/lib/dating";
 
 const datingMocks = vi.hoisted(() => ({
   profile: {
@@ -114,6 +118,14 @@ describe("Coolerup Dating helpers & top tab integration", () => {
         { interestedIn: "Everyone" },
       ),
     ).toBe(false);
+
+    expect(
+      isDatingSchemaMissingError({
+        code: "PGRST205",
+        message: "Could not find the table 'public.dating_profiles' in the schema cache",
+      }),
+    ).toBe(true);
+    expect(isDatingSchemaMissingError({ code: "23505", message: "duplicate key" })).toBe(false);
   });
 
   it("wires Dating into the top tab bar and ?feed=dating route handler", () => {

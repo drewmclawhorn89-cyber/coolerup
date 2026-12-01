@@ -166,6 +166,27 @@ function normalizeDatingProfile(row: Record<string, unknown>): DatingProfile {
   };
 }
 
+let lastDatingSchemaMissing = false;
+
+export function isDatingSchemaMissingError(
+  err: { code?: string | null; message?: string | null } | string | null | undefined,
+): boolean {
+  if (!err) return false;
+  const code = typeof err === "string" ? "" : String(err.code ?? "");
+  const msg = typeof err === "string" ? err : String(err.message ?? "");
+  return (
+    code === "PGRST205" ||
+    code === "42P01" ||
+    /schema cache/i.test(msg) ||
+    /could not find the table.*dating_/i.test(msg) ||
+    /relation .*dating_.* does not exist/i.test(msg)
+  );
+}
+
+export function isDatingSchemaMissing(): boolean {
+  return lastDatingSchemaMissing;
+}
+
 export async function fetchMyDatingProfile(
   userId: string | null | undefined,
 ): Promise<DatingProfile | null> {
@@ -175,13 +196,18 @@ export async function fetchMyDatingProfile(
     .select("*")
     .eq("user_id", userId)
     .maybeSingle();
-  if (error || !data) return null;
+  if (error) {
+    if (isDatingSchemaMissingError(error)) lastDatingSchemaMissing = true;
+    return null;
+  }
+  lastDatingSchemaMissing = false;
+  if (!data) return null;
   return normalizeDatingProfile(data as Record<string, unknown>);
 }
 
 export async function upsertMyDatingProfile(
   profile: Omit<DatingProfile, "created_at" | "updated_at">,
-): Promise<{ ok: boolean; profile?: DatingProfile; error?: string }> {
+): Promise<{ ok: boolean; profile?: DatingProfile; error?: string; schemaMissing?: boolean }> {
   const check = validateDatingProfileInput(profile);
   if (!check.ok) return { ok: false, error: check.error };
 
@@ -205,7 +231,18 @@ export async function upsertMyDatingProfile(
     .upsert(payload, { onConflict: "user_id" })
     .select("*")
     .single();
-  if (error) return { ok: false, error: error.message };
+  if (error) {
+    const missing = isDatingSchemaMissingError(error);
+    if (missing) lastDatingSchemaMissing = true;
+    return {
+      ok: false,
+      schemaMissing: missing,
+      error: missing
+        ? "Dating database tables haven't been created in Supabase yet. Run the Dating SQL setup in your Supabase SQL Editor."
+        : error.message,
+    };
+  }
+  lastDatingSchemaMissing = false;
   return { ok: true, profile: normalizeDatingProfile(data as Record<string, unknown>) };
 }
 

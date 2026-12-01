@@ -39,6 +39,7 @@ import {
   fetchLikesYou,
   fetchMyDatingProfile,
   fetchMySecretCrushes,
+  isDatingSchemaMissing,
   MAX_DATING_PHOTOS,
   MAX_SECRET_CRUSHES,
   recordDatingSwipe,
@@ -65,6 +66,7 @@ export function DatingPanel() {
 
   const [subTab, setSubTab] = useState<DatingSubTab>("foryou");
   const [loading, setLoading] = useState(true);
+  const [schemaMissing, setSchemaMissing] = useState(false);
   const [myProfile, setMyProfile] = useState<DatingProfile | null>(null);
 
   // Preference filters (stored locally per account + synced with interested_in)
@@ -172,6 +174,7 @@ export function DatingPanel() {
     setLoading(true);
     try {
       const profile = await fetchMyDatingProfile(userId);
+      setSchemaMissing(isDatingSchemaMissing());
       setMyProfile(profile);
       hydrateDraft(profile);
       if (profile) {
@@ -291,9 +294,11 @@ export function DatingPanel() {
         paused: draftPaused,
       });
       if (!res.ok || !res.profile) {
+        if (res.schemaMissing) setSchemaMissing(true);
         toast.error(res.error || "Could not save dating profile.");
         return;
       }
+      setSchemaMissing(false);
       setMyProfile(res.profile);
       toast.success("Dating profile saved");
       await refreshAll();
@@ -584,6 +589,32 @@ export function DatingPanel() {
             <div className="flex flex-col items-center justify-center py-20 text-white/60">
               <Heart className="h-8 w-8 animate-pulse text-[#FE2C55]" />
               <p className="mt-3 text-sm">Loading Coolerup Dating…</p>
+            </div>
+          ) : schemaMissing ? (
+            <div
+              data-testid="dating-schema-missing"
+              className="rounded-3xl border border-white/15 bg-zinc-900/90 p-6 text-center"
+            >
+              <Heart className="mx-auto h-10 w-10 text-[#FE2C55]" />
+              <h3 className="mt-3 font-display text-xl font-bold text-white">
+                Finish Dating Database Setup
+              </h3>
+              <p className="mt-2 text-sm text-white/75">
+                The{" "}
+                <code className="rounded bg-white/10 px-1.5 py-0.5">public.dating_profiles</code>{" "}
+                table hasn&apos;t been added to your Supabase database yet. Run{" "}
+                <code className="rounded bg-white/10 px-1.5 py-0.5">
+                  supabase/migrations/20261303000000_dating.sql
+                </code>{" "}
+                in your Supabase SQL Editor, then tap Retry.
+              </p>
+              <button
+                type="button"
+                onClick={() => void refreshAll()}
+                className="mt-5 rounded-full bg-white px-5 py-2.5 text-sm font-bold text-black"
+              >
+                Retry Connection
+              </button>
             </div>
           ) : !myProfile || subTab === "profile" ? (
             /* PROFILE SETUP / EDIT (Facebook Dating Separate Profile) */

@@ -59,4 +59,39 @@ describe("soft-delete auto ban migration", () => {
   it("does not contain any delete-from-content statement", () => {
     expect(sql).not.toMatch(/delete\s+from\s+public\.(videos|comments|direct_messages)/i);
   });
+
+  it("never blocks a comment insert with row-level security", () => {
+    // The old RESTRICTIVE select policy made INSERT ... RETURNING fail.
+    expect(sql).toContain('drop policy if exists "hide moderated comments"');
+    expect(sql).toContain('drop policy if exists "hide moderated videos"');
+    expect(sql).toContain('create policy "comments_insert_anyone"');
+    expect(sql).toContain("as permissive for insert to anon, authenticated");
+    expect(sql).toContain("with check (true)");
+    // No policy may gate an insert on the row not being hidden.
+    expect(sql).not.toMatch(/with check\s*\(\s*not\s+coalesce\(hidden/i);
+    expect(sql).not.toMatch(/with check\s*\(\s*hidden\s*=\s*false/i);
+  });
+
+  it("shows only non-hidden comments in the feed", () => {
+    expect(sql).toContain('create policy "comments_select_visible"');
+    expect(sql).toContain('create policy "videos_select_visible"');
+    expect(sql).toContain("using (hidden_at is null and coalesce(hidden, false) = false)");
+  });
+
+  it("lets admin and owner read hidden comments for the restore page", () => {
+    expect(sql).toContain('create policy "comments_select_admin"');
+    expect(sql).toContain('create policy "videos_select_admin"');
+    expect(sql).toContain("public.is_admin_uid(auth.uid()) or public.is_owner_uid(auth.uid())");
+  });
+
+  it("lets the author read their own row so RETURNING succeeds", () => {
+    expect(sql).toContain('create policy "comments_select_own"');
+    expect(sql).toContain("using (user_id = auth.uid())");
+  });
+
+  it("mirrors every takedown into hidden_content", () => {
+    expect(sql).toContain("create table if not exists public.hidden_content");
+    expect(sql).toContain("function public.safety_mirror_hidden");
+    expect(sql).toContain("perform public.safety_mirror_hidden(");
+  });
 });

@@ -227,25 +227,52 @@ export function Comments({
     const body = text.trim();
     if (!body && !gif) return;
     setBusy(true);
-    const { data, error } = await supabase
-      .from("comments")
-      .insert({
-        video_id: videoId,
-        username: handle ?? "guest",
-        body: body.slice(0, 300),
-        gif_url: gif,
-        gif_credit: gifCredit,
-        parent_id: replyTo ? (replyTo.parent_id ?? replyTo.id) : null,
-      })
-      .select(COLS)
-      .single();
+    const payload = {
+      video_id: videoId,
+      username: handle ?? "guest",
+      // Owning the row lets the author read it back even when Auto Ban hid it
+      // in the same statement, so INSERT ... RETURNING never trips RLS.
+      user_id: user?.id ?? null,
+      body: body.slice(0, 300),
+      gif_url: gif,
+      gif_credit: gifCredit,
+      parent_id: replyTo ? (replyTo.parent_id ?? replyTo.id) : null,
+    };
+
+    let { data, error } = await supabase.from("comments").insert(payload).select(COLS).single();
+
+    // If a flagged comment was hidden by the trigger and the returning row is
+    // therefore not readable, post it anyway without asking for the row back.
+    // The comment must never be blocked by moderation.
+    if (error && /row-level security|permission denied/i.test(error.message ?? "")) {
+      const retry = await supabase.from("comments").insert(payload);
+      if (retry.error) {
+        setBusy(false);
+        console.error("comment insert failed", retry.error);
+        toast.error(`Couldn't post comment: ${retry.error.message}`);
+        return;
+      }
+      setBusy(false);
+      setText("");
+      setGif(null);
+      setGifCredit(null);
+      setShowGifs(false);
+      setReplyTo(null);
+      toast.success("Comment posted. It's being reviewed.");
+      void load();
+      onAdded();
+      return;
+    }
+
     setBusy(false);
     if (error) {
       console.error("comment insert failed", error);
       toast.error(`Couldn't post comment: ${error.message}`);
       return;
     }
-    setItems((c) => [{ ...data, like_count: 0, liked_by_me: false }, ...(c ?? [])]);
+    if (data) {
+      setItems((c) => [{ ...data, like_count: 0, liked_by_me: false }, ...(c ?? [])]);
+    }
     setText("");
 
     setGif(null);

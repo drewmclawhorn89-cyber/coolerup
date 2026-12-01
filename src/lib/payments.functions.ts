@@ -236,7 +236,12 @@ export const saveCardForTrial = createServerFn({ method: "POST" })
 export const paymentStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async () => {
-    return { configured: stripeConfigured() };
+    const server = await import("@/lib/stripe.server");
+    return {
+      configured: stripeConfigured(),
+      cardFormConfigured: server.isStripeCardFormConfigured(),
+      publishableKey: server.stripePublishableKey(),
+    };
   });
 
 /* -------------------------------------------------------------------------- */
@@ -269,7 +274,7 @@ export const chargeVideoWithGooglePay = createServerFn({ method: "POST" })
     const table = data.kind === "full" ? "full_videos" : "videos";
     const { data: row, error: readError } = await context.supabase
       .from(table)
-      .select("is_paid, price_cents")
+      .select("is_paid, price_cents, user_id")
       .eq("id", data.videoId)
       .maybeSingle();
 
@@ -281,8 +286,17 @@ export const chargeVideoWithGooglePay = createServerFn({ method: "POST" })
       };
     }
 
-    const priceCents = Number((row as { price_cents?: number | null }).price_cents ?? 0);
-    const isPaid = Boolean((row as { is_paid?: boolean | null }).is_paid);
+    const r = row as {
+      price_cents?: number | null;
+      is_paid?: boolean | null;
+      user_id?: string | null;
+    };
+    if (r.user_id && r.user_id === context.userId) {
+      return { ok: false, configured: stripeConfigured(), message: "This is your own video" };
+    }
+
+    const priceCents = Number(r.price_cents ?? 0);
+    const isPaid = Boolean(r.is_paid);
     if (!isPaid || priceCents <= 0) {
       return { ok: false, configured: stripeConfigured(), message: "This video is free" };
     }
@@ -368,3 +382,393 @@ export const chargeVideoWithGooglePay = createServerFn({ method: "POST" })
       };
     }
   });
+
+export type VideoCardIntentResult =
+  | {
+      ok: true;
+      clientSecret: string;
+      publishableKey: string | null;
+      amountCents: number;
+    }
+  | { ok: false; configured: boolean; alreadyOwned?: boolean; message: string };
+
+/**
+ * Starts a direct credit/debit card payment for a paid video using Stripe Card Element.
+ * The price is read on the server from `videos` / `full_videos`.
+ */
+export const createPaidVideoPaymentIntent = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: { videoId: string; kind: "short" | "full" }) => {
+    if (!d?.videoId || typeof d.videoId !== "string") throw new Error("Unknown video");
+    if (d.kind !== "short" && d.kind !== "full") throw new Error("Unknown video type");
+    return d;
+  })
+  .handler(async ({ data, context }): Promise<VideoCardIntentResult> => {
+    const server = await import("@/lib/stripe.server");
+    const table = data.kind === "full" ? "full_videos" : "videos";
+    const { data: row, error: readError } = await context.supabase
+      .from(table)
+      .select("is_paid, price_cents, user_id")
+      .eq("id", data.videoId)
+      .maybeSingle();
+
+    if (readError || !row) {
+      return {
+        ok: false,
+        configured: stripeConfigured(),
+        message: "This video is no longer available",
+      };
+    }
+
+    const r = row as {
+      price_cents?: number | null;
+      is_paid?: boolean | null;
+      user_id?: string | null;
+    };
+    if (r.user_id && r.user_id === context.userId) {
+      return { ok: false, configured: stripeConfigured(), message: "This is your own video" };
+    }
+
+    const priceCents = Number(r.price_cents ?? 0);
+    const isPaid = Boolean(r.is_paid);
+    if (!isPaid || priceCents <= 0) {
+      return { ok: false, configured: stripeConfigured(), message: "This video is free" };
+    }
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: existing } = await (
+      supabaseAdmin as unknown as {
+        from: (t: string) => {
+          select: (c: string) => {
+            eq: (
+              col: string,
+              v: unknown,
+            ) => {
+              eq: (
+                col: string,
+                v: unknown,
+              ) => {
+                eq: (
+                  col: string,
+                  v: unknown,
+                ) => {
+                  maybeSingle: () => Promise<{ data: { id: string } | null }>;
+                };
+              };
+            };
+          };
+        };
+      }
+    )
+      .from("video_purchases")
+      .select("id")
+      .eq("video_id", data.videoId)
+      .eq("kind", data.kind)
+      .eq("buyer_id", context.userId)
+      .maybeSingle();
+
+    if (existing?.id) {
+      return {
+        ok: false,
+        configured: stripeConfigured(),
+        alreadyOwned: true,
+        message: "You already own this video",
+      };
+    }
+
+    if (!stripeConfigured()) {
+      return {
+        ok: false,
+        configured: false,
+        message: "Card payments aren't set up yet — pay with Coolerup Coins instead.",
+      };
+    }
+
+    try {
+      const intent = await stripe("payment_intents", {
+        amount: String(priceCents),
+        currency: "usd",
+        description: `Coolerup paid video (${data.kind})`,
+        "automatic_payment_methods[enabled]": "false",
+        "payment_method_types[0]": "card",
+        "metadata[kind]": "paid_video",
+        "metadata[video_id]": data.videoId,
+        "metadata[video_kind]": data.kind,
+        "metadata[user_id]": context.userId,
+      });
+
+      const clientSecret = String(intent["client_secret"] ?? "");
+      if (!clientSecret) throw new Error("Stripe didn't return a payment intent");
+
+      return {
+        ok: true,
+        clientSecret,
+        publishableKey: server.stripePublishableKey(),
+        amountCents: priceCents,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        configured: true,
+        message: err instanceof Error ? err.message : "Couldn't start card checkout",
+      };
+    }
+  });
+
+export const confirmPaidVideoPaymentIntent = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: { videoId: string; kind: "short" | "full"; paymentIntentId: string }) => {
+    if (!d?.videoId || typeof d.videoId !== "string") throw new Error("Unknown video");
+    if (d.kind !== "short" && d.kind !== "full") throw new Error("Unknown video type");
+    if (
+      !d?.paymentIntentId ||
+      typeof d.paymentIntentId !== "string" ||
+      !d.paymentIntentId.startsWith("pi_")
+    ) {
+      throw new Error("Missing payment intent");
+    }
+    return d;
+  })
+  .handler(async ({ data, context }): Promise<VideoChargeResult> => {
+    if (!stripeConfigured()) {
+      return { ok: false, configured: false, message: "Card payments aren't set up yet" };
+    }
+
+    let intent: Record<string, unknown>;
+    try {
+      intent = await stripe(
+        `payment_intents/${encodeURIComponent(data.paymentIntentId)}`,
+        {},
+        "GET",
+      );
+    } catch (err) {
+      return {
+        ok: false,
+        configured: true,
+        message: err instanceof Error ? err.message : "Couldn't verify that payment",
+      };
+    }
+
+    const metadata = (intent["metadata"] as Record<string, unknown> | undefined) ?? {};
+    if (
+      String(metadata["user_id"] ?? "") !== context.userId ||
+      String(metadata["video_id"] ?? "") !== data.videoId ||
+      String(metadata["video_kind"] ?? "") !== data.kind
+    ) {
+      return { ok: false, configured: true, message: "That payment belongs to another video" };
+    }
+
+    if (String(intent["status"] ?? "") !== "succeeded") {
+      return { ok: false, configured: true, message: "That payment hasn't completed yet" };
+    }
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = supabaseAdmin as unknown as {
+      rpc: (
+        fn: string,
+        args: Record<string, unknown>,
+      ) => Promise<{ data: unknown; error: { message: string } | null }>;
+    };
+
+    const { data: granted, error: grantError } = await admin.rpc("grant_paid_video_purchase", {
+      p_buyer: context.userId,
+      p_video_id: data.videoId,
+      p_kind: data.kind,
+      p_payment_ref: data.paymentIntentId,
+    });
+
+    if (grantError) return { ok: false, configured: true, message: grantError.message };
+
+    const result = (Array.isArray(granted) ? granted[0] : granted) as Record<
+      string,
+      unknown
+    > | null;
+    if (!result || result["ok"] !== true) {
+      return {
+        ok: false,
+        configured: true,
+        message: String(result?.["error"] ?? "Couldn't record that purchase"),
+      };
+    }
+
+    return {
+      ok: true,
+      amountCents: Number(result["amountCents"] ?? 0),
+      purchaseId: String(result["purchaseId"] ?? ""),
+      alreadyOwned: result["alreadyOwned"] === true,
+    };
+  });
+
+export type VideoCheckoutSessionResult =
+  { ok: true; url: string } | { ok: false; configured: boolean; message: string };
+
+/** Hosted Stripe Checkout fallback for paid videos. */
+export const createPaidVideoCheckout = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: { videoId: string; kind: "short" | "full"; returnPath?: string }) => {
+    if (!d?.videoId || typeof d.videoId !== "string") throw new Error("Unknown video");
+    if (d.kind !== "short" && d.kind !== "full") throw new Error("Unknown video type");
+    return d;
+  })
+  .handler(async ({ data, context }): Promise<VideoCheckoutSessionResult> => {
+    const server = await import("@/lib/stripe.server");
+    if (!stripeConfigured()) {
+      return {
+        ok: false,
+        configured: false,
+        message: "Card payments aren't set up yet — pay with Coolerup Coins instead.",
+      };
+    }
+
+    const table = data.kind === "full" ? "full_videos" : "videos";
+    const { data: row, error: readError } = await context.supabase
+      .from(table)
+      .select("is_paid, price_cents, user_id")
+      .eq("id", data.videoId)
+      .maybeSingle();
+
+    if (readError || !row) {
+      return { ok: false, configured: true, message: "This video is no longer available" };
+    }
+
+    const r = row as {
+      price_cents?: number | null;
+      is_paid?: boolean | null;
+      user_id?: string | null;
+    };
+    if (r.user_id && r.user_id === context.userId) {
+      return { ok: false, configured: true, message: "This is your own video" };
+    }
+
+    const priceCents = Number(r.price_cents ?? 0);
+    if (!r.is_paid || priceCents <= 0) {
+      return { ok: false, configured: true, message: "This video is free" };
+    }
+
+    const rawReturn = data.returnPath?.trim() ?? "/";
+    const safePath = rawReturn.startsWith("/") && !rawReturn.startsWith("//") ? rawReturn : "/";
+    const sep = safePath.includes("?") ? "&" : "?";
+    const origin = server.resolveAppOrigin();
+
+    try {
+      const session = await stripe("checkout/sessions", {
+        mode: "payment",
+        "payment_method_types[0]": "card",
+        client_reference_id: context.userId,
+        "line_items[0][quantity]": "1",
+        "line_items[0][price_data][currency]": "usd",
+        "line_items[0][price_data][unit_amount]": String(priceCents),
+        "line_items[0][price_data][product_data][name]": "Coolerup Paid Video",
+        "line_items[0][price_data][product_data][description]": "Permanent video unlock",
+        success_url: `${origin}${safePath}${sep}video_session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${origin}${safePath}${sep}video_canceled=1`,
+        "metadata[kind]": "paid_video",
+        "metadata[video_id]": data.videoId,
+        "metadata[video_kind]": data.kind,
+        "metadata[user_id]": context.userId,
+      });
+
+      const url = String(session["url"] ?? "");
+      if (!url) throw new Error("Stripe didn't return a checkout link");
+      return { ok: true, url };
+    } catch (err) {
+      return {
+        ok: false,
+        configured: true,
+        message: err instanceof Error ? err.message : "Couldn't open card checkout",
+      };
+    }
+  });
+
+export const confirmPaidVideoCheckout = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: { sessionId: string }) => {
+    if (!d?.sessionId || typeof d.sessionId !== "string" || !d.sessionId.startsWith("cs_")) {
+      throw new Error("Missing checkout session");
+    }
+    return d;
+  })
+  .handler(
+    async ({
+      data,
+      context,
+    }): Promise<
+      | (VideoChargeResult & { videoId?: string; kind?: "short" | "full" })
+      | { ok: false; configured: boolean; message: string }
+    > => {
+      if (!stripeConfigured()) {
+        return { ok: false, configured: false, message: "Card payments aren't set up yet" };
+      }
+
+      let session: Record<string, unknown>;
+      try {
+        session = await stripe(
+          `checkout/sessions/${encodeURIComponent(data.sessionId)}`,
+          {},
+          "GET",
+        );
+      } catch (err) {
+        return {
+          ok: false,
+          configured: true,
+          message: err instanceof Error ? err.message : "Couldn't verify checkout",
+        };
+      }
+
+      const metadata = (session["metadata"] as Record<string, unknown> | undefined) ?? {};
+      if (
+        String(metadata["kind"] ?? "") !== "paid_video" ||
+        String(metadata["user_id"] ?? "") !== context.userId
+      ) {
+        return { ok: false, configured: true, message: "That payment belongs to another account" };
+      }
+
+      if (String(session["payment_status"] ?? "") !== "paid") {
+        return { ok: false, configured: true, message: "That payment hasn't completed yet" };
+      }
+
+      const videoId = String(metadata["video_id"] ?? "");
+      const kind = metadata["video_kind"] === "full" ? "full" : "short";
+      if (!videoId) {
+        return { ok: false, configured: true, message: "Missing video reference" };
+      }
+
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const admin = supabaseAdmin as unknown as {
+        rpc: (
+          fn: string,
+          args: Record<string, unknown>,
+        ) => Promise<{ data: unknown; error: { message: string } | null }>;
+      };
+
+      const { data: granted, error: grantError } = await admin.rpc("grant_paid_video_purchase", {
+        p_buyer: context.userId,
+        p_video_id: videoId,
+        p_kind: kind,
+        p_payment_ref: String(session["payment_intent"] ?? data.sessionId),
+      });
+
+      if (grantError) return { ok: false, configured: true, message: grantError.message };
+
+      const result = (Array.isArray(granted) ? granted[0] : granted) as Record<
+        string,
+        unknown
+      > | null;
+      if (!result || result["ok"] !== true) {
+        return {
+          ok: false,
+          configured: true,
+          message: String(result?.["error"] ?? "Couldn't record that purchase"),
+        };
+      }
+
+      return {
+        ok: true,
+        videoId,
+        kind,
+        amountCents: Number(result["amountCents"] ?? 0),
+        purchaseId: String(result["purchaseId"] ?? ""),
+        alreadyOwned: result["alreadyOwned"] === true,
+      };
+    },
+  );

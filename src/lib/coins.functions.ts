@@ -96,6 +96,8 @@ function appOrigin(): string {
 
 export type CoinPaymentStatus = {
   stripeConfigured: boolean;
+  cardFormConfigured?: boolean;
+  publishableKey?: string | null;
   venmoConfigured: boolean;
   venmoRecipient: string | null;
   packs: { id: string; coins: number; cents: number; label: string; badge?: string }[];
@@ -111,18 +113,23 @@ function venmoRecipient(): string | null {
 
 export const coinPaymentStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async (): Promise<CoinPaymentStatus> => ({
-    stripeConfigured: Boolean(stripeKey()),
-    venmoConfigured: Boolean(venmoRecipient()),
-    venmoRecipient: venmoRecipient(),
-    packs: COIN_PACKS.map(({ id, coins, cents, label, badge }) => ({
-      id,
-      coins,
-      cents,
-      label,
-      ...(badge ? { badge } : {}),
-    })),
-  }));
+  .handler(async (): Promise<CoinPaymentStatus> => {
+    const server = await import("@/lib/stripe.server");
+    return {
+      stripeConfigured: Boolean(stripeKey()),
+      cardFormConfigured: server.isStripeCardFormConfigured(),
+      publishableKey: server.stripePublishableKey(),
+      venmoConfigured: Boolean(venmoRecipient()),
+      venmoRecipient: venmoRecipient(),
+      packs: COIN_PACKS.map(({ id, coins, cents, label, badge }) => ({
+        id,
+        coins,
+        cents,
+        label,
+        ...(badge ? { badge } : {}),
+      })),
+    };
+  });
 
 /* -------------------------------------------------------------------------- */
 /*  Buy coins                                                                 */
@@ -299,6 +306,206 @@ export const confirmCoinPurchase = createServerFn({ method: "POST" })
 
     if (walletError) {
       // Put the purchase back so the next visit can retry the credit.
+      await supabaseAdmin
+        .from("coin_purchases")
+        .update({ status: "pending", paid_at: null })
+        .eq("id", purchase.id);
+      return { ok: false, message: "Payment went through but coins didn't land. Try again." };
+    }
+
+    return { ok: true, coins: purchase.coins, balance: nextBalance, alreadyCredited: false };
+  });
+
+export type CoinIntentResult =
+  | {
+      ok: true;
+      purchaseId: string;
+      clientSecret: string;
+      publishableKey: string | null;
+      amountCents: number;
+      coins: number;
+    }
+  | { ok: false; configured: boolean; message: string };
+
+/** Starts an inline card PaymentIntent for buying coins (Stripe Card Element). */
+export const createCoinPaymentIntent = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: { packId: string }) => {
+    if (!d?.packId || typeof d.packId !== "string") throw new Error("Choose a coin pack");
+    return d;
+  })
+  .handler(async ({ data, context }): Promise<CoinIntentResult> => {
+    const server = await import("@/lib/stripe.server");
+    const pack = packById(data.packId);
+    if (!pack) {
+      return {
+        ok: false,
+        configured: Boolean(stripeKey()),
+        message: "That coin pack isn't available",
+      };
+    }
+    if (!stripeKey()) {
+      return {
+        ok: false,
+        configured: false,
+        message: "Card payments aren't set up yet — pay with Venmo instead",
+      };
+    }
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: purchase, error: insertError } = await supabaseAdmin
+      .from("coin_purchases")
+      .insert({
+        user_id: context.userId,
+        pack_id: pack.id,
+        coins: pack.coins,
+        amount_cents: pack.cents,
+        status: "pending",
+      })
+      .select("id")
+      .single();
+
+    if (insertError || !purchase) {
+      return { ok: false, configured: true, message: "Couldn't start that purchase. Try again." };
+    }
+
+    try {
+      const intent = await stripe("payment_intents", {
+        amount: String(pack.cents),
+        currency: "usd",
+        "automatic_payment_methods[enabled]": "false",
+        "payment_method_types[0]": "card",
+        description: `${pack.coins.toLocaleString()} Coolerup coins`,
+        "metadata[kind]": "coin_purchase",
+        "metadata[user_id]": context.userId,
+        "metadata[pack_id]": pack.id,
+        "metadata[purchase_id]": String(purchase.id),
+      });
+
+      const clientSecret = String(intent["client_secret"] ?? "");
+      const intentId = String(intent["id"] ?? "");
+      if (!clientSecret || !intentId) throw new Error("Stripe didn't return a payment intent");
+
+      await supabaseAdmin
+        .from("coin_purchases")
+        .update({ stripe_session_id: intentId })
+        .eq("id", purchase.id);
+
+      return {
+        ok: true,
+        purchaseId: String(purchase.id),
+        clientSecret,
+        publishableKey: server.stripePublishableKey(),
+        amountCents: pack.cents,
+        coins: pack.coins,
+      };
+    } catch (err) {
+      await supabaseAdmin.from("coin_purchases").update({ status: "failed" }).eq("id", purchase.id);
+      return {
+        ok: false,
+        configured: true,
+        message: err instanceof Error ? err.message : "Couldn't start card checkout",
+      };
+    }
+  });
+
+/** Verifies a Stripe PaymentIntent and credits coins idempotently. */
+export const confirmCoinPaymentIntent = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: { purchaseId: string; paymentIntentId: string }) => {
+    if (!d?.purchaseId || typeof d.purchaseId !== "string") throw new Error("Missing purchase");
+    if (
+      !d?.paymentIntentId ||
+      typeof d.paymentIntentId !== "string" ||
+      !d.paymentIntentId.startsWith("pi_")
+    ) {
+      throw new Error("Missing payment intent");
+    }
+    return d;
+  })
+  .handler(async ({ data, context }): Promise<CoinConfirmResult> => {
+    if (!stripeKey()) return { ok: false, message: "Card payments aren't set up yet" };
+
+    let intent: Record<string, unknown>;
+    try {
+      intent = await stripe(
+        `payment_intents/${encodeURIComponent(data.paymentIntentId)}`,
+        {},
+        "GET",
+      );
+    } catch (err) {
+      return {
+        ok: false,
+        message: err instanceof Error ? err.message : "Couldn't verify that payment",
+      };
+    }
+
+    const metadata = (intent["metadata"] as Record<string, unknown> | undefined) ?? {};
+    if (
+      String(metadata["kind"] ?? "") !== "coin_purchase" ||
+      String(metadata["user_id"] ?? "") !== context.userId ||
+      String(metadata["purchase_id"] ?? "") !== data.purchaseId
+    ) {
+      return { ok: false, message: "That payment belongs to a different account" };
+    }
+    if (String(intent["status"] ?? "") !== "succeeded") {
+      return { ok: false, message: "That card payment hasn't completed yet" };
+    }
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: purchase } = await supabaseAdmin
+      .from("coin_purchases")
+      .select("id, user_id, coins, status, stripe_session_id")
+      .eq("id", data.purchaseId)
+      .maybeSingle();
+
+    if (!purchase || purchase.user_id !== context.userId) {
+      return { ok: false, message: "Couldn't find that purchase" };
+    }
+
+    const { data: wallet } = await supabaseAdmin
+      .from("user_coins")
+      .select("balance, total_recharged")
+      .eq("user_id", context.userId)
+      .maybeSingle();
+
+    if (purchase.status === "paid") {
+      return {
+        ok: true,
+        coins: purchase.coins,
+        balance: Number(wallet?.balance ?? 0),
+        alreadyCredited: true,
+      };
+    }
+
+    const { data: claimed } = await supabaseAdmin
+      .from("coin_purchases")
+      .update({ status: "paid", paid_at: new Date().toISOString() })
+      .eq("id", purchase.id)
+      .eq("status", "pending")
+      .select("id");
+
+    if (!claimed || claimed.length === 0) {
+      return {
+        ok: true,
+        coins: purchase.coins,
+        balance: Number(wallet?.balance ?? 0),
+        alreadyCredited: true,
+      };
+    }
+
+    const nextBalance = Number(wallet?.balance ?? 0) + purchase.coins;
+    const { error: walletError } = await supabaseAdmin.from("user_coins").upsert(
+      {
+        user_id: context.userId,
+        balance: nextBalance,
+        total_recharged: Number(wallet?.total_recharged ?? 0) + purchase.coins,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id" },
+    );
+
+    if (walletError) {
       await supabaseAdmin
         .from("coin_purchases")
         .update({ status: "pending", paid_at: null })

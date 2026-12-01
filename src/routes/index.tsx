@@ -113,6 +113,8 @@ import {
   type FollowRequestRow,
 } from "@/lib/privateAccount";
 import { useCommentsSheetOpen } from "@/lib/commentsOverlay";
+import { confirmPaidVideoCheckout } from "@/lib/payments.functions";
+import { notifyPaidVideoChanged, rememberOwned } from "@/lib/paidVideos";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -438,6 +440,7 @@ function Index() {
     const params = new URLSearchParams(window.location.search);
     const wantedTab = params.get("tab");
     if (wantedTab === "subscriptions" || wantedTab === "shop") setTab(wantedTab);
+    if (wantedTab === "marketplace") setFeedTab("marketplace");
 
     const wantedFeed = params.get("feed");
     if (
@@ -461,6 +464,44 @@ function Index() {
       /* ignore */
     }
   }, []);
+
+  // Confirm Stripe Hosted Checkout return for paid short videos (?video_session_id=...)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const sessionId = params.get("video_session_id");
+    const canceled = params.get("video_canceled");
+    if (canceled) {
+      toast.message("Checkout canceled — your card wasn't charged.");
+      params.delete("video_canceled");
+      const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}`;
+      window.history.replaceState({}, "", nextUrl);
+    }
+    if (!sessionId || !sessionId.startsWith("cs_") || !auth.user?.id) return;
+    let alive = true;
+    confirmPaidVideoCheckout({ data: { sessionId } })
+      .then((res) => {
+        if (!alive) return;
+        if (res.ok && res.videoId) {
+          rememberOwned(res.kind ?? "short", res.videoId);
+          notifyPaidVideoChanged();
+          toast.success("Unlocked — this video is yours forever.");
+        } else if (!res.ok) {
+          toast.error(res.message);
+        }
+      })
+      .catch(() => {
+        if (alive) toast.error("Couldn't confirm that video purchase.");
+      })
+      .finally(() => {
+        params.delete("video_session_id");
+        const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}`;
+        window.history.replaceState({}, "", nextUrl);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [auth.user?.id]);
 
   useEffect(() => {
     const sync = () => {

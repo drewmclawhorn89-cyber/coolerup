@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Coins, CreditCard, Loader2, Lock, X } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
@@ -14,7 +14,14 @@ import {
   type PaidVideoKind,
 } from "@/lib/paidVideos";
 import { requestGooglePay } from "@/lib/googlepay";
-import { chargeVideoWithGooglePay } from "@/lib/payments.functions";
+import {
+  chargeVideoWithGooglePay,
+  confirmPaidVideoPaymentIntent,
+  createPaidVideoCheckout,
+  createPaidVideoPaymentIntent,
+  paymentStatus,
+} from "@/lib/payments.functions";
+import { CardCheckoutForm } from "@/components/CardCheckoutForm";
 
 const GOLD = "#FFC107";
 const RED = "#FE2C55";
@@ -24,8 +31,9 @@ const RED = "#FE2C55";
  *
  * Renders nothing once the viewer owns the video, so callers can drop it on top
  * of any player unconditionally. Tapping "Pay to Watch" opens the purchase
- * sheet, which offers Coolerup Coins or a card; either way the unlock is
- * permanent and the database refuses to charge twice.
+ * sheet, which offers Coolerup Coins or a card (credit/debit card form + Stripe
+ * Checkout fallback + Google Pay); either way the unlock is permanent and the
+ * database refuses to charge twice.
  */
 export function PaidVideoGate({
   videoId,
@@ -155,8 +163,23 @@ function PurchaseSheet({
 }) {
   const auth = useAuth();
   const wallet = useCoins(auth.user?.id);
-  const [busy, setBusy] = useState<"coins" | "card" | null>(null);
+  const [mode, setMode] = useState<"options" | "card">("options");
+  const [busy, setBusy] = useState<"coins" | "gpay" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [publishableKeyHint, setPublishableKeyHint] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!auth.user?.id) return;
+    let alive = true;
+    paymentStatus()
+      .then((s) => {
+        if (alive && s.publishableKey) setPublishableKeyHint(s.publishableKey);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [auth.user?.id]);
 
   const coinCost = coinsForPriceCents(priceCents);
   const balance = wallet.balance ?? 0;
@@ -186,12 +209,21 @@ function PurchaseSheet({
     finish();
   };
 
-  const payWithCard = async () => {
+  const openCardForm = () => {
     if (!auth.user) {
       setError("Sign in to buy this video.");
       return;
     }
-    setBusy("card");
+    setError(null);
+    setMode("card");
+  };
+
+  const payWithGooglePay = async () => {
+    if (!auth.user) {
+      setError("Sign in to buy this video.");
+      return;
+    }
+    setBusy("gpay");
     setError(null);
     try {
       const pay = await requestGooglePay(priceCents / 100, `Paid video · Coolerup`);
@@ -202,8 +234,8 @@ function PurchaseSheet({
         }
         setError(
           pay.reason === "unavailable"
-            ? "Card payments couldn't load here. Pay with Coolerup Coins instead."
-            : (pay.message ?? "Card payment didn't go through."),
+            ? "Google Pay couldn't load here — enter your card above or pay with Coins."
+            : (pay.message ?? "Google Pay payment didn't go through."),
         );
         setBusy(null);
         return;
@@ -220,7 +252,7 @@ function PurchaseSheet({
       finish();
     } catch (err) {
       setBusy(null);
-      setError(err instanceof Error ? err.message : "Card payment failed.");
+      setError(err instanceof Error ? err.message : "Google Pay payment failed.");
     }
   };
 
@@ -235,7 +267,7 @@ function PurchaseSheet({
         role="dialog"
         aria-modal="true"
         aria-label="Pay to watch"
-        className="w-full max-w-sm rounded-2xl border p-5"
+        className="max-h-[90dvh] w-full max-w-sm overflow-y-auto rounded-2xl border p-5"
         style={{ backgroundColor: "#000", borderColor: "rgba(255,255,255,0.16)", color: "#fff" }}
       >
         <div className="flex items-start justify-between gap-3">
@@ -255,66 +287,133 @@ function PurchaseSheet({
           </button>
         </div>
 
-        <div
-          className="mt-4 flex items-center justify-between rounded-xl border px-4 py-3"
-          style={{ borderColor: "rgba(255,193,7,0.4)", backgroundColor: "rgba(255,193,7,0.08)" }}
-        >
-          <span className="text-sm" style={{ color: "rgba(255,255,255,0.8)" }}>
-            Price
-          </span>
-          <span className="text-xl font-bold" style={{ color: GOLD }}>
-            {formatPriceCents(priceCents)}
-          </span>
-        </div>
+        {mode === "card" ? (
+          <div className="mt-4 space-y-3">
+            <CardCheckoutForm
+              title={title || "Unlock paid video"}
+              amountCents={priceCents}
+              theme="dark"
+              publishableKeyHint={publishableKeyHint}
+              submitLabel={`Pay ${formatPriceCents(priceCents)}`}
+              onCreateIntent={async () => {
+                const res = await createPaidVideoPaymentIntent({ data: { videoId, kind } });
+                if (!res.ok) {
+                  if (res.alreadyOwned) {
+                    finish();
+                  }
+                  return { ok: false, configured: res.configured, message: res.message };
+                }
+                return {
+                  ok: true,
+                  clientSecret: res.clientSecret,
+                  publishableKey: res.publishableKey,
+                };
+              }}
+              onConfirmPayment={async (paymentIntentId) => {
+                const res = await confirmPaidVideoPaymentIntent({
+                  data: { videoId, kind, paymentIntentId },
+                });
+                if (!res.ok) return { ok: false, message: res.message };
+                return { ok: true };
+              }}
+              onHostedCheckout={async () => {
+                const returnPath = typeof window !== "undefined" ? window.location.pathname : "/";
+                const res = await createPaidVideoCheckout({
+                  data: { videoId, kind, returnPath },
+                });
+                if (!res.ok) return { ok: false, message: res.message };
+                return { ok: true, url: res.url };
+              }}
+              onSuccess={finish}
+              onCancel={() => {
+                setError(null);
+                setMode("options");
+              }}
+            />
 
-        <div className="mt-4 space-y-2">
-          <button
-            type="button"
-            disabled={busy != null || !canAfford}
-            onClick={() => void payWithCoins()}
-            className="flex w-full items-center justify-between rounded-full px-4 py-3 text-sm font-bold text-white disabled:opacity-50"
-            style={{ backgroundColor: RED }}
-          >
-            <span className="flex items-center gap-2">
-              <Coins className="h-4 w-4" />
-              Pay with Coins
-            </span>
-            <span className="tabular-nums">
-              {busy === "coins" ? "…" : `${coinCost.toLocaleString()} coins`}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            disabled={busy != null}
-            onClick={() => void payWithCard()}
-            className="flex w-full items-center justify-between rounded-full border px-4 py-3 text-sm font-bold disabled:opacity-50"
-            style={{ borderColor: "rgba(255,255,255,0.24)", color: "#fff" }}
-          >
-            <span className="flex items-center gap-2">
-              {busy === "card" ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void payWithGooglePay()}
+              className="flex w-full items-center justify-center gap-2 rounded-full border border-white/20 py-2.5 text-xs font-semibold text-white/85 transition hover:bg-white/10 disabled:opacity-50"
+            >
+              {busy === "gpay" ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <CreditCard className="h-4 w-4" />
+                <CreditCard className="h-3.5 w-3.5" />
               )}
-              Pay with Card
-            </span>
-            <span className="tabular-nums">{formatPriceCents(priceCents)}</span>
-          </button>
-        </div>
+              {busy === "gpay" ? "Opening Google Pay…" : "Or pay with Google Pay"}
+            </button>
 
-        <p className="mt-3 text-center text-xs" style={{ color: "rgba(255,255,255,0.55)" }}>
-          {wallet.balance == null
-            ? "Loading your wallet…"
-            : canAfford
-              ? `Balance: ${balance.toLocaleString()} coins`
-              : `You have ${balance.toLocaleString()} coins — need ${coinCost.toLocaleString()}`}
-        </p>
+            {error && (
+              <p className="text-center text-xs" style={{ color: RED }}>
+                {error}
+              </p>
+            )}
+          </div>
+        ) : (
+          <>
+            <div
+              className="mt-4 flex items-center justify-between rounded-xl border px-4 py-3"
+              style={{
+                borderColor: "rgba(255,193,7,0.4)",
+                backgroundColor: "rgba(255,193,7,0.08)",
+              }}
+            >
+              <span className="text-sm" style={{ color: "rgba(255,255,255,0.8)" }}>
+                Price
+              </span>
+              <span className="text-xl font-bold" style={{ color: GOLD }}>
+                {formatPriceCents(priceCents)}
+              </span>
+            </div>
 
-        {error && (
-          <p className="mt-2 text-center text-xs" style={{ color: RED }}>
-            {error}
-          </p>
+            <div className="mt-4 space-y-2">
+              <button
+                type="button"
+                disabled={busy != null || !canAfford}
+                onClick={() => void payWithCoins()}
+                className="flex w-full items-center justify-between rounded-full px-4 py-3 text-sm font-bold text-white disabled:opacity-50"
+                style={{ backgroundColor: RED }}
+              >
+                <span className="flex items-center gap-2">
+                  <Coins className="h-4 w-4" />
+                  Pay with Coins
+                </span>
+                <span className="tabular-nums">
+                  {busy === "coins" ? "…" : `${coinCost.toLocaleString()} coins`}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={busy != null}
+                onClick={openCardForm}
+                className="flex w-full items-center justify-between rounded-full border px-4 py-3 text-sm font-bold disabled:opacity-50"
+                style={{ borderColor: "rgba(255,255,255,0.24)", color: "#fff" }}
+              >
+                <span className="flex items-center gap-2">
+                  <CreditCard className="h-4 w-4" />
+                  Pay with Card
+                </span>
+                <span className="tabular-nums">{formatPriceCents(priceCents)}</span>
+              </button>
+            </div>
+
+            <p className="mt-3 text-center text-xs" style={{ color: "rgba(255,255,255,0.55)" }}>
+              {wallet.balance == null
+                ? "Loading your wallet…"
+                : canAfford
+                  ? `Balance: ${balance.toLocaleString()} coins`
+                  : `You have ${balance.toLocaleString()} coins — need ${coinCost.toLocaleString()}`}
+            </p>
+
+            {error && (
+              <p className="mt-2 text-center text-xs" style={{ color: RED }}>
+                {error}
+              </p>
+            )}
+          </>
         )}
       </div>
     </div>

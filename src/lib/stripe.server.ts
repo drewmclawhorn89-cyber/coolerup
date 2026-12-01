@@ -28,6 +28,8 @@ export function stripePublishableKey(): string | null {
     process.env["VITE_STRIPE_PUBLISHABLE_KEY"],
     process.env["VITE_GOOGLE_PAY_STRIPE_PUBLISHABLE_KEY"],
     process.env["STRIPE_PUBLISHABLE_KEY"],
+    import.meta.env?.["VITE_STRIPE_PUBLISHABLE_KEY"] as string | undefined,
+    import.meta.env?.["VITE_GOOGLE_PAY_STRIPE_PUBLISHABLE_KEY"] as string | undefined,
   ];
   for (const raw of candidates) {
     const key = raw?.trim();

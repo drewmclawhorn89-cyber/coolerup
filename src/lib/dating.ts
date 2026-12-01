@@ -57,6 +57,17 @@ export type DatingCandidateFilter = {
   interestedIn?: DatingInterestedIn | undefined;
   minAge?: number | undefined;
   maxAge?: number | undefined;
+  includeAllFallback?: boolean | undefined;
+};
+
+export type DatingDirectoryPerson = {
+  user_id: string;
+  handle: string;
+  display_name: string;
+  avatar_url: string | null;
+  cover_url: string | null;
+  cover_hidden: boolean;
+  datingProfile: DatingProfile | null;
 };
 
 export const MAX_SECRET_CRUSHES = 9;
@@ -284,7 +295,7 @@ export async function fetchDatingDiscovery(
       .eq("paused", false)
       .neq("user_id", userId)
       .order("updated_at", { ascending: false })
-      .limit(60),
+      .limit(80),
     untypedDb.from("dating_swipes").select("to_user_id").eq("from_user_id", userId),
     fetchBlockedIds(userId),
   ]);
@@ -294,10 +305,158 @@ export async function fetchDatingDiscovery(
     ((swipesRes.data ?? []) as Array<{ to_user_id: string }>).map((r) => r.to_user_id),
   );
 
-  return (profilesRes.data as Array<Record<string, unknown>>)
+  const eligible = (profilesRes.data as Array<Record<string, unknown>>)
     .map(normalizeDatingProfile)
-    .filter((p) => !swipedIds.has(p.user_id) && !blockedIds.has(p.user_id))
-    .filter((p) => matchesDatingPreference(p, filter));
+    .filter((p) => !swipedIds.has(p.user_id) && !blockedIds.has(p.user_id));
+
+  const preferred = eligible.filter((p) => matchesDatingPreference(p, filter));
+  if (filter.includeAllFallback === false) return preferred;
+
+  const preferredIds = new Set(preferred.map((p) => p.user_id));
+  const others = eligible.filter((p) => !preferredIds.has(p.user_id));
+  return [...preferred, ...others];
+}
+
+export async function resetDatingPasses(userId: string): Promise<void> {
+  await untypedDb.from("dating_swipes").delete().eq("from_user_id", userId).eq("action", "pass");
+}
+
+function profileRowToFallbackDating(row: {
+  id: string;
+  handle: string;
+  display_name: string | null;
+  avatar_url: string | null;
+}): DatingProfile {
+  return {
+    user_id: row.id,
+    handle: row.handle,
+    display_name: row.display_name || row.handle,
+    age: 18,
+    gender: "Prefer not to say",
+    interested_in: "Everyone",
+    city: "",
+    bio: "",
+    looking_for: "Chatting",
+    height: "",
+    job_title: "",
+    school: "",
+    interests: [],
+    prompts: [],
+    photos: row.avatar_url ? [row.avatar_url] : [],
+    paused: false,
+  };
+}
+
+/**
+ * Combines active Dating profiles and Coolerup user profiles so everyone can
+ * browse each other's profiles and find people right inside the Dating tab.
+ */
+export async function fetchFindPeopleDirectory(
+  userId: string,
+  query = "",
+): Promise<DatingDirectoryPerson[]> {
+  const clean = query.trim().replace(/^@+/, "").toLowerCase();
+
+  let profQuery = supabase
+    .from("profiles")
+    .select("id, handle, display_name, avatar_url, cover_url, cover_hidden")
+    .neq("id", userId)
+    .order("created_at", { ascending: false })
+    .limit(100);
+
+  if (clean) {
+    const safe = clean.replace(/[%_,()\\'"]/g, " ").trim();
+    if (safe) {
+      profQuery = supabase
+        .from("profiles")
+        .select("id, handle, display_name, avatar_url, cover_url, cover_hidden")
+        .neq("id", userId)
+        .or(`handle.ilike.%${safe}%,display_name.ilike.%${safe}%`)
+        .limit(100);
+    }
+  }
+
+  const [datingRes, profilesRes, blockedIds] = await Promise.all([
+    untypedDb
+      .from("dating_profiles")
+      .select("*")
+      .eq("paused", false)
+      .neq("user_id", userId)
+      .order("updated_at", { ascending: false })
+      .limit(100),
+    profQuery,
+    fetchBlockedIds(userId),
+  ]);
+
+  let publicRows = profilesRes.data as Array<{
+    id: string;
+    handle: string | null;
+    display_name: string | null;
+    avatar_url: string | null;
+    cover_url?: string | null;
+    cover_hidden?: boolean | null;
+  }> | null;
+
+  if (profilesRes.error) {
+    const legacy = await supabase
+      .from("profiles")
+      .select("id, handle, display_name, avatar_url")
+      .neq("id", userId)
+      .limit(100);
+    publicRows = (legacy.data ?? []) as typeof publicRows;
+  }
+
+  const datingById = new Map<string, DatingProfile>();
+  for (const raw of (datingRes.data ?? []) as Array<Record<string, unknown>>) {
+    const dp = normalizeDatingProfile(raw);
+    if (!blockedIds.has(dp.user_id)) datingById.set(dp.user_id, dp);
+  }
+
+  const directory = new Map<string, DatingDirectoryPerson>();
+
+  for (const p of publicRows ?? []) {
+    if (!p.id || blockedIds.has(p.id)) continue;
+    const handle = (p.handle || "").trim();
+    if (!handle) continue;
+    const dp = datingById.get(p.id) ?? null;
+    directory.set(p.id, {
+      user_id: p.id,
+      handle,
+      display_name: dp?.display_name || p.display_name || handle,
+      avatar_url: p.avatar_url || dp?.photos[0] || null,
+      cover_url: p.cover_url ?? null,
+      cover_hidden: Boolean(p.cover_hidden),
+      datingProfile: dp,
+    });
+  }
+
+  for (const [id, dp] of datingById.entries()) {
+    if (!directory.has(id)) {
+      directory.set(id, {
+        user_id: id,
+        handle: dp.handle,
+        display_name: dp.display_name,
+        avatar_url: dp.photos[0] ?? null,
+        cover_url: dp.photos[0] ?? null,
+        cover_hidden: false,
+        datingProfile: dp,
+      });
+    }
+  }
+
+  const list = [...directory.values()].filter((person) => {
+    if (!clean) return true;
+    const dp = person.datingProfile;
+    return (
+      person.handle.toLowerCase().includes(clean) ||
+      person.display_name.toLowerCase().includes(clean) ||
+      (dp?.city ?? "").toLowerCase().includes(clean) ||
+      (dp?.looking_for ?? "").toLowerCase().includes(clean)
+    );
+  });
+
+  // Show members who completed a Dating profile first, then everyone else on Coolerup.
+  return list.sort((a, b) => Number(Boolean(b.datingProfile)) - Number(Boolean(a.datingProfile)));
 }
 
 export async function recordDatingSwipe(
@@ -372,16 +531,33 @@ export async function fetchLikesYou(userId: string): Promise<DatingLikeYouItem[]
 
   if (incoming.length === 0) return [];
   const fromIds = incoming.map((r) => r.from_user_id);
-  const { data: profilesData } = await untypedDb
-    .from("dating_profiles")
-    .select("*")
-    .in("user_id", fromIds)
-    .eq("paused", false);
+  const [{ data: profilesData }, { data: publicProfiles }] = await Promise.all([
+    untypedDb.from("dating_profiles").select("*").in("user_id", fromIds).eq("paused", false),
+    supabase.from("profiles").select("id, handle, display_name, avatar_url").in("id", fromIds),
+  ]);
 
   const byId = new Map<string, DatingProfile>();
   for (const row of (profilesData ?? []) as Array<Record<string, unknown>>) {
     const p = normalizeDatingProfile(row);
     byId.set(p.user_id, p);
+  }
+  for (const row of (publicProfiles ?? []) as Array<{
+    id: string;
+    handle: string | null;
+    display_name: string | null;
+    avatar_url: string | null;
+  }>) {
+    if (!byId.has(row.id) && row.handle) {
+      byId.set(
+        row.id,
+        profileRowToFallbackDating({
+          id: row.id,
+          handle: row.handle,
+          display_name: row.display_name,
+          avatar_url: row.avatar_url,
+        }),
+      );
+    }
   }
 
   return incoming
@@ -419,15 +595,33 @@ export async function fetchDatingMatches(userId: string): Promise<DatingMatchIte
   if (rows.length === 0) return [];
 
   const peerIds = rows.map((m) => (m.user_a === userId ? m.user_b : m.user_a));
-  const { data: profilesData } = await untypedDb
-    .from("dating_profiles")
-    .select("*")
-    .in("user_id", peerIds);
+  const [{ data: profilesData }, { data: publicProfiles }] = await Promise.all([
+    untypedDb.from("dating_profiles").select("*").in("user_id", peerIds),
+    supabase.from("profiles").select("id, handle, display_name, avatar_url").in("id", peerIds),
+  ]);
 
   const byId = new Map<string, DatingProfile>();
   for (const row of (profilesData ?? []) as Array<Record<string, unknown>>) {
     const p = normalizeDatingProfile(row);
     byId.set(p.user_id, p);
+  }
+  for (const row of (publicProfiles ?? []) as Array<{
+    id: string;
+    handle: string | null;
+    display_name: string | null;
+    avatar_url: string | null;
+  }>) {
+    if (!byId.has(row.id) && row.handle) {
+      byId.set(
+        row.id,
+        profileRowToFallbackDating({
+          id: row.id,
+          handle: row.handle,
+          display_name: row.display_name,
+          avatar_url: row.avatar_url,
+        }),
+      );
+    }
   }
 
   return rows

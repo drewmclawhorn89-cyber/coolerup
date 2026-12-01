@@ -78,12 +78,41 @@ vi.mock("sonner", () => ({
   },
 }));
 
+vi.mock("@/lib/search", () => ({
+  searchUsers: vi.fn().mockResolvedValue([]),
+  suggestedUsers: vi
+    .fn()
+    .mockResolvedValue([
+      { id: "cand-2", handle: "jordan", display_name: "Jordan", avatar_url: null },
+    ]),
+}));
+
 vi.mock("@/lib/dating", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/dating")>();
   return {
     ...actual,
     fetchMyDatingProfile: vi.fn().mockImplementation(async () => datingMocks.profile),
     fetchDatingDiscovery: vi.fn().mockImplementation(async () => [datingMocks.candidate]),
+    fetchFindPeopleDirectory: vi.fn().mockImplementation(async () => [
+      {
+        user_id: datingMocks.candidate.user_id,
+        handle: datingMocks.candidate.handle,
+        display_name: datingMocks.candidate.display_name,
+        avatar_url: datingMocks.candidate.photos[0] ?? null,
+        cover_url: null,
+        cover_hidden: false,
+        datingProfile: datingMocks.candidate,
+      },
+      {
+        user_id: "cand-2",
+        handle: "jordan",
+        display_name: "Jordan",
+        avatar_url: null,
+        cover_url: null,
+        cover_hidden: false,
+        datingProfile: null,
+      },
+    ]),
     fetchLikesYou: datingMocks.fetchLikesYou,
     fetchDatingMatches: datingMocks.fetchDatingMatches,
     fetchMySecretCrushes: datingMocks.fetchMySecretCrushes,
@@ -172,9 +201,14 @@ describe("DatingPanel UI flows", () => {
     expect(screen.getByText("It's a Match!")).toBeInTheDocument();
   });
 
-  it("switches across Liked You, Matches, Secret Crush, and Profile tabs", async () => {
+  it("switches across Find People, Liked You, Matches, Secret Crush, and Profile tabs", async () => {
     render(<DatingPanel />);
     await waitFor(() => expect(screen.getByTestId("dating-candidate-card")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: /^Find People/ }));
+    expect(screen.getByTestId("dating-find-people")).toBeInTheDocument();
+    expect(screen.getByTestId("find-person-card-taylor")).toBeInTheDocument();
+    expect(screen.getByTestId("find-person-card-jordan")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Liked You" }));
     expect(screen.getByTestId("dating-liked-you")).toBeInTheDocument();

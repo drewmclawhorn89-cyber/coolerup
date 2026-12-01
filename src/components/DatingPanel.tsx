@@ -24,8 +24,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
+import { ProfileBannerBackdrop } from "@/components/ProfileCover";
 import { submitReportEmail } from "@/lib/reports.functions";
-import { searchUsers, type SearchUser } from "@/lib/search";
+import { searchUsers, suggestedUsers, type SearchUser } from "@/lib/search";
 import { supabase } from "@/integrations/supabase/client";
 import {
   blockInDating,
@@ -36,6 +37,7 @@ import {
   fetchDatingDiscovery,
   fetchDatingMatches,
   fetchDatingMessages,
+  fetchFindPeopleDirectory,
   fetchLikesYou,
   fetchMyDatingProfile,
   fetchMySecretCrushes,
@@ -44,12 +46,14 @@ import {
   MAX_SECRET_CRUSHES,
   recordDatingSwipe,
   removeSecretCrush,
+  resetDatingPasses,
   sendDatingMessage,
   undoLastPass,
   unmatchDatingMatch,
   uploadDatingPhoto,
   upsertMyDatingProfile,
   validateDatingProfileInput,
+  type DatingDirectoryPerson,
   type DatingInterestedIn,
   type DatingLikeYouItem,
   type DatingMatchItem,
@@ -58,7 +62,7 @@ import {
   type DatingPromptAnswer,
 } from "@/lib/dating";
 
-export type DatingSubTab = "foryou" | "liked_you" | "matches" | "crush" | "profile";
+export type DatingSubTab = "foryou" | "people" | "liked_you" | "matches" | "crush" | "profile";
 
 export function DatingPanel() {
   const auth = useAuth();
@@ -69,9 +73,9 @@ export function DatingPanel() {
   const [schemaMissing, setSchemaMissing] = useState(false);
   const [myProfile, setMyProfile] = useState<DatingProfile | null>(null);
 
-  // Preference filters (stored locally per account + synced with interested_in)
+  // Preference filters (broad 18-99 default so everyone can see each other)
   const [minAgePref, setMinAgePref] = useState(18);
-  const [maxAgePref, setMaxAgePref] = useState(55);
+  const [maxAgePref, setMaxAgePref] = useState(99);
 
   // Discovery stack
   const [candidates, setCandidates] = useState<DatingProfile[]>([]);
@@ -80,6 +84,11 @@ export function DatingPanel() {
   const [noteTarget, setNoteTarget] = useState<string | null>(null);
   const [likeNote, setLikeNote] = useState("");
   const [swipeBusy, setSwipeBusy] = useState(false);
+
+  // Find People directory (all active Dating members + all Coolerup profiles)
+  const [peopleList, setPeopleList] = useState<DatingDirectoryPerson[]>([]);
+  const [peopleQuery, setPeopleQuery] = useState("");
+  const [peopleDatingOnly, setPeopleDatingOnly] = useState(false);
 
   // Match celebration modal
   const [matchedModal, setMatchedModal] = useState<{
@@ -165,6 +174,7 @@ export function DatingPanel() {
     if (!userId) {
       setMyProfile(null);
       setCandidates([]);
+      setPeopleList([]);
       setLikesYou([]);
       setMatches([]);
       setCrushes([]);
@@ -173,46 +183,59 @@ export function DatingPanel() {
     }
     setLoading(true);
     try {
-      const profile = await fetchMyDatingProfile(userId);
+      const [profile, directory] = await Promise.all([
+        fetchMyDatingProfile(userId),
+        fetchFindPeopleDirectory(userId, peopleQuery),
+      ]);
       setSchemaMissing(isDatingSchemaMissing());
       setMyProfile(profile);
+      setPeopleList(directory);
       hydrateDraft(profile);
-      if (profile) {
-        const [disc, incoming, matchList, crushList] = await Promise.all([
-          fetchDatingDiscovery(userId, {
-            interestedIn: profile.interested_in,
-            minAge: minAgePref,
-            maxAge: maxAgePref,
-          }),
-          fetchLikesYou(userId),
-          fetchDatingMatches(userId),
-          fetchMySecretCrushes(userId),
-        ]);
-        setCandidates(disc);
-        setPhotoIdx(0);
-        setLikesYou(incoming);
-        setMatches(matchList);
-        setCrushes(crushList);
-      }
+
+      const [disc, incoming, matchList, crushList] = await Promise.all([
+        fetchDatingDiscovery(userId, {
+          interestedIn: profile?.interested_in ?? "Everyone",
+          minAge: minAgePref,
+          maxAge: maxAgePref,
+          includeAllFallback: true,
+        }),
+        fetchLikesYou(userId),
+        fetchDatingMatches(userId),
+        fetchMySecretCrushes(userId),
+      ]);
+      setCandidates(disc);
+      setPhotoIdx(0);
+      setLikesYou(incoming);
+      setMatches(matchList);
+      setCrushes(crushList);
     } finally {
       setLoading(false);
     }
-  }, [hydrateDraft, maxAgePref, minAgePref, userId]);
+  }, [hydrateDraft, maxAgePref, minAgePref, peopleQuery, userId]);
 
   useEffect(() => {
     void refreshAll();
   }, [refreshAll]);
 
-  // Search users for Secret Crush picker
+  // Live filter Find People directory when typing in search box
+  useEffect(() => {
+    if (!userId || subTab !== "people") return;
+    let alive = true;
+    void fetchFindPeopleDirectory(userId, peopleQuery).then((rows) => {
+      if (alive) setPeopleList(rows);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [peopleQuery, subTab, userId]);
+
+  // Search or preload Coolerup people for Secret Crush picker
   useEffect(() => {
     if (subTab !== "crush") return;
     const q = crushQuery.trim();
-    if (!q) {
-      setCrushResults([]);
-      return;
-    }
     let alive = true;
-    void searchUsers(q, 10, 0).then((rows) => {
+    const job = q ? searchUsers(q, 15, 0) : suggestedUsers(15);
+    void job.then((rows) => {
       if (!alive) return;
       const existing = new Set(crushes.map((c) => c.id));
       setCrushResults(rows.filter((u) => u.id !== userId && !existing.has(u.id)));
@@ -485,8 +508,54 @@ export function DatingPanel() {
     return currentCandidate.photos;
   }, [currentCandidate]);
 
-  const subTabs: Array<{ id: DatingSubTab; label: string; badge?: number }> = [
+  const navigateToProfile = (handle: string) => {
+    const clean = handle.replace(/^@+/, "");
+    const target = `/u/${encodeURIComponent(clean)}`;
+    window.history.pushState({}, "", target);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  };
+
+  const handleLikeDirectoryPerson = async (person: DatingDirectoryPerson) => {
+    if (swipeBusy) return;
+    setSwipeBusy(true);
+    try {
+      const res = await recordDatingSwipe(person.user_id, "like");
+      if (!res.ok) {
+        toast.error(res.error || "Could not send like");
+        return;
+      }
+      const fallbackPeer: DatingProfile = person.datingProfile ?? {
+        user_id: person.user_id,
+        handle: person.handle,
+        display_name: person.display_name,
+        age: 18,
+        gender: "Prefer not to say",
+        interested_in: "Everyone",
+        city: "",
+        bio: "",
+        looking_for: "Chatting",
+        height: "",
+        job_title: "",
+        school: "",
+        interests: [],
+        prompts: [],
+        photos: person.avatar_url ? [person.avatar_url] : [],
+        paused: false,
+      };
+      if (res.matched) {
+        setMatchedModal({ peer: fallbackPeer, matchId: res.matchId });
+        if (userId) setMatches(await fetchDatingMatches(userId));
+      } else {
+        toast.success(`Liked ${person.display_name}`);
+      }
+    } finally {
+      setSwipeBusy(false);
+    }
+  };
+
+  const subTabs: Array<{ id: DatingSubTab; label: string; badge?: number | undefined }> = [
     { id: "foryou", label: "For You" },
+    { id: "people", label: "Find People", badge: peopleList.length || undefined },
     { id: "liked_you", label: "Liked You", badge: likesYou.length },
     { id: "matches", label: "Matches", badge: matches.length },
     { id: "crush", label: "Secret Crush" },
@@ -615,6 +684,261 @@ export function DatingPanel() {
               >
                 Retry Connection
               </button>
+            </div>
+          ) : subTab === "people" ? (
+            /* FIND PEOPLE DIRECTORY (shows everyone's profiles on Dating + Coolerup) */
+            <div className="space-y-4" data-testid="dating-find-people">
+              <div className="space-y-3 rounded-3xl border border-white/10 bg-zinc-900/90 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="font-display text-lg font-bold text-white">Find People</h3>
+                    <p className="text-xs text-white/65">
+                      Browse everyone&apos;s Dating and Coolerup profiles.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPeopleDatingOnly((v) => !v)}
+                    className={`rounded-full px-3 py-1 text-xs font-bold ${
+                      peopleDatingOnly ? "bg-[#FE2C55] text-white" : "bg-white/10 text-white"
+                    }`}
+                  >
+                    {peopleDatingOnly ? "Dating Only" : "Everyone"}
+                  </button>
+                </div>
+
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/45" />
+                  <input
+                    value={peopleQuery}
+                    onChange={(e) => setPeopleQuery(e.target.value)}
+                    placeholder="Search by name, @username, or city…"
+                    className="h-10 w-full rounded-full border border-white/15 bg-black/50 pl-9 pr-4 text-sm text-white outline-none"
+                  />
+                </div>
+              </div>
+
+              {(() => {
+                const visiblePeople = peopleDatingOnly
+                  ? peopleList.filter((p) => Boolean(p.datingProfile))
+                  : peopleList;
+                if (visiblePeople.length === 0) {
+                  return (
+                    <div className="rounded-3xl border border-white/10 bg-zinc-900/80 p-8 text-center">
+                      <Users className="mx-auto h-9 w-9 text-[#FE2C55]" />
+                      <h3 className="mt-3 font-display text-lg font-bold text-white">
+                        No profiles matched
+                      </h3>
+                      <p className="mt-1 text-xs text-white/65">
+                        Try clearing your search or switching back to Everyone.
+                      </p>
+                    </div>
+                  );
+                }
+                return (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {visiblePeople.map((person) => {
+                      const dp = person.datingProfile;
+                      return (
+                        <div
+                          key={person.user_id}
+                          data-testid={`find-person-card-${person.handle}`}
+                          className="overflow-hidden rounded-3xl border border-white/10 bg-zinc-900 shadow-lg"
+                        >
+                          <div className="h-24 w-full overflow-hidden">
+                            <ProfileBannerBackdrop
+                              coverUrl={person.cover_url || dp?.photos[0] || null}
+                              coverHidden={person.cover_hidden}
+                              displayName={person.display_name}
+                              compact
+                            />
+                          </div>
+                          <div className="px-4 pb-4">
+                            <div className="flex items-end gap-3">
+                              <a
+                                href={`/u/${encodeURIComponent(person.handle)}`}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  navigateToProfile(person.handle);
+                                }}
+                                className="-mt-8 flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-white bg-zinc-800 font-display text-xl uppercase text-white shadow-md"
+                              >
+                                {person.avatar_url ? (
+                                  <img
+                                    src={person.avatar_url}
+                                    alt={person.display_name}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  person.display_name[0] || person.handle[0] || "?"
+                                )}
+                              </a>
+                              <div className="min-w-0 flex-1 pt-1">
+                                <p className="truncate font-display text-base font-bold text-white">
+                                  {dp ? `${dp.display_name}, ${dp.age}` : person.display_name}
+                                </p>
+                                <p className="truncate text-xs text-white/60">@{person.handle}</p>
+                              </div>
+                            </div>
+
+                            {dp ? (
+                              <div className="mt-2.5 space-y-1">
+                                <p className="text-xs font-semibold text-rose-300">
+                                  {dp.looking_for}
+                                  {dp.city ? ` · ${dp.city}` : ""}
+                                </p>
+                                {dp.bio && (
+                                  <p className="line-clamp-2 text-xs text-white/80">{dp.bio}</p>
+                                )}
+                              </div>
+                            ) : (
+                              <p className="mt-2.5 text-xs text-white/55">Coolerup Member</p>
+                            )}
+
+                            <div className="mt-3 flex items-center gap-2">
+                              {dp && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCandidates((prev) => [
+                                      dp,
+                                      ...prev.filter((c) => c.user_id !== dp.user_id),
+                                    ]);
+                                    setPhotoIdx(0);
+                                    setSubTab("foryou");
+                                  }}
+                                  className="flex-1 rounded-full bg-white py-2 text-xs font-bold text-black"
+                                >
+                                  Open Card
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={swipeBusy}
+                                onClick={() => void handleLikeDirectoryPerson(person)}
+                                className="flex flex-1 items-center justify-center gap-1 rounded-full bg-[#FE2C55] py-2 text-xs font-bold text-white"
+                              >
+                                <Heart className="h-3.5 w-3.5 fill-current" /> Like
+                              </button>
+                              <a
+                                href={`/u/${encodeURIComponent(person.handle)}`}
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  navigateToProfile(person.handle);
+                                }}
+                                className="rounded-full bg-white/10 px-3 py-2 text-xs font-bold text-white"
+                              >
+                                Profile
+                              </a>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </div>
+          ) : subTab === "crush" ? (
+            /* SECRET CRUSH (accessible anytime without forcing Dating card setup first) */
+            <div className="space-y-4" data-testid="dating-secret-crush">
+              <div className="rounded-3xl border border-white/10 bg-zinc-900/90 p-5">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-purple-600 text-white">
+                    <Sparkles className="h-4 w-4" />
+                  </span>
+                  <div>
+                    <h3 className="font-display text-lg font-bold text-white">Secret Crush</h3>
+                    <p className="text-xs text-white/65">
+                      Add up to {MAX_SECRET_CRUSHES} Coolerup friends privately. They only find out
+                      if they add you too!
+                    </p>
+                  </div>
+                </div>
+
+                <div className="relative mt-4">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/45" />
+                  <input
+                    value={crushQuery}
+                    onChange={(e) => setCrushQuery(e.target.value)}
+                    placeholder="Search Coolerup @username to add…"
+                    className="h-10 w-full rounded-full border border-white/15 bg-black/50 pl-9 pr-4 text-sm text-white outline-none"
+                  />
+                </div>
+
+                {crushResults.length > 0 && (
+                  <div className="mt-3 space-y-1.5">
+                    {crushResults.map((u) => (
+                      <div
+                        key={u.id}
+                        className="flex items-center justify-between gap-2 rounded-xl bg-black/50 px-3 py-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-bold text-white">@{u.handle}</p>
+                          {u.display_name && (
+                            <p className="truncate text-xs text-white/60">{u.display_name}</p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => void handleAddSecretCrush(u)}
+                          className="flex items-center gap-1 rounded-full bg-[#FE2C55] px-3 py-1.5 text-xs font-bold text-white"
+                        >
+                          <UserPlus className="h-3.5 w-3.5" /> Add
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="mt-5">
+                  <p className="mb-2 text-xs font-bold uppercase tracking-wider text-white/60">
+                    Your Secret Crushes ({crushes.length}/{MAX_SECRET_CRUSHES})
+                  </p>
+                  {crushes.length === 0 ? (
+                    <p className="rounded-xl bg-black/40 p-4 text-center text-xs text-white/55">
+                      No Secret Crushes added yet.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {crushes.map((c) => (
+                        <div
+                          key={c.id}
+                          className="flex items-center justify-between gap-3 rounded-xl bg-black/50 px-3 py-2"
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-zinc-800 text-xs font-bold uppercase text-white">
+                              {c.avatar_url ? (
+                                <img
+                                  src={c.avatar_url}
+                                  alt=""
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                c.handle[0]
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-bold text-white">@{c.handle}</p>
+                              {c.display_name && (
+                                <p className="truncate text-xs text-white/60">{c.display_name}</p>
+                              )}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleRemoveCrush(c.id)}
+                            aria-label={`Remove @${c.handle} from Secret Crush`}
+                            className="rounded-full bg-white/10 p-2 text-white/75"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
           ) : !myProfile || subTab === "profile" ? (
             /* PROFILE SETUP / EDIT (Facebook Dating Separate Profile) */
@@ -999,10 +1323,29 @@ export function DatingPanel() {
                   )}
                   <button
                     type="button"
+                    onClick={async () => {
+                      if (!userId) return;
+                      await resetDatingPasses(userId);
+                      await refreshAll();
+                      toast.success("Showing passed profiles again");
+                    }}
+                    className="rounded-full bg-white/15 px-4 py-2 text-xs font-bold text-white"
+                  >
+                    Review Passed Profiles
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSubTab("people")}
+                    className="rounded-full bg-[#FE2C55] px-4 py-2 text-xs font-bold text-white"
+                  >
+                    Find People ({peopleList.length})
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => void refreshAll()}
                     className="rounded-full bg-white px-5 py-2 text-xs font-bold text-black"
                   >
-                    Refresh Matches
+                    Refresh
                   </button>
                 </div>
               </div>
@@ -1477,108 +1820,7 @@ export function DatingPanel() {
                 )}
               </div>
             )
-          ) : (
-            /* SECRET CRUSH (Facebook Dating signature feature) */
-            <div className="space-y-4" data-testid="dating-secret-crush">
-              <div className="rounded-3xl border border-white/10 bg-zinc-900/90 p-5">
-                <div className="flex items-center gap-2.5">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-full bg-purple-600 text-white">
-                    <Sparkles className="h-4 w-4" />
-                  </span>
-                  <div>
-                    <h3 className="font-display text-lg font-bold text-white">Secret Crush</h3>
-                    <p className="text-xs text-white/65">
-                      Add up to {MAX_SECRET_CRUSHES} Coolerup friends privately. They only find out
-                      if they add you too!
-                    </p>
-                  </div>
-                </div>
-
-                <div className="relative mt-4">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/45" />
-                  <input
-                    value={crushQuery}
-                    onChange={(e) => setCrushQuery(e.target.value)}
-                    placeholder="Search Coolerup @username to add…"
-                    className="h-10 w-full rounded-full border border-white/15 bg-black/50 pl-9 pr-4 text-sm text-white outline-none"
-                  />
-                </div>
-
-                {crushResults.length > 0 && (
-                  <div className="mt-3 space-y-1.5">
-                    {crushResults.map((u) => (
-                      <div
-                        key={u.id}
-                        className="flex items-center justify-between gap-2 rounded-xl bg-black/50 px-3 py-2"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-bold text-white">@{u.handle}</p>
-                          {u.display_name && (
-                            <p className="truncate text-xs text-white/60">{u.display_name}</p>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => void handleAddSecretCrush(u)}
-                          className="flex items-center gap-1 rounded-full bg-[#FE2C55] px-3 py-1.5 text-xs font-bold text-white"
-                        >
-                          <UserPlus className="h-3.5 w-3.5" /> Add
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <div className="mt-5">
-                  <p className="mb-2 text-xs font-bold uppercase tracking-wider text-white/60">
-                    Your Secret Crushes ({crushes.length}/{MAX_SECRET_CRUSHES})
-                  </p>
-                  {crushes.length === 0 ? (
-                    <p className="rounded-xl bg-black/40 p-4 text-center text-xs text-white/55">
-                      No Secret Crushes added yet.
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {crushes.map((c) => (
-                        <div
-                          key={c.id}
-                          className="flex items-center justify-between gap-3 rounded-xl bg-black/50 px-3 py-2"
-                        >
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-zinc-800 text-xs font-bold uppercase text-white">
-                              {c.avatar_url ? (
-                                <img
-                                  src={c.avatar_url}
-                                  alt=""
-                                  className="h-full w-full object-cover"
-                                />
-                              ) : (
-                                c.handle[0]
-                              )}
-                            </div>
-                            <div className="min-w-0">
-                              <p className="truncate text-sm font-bold text-white">@{c.handle}</p>
-                              {c.display_name && (
-                                <p className="truncate text-xs text-white/60">{c.display_name}</p>
-                              )}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => void handleRemoveCrush(c.id)}
-                            aria-label={`Remove @${c.handle} from Secret Crush`}
-                            className="rounded-full bg-white/10 p-2 text-white/75"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
+          ) : null}
         </div>
       </div>
 

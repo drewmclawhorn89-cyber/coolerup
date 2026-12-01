@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Briefcase,
   Camera,
@@ -8,6 +8,8 @@ import {
   Flag,
   GraduationCap,
   Heart,
+  IdCard,
+  Lock,
   MapPin,
   MessageCircle,
   PauseCircle,
@@ -25,9 +27,16 @@ import {
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { ProfileBannerBackdrop } from "@/components/ProfileCover";
+import { useDatingAgeGate } from "@/lib/matureVideos";
 import { submitReportEmail } from "@/lib/reports.functions";
 import { searchUsers, suggestedUsers, type SearchUser } from "@/lib/search";
 import { supabase } from "@/integrations/supabase/client";
+
+const AgeVerificationDialog = lazy(() =>
+  import("@/components/AgeVerificationDialog").then((m) => ({
+    default: m.AgeVerificationDialog,
+  })),
+);
 import {
   blockInDating,
   DATING_GENDERS,
@@ -67,6 +76,8 @@ export type DatingSubTab = "foryou" | "people" | "liked_you" | "matches" | "crus
 export function DatingPanel() {
   const auth = useAuth();
   const userId = auth.user?.id ?? null;
+  const datingGate = useDatingAgeGate();
+  const [ageDialogOpen, setAgeDialogOpen] = useState(false);
 
   const [subTab, setSubTab] = useState<DatingSubTab>("foryou");
   const [loading, setLoading] = useState(true);
@@ -214,12 +225,16 @@ export function DatingPanel() {
   }, [hydrateDraft, maxAgePref, minAgePref, peopleQuery, userId]);
 
   useEffect(() => {
+    if (!datingGate.allowed) {
+      setLoading(false);
+      return;
+    }
     void refreshAll();
-  }, [refreshAll]);
+  }, [datingGate.allowed, refreshAll]);
 
   // Live filter Find People directory when typing in search box
   useEffect(() => {
-    if (!userId || subTab !== "people") return;
+    if (!datingGate.allowed || !userId || subTab !== "people") return;
     let alive = true;
     void fetchFindPeopleDirectory(userId, peopleQuery).then((rows) => {
       if (alive) setPeopleList(rows);
@@ -227,11 +242,11 @@ export function DatingPanel() {
     return () => {
       alive = false;
     };
-  }, [peopleQuery, subTab, userId]);
+  }, [datingGate.allowed, peopleQuery, subTab, userId]);
 
   // Search or preload Coolerup people for Secret Crush picker
   useEffect(() => {
-    if (subTab !== "crush") return;
+    if (!datingGate.allowed || subTab !== "crush") return;
     const q = crushQuery.trim();
     let alive = true;
     const job = q ? searchUsers(q, 15, 0) : suggestedUsers(15);
@@ -243,7 +258,7 @@ export function DatingPanel() {
     return () => {
       alive = false;
     };
-  }, [crushQuery, crushes, subTab, userId]);
+  }, [crushQuery, crushes, datingGate.allowed, subTab, userId]);
 
   // Load & subscribe to real-time messages inside the open Dating match chat
   useEffect(() => {
@@ -576,7 +591,7 @@ export function DatingPanel() {
           <h2 className="mt-4 font-display text-2xl font-bold text-white">Coolerup Dating</h2>
           <p className="mt-2 text-sm text-white/75">
             Find real connections inside Coolerup. Create a separate Dating profile, send Likes on
-            photos or prompts, and explore Secret Crush — 18+ only.
+            photos or prompts, and explore Secret Crush — 18+ ID verified only.
           </p>
           <button
             type="button"
@@ -586,6 +601,108 @@ export function DatingPanel() {
             Sign in to Start Dating
           </button>
         </div>
+      </div>
+    );
+  }
+
+  // Fail closed while checking real ID verification status
+  if (datingGate.loading) {
+    return (
+      <div
+        data-testid="dating-panel"
+        className="flex min-h-0 flex-1 flex-col items-center justify-center bg-background px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] text-white/70"
+      >
+        <Heart className="h-8 w-8 animate-pulse text-[#FE2C55]" />
+        <p className="mt-3 text-sm">Checking ID verification…</p>
+      </div>
+    );
+  }
+
+  // Same ID verification gate as 18+ videos: requires BOTH an 18+ birthday AND
+  // a moderator-approved government ID (`age_verifications.status = 'approved'`).
+  if (!datingGate.allowed) {
+    return (
+      <div
+        data-testid="dating-panel"
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-background px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-6 text-white"
+      >
+        <div
+          data-testid="dating-id-gate"
+          className="mx-auto flex w-full max-w-md flex-col items-center rounded-3xl border border-white/10 bg-zinc-900/90 p-7 text-center shadow-2xl"
+        >
+          <div className="relative flex h-16 w-16 items-center justify-center rounded-full bg-[#FE2C55] text-white shadow-lg">
+            <IdCard className="h-8 w-8" />
+            <span className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-zinc-900 bg-black text-white">
+              <Lock className="h-3 w-3" />
+            </span>
+          </div>
+          <h2 className="mt-4 font-display text-2xl font-bold text-white">18+ ID Verification</h2>
+          <p className="mt-2 text-sm font-semibold text-white">{datingGate.blockedMessage}</p>
+          <p className="mt-2 text-xs text-white/65">
+            Just like 18+ videos, Coolerup Dating requires an 18+ date of birth and a
+            moderator-approved government ID with a selfie.
+          </p>
+
+          {datingGate.needsVerification && (
+            <button
+              type="button"
+              onClick={() => setAgeDialogOpen(true)}
+              className="mt-6 w-full rounded-full bg-[#FE2C55] py-3 text-sm font-bold text-white shadow-lg"
+            >
+              Verify my ID
+            </button>
+          )}
+
+          {datingGate.pending && (
+            <div className="mt-6 flex w-full flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={() => setAgeDialogOpen(true)}
+                className="w-full rounded-full bg-[#FE2C55] py-3 text-sm font-bold text-white"
+              >
+                View review status
+              </button>
+              <button
+                type="button"
+                onClick={() => void datingGate.refreshVerification()}
+                className="w-full rounded-full bg-white/10 py-2.5 text-sm font-bold text-white"
+              >
+                Refresh status
+              </button>
+            </div>
+          )}
+
+          {datingGate.needsBirthday && (
+            <a
+              href="/settings"
+              onClick={(e) => {
+                e.preventDefault();
+                window.history.pushState({}, "", "/settings");
+                window.dispatchEvent(new PopStateEvent("popstate"));
+              }}
+              className="mt-6 inline-flex w-full items-center justify-center rounded-full bg-white py-3 text-sm font-bold text-black"
+            >
+              Open Settings
+            </a>
+          )}
+        </div>
+
+        {ageDialogOpen && (
+          <Suspense fallback={null}>
+            <AgeVerificationDialog
+              context="dating"
+              open={ageDialogOpen}
+              onOpenChange={(next) => {
+                setAgeDialogOpen(next);
+                if (!next) void datingGate.refreshVerification();
+              }}
+              onSubmitted={() => {
+                setAgeDialogOpen(false);
+                void datingGate.refreshVerification();
+              }}
+            />
+          </Suspense>
+        )}
       </div>
     );
   }

@@ -46,12 +46,7 @@ export const SHOW_MATURE_PREF = "show-mature";
 
 /** Why a mature video is locked. `ok` means it may play. */
 export type MatureBlockReason =
-  | "ok"
-  | "no-dob"
-  | "underage"
-  | "unverified"
-  | "pending"
-  | "rejected";
+  "ok" | "no-dob" | "underage" | "unverified" | "pending" | "rejected";
 
 /** True when a video row was marked 18+ by its creator. */
 export function isMatureVideo(video: { is_mature?: boolean | null } | null | undefined): boolean {
@@ -118,6 +113,52 @@ export function setShowMatureVideos(next: boolean): void {
   writePref(SHOW_MATURE_PREF, String(next));
 }
 
+/** The one-line explanation for Coolerup Dating matching the 18+ ID gate. */
+export function datingBlockMessage(reason: MatureBlockReason): string | null {
+  switch (reason) {
+    case "ok":
+      return null;
+    case "no-dob":
+      return AGE_DOB_MISSING_MESSAGE;
+    case "underage":
+      return "You must be 18+ to use Coolerup Dating";
+    case "pending":
+      return "Your ID is being reviewed. Dating unlocks once it's approved.";
+    case "rejected":
+      return AGE_VERIFY_REJECTED_MESSAGE;
+    case "unverified":
+      return "Verify your ID to use Coolerup Dating";
+  }
+}
+
+/**
+ * Viewer-side gate for the Dating tab. Enforces the exact same rule as 18+
+ * videos: BOTH an 18+ birthday AND a moderator-approved government ID.
+ * Fails closed while loading or on error.
+ */
+export function useDatingAgeGate() {
+  const auth = useAuth();
+  const birthday = auth.onboarding?.birthday ?? null;
+  const { status, loading, refresh } = useAgeVerification(Boolean(auth.user));
+  return useMemo(() => {
+    const state = matureWatchState(birthday, new Date(), status);
+    const allowed = !loading && state.allowed;
+    return {
+      birthday,
+      allowed,
+      loading,
+      verificationStatus: status,
+      reason: state.reason,
+      blockedMessage: datingBlockMessage(state.reason),
+      needsVerification: state.reason === "unverified" || state.reason === "rejected",
+      pending: state.reason === "pending",
+      underage: state.reason === "underage",
+      needsBirthday: state.reason === "no-dob",
+      refreshVerification: refresh,
+    };
+  }, [birthday, status, loading, refresh]);
+}
+
 /**
  * Viewer-side gate for a single video. Combines the row flag, the account
  * birthday and the ID check so a card and the watch page can never disagree
@@ -144,8 +185,7 @@ export function useMatureGate(video: { is_mature?: boolean | null } | null | und
       reason: state.reason,
       blockedMessage: matureBlockMessage(state.reason),
       /** True when the viewer should be offered the "Verify my ID" button. */
-      needsVerification:
-        mature && (state.reason === "unverified" || state.reason === "rejected"),
+      needsVerification: mature && (state.reason === "unverified" || state.reason === "rejected"),
       /** True when the viewer is too young and no upload can help. */
       underage: state.reason === "underage",
       /** True when the account has no birthday on file yet. */

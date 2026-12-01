@@ -113,10 +113,12 @@ export function AgeVerificationDialog({
   open,
   onOpenChange,
   onSubmitted,
+  context = "mature",
 }: {
   open: boolean;
   onOpenChange: (next: boolean) => void;
   onSubmitted?: () => void;
+  context?: "mature" | "dating";
 }) {
   const { verification, status, loading, refresh } = useAgeVerification(open);
   const [documentType, setDocumentType] = useState<IdType>("drivers_license");
@@ -169,8 +171,9 @@ export function AgeVerificationDialog({
             Verify your ID
           </DialogTitle>
           <DialogDescription style={MUTED}>
-            18+ videos are locked until a moderator confirms you&apos;re an adult. This takes one
-            government ID and one selfie.
+            {context === "dating"
+              ? "Coolerup Dating is locked until a moderator confirms you're an adult. This takes one government ID and one selfie."
+              : "18+ videos are locked until a moderator confirms you're an adult. This takes one government ID and one selfie."}
           </DialogDescription>
         </DialogHeader>
 
@@ -191,7 +194,7 @@ export function AgeVerificationDialog({
                     ID verified
                   </p>
                   <p className="text-xs" style={MUTED}>
-                    Your 18+ videos are unlocked.
+                    Your 18+ videos and Dating are unlocked.
                   </p>
                 </div>
               </div>
@@ -208,7 +211,9 @@ export function AgeVerificationDialog({
                     In review
                   </p>
                   <p className="text-xs" style={MUTED}>
-                    {AGE_VERIFY_PENDING_MESSAGE}
+                    {context === "dating"
+                      ? "Your ID is being reviewed. Dating unlocks once it's approved."
+                      : AGE_VERIFY_PENDING_MESSAGE}
                   </p>
                 </div>
               </div>

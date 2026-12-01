@@ -7,6 +7,7 @@ import {
   matchesDatingPreference,
   validateDatingProfileInput,
 } from "@/lib/dating";
+import { datingBlockMessage } from "@/lib/matureVideos";
 
 const datingMocks = vi.hoisted(() => ({
   profile: {
@@ -49,6 +50,10 @@ const datingMocks = vi.hoisted(() => ({
   fetchLikesYou: vi.fn(),
   fetchDatingMatches: vi.fn(),
   fetchMySecretCrushes: vi.fn(),
+  birthday: "1995-05-01" as string | null,
+  verificationStatus: "approved" as "none" | "pending" | "approved" | "rejected",
+  verificationLoading: false,
+  refreshVerification: vi.fn(),
 }));
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -57,9 +62,34 @@ vi.mock("@/hooks/useAuth", () => ({
     handle: "drew",
     name: "Drew",
     avatar: null,
+    onboarding: { birthday: datingMocks.birthday },
     signIn: vi.fn(),
   }),
 }));
+
+vi.mock("@/lib/ageVerification", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/ageVerification")>();
+  return {
+    ...actual,
+    useAgeVerification: () => ({
+      verification: {
+        status: datingMocks.verificationStatus,
+        documentType: null,
+        country: null,
+        submittedAt: null,
+        reviewedAt: null,
+        rejectionReason: null,
+      },
+      status: datingMocks.verificationStatus,
+      approved: datingMocks.verificationStatus === "approved",
+      pending: datingMocks.verificationStatus === "pending",
+      rejected: datingMocks.verificationStatus === "rejected",
+      loading: datingMocks.verificationLoading,
+      checked: !datingMocks.verificationLoading,
+      refresh: datingMocks.refreshVerification,
+    }),
+  };
+});
 
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
@@ -171,15 +201,79 @@ describe("Coolerup Dating helpers & top tab integration", () => {
     expect(sql).toContain("create table if not exists public.dating_profiles");
     expect(sql).toContain("record_dating_swipe");
     expect(sql).toContain("'dating-photos'");
+    expect(sql).toContain("is_age_verified_adult");
+
+    const idSql = readFileSync(
+      resolve(process.cwd(), "supabase/migrations/20261304000000_dating_id_verification.sql"),
+      "utf8",
+    );
+    expect(idSql).toContain("age_verifications");
+    expect(idSql).toContain("status = 'approved'");
+    expect(idSql).toContain("is_age_verified_adult");
+  });
+
+  it("maps every ID verification state to Dating copy", () => {
+    expect(datingBlockMessage("ok")).toBeNull();
+    expect(datingBlockMessage("unverified")).toMatch(/verify your id/i);
+    expect(datingBlockMessage("pending")).toMatch(/reviewed/i);
+    expect(datingBlockMessage("rejected")).toMatch(/rejected/i);
+    expect(datingBlockMessage("underage")).toMatch(/18\+/);
+    expect(datingBlockMessage("no-dob")).toMatch(/date of birth/i);
   });
 });
 
 describe("DatingPanel UI flows", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    datingMocks.birthday = "1995-05-01";
+    datingMocks.verificationStatus = "approved";
+    datingMocks.verificationLoading = false;
     datingMocks.fetchLikesYou.mockResolvedValue([]);
     datingMocks.fetchDatingMatches.mockResolvedValue([]);
     datingMocks.fetchMySecretCrushes.mockResolvedValue([]);
+  });
+
+  it("blocks unverified users behind the ID verification gate and offers Verify my ID", () => {
+    datingMocks.verificationStatus = "none";
+    render(<DatingPanel />);
+
+    expect(screen.getByTestId("dating-id-gate")).toBeInTheDocument();
+    expect(screen.getByText("Verify your ID to use Coolerup Dating")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Verify my ID" })).toBeInTheDocument();
+    expect(screen.queryByTestId("dating-candidate-card")).not.toBeInTheDocument();
+  });
+
+  it("blocks pending ID checks with review status and no Dating profiles", () => {
+    datingMocks.verificationStatus = "pending";
+    render(<DatingPanel />);
+
+    expect(screen.getByTestId("dating-id-gate")).toBeInTheDocument();
+    expect(
+      screen.getByText("Your ID is being reviewed. Dating unlocks once it's approved."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "View review status" })).toBeInTheDocument();
+    expect(screen.queryByTestId("dating-find-people")).not.toBeInTheDocument();
+  });
+
+  it("blocks underage users outright even if ID status is approved", () => {
+    datingMocks.birthday = "2012-01-01";
+    datingMocks.verificationStatus = "approved";
+    render(<DatingPanel />);
+
+    expect(screen.getByTestId("dating-id-gate")).toBeInTheDocument();
+    expect(screen.getByText("You must be 18+ to use Coolerup Dating")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Verify my ID" })).not.toBeInTheDocument();
+  });
+
+  it("asks for birthday in Settings when no date of birth is on file", () => {
+    datingMocks.birthday = null;
+    render(<DatingPanel />);
+
+    expect(screen.getByTestId("dating-id-gate")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Settings" })).toHaveAttribute(
+      "href",
+      "/settings",
+    );
   });
 
   it("renders candidate card in For You and shows It's a Match modal on mutual like", async () => {

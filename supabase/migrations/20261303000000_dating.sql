@@ -14,6 +14,36 @@
 -- ===========================================================================
 
 -- ---------------------------------------------------------------------------
+-- 0. Real-ID Adult Verification Helper (same check as 18+ videos)
+-- ---------------------------------------------------------------------------
+create or replace function public.is_age_verified_adult(_user_id uuid default auth.uid())
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select
+    _user_id is not null
+    and exists (
+      select 1
+      from public.profiles p
+      where p.id = _user_id
+        and p.birthday is not null
+        and p.birthday <= (current_date - interval '18 years')::date
+    )
+    and exists (
+      select 1
+      from public.age_verifications v
+      where v.user_id = _user_id
+        and v.status = 'approved'
+    );
+$$;
+
+revoke all on function public.is_age_verified_adult(uuid) from public, anon;
+grant execute on function public.is_age_verified_adult(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
 -- 1. Dating Profiles (18+ strictly enforced)
 -- ---------------------------------------------------------------------------
 create table if not exists public.dating_profiles (
@@ -49,20 +79,20 @@ drop policy if exists "dating_profiles read active or own" on public.dating_prof
 create policy "dating_profiles read active or own"
   on public.dating_profiles for select
   to authenticated
-  using (paused = false or auth.uid() = user_id);
+  using ((paused = false or auth.uid() = user_id) and public.is_age_verified_adult(auth.uid()));
 
 drop policy if exists "dating_profiles insert own" on public.dating_profiles;
 create policy "dating_profiles insert own"
   on public.dating_profiles for insert
   to authenticated
-  with check (auth.uid() = user_id);
+  with check (auth.uid() = user_id and public.is_age_verified_adult(auth.uid()));
 
 drop policy if exists "dating_profiles update own" on public.dating_profiles;
 create policy "dating_profiles update own"
   on public.dating_profiles for update
   to authenticated
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  using (auth.uid() = user_id and public.is_age_verified_adult(auth.uid()))
+  with check (auth.uid() = user_id and public.is_age_verified_adult(auth.uid()));
 
 drop policy if exists "dating_profiles delete own" on public.dating_profiles;
 create policy "dating_profiles delete own"
@@ -100,15 +130,19 @@ create policy "dating_swipes read own or incoming likes"
   on public.dating_swipes for select
   to authenticated
   using (
-    auth.uid() = from_user_id
-    or (auth.uid() = to_user_id and action = 'like')
+    (auth.uid() = from_user_id or (auth.uid() = to_user_id and action = 'like'))
+    and public.is_age_verified_adult(auth.uid())
   );
 
 drop policy if exists "dating_swipes insert own" on public.dating_swipes;
 create policy "dating_swipes insert own"
   on public.dating_swipes for insert
   to authenticated
-  with check (auth.uid() = from_user_id and from_user_id <> to_user_id);
+  with check (
+    auth.uid() = from_user_id
+    and from_user_id <> to_user_id
+    and public.is_age_verified_adult(auth.uid())
+  );
 
 drop policy if exists "dating_swipes update own" on public.dating_swipes;
 create policy "dating_swipes update own"
@@ -147,7 +181,7 @@ drop policy if exists "dating_matches read participants" on public.dating_matche
 create policy "dating_matches read participants"
   on public.dating_matches for select
   to authenticated
-  using (auth.uid() = user_a or auth.uid() = user_b);
+  using ((auth.uid() = user_a or auth.uid() = user_b) and public.is_age_verified_adult(auth.uid()));
 
 drop policy if exists "dating_matches delete participants" on public.dating_matches;
 create policy "dating_matches delete participants"
@@ -176,7 +210,8 @@ create policy "dating_messages read match participants"
   on public.dating_messages for select
   to authenticated
   using (
-    exists (
+    public.is_age_verified_adult(auth.uid())
+    and exists (
       select 1
       from public.dating_matches m
       where m.id = dating_messages.match_id
@@ -190,6 +225,7 @@ create policy "dating_messages insert match participants"
   to authenticated
   with check (
     auth.uid() = sender_id
+    and public.is_age_verified_adult(auth.uid())
     and exists (
       select 1
       from public.dating_matches m
@@ -255,6 +291,10 @@ declare
 begin
   if v_uid is null then
     return jsonb_build_object('ok', false, 'error', 'Sign in to use Dating.');
+  end if;
+
+  if not public.is_age_verified_adult(v_uid) then
+    return jsonb_build_object('ok', false, 'error', 'Verify your ID (18+) to use Coolerup Dating.');
   end if;
 
   if _to_user_id is null or _to_user_id = v_uid then

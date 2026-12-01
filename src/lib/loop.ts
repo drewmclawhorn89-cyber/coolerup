@@ -640,6 +640,51 @@ export function formatCount(n: number) {
   return String(safe);
 }
 
+const POSTED_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+/**
+ * TikTok-style posted timestamp from `videos.created_at`:
+ * Just now (<1m), 5m ago, 2h ago, 1d ago, 1w ago, Jan 12 / Dec 1 (>1 month).
+ */
+export function formatPostedTime(
+  iso: string | null | undefined,
+  nowMs: number = Date.now(),
+): string {
+  if (!iso) return "";
+  const thenDate = new Date(iso);
+  const thenMs = thenDate.getTime();
+  if (Number.isNaN(thenMs)) return "";
+
+  const diffMs = Math.max(0, nowMs - thenMs);
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  const week = 7 * day;
+  const month = 30 * day;
+
+  if (diffMs < minute) return "Just now";
+  if (diffMs < hour) return `${Math.floor(diffMs / minute)}m ago`;
+  if (diffMs < day) return `${Math.floor(diffMs / hour)}h ago`;
+  if (diffMs < week) return `${Math.floor(diffMs / day)}d ago`;
+  if (diffMs < month) return `${Math.floor(diffMs / week)}w ago`;
+
+  const m = POSTED_MONTHS[thenDate.getMonth()];
+  return `${m} ${thenDate.getDate()}`;
+}
+
 export async function setVideoSaved(videoId: string, on: boolean) {
   const {
     data: { user },

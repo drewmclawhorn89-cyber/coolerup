@@ -27,6 +27,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import {
   formatCount,
+  formatPostedTime,
   invalidateResolvedVideoUrl,
   isImageUrl,
   parseCaption,
@@ -1277,6 +1278,7 @@ function VideoCardImpl({
 
   // Never label a creator's own repost of their own video — TikTok doesn't.
   const reposter = repostedBy && repostedBy !== video.username ? repostedBy : null;
+  const postedLabel = formatPostedTime(currentVideo.created_at);
 
   return (
     <section className="feed-card relative h-full w-full snap-start snap-always bg-transparent md:flex md:items-center md:justify-center md:bg-transparent md:py-4">
@@ -1690,56 +1692,39 @@ function VideoCardImpl({
               </div>
             )}
 
-            {/* The phone bottom nav is a flex sibling *below* the feed, so the
-                video's bottom edge already sits on top of it. A large pb here
-                was double-counting that 56px and floating the handle into the
-                middle of the frame. pb-4 anchors the block to the bottom. */}
-            {/* TikTok anchors the handle at the bottom and lets the caption
-                grow *upward* from it, so a long caption never pushes the
-                username into the middle of the frame. Order here is
-                top→bottom: caption, sound, @handle, repost attribution. */}
+            {/* Bottom-left metadata + sound + caption, anchored cleanly above the nav
+                and clear of the right-hand action rail (pr-[90px]). Order from top
+                to bottom on every card: @username • posted time, repost badge,
+                views counter, sound bar, caption. */}
             <div
-              className={`video-caption absolute inset-x-0 bottom-0 z-20 pl-3 pr-[90px] pt-16 md:pb-4 md:pr-20 ${
+              className={`video-caption pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col pl-3 pr-[90px] pt-16 md:pb-4 md:pr-20 ${
                 overlayBottomNav
                   ? "pb-[calc(5rem+env(safe-area-inset-bottom))]"
                   : "pb-[max(1rem,env(safe-area-inset-bottom))]"
               }`}
             >
-              <div
-                className={
-                  showCaptions
-                    ? "max-w-[calc(100vw-90px)] md:max-w-full"
-                    : "max-w-[calc(100vw-90px)] md:hidden"
-                }
-              >
-                <p className="line-clamp-3 break-words text-sm">{captionText}</p>
-              </div>
-              {soundId && (
-                <SoundBar
-                  soundId={soundId}
-                  title={sound?.title ?? `Original sound - @${video.username}`}
-                  creatorUsername={sound?.creator_username ?? video.username}
-                  className="mt-1 max-w-[calc(100vw-90px)] md:max-w-full"
-                />
-              )}
-              {/* Always visible on every breakpoint: the handle is part of the
-                  video chrome, not the optional caption text. */}
+              {/* Always visible on every breakpoint: @username • 2h ago, repost, views */}
               <div className="max-w-[calc(100vw-90px)] md:max-w-full">
-                {/* Poster handle — big, bold, white over the video, pinned to
-                    the bottom-left just above the phone nav. Tapping it opens
-                    the uploader's profile. */}
-                <Link
-                  to="/u/$username"
-                  params={{ username: poster }}
-                  aria-label={`View @${poster}'s profile`}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => e.stopPropagation()}
-                  className="poster-handle mt-1 inline-block max-w-full break-words text-[16px] font-bold leading-tight text-white"
-                >
-                  @{poster}
-                </Link>
-                {/* Repost attribution sits directly *under* the poster's handle,
-                    TikTok style: 🔁 @reposter reposted. Links to the reposter. */}
+                <div className="flex min-w-0 max-w-full items-baseline gap-1.5 [text-shadow:0_1px_3px_rgba(0,0,0,0.9)]">
+                  <Link
+                    to="/u/$username"
+                    params={{ username: poster }}
+                    aria-label={`View @${poster}'s profile`}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => e.stopPropagation()}
+                    className="poster-handle pointer-events-auto min-w-0 truncate text-[15px] font-bold leading-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+                  >
+                    @{poster}
+                  </Link>
+                  {postedLabel && (
+                    <span
+                      data-testid="video-card-posted-at"
+                      className="shrink-0 whitespace-nowrap text-[12px] font-medium leading-tight text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+                    >
+                      • {postedLabel}
+                    </span>
+                  )}
+                </div>
                 {reposter && (
                   <Link
                     to="/u/$username"
@@ -1747,22 +1732,43 @@ function VideoCardImpl({
                     aria-label={`View @${reposter}'s profile`}
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => e.stopPropagation()}
-                    className="repost-label mt-0.5 flex max-w-full items-center gap-1 text-[12px] font-semibold leading-tight text-white"
+                    className="repost-label pointer-events-auto mt-0.5 flex max-w-full items-center gap-1 text-[12px] font-semibold leading-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
                   >
                     <Repeat2 className="h-[13px] w-[13px] shrink-0" aria-hidden />
                     <span className="truncate">@{reposter} reposted</span>
                   </Link>
                 )}
-                {/* TikTok-style Eye icon + views counter under the video */}
+                {/* TikTok-style Eye icon + views counter */}
                 <div
                   data-testid="video-card-views"
                   aria-label={`${formatCount(views)} views`}
-                  className="mt-1 flex items-center gap-1 text-[12px] font-semibold leading-tight text-white/90 drop-shadow"
+                  className="mt-0.5 flex items-center gap-1 text-[12px] font-semibold leading-tight text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
                 >
                   <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden />
                   <span className="tabular-nums">{formatCount(views)}</span>
                 </div>
               </div>
+              {soundId && (
+                <SoundBar
+                  soundId={soundId}
+                  title={sound?.title ?? `Original sound - @${video.username}`}
+                  creatorUsername={sound?.creator_username ?? video.username}
+                  className="mt-1.5 max-w-[calc(100vw-90px)] md:max-w-full"
+                />
+              )}
+              {captionText.trim().length > 0 && (
+                <div
+                  className={
+                    showCaptions
+                      ? "mt-1 max-w-[calc(100vw-90px)] md:max-w-full"
+                      : "mt-1 max-w-[calc(100vw-90px)] md:hidden"
+                  }
+                >
+                  <p className="line-clamp-3 break-words text-sm text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]">
+                    {captionText}
+                  </p>
+                </div>
+              )}
             </div>
             {!isImage && (
               <div

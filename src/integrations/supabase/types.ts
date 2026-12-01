@@ -417,30 +417,42 @@ export type Database = {
       }
       comments: {
         Row: {
+          banned_by: string | null
           body: string
           created_at: string
           gif_credit: string | null
           gif_url: string | null
+          hidden: boolean
+          hidden_at: string | null
+          hidden_reason: string | null
           id: string
           parent_id: string | null
           username: string
           video_id: string
         }
         Insert: {
+          banned_by?: string | null
           body: string
           created_at?: string
           gif_credit?: string | null
           gif_url?: string | null
+          hidden?: boolean
+          hidden_at?: string | null
+          hidden_reason?: string | null
           id?: string
           parent_id?: string | null
           username: string
           video_id: string
         }
         Update: {
+          banned_by?: string | null
           body?: string
           created_at?: string
           gif_credit?: string | null
           gif_url?: string | null
+          hidden?: boolean
+          hidden_at?: string | null
+          hidden_reason?: string | null
           id?: string
           parent_id?: string | null
           username?: string
@@ -513,8 +525,12 @@ export type Database = {
       }
       direct_messages: {
         Row: {
+          banned_by: string | null
           created_at: string
-          from_id: string | null
+          from_id: string
+          hidden: boolean
+          hidden_at: string | null
+          hidden_reason: string | null | null
           from_username: string
           gif_credit: string | null
           gif_url: string | null
@@ -1879,7 +1895,11 @@ export type Database = {
           cover_url: string | null
           created_at: string
           display_name: string | null
+          banned_by: string | null
           handle: string
+          hidden: boolean
+          hidden_at: string | null
+          hidden_reason: string | null
           id: string
           is_admin: boolean
           is_private: boolean
@@ -2815,6 +2835,7 @@ export type Database = {
       }
       videos: {
         Row: {
+          banned_by: string | null
           caption: string
           comments_count: number
           created_at: string
@@ -3214,6 +3235,42 @@ export type Database = {
           status: string
           video_id: string
         }[]
+      }
+      admin_hidden_content: {
+        Args: { _limit?: number }
+        Returns: {
+          content_type: string
+          content_id: string
+          username: string | null
+          user_id: string | null
+          thumbnail_url: string | null
+          media_url: string | null
+          preview: string | null
+          reason: string | null
+          hidden_at: string | null
+          banned_by: string | null
+          reported_by: string | null
+          report_reason: string | null
+          likes: number
+          views: number
+          created_at: string
+        }[]
+      }
+      admin_restore_hidden: {
+        Args: { _content_type: string; _content_id: string }
+        Returns: Json
+      }
+      admin_keep_hidden: {
+        Args: { _content_type: string; _content_id: string }
+        Returns: Json
+      }
+      admin_restore_all_auto_banned: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      admin_hide_content: {
+        Args: { _content_type: string; _content_id: string; _reason?: string }
+        Returns: Json
       }
       admin_review_age_verification: {
         Args: { _approve: boolean; _reason?: string; _user_id: string }

@@ -177,6 +177,7 @@ export function Comments({
         .from("comments")
         .select(COLS)
         .eq("video_id", videoId)
+        .eq("hidden", false)
         .order("created_at", { ascending: false });
       const hasRange = typeof (ordered as unknown as { range?: unknown }).range === "function";
       const { data, error } = hasRange

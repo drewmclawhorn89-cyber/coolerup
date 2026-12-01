@@ -180,11 +180,29 @@ describe("buildReportEmailContent", () => {
 });
 
 describe("Admin > Reports page and SQL migrations", () => {
-  it("renders Delete Post, Ban User, and Dismiss Report actions", () => {
+  it("renders soft Hide/Restore, Ban User, and Dismiss Report actions", () => {
     const admin = read("src/routes/admin.tsx");
-    expect(admin).toContain("Delete Post");
+    expect(admin).toContain("Hide");
+    expect(admin).toContain("Restore");
     expect(admin).toContain("Ban User");
     expect(admin).toContain("Dismiss Report");
+  });
+
+  it("never offers a hard-delete action", () => {
+    const admin = read("src/routes/admin.tsx");
+    expect(admin).not.toContain("Delete Post");
+    expect(admin).not.toContain("Delete Forever");
+    expect(admin).not.toContain("adminDeleteReportedPost");
+  });
+
+  it("has a Hidden / Taken Down tab with Restore All and equal-size buttons", () => {
+    const admin = read("src/routes/admin.tsx");
+    expect(admin).toContain("Hidden / Taken Down");
+    expect(admin).toContain("Restore All");
+    expect(admin).toContain("Keep Hidden");
+    expect(admin).toContain("adminRestoreHidden");
+    expect(admin).toContain("adminKeepHidden");
+    expect(admin).toContain("adminRestoreAllAutoBanned");
   });
 
   it("no longer offers the removed warning action", () => {

@@ -446,6 +446,109 @@ export async function adminBanReportedUser(
   }
 }
 
+/* -------------------------------------------------------------------------- */
+/*  Soft-delete: Hidden / Taken Down                                          */
+/* -------------------------------------------------------------------------- */
+
+export type HiddenContentType = "video" | "comment" | "profile" | "message";
+
+export type AdminHiddenItem = {
+  content_type: HiddenContentType;
+  content_id: string;
+  username: string | null;
+  user_id: string | null;
+  thumbnail_url: string | null;
+  media_url: string | null;
+  preview: string | null;
+  reason: string | null;
+  hidden_at: string | null;
+  banned_by: string | null;
+  reported_by: string | null;
+  report_reason: string | null;
+  likes: number;
+  views: number;
+  created_at: string;
+};
+
+/** Everything Auto Ban / an admin has soft-deleted, newest first. */
+export async function adminHiddenContent(limit = 500): Promise<AdminHiddenItem[]> {
+  const { data, error } = await supabase.rpc(
+    "admin_hidden_content" as never,
+    {
+      _limit: limit,
+    } as never,
+  );
+  if (error) throw error;
+  return (data ?? []) as AdminHiddenItem[];
+}
+
+/** Restore one item: hidden_at = null, content returns instantly. */
+export async function adminRestoreHidden(
+  contentType: HiddenContentType,
+  contentId: string,
+): Promise<ModerationResult> {
+  const { data, error } = await supabase.rpc(
+    "admin_restore_hidden" as never,
+    {
+      _content_type: contentType,
+      _content_id: contentId,
+    } as never,
+  );
+  if (error) return { ok: false, error: error.message };
+  const row = unwrap<Record<string, unknown>>(data) ?? {};
+  return { ok: Boolean(row["ok"]), error: row["error"] as string | undefined };
+}
+
+/** Leave one item hidden (no delete). */
+export async function adminKeepHidden(
+  contentType: HiddenContentType,
+  contentId: string,
+): Promise<ModerationResult> {
+  const { data, error } = await supabase.rpc(
+    "admin_keep_hidden" as never,
+    {
+      _content_type: contentType,
+      _content_id: contentId,
+    } as never,
+  );
+  if (error) return { ok: false, error: error.message };
+  const row = unwrap<Record<string, unknown>>(data) ?? {};
+  return { ok: Boolean(row["ok"]), error: row["error"] as string | undefined };
+}
+
+/** Restore everything Auto Ban hid, in one tap. */
+export async function adminRestoreAllAutoBanned(): Promise<
+  ModerationResult & { restored?: number }
+> {
+  const { data, error } = await supabase.rpc("admin_restore_all_auto_banned" as never, {} as never);
+  if (error) return { ok: false, error: error.message };
+  const row = unwrap<Record<string, unknown>>(data) ?? {};
+  return {
+    ok: Boolean(row["ok"]),
+    restored: Number(row["restored"] ?? 0),
+    error: row["error"] as string | undefined,
+  };
+}
+
+/** Manual override from Reports: hide without deleting. */
+export async function adminHideContent(
+  contentType: HiddenContentType,
+  contentId: string,
+  reason = "Hidden by admin",
+): Promise<ModerationResult> {
+  const { data, error } = await supabase.rpc(
+    "admin_hide_content" as never,
+    {
+      _content_type: contentType,
+      _content_id: contentId,
+      _reason: reason,
+    } as never,
+  );
+  if (error) return { ok: false, error: error.message };
+  const row = unwrap<Record<string, unknown>>(data) ?? {};
+  return { ok: Boolean(row["ok"]), error: row["error"] as string | undefined };
+}
+
 export async function adminUnhideVideo(videoId: string): Promise<ModerationResult> {
   const { data, error } = await supabase.rpc("admin_unhide_video", { _video_id: videoId });
   if (error) return { ok: false, error: error.message };

@@ -15,8 +15,8 @@ select 'video_hidden' as check, hidden, hidden_reason, banned_by, likes_count, v
   from public.videos where id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
 -- 2. Bad comment is inserted but hidden (not deleted)
-insert into public.comments (id,video_id,user_id,text)
-values ('cccccccc-cccc-4ccc-8ccc-cccccccccccc','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','kill yourself loser');
+insert into public.comments (id,video_id,user_id,username,body)
+values ('cccccccc-cccc-4ccc-8ccc-cccccccccccc','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','baduser','kill yourself loser');
 select 'comment_hidden' as check, hidden, hidden_reason, banned_by from public.comments where id='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
 -- 3. Owner is exempt

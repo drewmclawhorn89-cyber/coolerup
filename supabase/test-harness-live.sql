@@ -49,7 +49,11 @@ create table if not exists public.comments (
   id uuid primary key default gen_random_uuid(),
   video_id uuid references public.videos(id) on delete cascade,
   user_id uuid references public.profiles(id) on delete cascade,
-  text text,
+  username text,
+  body text,
+  gif_url text,
+  gif_credit text,
+  parent_id uuid,
   created_at timestamptz default now()
 );
 

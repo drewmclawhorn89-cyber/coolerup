@@ -427,6 +427,7 @@ export type Database = {
           hidden_reason: string | null
           id: string
           parent_id: string | null
+          user_id: string | null
           username: string
           video_id: string
         }
@@ -441,6 +442,7 @@ export type Database = {
           hidden_reason?: string | null
           id?: string
           parent_id?: string | null
+          user_id?: string | null
           username: string
           video_id: string
         }
@@ -455,6 +457,7 @@ export type Database = {
           hidden_reason?: string | null
           id?: string
           parent_id?: string | null
+          user_id?: string | null
           username?: string
           video_id?: string
         }

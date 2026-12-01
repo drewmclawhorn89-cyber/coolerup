@@ -468,6 +468,9 @@ begin
   end if;
 
   if to_regclass('public.comments') is not null then
+    -- Ownership column. Needed so the author can read their own row back
+    -- (INSERT ... RETURNING) and so RLS can tell who wrote a comment.
+    alter table public.comments add column if not exists user_id uuid;
     alter table public.comments add column if not exists hidden boolean not null default false;
     alter table public.comments add column if not exists hidden_at timestamptz;
     alter table public.comments add column if not exists hidden_reason text;
@@ -500,6 +503,77 @@ begin
     alter table public.profiles add column if not exists mute_until timestamptz;
   end if;
 end $$;
+
+-- 1.2 Mirror table: every Auto Ban takedown is also copied here so there is a
+--     permanent, queryable audit trail that is never hard-deleted.
+create table if not exists public.hidden_content (
+  id uuid primary key default gen_random_uuid(),
+  content_type text not null,
+  content_id uuid not null,
+  user_id uuid,
+  username text,
+  reason text,
+  hidden_at timestamptz not null default now(),
+  banned_by text default 'Auto Ban',
+  payload jsonb,
+  restored_at timestamptz,
+  restored_by text,
+  unique (content_type, content_id)
+);
+
+alter table public.hidden_content add column if not exists payload jsonb;
+alter table public.hidden_content add column if not exists restored_at timestamptz;
+alter table public.hidden_content add column if not exists restored_by text;
+
+alter table public.hidden_content enable row level security;
+
+drop policy if exists "admins read hidden_content" on public.hidden_content;
+create policy "admins read hidden_content" on public.hidden_content
+  as permissive for select to authenticated
+  using (public.is_admin_uid(auth.uid()) or public.is_owner_uid(auth.uid()));
+
+revoke all on public.hidden_content from public, anon;
+grant select on public.hidden_content to authenticated;
+grant all on public.hidden_content to service_role;
+
+/**
+ * Copy a takedown into the audit mirror. Never throws: a mirror failure must
+ * not stop the original insert from landing.
+ */
+create or replace function public.safety_mirror_hidden(
+  _content_type text,
+  _content_id uuid,
+  _user_id uuid,
+  _username text,
+  _reason text,
+  _payload jsonb default null
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  begin
+    insert into public.hidden_content
+      (content_type, content_id, user_id, username, reason, hidden_at, banned_by, payload)
+    values
+      (_content_type, _content_id, _user_id, _username, _reason, now(), 'Auto Ban', _payload)
+    on conflict (content_type, content_id) do update
+      set reason = excluded.reason,
+          hidden_at = excluded.hidden_at,
+          banned_by = 'Auto Ban',
+          payload = coalesce(excluded.payload, public.hidden_content.payload),
+          restored_at = null,
+          restored_by = null;
+  exception when others then
+    raise warning 'hidden_content mirror skipped: % (%)', sqlerrm, sqlstate;
+  end;
+end
+$$;
+
+grant execute on function public.safety_mirror_hidden(text, uuid, uuid, text, text, jsonb)
+  to anon, authenticated, service_role;
 
 create index if not exists videos_hidden_at_idx on public.videos (hidden_at desc);
 create index if not exists videos_hidden_idx on public.videos (hidden);
@@ -605,6 +679,12 @@ begin
     owner_uid, v_username, 'video_hidden', kind, 'video', new.id, v_caption
   );
 
+  -- Audit mirror. Best effort: never blocks the insert.
+  perform public.safety_mirror_hidden(
+    'video', new.id, owner_uid, v_username,
+    new.hidden_reason, to_jsonb(new)
+  );
+
   return new;
 end
 $$;
@@ -670,6 +750,12 @@ begin
   new.hidden_reason := 'Auto Ban: ' || public.safety_reason(kind);
   new.hidden_at := now();
   new.banned_by := 'Auto Ban';
+
+  -- Audit mirror. Best effort: never blocks the insert.
+  perform public.safety_mirror_hidden(
+    'comment', new.id, owner_uid, v_username,
+    new.hidden_reason, to_jsonb(new)
+  );
 
   return new;
 end
@@ -1395,6 +1481,14 @@ begin
   values (_content_type, _content_id, 'Restored by admin', coalesce(v_username, 'Admin'))
   on conflict (content_type, content_id) do nothing;
 
+  -- Close out the audit mirror row.
+  begin
+    update public.hidden_content
+       set restored_at = now(), restored_by = coalesce(v_username, 'Admin')
+     where content_type = _content_type and content_id = _content_id;
+  exception when others then null;
+  end;
+
   -- Tell the author it is back.
   if v_user_id is not null and to_regclass('public.notifications') is not null then
     begin
@@ -1677,39 +1771,159 @@ $$;
 grant execute on function public.restore_all_taken_down_content() to anon, authenticated, service_role;
 
 -- ===========================================================================
--- SECTION 13 · VISIBILITY
--- Hidden rows are unreadable but still in the database.
+-- SECTION 13 · RLS — INSERTS ARE NEVER BLOCKED
+--
+-- The bug this fixes: Supabase's `.insert(...).select(...)` sends
+--   INSERT ... RETURNING *
+-- and a RESTRICTIVE select policy that hides the brand-new row makes the
+-- entire INSERT fail with
+--   new row violates row-level security policy
+-- So Auto Ban must hide content AFTER it lands, never block it on the way in.
+--
+-- Model:
+--   INSERT  : always allowed for anon + authenticated (with check (true)).
+--   SELECT  : hidden rows are invisible to the public, but the author can
+--             still read their own row (this is what makes RETURNING work),
+--             and Admin / Owner can read everything so the
+--             Admin > Hidden / Taken Down page can list and restore it.
 -- ===========================================================================
 
+-- 13.1 Any pre-existing policy that could block an INSERT is removed first.
+--      (A `for all` policy whose check requires the row to be visible blocks
+--      just as effectively as an INSERT policy, so both are dropped.)
+do $$
+declare
+  p record;
+begin
+  for p in
+    select schemaname, tablename, policyname
+      from pg_policies
+     where schemaname = 'public'
+       and tablename in ('comments', 'videos')
+       and cmd in ('INSERT', 'ALL')
+  loop
+    execute format('drop policy if exists %I on %I.%I', p.policyname, p.schemaname, p.tablename);
+    raise notice 'dropped insert-blocking policy % on %', p.policyname, p.tablename;
+  end loop;
+end $$;
+
+-- 13.2 The old "hide moderated ..." policies. These were RESTRICTIVE and are
+--      the ones that broke INSERT ... RETURNING.
+drop policy if exists "hide moderated comments" on public.comments;
+drop policy if exists "hide moderated videos" on public.videos;
+drop policy if exists "hide moderated dms" on public.direct_messages;
+drop policy if exists "hide moderated profiles" on public.profiles;
+
+-- 13.3 COMMENTS -----------------------------------------------------------------
+do $$
+begin
+  if to_regclass('public.comments') is not null then
+    drop policy if exists "comments_insert_anyone" on public.comments;
+    drop policy if exists "comments_select_visible" on public.comments;
+    drop policy if exists "comments_select_own" on public.comments;
+    drop policy if exists "comments_select_admin" on public.comments;
+    drop policy if exists "comments_visibility_guard" on public.comments;
+
+    -- Anyone (guest or logged in) may post. A flagged word never blocks the
+    -- insert; the trigger hides the row instead.
+    create policy "comments_insert_anyone" on public.comments
+      as permissive for insert to anon, authenticated
+      with check (true);
+
+    -- The feed only ever sees comments that were not taken down.
+    create policy "comments_select_visible" on public.comments
+      as permissive for select to anon, authenticated
+      using (hidden_at is null and coalesce(hidden, false) = false);
+
+    -- The author can still read their own row. This is required so that
+    -- INSERT ... RETURNING (what supabase-js does by default) succeeds even
+    -- when Auto Ban hid the row in the same statement.
+    create policy "comments_select_own" on public.comments
+      as permissive for select to authenticated
+      using (user_id = auth.uid());
+
+    -- Admin / Owner see everything, including hidden rows, so they can be
+    -- listed in Admin > Hidden / Taken Down and restored.
+    create policy "comments_select_admin" on public.comments
+      as permissive for select to authenticated
+      using (public.is_admin_uid(auth.uid()) or public.is_owner_uid(auth.uid()));
+
+    -- Belt and braces: even if some other broad `using (true)` policy exists,
+    -- this RESTRICTIVE policy ANDs with it so hidden comments still never
+    -- reach the public feed.
+    create policy "comments_visibility_guard" on public.comments
+      as restrictive for select to anon, authenticated
+      using (
+        hidden_at is null
+        or user_id = auth.uid()
+        or public.is_admin_uid(auth.uid())
+        or public.is_owner_uid(auth.uid())
+      );
+  end if;
+end $$;
+
+-- 13.4 VIDEOS -------------------------------------------------------------------
 do $$
 begin
   if to_regclass('public.videos') is not null then
-    drop policy if exists "hide moderated videos" on public.videos;
-    create policy "hide moderated videos" on public.videos
-      as restrictive for select to anon, authenticated
-      using (not coalesce(hidden, false));
-  end if;
+    drop policy if exists "videos_insert_anyone" on public.videos;
+    drop policy if exists "videos_select_visible" on public.videos;
+    drop policy if exists "videos_select_own" on public.videos;
+    drop policy if exists "videos_select_admin" on public.videos;
+    drop policy if exists "videos_visibility_guard" on public.videos;
 
-  if to_regclass('public.comments') is not null then
-    drop policy if exists "hide moderated comments" on public.comments;
-    create policy "hide moderated comments" on public.comments
-      as restrictive for select to anon, authenticated
-      using (not coalesce(hidden, false));
-  end if;
+    create policy "videos_insert_anyone" on public.videos
+      as permissive for insert to anon, authenticated
+      with check (true);
 
+    create policy "videos_select_visible" on public.videos
+      as permissive for select to anon, authenticated
+      using (hidden_at is null and coalesce(hidden, false) = false);
+
+    create policy "videos_select_own" on public.videos
+      as permissive for select to authenticated
+      using (user_id = auth.uid());
+
+    create policy "videos_select_admin" on public.videos
+      as permissive for select to authenticated
+      using (public.is_admin_uid(auth.uid()) or public.is_owner_uid(auth.uid()));
+
+    create policy "videos_visibility_guard" on public.videos
+      as restrictive for select to anon, authenticated
+      using (
+        hidden_at is null
+        or user_id = auth.uid()
+        or public.is_admin_uid(auth.uid())
+        or public.is_owner_uid(auth.uid())
+      );
+  end if;
+end $$;
+
+-- 13.5 DMs and profiles: same shape, no insert blocking. ------------------------
+do $$
+begin
   if to_regclass('public.direct_messages') is not null then
-    drop policy if exists "hide moderated dms" on public.direct_messages;
-    create policy "hide moderated dms" on public.direct_messages
+    drop policy if exists "dms_visibility_guard" on public.direct_messages;
+    create policy "dms_visibility_guard" on public.direct_messages
       as restrictive for select to authenticated
-      using (not coalesce(hidden, false));
+      using (
+        hidden_at is null
+        or from_id = auth.uid()
+        or public.is_admin_uid(auth.uid())
+        or public.is_owner_uid(auth.uid())
+      );
   end if;
 
   if to_regclass('public.profiles') is not null then
-    -- The owner still sees their own profile; everyone else does not.
-    drop policy if exists "hide moderated profiles" on public.profiles;
-    create policy "hide moderated profiles" on public.profiles
+    drop policy if exists "profiles_visibility_guard" on public.profiles;
+    create policy "profiles_visibility_guard" on public.profiles
       as restrictive for select to anon, authenticated
-      using (not coalesce(hidden, false) or auth.uid() = id);
+      using (
+        hidden_at is null
+        or id = auth.uid()
+        or public.is_admin_uid(auth.uid())
+        or public.is_owner_uid(auth.uid())
+      );
   end if;
 end $$;
 

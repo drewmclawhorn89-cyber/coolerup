@@ -15,8 +15,6 @@
  * Keep this file free of React APIs at module scope so it can be imported from
  * anywhere. The hook lives at the bottom.
  */
-import { useEffect, useState } from "react";
-
 /** The only account allowed to see the test switch. */
 export const CHRISTMAS_TEST_OWNER = "drewmclawhorn3";
 
@@ -31,57 +29,23 @@ export function isChristmasTestOwner(handle: string | null | undefined): boolean
   return (handle ?? "").replace(/^@/, "").toLowerCase() === CHRISTMAS_TEST_OWNER;
 }
 
-/** True when the owner has forced the Christmas Update on for this device. */
+/** Always false — Christmas theme has been removed. */
 export function isChristmasTestMode(): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    return window.localStorage.getItem(CHRISTMAS_TEST_KEY) === "1";
-  } catch {
-    return false;
-  }
+  return false;
 }
 
-/**
- * Turn the override on or off. Safe to call during render handlers; it updates
- * storage and then notifies every mounted Christmas hook on this tab.
- */
-export function setChristmasTestMode(on: boolean): void {
+/** Clear the override key so Christmas mode stays off. */
+export function setChristmasTestMode(_on: boolean): void {
   if (typeof window === "undefined") return;
   try {
-    if (on) window.localStorage.setItem(CHRISTMAS_TEST_KEY, "1");
-    else window.localStorage.removeItem(CHRISTMAS_TEST_KEY);
+    window.localStorage.removeItem(CHRISTMAS_TEST_KEY);
   } catch {
-    /* storage can be blocked in private mode; the event still fires */
+    /* ignore */
   }
   window.dispatchEvent(new Event(CHRISTMAS_TEST_EVENT));
 }
 
-/**
- * React binding for `isChristmasTestMode()`.
- *
- * Re-reads when the switch is toggled in this tab, when another tab writes the
- * key, and when the page becomes visible again.
- */
+/** React binding for `isChristmasTestMode()` (always off). */
 export function useChristmasTestMode(): boolean {
-  const [on, setOn] = useState<boolean>(false);
-
-  useEffect(() => {
-    const refresh = () => setOn(isChristmasTestMode());
-    refresh();
-
-    window.addEventListener(CHRISTMAS_TEST_EVENT, refresh);
-    window.addEventListener("storage", refresh);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") refresh();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-
-    return () => {
-      window.removeEventListener(CHRISTMAS_TEST_EVENT, refresh);
-      window.removeEventListener("storage", refresh);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, []);
-
-  return on;
+  return false;
 }

@@ -24,24 +24,25 @@ describe("isChristmasMode", () => {
     return isChristmasMode();
   };
 
-  it("is OFF on Nov 1 2026 (today)", () => {
+  it("is OFF on Nov 1 2026", () => {
     expect(at("2026-11-01T12:00:00")).toBe(false);
   });
 
-  it("is OFF one second before the window opens", () => {
+  it("is OFF before Nov 15 2026", () => {
     expect(at("2026-11-14T23:59:59")).toBe(false);
   });
 
-  it("is ON exactly at Nov 15 2026 00:00", () => {
-    expect(at("2026-11-15T00:00:00")).toBe(true);
+  it("remains OFF on Nov 15 2026", () => {
+    expect(at("2026-11-15T00:00:00")).toBe(false);
   });
 
-  it("is ON on Christmas Day", () => {
-    expect(at("2026-12-25T09:30:00")).toBe(true);
+  it("remains OFF in Dec 2026", () => {
+    expect(at("2026-12-01T12:00:00")).toBe(false);
+    expect(at("2026-12-25T09:30:00")).toBe(false);
   });
 
-  it("is ON through the last second of Jan 1 2027", () => {
-    expect(at("2027-01-01T23:59:59")).toBe(true);
+  it("remains OFF on Jan 1 2027", () => {
+    expect(at("2027-01-01T23:59:59")).toBe(false);
   });
 
   it("is OFF on Jan 2 2027", () => {

@@ -28,7 +28,7 @@ const TITLES: Record<string, string> = {
   message: "New message",
   mention: "You were mentioned",
   live: "LIVE now",
-  gift: "Christmas gift 🎁",
+  gift: "Gift 🎁",
 };
 
 export type NotifyInput = {

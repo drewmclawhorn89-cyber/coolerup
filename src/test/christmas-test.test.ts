@@ -26,16 +26,13 @@ describe("Christmas test override", () => {
     expect(isChristmasCodesSeason()).toBe(false);
   });
 
-  it("forces the update and the codes tab on in the middle of summer", () => {
-    setChristmasTestMode(true);
-    expect(isChristmasTestMode()).toBe(true);
-    expect(isChristmasMode()).toBe(true);
-    expect(isChristmasCodesSeason()).toBe(true);
-  });
+  it("stays off even if toggled on and clears any stored override key", () => {
+    window.localStorage.setItem(CHRISTMAS_TEST_KEY, "1");
+    expect(isChristmasTestMode()).toBe(false);
+    expect(isChristmasMode()).toBe(false);
+    expect(isChristmasCodesSeason()).toBe(false);
 
-  it("turns everything back off", () => {
     setChristmasTestMode(true);
-    setChristmasTestMode(false);
     expect(isChristmasTestMode()).toBe(false);
     expect(isChristmasMode()).toBe(false);
     expect(isChristmasCodesSeason()).toBe(false);

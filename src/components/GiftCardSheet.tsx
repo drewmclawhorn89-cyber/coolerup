@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Copy, ExternalLink, Gift, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -8,14 +8,19 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { PaymentMethodForm } from "@/components/PaymentMethodForm";
+import { CardCheckoutForm } from "@/components/CardCheckoutForm";
 import {
   HAS_STRIPE,
   googlePayDiagnose,
   requestGooglePay,
   type GooglePayReason,
 } from "@/lib/googlepay";
-import { giftCardStatus, purchaseGiftCard, reserveGiftCardOrder } from "@/lib/giftcards.functions";
+import {
+  confirmGiftCardPaymentIntent,
+  createGiftCardPaymentIntent,
+  giftCardStatus,
+  purchaseGiftCard,
+} from "@/lib/giftcards.functions";
 import {
   formatUsd,
   giftCardPriceCents,
@@ -75,9 +80,8 @@ function gpayHint(reason: GooglePayReason): string {
 /**
  * Gift card checkout.
  *
- * Choose an amount, say where the code should go, then pay. Google Pay returns
- * a gateway token that the server exchanges for a real charge before the code
- * is requested from the fulfilment provider.
+ * Choose an amount, say where the code should go, then pay with Stripe Card
+ * Element (when Stripe is configured) or Google Pay.
  */
 export function GiftCardSheet({ card, handle, onClose, onPurchased, onSignIn }: Props) {
   const open = Boolean(card);
@@ -90,7 +94,10 @@ export function GiftCardSheet({ card, handle, onClose, onPurchased, onSignIn }: 
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<GiftCardOrder | null>(null);
   const [providerLive, setProviderLive] = useState<boolean | null>(null);
+  const [stripeLive, setStripeLive] = useState<boolean>(false);
+  const [publishableKeyHint, setPublishableKeyHint] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const cardPurchaseRef = useRef<{ order: GiftCardOrder; delivered: boolean } | null>(null);
 
   // Reset for each new card.
   useEffect(() => {
@@ -101,6 +108,7 @@ export function GiftCardSheet({ card, handle, onClose, onPurchased, onSignIn }: 
     setOrder(null);
     setBusy(false);
     setCopied(false);
+    cardPurchaseRef.current = null;
   }, [open, card]);
 
   // Prefill the delivery email from the signed-in account.
@@ -130,7 +138,10 @@ export function GiftCardSheet({ card, handle, onClose, onPurchased, onSignIn }: 
     });
     giftCardStatus()
       .then((s) => {
-        if (alive) setProviderLive(s.providerConfigured);
+        if (!alive) return;
+        setProviderLive(s.providerConfigured);
+        setStripeLive(Boolean(s.stripeConfigured));
+        setPublishableKeyHint(s.publishableKey ?? null);
       })
       .catch(() => {
         if (alive) setProviderLive(null);
@@ -197,12 +208,7 @@ export function GiftCardSheet({ card, handle, onClose, onPurchased, onSignIn }: 
     }
   };
 
-  /**
-   * Card entry without a gateway token can't be charged by us, so the order is
-   * recorded and the buyer is told exactly what happens next. Same convention
-   * the subscription sheet uses when Stripe isn't connected.
-   */
-  const payWithCard = async () => {
+  const openCardStage = () => {
     setError(null);
     if (!handle) {
       onSignIn?.();
@@ -212,22 +218,7 @@ export function GiftCardSheet({ card, handle, onClose, onPurchased, onSignIn }: 
       setError("Enter a valid email so we know where to send the code.");
       return;
     }
-    setBusy(true);
-    try {
-      const reserved = await reserveGiftCardOrder({
-        data: { cardId: card.id, amount, recipientEmail: email.trim() },
-      });
-      if (!reserved.ok) {
-        setError(reserved.message);
-        return;
-      }
-      finish(reserved.order);
-      toast.success("Order placed \u2014 we'll email your code once payment clears.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't place that order.");
-    } finally {
-      setBusy(false);
-    }
+    setStage("card");
   };
 
   const copyCode = async () => {
@@ -310,11 +301,45 @@ export function GiftCardSheet({ card, handle, onClose, onPurchased, onSignIn }: 
             </Button>
           </div>
         ) : stage === "card" ? (
-          <PaymentMethodForm
-            planLabel={`${card.name} gift card`}
-            price={price}
+          <CardCheckoutForm
+            title={`${card.name} gift card ($${amount})`}
+            amountCents={priceCents}
+            theme="light"
+            publishableKeyHint={publishableKeyHint}
             submitLabel={`Pay ${formatUsd(priceCents)}`}
-            onSubmit={() => void payWithCard()}
+            onCreateIntent={async () => {
+              const res = await createGiftCardPaymentIntent({
+                data: { cardId: card.id, amount, recipientEmail: email.trim() },
+              });
+              if (!res.ok) return { ok: false, configured: res.configured, message: res.message };
+              return {
+                ok: true,
+                clientSecret: res.clientSecret,
+                publishableKey: res.publishableKey,
+                meta: { orderId: res.orderId },
+              };
+            }}
+            onConfirmPayment={async (paymentIntentId, meta) => {
+              const orderId = String(meta?.["orderId"] ?? "");
+              const res = await confirmGiftCardPaymentIntent({
+                data: { orderId, paymentIntentId },
+              });
+              if (!res.ok) return { ok: false, message: res.message };
+              cardPurchaseRef.current = { order: res.order, delivered: res.delivered };
+              return { ok: true };
+            }}
+            onSuccess={() => {
+              const completed = cardPurchaseRef.current;
+              cardPurchaseRef.current = null;
+              if (completed) {
+                finish(completed.order);
+                if (completed.delivered) {
+                  toast.success(`${card.name} gift card sent to ${email.trim()}`);
+                } else {
+                  toast.success("Card charged \u2014 your code is on the way.");
+                }
+              }
+            }}
             onCancel={() => setStage("choose")}
           />
         ) : (
@@ -395,7 +420,7 @@ export function GiftCardSheet({ card, handle, onClose, onPurchased, onSignIn }: 
               variant="outline"
               className="w-full"
               disabled={busy || !emailOk}
-              onClick={() => setStage("card")}
+              onClick={openCardStage}
             >
               Pay with a card
             </Button>
@@ -403,10 +428,10 @@ export function GiftCardSheet({ card, handle, onClose, onPurchased, onSignIn }: 
             {!gpayReady ? (
               <p className="text-xs text-muted-foreground">{gpayHint(gpayReason)}</p>
             ) : null}
-            {!HAS_STRIPE ? (
+            {!stripeLive && !HAS_STRIPE ? (
               <p className="text-xs text-muted-foreground">
-                Live card charging isn't connected on this deployment yet \u2014 orders are recorded
-                and confirmed by the team.
+                Live card charging isn&apos;t connected on this deployment yet \u2014 a verified
+                card charge is required before a gift card order can be placed.
               </p>
             ) : null}
             <p className="text-[11px] leading-relaxed text-muted-foreground">

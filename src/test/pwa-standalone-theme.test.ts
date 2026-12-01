@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { applyTheme } from "@/lib/prefs";
+import { applyTheme, isSupportedTheme } from "@/lib/prefs";
 import { buttonVariants } from "@/components/ui/button";
 
 const { updateProfileEq, updateProfile, maybeSingle, selectEq, selectProfile, updateUser } =
@@ -124,6 +124,10 @@ describe("PWA standalone layout, theme-only background & zero tap-flash buttons"
       expect(docEl.style.getPropertyValue("--primary")).toBe("#ffffff");
       expect(docEl.style.getPropertyValue("--primary-foreground")).toBe("#000000");
     }
+
+    expect(isSupportedTheme("christmas")).toBe(false);
+    applyTheme("christmas");
+    expect(document.documentElement.style.getPropertyValue("--background")).toBe("#000000");
   });
 
   it("persists and loads the account theme by user_id across devices without page reload", async () => {

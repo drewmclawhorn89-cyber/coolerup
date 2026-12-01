@@ -6,7 +6,6 @@ import {
   ChevronRight,
   Compass,
   Download,
-  Gift,
   Globe,
   Heart,
   Home,
@@ -28,15 +27,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { ProfileBannerBackdrop } from "@/components/ProfileCover";
 import { VideoCard } from "@/components/VideoCard";
-import { SantaHat } from "@/components/SantaHat";
-import { ChristmasLights } from "@/components/ChristmasLights";
-import { ChristmasCountdown } from "@/components/ChristmasCountdown";
 import { LiveNowList } from "@/components/LiveNowList";
 import { useLiveDirectory, type LiveHost } from "@/lib/liveDirectory";
 import { goLiveGateMessage, useGoLiveEligibility } from "@/lib/liveEligibility";
 import { OnboardingBanner, useOnboardingGuard } from "@/components/OnboardingBanner";
-import { isChristmasCountdownVisible, useChristmasMode } from "@/lib/christmas";
-import { useChristmasCodesSeason } from "@/lib/christmas-codes";
 import { matchesKeyword, readBool } from "@/lib/prefs";
 import { SHOW_MATURE_PREF } from "@/lib/matureVideos";
 // Heavy, interaction-only surfaces are split out so the initial feed bundle stays small.
@@ -57,9 +51,6 @@ const GroupsPanel = lazy(() =>
 );
 const DatingPanel = lazy(() =>
   import("@/components/DatingPanel").then((m) => ({ default: m.DatingPanel })),
-);
-const ChristmasCodesPanel = lazy(() =>
-  import("@/components/ChristmasCodesPanel").then((m) => ({ default: m.ChristmasCodesPanel })),
 );
 const LiveStreamDialog = lazy(() =>
   import("@/components/LiveStreamDialog").then((m) => ({ default: m.LiveStreamDialog })),
@@ -121,7 +112,7 @@ export const Route = createFileRoute("/")({
       {
         name: "description",
         content:
-          "Coolerup by Drew McLawhorn (@drewmclawhorn3). Watch Shorts, play full songs, use Coolerup Browser. Last update Nov 15 2026 — Christmas Update. Released Oct 2026.",
+          "Coolerup by Drew McLawhorn (@drewmclawhorn3). Watch Shorts, play full songs, use Coolerup Browser. Released Oct 2026.",
       },
       { name: "author", content: "Drew McLawhorn" },
       { property: "og:title", content: "Coolerup by Drew McLawhorn" },
@@ -153,15 +144,7 @@ export const Route = createFileRoute("/")({
 type Tab =
   "foryou" | "explore" | "following" | "liked" | "saved" | "inbox" | "shop" | "subscriptions";
 type FeedTab =
-  | "home"
-  | "following"
-  | "foryou"
-  | "explore"
-  | "marketplace"
-  | "groups"
-  | "dating"
-  | "live"
-  | "codes";
+  "home" | "following" | "foryou" | "explore" | "marketplace" | "groups" | "dating" | "live";
 type NotificationFilter = "all" | "unread";
 
 // One entry in the home-menu "top tabs" strip.
@@ -175,7 +158,6 @@ type TopTabItem = {
 
 type TopTabsCtx = {
   items: TopTabItem[];
-  christmas: boolean;
   onSearch: () => void;
   onAuth: () => void;
   authUser: boolean;
@@ -188,7 +170,7 @@ type TopTabsCtx = {
 // on every state change. That made the arrow buttons look dead: they scrolled,
 // then the strip remounted and snapped back. Keeping it stable fixes that.
 function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx }) {
-  const { items, christmas, onSearch, onAuth, authUser, authAvatar } = ctx;
+  const { items, onSearch, onAuth, authUser, authAvatar } = ctx;
   const stripRef = useRef<HTMLDivElement | null>(null);
   const btnRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [ends, setEnds] = useState({ atStart: true, atEnd: false });
@@ -273,8 +255,7 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
     : "linear-gradient(to right, black 0, black calc(100% - 24px), transparent 100%)";
 
   return (
-    <div className={`${className} ${christmas ? "christmas-tabs" : ""}`}>
-      {christmas && <ChristmasLights />}
+    <div className={className}>
       <button
         type="button"
         onClick={() => step("left")}
@@ -384,16 +365,6 @@ function Index() {
   const guardOnboarding = useOnboardingGuard();
   const showOnboardingBanner =
     !!auth.user && auth.onboarding.ready && auth.onboarding.needsOnboarding;
-  // Nov 15 2026 -> Jan 1 2027 only. False today (Nov 1 2026), true on its own
-  // once the window opens, and false again after it closes.
-  const christmas = useChristmasMode();
-  // The "Codes" tab is seasonal: on Nov 15 - Jan 1, off the rest of the year.
-  // It re-appears by itself every Christmas with no deploy and no flag.
-  const codesSeason = useChristmasCodesSeason();
-  // Pre-launch banner: only until Nov 15 2026, then it hides itself for good.
-  // `!christmas` makes the wrapper disappear the moment the update goes live,
-  // even if this component hasn't re-rendered for another reason.
-  const showCountdown = isChristmasCountdownVisible() && !christmas;
 
   // Ban enforcement now lives in <BanGate /> (mounted in __root.tsx), which
   // covers every route and shows a proper blocked screen instead of an alert.
@@ -425,7 +396,6 @@ function Index() {
   /** videoId -> handle of whoever reposted it, for the "@name reposted" label. */
   const [repostBy, setRepostBy] = useState<Map<string, string>>(new Map());
   const [savedIds, setSavedIds] = useState<Set<string>>(new Set());
-  const [challengeHidden, setChallengeHidden] = useState(false);
 
   // Moderation: videos the user tapped "Not interested" on, plus blocked authors.
   const { blocked } = useBlocked();
@@ -451,14 +421,6 @@ function Index() {
       wantedFeed === "live"
     ) {
       setFeedTab(wantedFeed);
-    }
-
-    try {
-      if (window.sessionStorage.getItem("loop-christmas-challenge-hidden") === "1") {
-        setChallengeHidden(true);
-      }
-    } catch {
-      /* ignore */
     }
   }, []);
 
@@ -1229,17 +1191,7 @@ function Index() {
     setTab(t === "following" || t === "explore" ? t : "foryou");
   };
 
-  // If the season ends (or the tab is opened out of season via a stale link)
-  // while "codes" is selected, fall back to the normal feed instead of showing
-  // a tab that no longer exists in the bar.
-  useEffect(() => {
-    if (!codesSeason && feedTab === "codes") {
-      setFeedTab("foryou");
-      setTab("foryou");
-    }
-  }, [codesSeason, feedTab]);
-
-  // One shared top tab bar (Home | Following | For You | Videos | Music | Browser | Marketplace | Groups | LIVE | Codes | Explore | Shop).
+  // One shared top tab bar (Home | Following | For You | Videos | Music | Browser | Marketplace | Groups | LIVE | Explore | Shop).
   // It renders on every screen and at every breakpoint, scrolls smoothly with touch/wheel,
   // and steps left/right with the always-visible arrows so no tab is ever unreachable.
   const topTabItems: TopTabItem[] = [
@@ -1307,17 +1259,6 @@ function Index() {
       onClick: () => pickFeedTab("live"),
       active: topTab === "live",
     },
-    ...(codesSeason
-      ? [
-          {
-            key: "codes",
-            label: "Codes",
-            icon: <Gift className="size-3.5" />,
-            onClick: () => pickFeedTab("codes"),
-            active: topTab === "codes",
-          },
-        ]
-      : []),
     {
       key: "explore",
       label: "Explore",
@@ -1338,7 +1279,6 @@ function Index() {
   // the seven render sites below tidy.
   const topTabsCtx: TopTabsCtx = {
     items: topTabItems,
-    christmas,
     onSearch: () => void navigate({ to: "/search" }),
     onAuth: auth.user ? auth.signOut : auth.signIn,
     authUser: !!auth.user,
@@ -1351,21 +1291,16 @@ function Index() {
   const topTabsFeedClass =
     "absolute inset-x-0 top-0 z-30 flex shrink-0 items-center gap-1 bg-gradient-to-b from-black/75 via-black/35 to-transparent px-2 pb-4 " +
     "md:relative md:inset-x-auto md:top-auto md:gap-2 md:border-b md:border-white/10 md:bg-background md:bg-none md:px-4 md:pb-2 md:pt-2 " +
-    (christmas
-      ? "pt-[calc(max(0.5rem,env(safe-area-inset-top))+0.65rem)]"
-      : "pt-[max(0.5rem,env(safe-area-inset-top))]");
+    "pt-[max(0.5rem,env(safe-area-inset-top))]";
   const topTabsClass =
     "relative z-30 flex shrink-0 items-center gap-1 border-b border-white/10 bg-background px-2 pb-2 " +
     "md:gap-2 md:px-4 md:pb-2 md:pt-2 " +
-    (christmas
-      ? "pt-[calc(max(0.5rem,env(safe-area-inset-top))+0.65rem)]"
-      : "pt-[max(0.5rem,env(safe-area-inset-top))]");
+    "pt-[max(0.5rem,env(safe-area-inset-top))]";
   // Non-feed screens (Inbox, Shop, Subscriptions) use the same solid bar.
   const topTabsStaticClass =
     "relative z-30 flex shrink-0 items-center gap-1 border-b border-white/10 bg-background px-2 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)] md:gap-2 md:px-4 md:pb-2 md:pt-2";
   const isFeedView =
     !onLiveTab &&
-    feedTab !== "codes" &&
     !(
       activeTab === "foryou" &&
       (feedTab === "marketplace" || feedTab === "groups" || feedTab === "dating")
@@ -1441,12 +1376,7 @@ function Index() {
         <div>
           <h1 className="font-display text-4xl tracking-tight">
             coolerup
-            <span className="relative inline-block text-white">
-              .
-              {christmas && (
-                <SantaHat className="pointer-events-none absolute -top-[0.62em] left-1/2 h-[0.7em] w-[0.8em] -translate-x-1/2 rotate-[8deg] drop-shadow-[0_2px_3px_rgba(0,0,0,0.45)]" />
-              )}
-            </span>
+            <span className="relative inline-block text-white">.</span>
           </h1>
           <p className="mt-1 text-[11px] font-bold tracking-[0.3em] text-muted-foreground">
             A LITTLE MORE YOU
@@ -1541,13 +1471,6 @@ function Index() {
         {/* Yellow onboarding banner — never blocks watching or Lite mode. */}
         {!offlineMode && <OnboardingBanner />}
 
-        {/* Countdown to the Christmas update — sits above the top tabs. */}
-        {!offlineMode && showCountdown && (
-          <div className="shrink-0 bg-red-600 pt-[env(safe-area-inset-top)]">
-            <ChristmasCountdown />
-          </div>
-        )}
-
         {query.trim() && userResults.length > 0 && (
           <div className="shrink-0 border-b bg-sidebar px-4 py-3 md:px-10">
             <p className="mb-2 text-xs font-bold uppercase tracking-widest text-muted-foreground">
@@ -1622,13 +1545,6 @@ function Index() {
                 }
               />
             </div>
-          </div>
-        ) : feedTab === "codes" ? (
-          <div className="relative flex min-h-0 flex-1 flex-col bg-background">
-            <TopTabs className={topTabsClass} ctx={topTabsCtx} />
-            <Suspense fallback={<PanelSkeleton />}>
-              <ChristmasCodesPanel handle={me} onSignIn={auth.signIn} />
-            </Suspense>
           </div>
         ) : activeTab === "foryou" && feedTab === "marketplace" && !offlineMode ? (
           <div className="relative flex min-h-0 flex-1 flex-col bg-background">
@@ -1840,51 +1756,6 @@ function Index() {
               <h2 className="break-words font-display text-base md:text-3xl">{title}</h2>
               <p className="hidden text-sm text-muted-foreground md:block">{sub}</p>
             </header>
-
-            {christmas &&
-              !challengeHidden &&
-              activeTab === "foryou" &&
-              feedTab === "foryou" &&
-              !offlineMode &&
-              !query.trim() && (
-                <div className="christmas-banner relative mx-3 mb-2 flex shrink-0 items-center gap-2.5 rounded-2xl px-3 py-2.5 text-white shadow-lg md:mx-10">
-                  <span className="text-2xl" aria-hidden>
-                    🎄
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[13px] font-bold leading-tight">
-                      #CoolerupChristmas Challenge: Post Christmas video!
-                    </p>
-                    <p className="text-[11px] leading-tight text-white/80">
-                      Nov 15 2026 – Jan 1 2027
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      guardOnboarding(() => (auth.user ? setRecordingOpen(true) : auth.signIn()))
-                    }
-                    className="shrink-0 rounded-full bg-white px-3 py-1.5 text-[11px] font-bold text-black"
-                  >
-                    Post
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Dismiss Christmas challenge"
-                    onClick={() => {
-                      setChallengeHidden(true);
-                      try {
-                        window.sessionStorage.setItem("loop-christmas-challenge-hidden", "1");
-                      } catch {
-                        /* ignore */
-                      }
-                    }}
-                    className="shrink-0 text-white/70"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-              )}
 
             <div className="relative flex min-h-0 flex-1 flex-col bg-background">
               <TopTabs className={topTabsFeedClass} ctx={topTabsCtx} />

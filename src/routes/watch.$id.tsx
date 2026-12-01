@@ -24,7 +24,8 @@ import { ReportButton } from "@/components/ReportButton";
 import { captureVideoScreenshot, resolveSafeHttpUrl } from "@/lib/reportScreenshot";
 import { FullVideoCard } from "@/components/FullVideoCard";
 import { PaidVideoGate } from "@/components/PaidVideoGate";
-import { useVideoOwnership } from "@/lib/paidVideos";
+import { notifyPaidVideoChanged, rememberOwned, useVideoOwnership } from "@/lib/paidVideos";
+import { confirmPaidVideoCheckout } from "@/lib/payments.functions";
 import { MATURE_LABEL, useMatureGate } from "@/lib/matureVideos";
 import { GifGridSkeleton, ListRowSkeleton } from "@/components/Skeletons";
 import { useYouTubeDurations, withYouTubeDurations } from "@/lib/useYouTubeDurations";
@@ -148,6 +149,43 @@ function WatchPage() {
     setRelated((list) => withYouTubeDurations(list, durations));
   }, []);
   useYouTubeDurations(related, applyRelatedDurations);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const sessionId = params.get("video_session_id");
+    const canceled = params.get("video_canceled");
+    if (canceled) {
+      toast.message("Checkout canceled — your card wasn't charged.");
+      params.delete("video_canceled");
+      const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}`;
+      window.history.replaceState({}, "", nextUrl);
+    }
+    if (!sessionId || !sessionId.startsWith("cs_") || !auth.user?.id) return;
+    let alive = true;
+    confirmPaidVideoCheckout({ data: { sessionId } })
+      .then((res) => {
+        if (!alive) return;
+        if (res.ok) {
+          rememberOwned(res.kind ?? "full", res.videoId ?? id);
+          notifyPaidVideoChanged();
+          toast.success("Unlocked — this video is yours forever.");
+        } else {
+          toast.error(res.message);
+        }
+      })
+      .catch(() => {
+        if (alive) toast.error("Couldn't confirm that video purchase.");
+      })
+      .finally(() => {
+        params.delete("video_session_id");
+        const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}`;
+        window.history.replaceState({}, "", nextUrl);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [auth.user?.id, id]);
 
   /* ---------------- load video ---------------- */
 

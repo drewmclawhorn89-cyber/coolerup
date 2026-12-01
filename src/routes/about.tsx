@@ -8,14 +8,14 @@ export const Route = createFileRoute("/about")({
       {
         name: "description",
         content:
-          "Coolerup by Drew McLawhorn (@drewmclawhorn3). Released Oct 1, 2026. Last update Nov 15, 2026 — Christmas Update featuring Full Songs in Music tab, Coolerup Browser, and Background Play.",
+          "Coolerup by Drew McLawhorn (@drewmclawhorn3). Released Oct 1, 2026. Last update Nov 15, 2026 — featuring Full Songs in Music tab, Coolerup Browser, and Background Play.",
       },
       { name: "author", content: "Drew McLawhorn" },
       { property: "og:title", content: "About Coolerup — by Drew McLawhorn" },
       {
         property: "og:description",
         content:
-          "Made by Drew McLawhorn (@drewmclawhorn3). Last Update: Nov 15, 2026 — Christmas Update — Music + Browser.",
+          "Made by Drew McLawhorn (@drewmclawhorn3). Last Update: Nov 15, 2026 — Music + Browser.",
       },
       { property: "og:type", content: "website" },
       { property: "og:url", content: "https://coolerup.lovable.app/about" },
@@ -99,7 +99,7 @@ function AboutPage() {
                 Latest Release
               </div>
               <p className="mt-1 text-sm font-semibold text-foreground">
-                Last Update: Nov 15, 2026 — Christmas Update — Music + Browser
+                Last Update: Nov 15, 2026 — Music + Browser
               </p>
             </div>
           </div>

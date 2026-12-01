@@ -32,7 +32,6 @@ import { UpdateGate } from "../components/UpdateGate";
 import { applyPrefs } from "../lib/prefs";
 import { AuthProvider, useAuth } from "../hooks/useAuth";
 import { resolveSupabaseUrl } from "../integrations/supabase/project";
-import { SnowEffect } from "../components/SnowEffect";
 import { LovableBadgeGuard } from "../components/LovableBadgeGuard";
 import { SubscriptionSync } from "../components/SubscriptionSync";
 import { ThemeSync } from "../components/ThemeSync";
@@ -156,7 +155,7 @@ const COOLERUP_JSON_LD = JSON.stringify({
   },
   datePublished: "2026-10-01",
   dateModified: "2026-11-15",
-  version: "2.0 — Christmas Update",
+  version: "2.0",
   applicationCategory: "SocialNetworkingApplication",
   operatingSystem: "Web, Android, iOS",
   screenshot: [
@@ -182,7 +181,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         {
           name: "description",
           content:
-            "Coolerup by Drew McLawhorn (@drewmclawhorn3). Watch Shorts, play full songs, use Coolerup Browser. Last update Nov 15 2026 — Christmas Update. Released Oct 2026.",
+            "Coolerup by Drew McLawhorn (@drewmclawhorn3). Watch Shorts, play full songs, use Coolerup Browser. Released Oct 2026.",
         },
         { name: "author", content: "Drew McLawhorn" },
         { property: "og:type", content: "website" },
@@ -352,8 +351,6 @@ function RootComponent() {
         <PhoneAuthDialog />
         <OnboardingRequiredDialog />
         <Toaster theme="dark" position="top-center" />
-        {/* 50 falling white dots, Nov 15 2026 -> Jan 1 2027 only. */}
-        <SnowEffect />
         {/* Music tab: the mini player lives at the root so the song keeps
             playing when you switch top tabs, lock the phone, or leave the app. */}
         <MiniPlayer />

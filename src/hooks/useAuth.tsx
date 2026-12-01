@@ -3,6 +3,7 @@ import type { User } from "@supabase/supabase-js";
 import type { User as FirebaseUser } from "firebase/auth";
 import { supabase } from "@/integrations/supabase/client";
 import { onFirebasePhoneUserChange, signOutFirebasePhone } from "@/lib/firebase";
+import { clearAccountSubscriptionCache } from "@/lib/accountSubscriptions";
 import { toast } from "sonner";
 
 export type Profile = {
@@ -11,9 +12,16 @@ export type Profile = {
   display_name: string | null;
   bio: string | null;
   avatar_url: string | null;
+  cover_url?: string | null;
+  cover_hidden?: boolean | null;
+  cover_deleted_at?: string | null;
   links?: Record<string, string> | null;
   /** Whether the user's liked videos are visible on their profile. */
   show_liked?: boolean | null;
+  /** Whether the account requires follow approval to see videos/lists. */
+  is_private?: boolean | null;
+  /** Whether anyone (even non-followers on private accounts) can DM this user. */
+  allow_messages_from_everyone?: boolean | null;
   /** Onboarding fields — nullable so pre-onboarding accounts keep working. */
   username?: string | null;
   birthday?: string | null;
@@ -116,10 +124,16 @@ function useAuthState(): AuthValue {
       setSupabaseUser(session?.user ?? null);
       setSbReady(true);
     });
-    supabase.auth.getSession().then(({ data }) => {
-      setSupabaseUser(data.session?.user ?? null);
-      setSbReady(true);
-    });
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        setSupabaseUser(data.session?.user ?? null);
+        setSbReady(true);
+      })
+      .catch(() => {
+        setSupabaseUser(null);
+        setSbReady(true);
+      });
     const unsubFirebase = onFirebasePhoneUserChange((fbUser) => {
       setFirebaseUser(fbUser);
       setFbReady(true);
@@ -166,77 +180,84 @@ function useAuthState(): AuthValue {
     let alive = true;
     setProfileLoaded(false);
     (async () => {
-      if (isFirebaseSession) {
-        const existing = readLocalFirebaseProfile(user.id);
-        const fallbackHandle = derivedHandle ?? `user${user.id.slice(0, 4)}`;
-        const row: Profile = existing ?? {
-          id: user.id,
-          handle: fallbackHandle,
-          username: fallbackHandle,
-          display_name: null,
-          bio: null,
-          avatar_url: null,
-          onboarding_complete: true,
+      try {
+        if (isFirebaseSession) {
+          const existing = readLocalFirebaseProfile(user.id);
+          const fallbackHandle = derivedHandle ?? `user${user.id.slice(0, 4)}`;
+          const row: Profile = existing ?? {
+            id: user.id,
+            handle: fallbackHandle,
+            username: fallbackHandle,
+            display_name: null,
+            bio: null,
+            avatar_url: null,
+            onboarding_complete: true,
+          };
+          if (!existing) {
+            writeLocalFirebaseProfile(row);
+          }
+          if (!alive) return;
+          setProfile(row);
+          setResolvedAvatar(row.avatar_url ?? null);
+          setIsAdmin(false);
+          return;
+        }
+
+        // `my_profile()` is a SECURITY DEFINER function that returns the caller's
+        // own row, including the private columns (birthday, venmo_handle) that are
+        // no longer granted to clients on the table itself.
+        const readMine = async (): Promise<Profile | null> => {
+          const { data } = await supabase.rpc("my_profile");
+          const rows = (data ?? []) as unknown as Profile[];
+          return Array.isArray(rows) ? (rows[0] ?? null) : ((rows as unknown as Profile) ?? null);
         };
-        if (!existing) {
-          writeLocalFirebaseProfile(row);
+
+        let row = await readMine();
+        if (!row && derivedHandle) {
+          let res = await supabase
+            .from("profiles")
+            .insert({ id: user.id, handle: derivedHandle })
+            .select("id")
+            .single();
+          if (res.error?.code === "23505" && !googleName) {
+            res = await supabase
+              .from("profiles")
+              .insert({ id: user.id, handle: `${derivedHandle}_${user.id.slice(0, 4)}` })
+              .select("id")
+              .single();
+          }
+          if (res.error?.code === "23505") {
+            toast.error(`@${derivedHandle} is taken — pick a username in Settings`);
+          }
+          row = res.error ? null : await readMine();
+        }
+        const { data: role } = await supabase
+          .from("user_roles")
+          .select("role")
+          .eq("user_id", user.id)
+          .eq("role", "admin")
+          .maybeSingle();
+        let avatarUrl: string | null = null;
+        if (row?.avatar_url?.startsWith("avatars:")) {
+          const { data: signed } = await supabase.storage
+            .from("avatars")
+            .createSignedUrl(row.avatar_url.slice("avatars:".length), 60 * 60 * 6);
+          avatarUrl = signed?.signedUrl ?? null;
+        } else {
+          avatarUrl = row?.avatar_url ?? null;
         }
         if (!alive) return;
         setProfile(row);
-        setResolvedAvatar(row.avatar_url ?? null);
+        setResolvedAvatar(avatarUrl);
+        setIsAdmin(!!role);
+      } catch {
+        if (!alive) return;
+        setProfile(null);
+        setResolvedAvatar(null);
         setIsAdmin(false);
-        setProfileLoaded(true);
-        return;
+      } finally {
+        if (alive) setProfileLoaded(true);
       }
-
-      // `my_profile()` is a SECURITY DEFINER function that returns the caller's
-      // own row, including the private columns (birthday, venmo_handle) that are
-      // no longer granted to clients on the table itself.
-      const readMine = async (): Promise<Profile | null> => {
-        const { data } = await supabase.rpc("my_profile");
-        const rows = (data ?? []) as unknown as Profile[];
-        return Array.isArray(rows) ? (rows[0] ?? null) : ((rows as unknown as Profile) ?? null);
-      };
-
-      let row = await readMine();
-      if (!row && derivedHandle) {
-        let res = await supabase
-          .from("profiles")
-          .insert({ id: user.id, handle: derivedHandle })
-          .select("id")
-          .single();
-        if (res.error?.code === "23505" && !googleName) {
-          res = await supabase
-            .from("profiles")
-            .insert({ id: user.id, handle: `${derivedHandle}_${user.id.slice(0, 4)}` })
-            .select("id")
-            .single();
-        }
-        if (res.error?.code === "23505") {
-          toast.error(`@${derivedHandle} is taken — pick a username in Settings`);
-        }
-        row = res.error ? null : await readMine();
-      }
-      const { data: role } = await supabase
-        .from("user_roles")
-        .select("role")
-        .eq("user_id", user.id)
-        .eq("role", "admin")
-        .maybeSingle();
-      let avatarUrl: string | null = null;
-      if (row?.avatar_url?.startsWith("avatars:")) {
-        const { data: signed } = await supabase.storage
-          .from("avatars")
-          .createSignedUrl(row.avatar_url.slice("avatars:".length), 60 * 60 * 6);
-        avatarUrl = signed?.signedUrl ?? null;
-      } else {
-        avatarUrl = row?.avatar_url ?? null;
-      }
-      if (!alive) return;
-      setProfile(row);
-      setResolvedAvatar(avatarUrl);
-      setIsAdmin(!!role);
-      setProfileLoaded(true);
     })();
     return () => {
       alive = false;
@@ -269,6 +290,9 @@ function useAuthState(): AuthValue {
     openAuthDialog();
   };
   const signOut = async () => {
+    // Clear the on-screen subscription immediately: the next account must not
+    // inherit the plan shown for this one.
+    clearAccountSubscriptionCache();
     await Promise.all([supabase.auth.signOut(), signOutFirebasePhone()]);
   };
 

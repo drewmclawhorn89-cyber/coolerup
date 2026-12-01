@@ -1,211 +1,11 @@
 import { supabase } from "@/integrations/supabase/client";
 
-/** Words and phrases that block a comment or message. Admins can add more via muted words. */
-export const BANNED_WORDS = [
-  // profanity
-  "fuck",
-  "fucker",
-  "fucking",
-  "fucked",
-  "motherfucker",
-  "mf",
-  "fck",
-  "fuk",
-  "fking",
-  "shit",
-  "shitty",
-  "bullshit",
-  "bitch",
-  "bitches",
-  "biatch",
-  "bastard",
-  "asshole",
-  "arsehole",
-  "dickhead",
-  "dick",
-  "cock",
-  "cocksucker",
-  "prick",
-  "pussy",
-  "cunt",
-  "twat",
-  "wanker",
-  "douche",
-  "douchebag",
-  "jackass",
-  "dumbass",
-  "piss",
-  "pissed",
-  "bollocks",
-  "slut",
-  "slutty",
-  "whore",
-  "hoe",
-  "skank",
-  "thot",
-  // sexual
-  "porn",
-  "porno",
-  "pornhub",
-  "xxx",
-  "nude",
-  "nudes",
-  "naked",
-  "sex",
-  "sexting",
-  "blowjob",
-  "handjob",
-  "rimjob",
-  "cum",
-  "cumshot",
-  "jizz",
-  "orgasm",
-  "masturbate",
-  "masturbating",
-  "dildo",
-  "vibrator",
-  "boobs",
-  "tits",
-  "titties",
-  "nipples",
-  "anal",
-  "horny",
-  "milf",
-  "hentai",
-  "onlyfans",
-  "camgirl",
-  "escort",
-  "hooker",
-  "stripper",
-  "fetish",
-  "bdsm",
-  "erection",
-  "boner",
-  "penis",
-  "vagina",
-  "genitals",
-  "deepthroat",
-  "gangbang",
-  "threesome",
-  "nsfw",
-  // slurs and hate
-  "nigger",
-  "nigga",
-  "niggas",
-  "negro",
-  "chink",
-  "gook",
-  "spic",
-  "wetback",
-  "kike",
-  "beaner",
-  "coon",
-  "jigaboo",
-  "raghead",
-  "towelhead",
-  "paki",
-  "faggot",
-  "fag",
-  "dyke",
-  "tranny",
-  "retard",
-  "retarded",
-  "spaz",
-  "cripple",
-  "nazi",
-  "heil hitler",
-  "white power",
-  "kkk",
-  // harassment and violence
-  "kys",
-  "kill yourself",
-  "go die",
-  "neck yourself",
-  "hang yourself",
-  "i will kill you",
-  "rape",
-  "rapist",
-  "molest",
-  "pedo",
-  "pedophile",
-  "loli",
-  "shoot up",
-  "bomb threat",
-  // scams and spam
-  "free money",
-  "send nudes",
-  "cashapp me",
-  "dm for promo",
-  "crypto giveaway",
-  "double your money",
-  "click my link",
-  "buy followers",
-  "free followers",
-  "sugar daddy",
-  "telegram me",
-];
-
-let extra: string[] = [];
-let loaded = false;
-async function loadMutedWords() {
-  if (loaded) return;
-  loaded = true;
-  const { data } = await supabase.from("muted_words").select("word");
-  extra = (data ?? []).map((r) => r.word.toLowerCase());
-}
-
-const normalize = (t: string) =>
-  ` ${t
-    .toLowerCase()
-    .replace(/[0@]/g, "o")
-    .replace(/[1!|]/g, "i")
-    .replace(/3/g, "e")
-    .replace(/[4]/g, "a")
-    .replace(/[5$]/g, "s")
-    .replace(/[^a-z\s]/g, " ")
-    .replace(/\s+/g, " ")} `;
-
-export function containsBannedWord(text: string) {
-  const t = normalize(text);
-  return [...BANNED_WORDS, ...extra].some((w) => t.includes(` ${w} `));
-}
-
-const SENT_KEY = "loop-sent";
-type Sent = { t: number; text: string };
-const recent = (): Sent[] => {
-  try {
-    const all = JSON.parse(localStorage.getItem(SENT_KEY) || "[]") as Sent[];
-    return all.filter((s) => Date.now() - s.t < 60_000);
-  } catch {
-    return [];
-  }
-};
-
-/** True when the same text was already sent 4 times in the last minute (this would be the 5th). */
-export function isSpam(text: string) {
-  const t = text.trim().toLowerCase();
-  return recent().filter((s) => s.text === t).length >= 4;
-}
-
-export function isRateLimited() {
-  return recent().length >= 10;
-}
-
-export function recordSent(text: string) {
-  localStorage.setItem(
-    SENT_KEY,
-    JSON.stringify([...recent(), { t: Date.now(), text: text.trim().toLowerCase() }]),
-  );
-}
-
-/** Returns an error to show, or null if the text may be sent. */
-export async function checkOutgoing(text: string): Promise<string | null> {
-  await loadMutedWords().catch(() => {});
-  if (containsBannedWord(text) || isSpam(text)) return "Message blocked by safety filter";
-  if (isRateLimited()) return "Slow down — you can send 10 messages a minute";
-  return null;
-}
-
+/**
+ * Community guidelines copy shown in the app.
+ *
+ * Coolerup no longer runs an automated word or media filter. These are the
+ * rules people agree to, and reports are reviewed by the owner.
+ */
 export const RULES = [
   ["No nudity or sexual content", "Keep it clothed. No porn, sexual acts, or sexual solicitation."],
   [
@@ -222,27 +22,53 @@ export const RULES = [
 ] as const;
 
 /* -------------------------------------------------------------------------- */
-/*  TikTok-style auto moderation                                              */
+/*  Reports                                                                   */
 /*                                                                            */
-/*  Auto-bans are DISABLED. Reports are recorded and shown in /admin, but     */
-/*  nothing bans or mutes a user automatically — you decide.                   */
-/*  The only automatic action left is hiding a single video whose caption      */
-/*  trips the banned-word filter.                                             */
+/*  Reports are manual only. They are written to the `reports` table for      */
+/*  Admin > Reports and immediately emailed to the owner. They never hide     */
+/*  content, warn anyone, or ban anyone automatically. The owner reviews      */
+/*  every report by hand.                                                     */
 /* -------------------------------------------------------------------------- */
 
-/** Report categories, in TikTok's order. */
+/** Report categories requested for Coolerup. Note: `harassment` maps cleanly to the existing DB constraint for Bullying. */
 export const REPORT_REASONS = [
-  { id: "violence", label: "Violence", hint: "Threats, gore, or encouraging harm" },
-  { id: "hate", label: "Hate speech", hint: "Attacks based on who someone is" },
-  { id: "nudity", label: "Nudity", hint: "Sexual content or exposure" },
   { id: "spam", label: "Spam", hint: "Fake giveaways, repeated posts, shady links" },
-  { id: "harassment", label: "Harassment", hint: "Bullying or targeting someone" },
-  { id: "minor", label: "Minor safety", hint: "Anyone under 18 in danger" },
-  { id: "illegal", label: "Illegal activity", hint: "Drugs, weapons, stolen goods" },
-  { id: "other", label: "Other", hint: "Something else that breaks the rules" },
+  { id: "harassment", label: "Bullying", hint: "Harassment, targeting, or piling on someone" },
+  { id: "sexual", label: "Sexual", hint: "Nudity or explicit sexual content" },
+  { id: "hate", label: "Hate", hint: "Attacks based on race, religion, gender, or identity" },
+  { id: "other", label: "Other", hint: "Something else that breaks community rules" },
 ] as const;
 
 export type ReportReason = (typeof REPORT_REASONS)[number]["id"];
+
+const EXTRA_REASON_LABELS: Record<string, string> = {
+  bullying: "Bullying",
+  violence: "Violence",
+  nudity: "Nudity",
+  minor: "Minor safety",
+  illegal: "Illegal activity",
+  scam: "Scam",
+};
+
+export function reasonDisplayLabel(id: string | null | undefined): string {
+  if (!id) return "Other";
+  const key = id.trim().toLowerCase();
+  const match = REPORT_REASONS.find((r) => r.id === key);
+  if (match) return match.label;
+  return EXTRA_REASON_LABELS[key] ?? id;
+}
+
+export type ReportTargetType = "video" | "full_video" | "comment" | "profile" | "message";
+
+export type ReportContext = {
+  targetType?: ReportTargetType | undefined;
+  commentId?: string | null | undefined;
+  targetUrl?: string | null | undefined;
+  targetText?: string | null | undefined;
+  thumbnailUrl?: string | null | undefined;
+  screenshotDataUrl?: string | null | undefined;
+  reporterHandle?: string | null | undefined;
+};
 
 export type ModerationResult = {
   ok: boolean;
@@ -250,6 +76,8 @@ export type ModerationResult = {
   action?: string | null | undefined;
   expires_at?: string | null | undefined;
   duplicate?: boolean | undefined;
+  report_count?: number | undefined;
+  emailSent?: boolean | undefined;
   error?: string | undefined;
 };
 
@@ -258,7 +86,7 @@ const unwrap = <T>(data: unknown): T | null => {
   return (data ?? null) as T | null;
 };
 
-/** True when this handle is currently banned (24h / 7d / permanent). */
+/** True when this handle is currently banned (manual admin ban). */
 export async function checkIfBanned(username: string): Promise<boolean> {
   const handle = username.replace(/^@+/, "").trim();
   if (!handle) return false;
@@ -271,62 +99,145 @@ export async function checkIfBanned(username: string): Promise<boolean> {
   }
 }
 
-/** Same word list the database seeds into `banned_words`. */
-export function hasBannedWords(text: string | null | undefined): boolean {
-  if (!text) return false;
-  return containsBannedWord(text);
+async function getFirebaseTokenIfPresent(): Promise<string | null> {
+  try {
+    const { getFirebaseAuth } = await import("@/lib/firebase");
+    const user = getFirebaseAuth()?.currentUser;
+    if (!user) return null;
+    return await user.getIdToken();
+  } catch {
+    return null;
+  }
 }
 
-/** Words that tripped the filter, for the "why was this hidden" copy. */
-export function bannedWordsIn(text: string | null | undefined): string[] {
-  if (!text) return [];
-  const t = normalize(text);
-  return [...BANNED_WORDS, ...extra].filter((w) => t.includes(` ${w} `));
+async function dispatchInstantReportEmail(params: {
+  reportedUsername: string;
+  videoId: string | null;
+  reason: ReportReason;
+  details?: string | undefined;
+  context?: ReportContext | undefined;
+  skipInsertIfMissing: boolean;
+}): Promise<{ ok: boolean; emailSent?: boolean }> {
+  const origin = typeof window !== "undefined" ? window.location.origin : null;
+  const payload = {
+    reportedUsername: params.reportedUsername.replace(/^@+/, "").trim(),
+    targetType:
+      params.context?.targetType ??
+      (params.context?.commentId ? "comment" : params.videoId ? "video" : "profile"),
+    videoId: params.videoId,
+    commentId: params.context?.commentId ?? null,
+    targetUrl: params.context?.targetUrl ?? null,
+    targetText: params.context?.targetText ?? null,
+    thumbnailUrl: params.context?.thumbnailUrl ?? null,
+    screenshotDataUrl: params.context?.screenshotDataUrl ?? null,
+    reason: params.reason,
+    details: params.details?.trim().slice(0, 1000) || null,
+    origin,
+    skipInsertIfMissing: params.skipInsertIfMissing,
+  };
+
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (sessionData.session?.access_token) {
+      const { submitReportEmail } = await import("@/lib/reports.functions");
+      const res = await submitReportEmail({ data: payload });
+      return { ok: Boolean(res?.ok), emailSent: Boolean(res?.emailSent) };
+    }
+
+    const firebaseToken = await getFirebaseTokenIfPresent();
+    if (firebaseToken) {
+      const res = await fetch("/api/reports/notify", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          Authorization: `Bearer ${firebaseToken}`,
+        },
+        body: JSON.stringify({
+          ...payload,
+          reporterHandle: params.context?.reporterHandle ?? null,
+        }),
+      });
+      if (res.ok) {
+        const body = (await res.json()) as { ok?: boolean; emailSent?: boolean };
+        return { ok: Boolean(body.ok), emailSent: Boolean(body.emailSent) };
+      }
+    }
+  } catch (err) {
+    console.warn("[moderation] report email dispatch failed:", err);
+  }
+  return { ok: false, emailSent: false };
 }
 
 /**
- * Report a video. Inserts the report, then lets the database decide whether the
- * author has crossed an auto-ban threshold. One report per person per video per
- * reason every 7 days, so a single user can't trigger a ban alone.
+ * Report a video, comment, or profile. Inserts the report into Supabase and
+ * immediately emails the moderation alert to the app owner server-side.
+ *
+ * This is the only moderation path left: reports are recorded and emailed,
+ * never auto-hidden, auto-warned, or auto-banned.
  */
 export async function reportContent(
   videoId: string | null,
   reportedUsername: string,
   reason: ReportReason,
   details?: string,
+  context?: ReportContext,
 ): Promise<ModerationResult> {
+  const cleanUser = reportedUsername.replace(/^@+/, "").trim();
+  const cleanDetails = details?.trim() ? details.trim().slice(0, 1000) : null;
+
   try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session?.access_token) {
+      const fallback = await dispatchInstantReportEmail({
+        reportedUsername: cleanUser,
+        videoId,
+        reason,
+        details: cleanDetails ?? undefined,
+        context,
+        skipInsertIfMissing: false,
+      });
+      if (fallback.ok) {
+        return { ok: true, emailSent: fallback.emailSent };
+      }
+      return { ok: false, error: "Sign in to submit a report" };
+    }
+
     const { data, error } = await supabase.rpc("report_content", {
       _video_id: videoId as string,
-      _reported_username: reportedUsername.replace(/^@+/, "").trim(),
+      _reported_username: cleanUser,
       _reason: reason,
-      _details: (details?.trim() ? details.trim().slice(0, 1000) : null) as string,
+      _details: cleanDetails as string,
     });
     if (error) return { ok: false, error: error.message };
     const row = unwrap<Record<string, unknown>>(data) ?? {};
+    const duplicate = Boolean(row["duplicate"]);
+    const ok = Boolean(row["ok"]);
+
+    let emailSent = false;
+    if (ok && !duplicate) {
+      const emailRes = await dispatchInstantReportEmail({
+        reportedUsername: cleanUser,
+        videoId,
+        reason,
+        details: cleanDetails ?? undefined,
+        context,
+        skipInsertIfMissing: false,
+      });
+      emailSent = Boolean(emailRes.emailSent);
+    }
+
     return {
-      ok: Boolean(row["ok"]),
+      ok,
       banned: Boolean(row["banned"]),
       action: (row["action"] as string | undefined) ?? null,
       expires_at: (row["expires_at"] as string | undefined) ?? null,
-      duplicate: Boolean(row["duplicate"]),
+      duplicate,
+      report_count: (row["report_count"] as number | undefined) ?? undefined,
+      emailSent,
       error: (row["error"] as string | undefined) ?? undefined,
     };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Could not send report" };
-  }
-}
-
-/** True when this handle is currently muted (comment spam). */
-export async function isMuted(username: string): Promise<boolean> {
-  const handle = username.replace(/^@+/, "").trim();
-  if (!handle) return false;
-  try {
-    const { data, error } = await supabase.rpc("is_muted", { _username: handle });
-    if (error) return false;
-    return Boolean(data);
-  } catch {
-    return false;
   }
 }
 
@@ -342,6 +253,29 @@ export async function amIAdmin(): Promise<boolean> {
   }
 }
 
+export async function amIOwner(): Promise<boolean> {
+  try {
+    const { data, error } = await supabase.rpc("is_owner");
+    if (error) return false;
+    return data === true;
+  } catch {
+    return false;
+  }
+}
+
+export async function ownerUnban(
+  username: string,
+): Promise<{ ok: boolean; error?: string | undefined }> {
+  try {
+    const { data, error } = await supabase.rpc("owner_unban", { p_username: username });
+    if (error) return { ok: false, error: error.message };
+    const row = (data ?? {}) as { ok?: boolean; error?: string };
+    return { ok: Boolean(row.ok), error: row.error };
+  } catch (e) {
+    return { ok: false, error: String(e) };
+  }
+}
+
 export type AdminReport = {
   id: string;
   video_id: string | null;
@@ -353,6 +287,14 @@ export type AdminReport = {
   details: string | null;
   status: string;
   action_taken: string | null;
+  target_type?: string | null | undefined;
+  comment_id?: string | null | undefined;
+  target_url?: string | null | undefined;
+  target_text?: string | null | undefined;
+  thumbnail_url?: string | null | undefined;
+  email_sent?: boolean | undefined;
+  email_error?: string | null | undefined;
+  emailed_at?: string | null | undefined;
   created_at: string;
 };
 
@@ -385,6 +327,16 @@ export type ModerationLogRow = {
 };
 
 export async function adminReports(limit = 100): Promise<AdminReport[]> {
+  try {
+    const { adminFetchReportsServer } = await import("@/lib/reports.functions");
+    const serverRows = await adminFetchReportsServer({ data: { limit } });
+    if (Array.isArray(serverRows)) {
+      return serverRows as unknown as AdminReport[];
+    }
+  } catch {
+    // Fall back to direct Supabase RPC below when running without server session.
+  }
+
   const { data, error } = await supabase.rpc("admin_reports", { _limit: limit });
   if (error) throw error;
   return (data ?? []) as AdminReport[];
@@ -434,6 +386,164 @@ export async function adminUnban(username: string): Promise<ModerationResult> {
 
 export async function adminDismissReport(reportId: string): Promise<ModerationResult> {
   const { data, error } = await supabase.rpc("admin_dismiss_report", { _report_id: reportId });
+  if (!error) {
+    const row = unwrap<Record<string, unknown>>(data) ?? {};
+    return { ok: Boolean(row["ok"]), error: row["error"] as string | undefined };
+  }
+  try {
+    const { adminModerateReportAction } = await import("@/lib/reports.functions");
+    return await adminModerateReportAction({ data: { action: "dismiss", reportId } });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : error.message };
+  }
+}
+
+export async function adminDeleteReportedPost(reportId: string): Promise<ModerationResult> {
+  const { data, error } = await supabase.rpc(
+    "admin_delete_reported_post" as never,
+    {
+      _report_id: reportId,
+    } as never,
+  );
+  if (!error) {
+    const row = unwrap<Record<string, unknown>>(data) ?? {};
+    return { ok: Boolean(row["ok"]), error: row["error"] as string | undefined };
+  }
+  try {
+    const { adminModerateReportAction } = await import("@/lib/reports.functions");
+    return await adminModerateReportAction({ data: { action: "delete_post", reportId } });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : error.message };
+  }
+}
+
+export async function adminBanReportedUser(
+  reportId: string,
+  hours: number | null,
+  permanent: boolean,
+  reason?: string,
+): Promise<ModerationResult> {
+  const { data, error } = await supabase.rpc(
+    "admin_ban_for_report" as never,
+    {
+      _report_id: reportId,
+      _hours: hours,
+      _permanent: permanent,
+      _reason: reason ?? null,
+    } as never,
+  );
+  if (!error) {
+    const row = unwrap<Record<string, unknown>>(data) ?? {};
+    return { ok: Boolean(row["ok"]), error: row["error"] as string | undefined };
+  }
+  try {
+    const { adminModerateReportAction } = await import("@/lib/reports.functions");
+    return await adminModerateReportAction({
+      data: { action: "ban_user", reportId, hours, permanent, reason },
+    });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : error.message };
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Soft-delete: Hidden / Taken Down                                          */
+/* -------------------------------------------------------------------------- */
+
+export type HiddenContentType = "video" | "comment" | "profile" | "message";
+
+export type AdminHiddenItem = {
+  content_type: HiddenContentType;
+  content_id: string;
+  username: string | null;
+  user_id: string | null;
+  thumbnail_url: string | null;
+  media_url: string | null;
+  preview: string | null;
+  reason: string | null;
+  hidden_at: string | null;
+  banned_by: string | null;
+  reported_by: string | null;
+  report_reason: string | null;
+  likes: number;
+  views: number;
+  created_at: string;
+};
+
+/** Everything Auto Ban / an admin has soft-deleted, newest first. */
+export async function adminHiddenContent(limit = 500): Promise<AdminHiddenItem[]> {
+  const { data, error } = await supabase.rpc(
+    "admin_hidden_content" as never,
+    {
+      _limit: limit,
+    } as never,
+  );
+  if (error) throw error;
+  return (data ?? []) as AdminHiddenItem[];
+}
+
+/** Restore one item: hidden_at = null, content returns instantly. */
+export async function adminRestoreHidden(
+  contentType: HiddenContentType,
+  contentId: string,
+): Promise<ModerationResult> {
+  const { data, error } = await supabase.rpc(
+    "admin_restore_hidden" as never,
+    {
+      _content_type: contentType,
+      _content_id: contentId,
+    } as never,
+  );
+  if (error) return { ok: false, error: error.message };
+  const row = unwrap<Record<string, unknown>>(data) ?? {};
+  return { ok: Boolean(row["ok"]), error: row["error"] as string | undefined };
+}
+
+/** Leave one item hidden (no delete). */
+export async function adminKeepHidden(
+  contentType: HiddenContentType,
+  contentId: string,
+): Promise<ModerationResult> {
+  const { data, error } = await supabase.rpc(
+    "admin_keep_hidden" as never,
+    {
+      _content_type: contentType,
+      _content_id: contentId,
+    } as never,
+  );
+  if (error) return { ok: false, error: error.message };
+  const row = unwrap<Record<string, unknown>>(data) ?? {};
+  return { ok: Boolean(row["ok"]), error: row["error"] as string | undefined };
+}
+
+/** Restore everything Auto Ban hid, in one tap. */
+export async function adminRestoreAllAutoBanned(): Promise<
+  ModerationResult & { restored?: number }
+> {
+  const { data, error } = await supabase.rpc("admin_restore_all_auto_banned" as never, {} as never);
+  if (error) return { ok: false, error: error.message };
+  const row = unwrap<Record<string, unknown>>(data) ?? {};
+  return {
+    ok: Boolean(row["ok"]),
+    restored: Number(row["restored"] ?? 0),
+    error: row["error"] as string | undefined,
+  };
+}
+
+/** Manual override from Reports: hide without deleting. */
+export async function adminHideContent(
+  contentType: HiddenContentType,
+  contentId: string,
+  reason = "Hidden by admin",
+): Promise<ModerationResult> {
+  const { data, error } = await supabase.rpc(
+    "admin_hide_content" as never,
+    {
+      _content_type: contentType,
+      _content_id: contentId,
+      _reason: reason,
+    } as never,
+  );
   if (error) return { ok: false, error: error.message };
   const row = unwrap<Record<string, unknown>>(data) ?? {};
   return { ok: Boolean(row["ok"]), error: row["error"] as string | undefined };

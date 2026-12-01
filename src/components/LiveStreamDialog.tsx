@@ -7,6 +7,7 @@ import {
   Gift,
   Heart,
   Loader2,
+  Lock,
   MessageCircle,
   MessageSquareOff,
   MoreVertical,
@@ -38,6 +39,11 @@ import type { RealtimeChannel } from "@supabase/supabase-js";
 
 import { supabase } from "@/integrations/supabase/client";
 import { useLiveDirectory, type LiveHost } from "@/lib/liveDirectory";
+import {
+  fetchGoLiveEligibility,
+  goLiveGateMessage,
+  useGoLiveEligibility,
+} from "@/lib/liveEligibility";
 import { openAuthDialog } from "@/hooks/useAuth";
 import { followUser, isFollowing, unfollowUser } from "@/lib/follow";
 import { useChristmasMode } from "@/lib/christmas";
@@ -239,6 +245,7 @@ export function LiveStreamDialog({
   const role = roleFor({ hostId: liveId, userId: userId ?? null, mods: moderation.mods });
   const isMod = canModerate(role);
   const isHost = role === "host";
+  const liveEligibility = useGoLiveEligibility(userId, username);
 
   // --- gifts -----------------------------------------------------------------
   const navigate = useNavigate();
@@ -615,6 +622,12 @@ export function LiveStreamDialog({
 
   async function startBroadcast() {
     if (!userId || !username || !localStream.current) return;
+    const freshEligibility = await fetchGoLiveEligibility(userId, username);
+    if (!freshEligibility.allowed) {
+      toast.error(goLiveGateMessage(freshEligibility));
+      finish();
+      return;
+    }
     const channel = supabase.channel(`coolerup-live-room-${userId}`, {
       config: { broadcast: { self: false } },
     });
@@ -778,6 +791,13 @@ export function LiveStreamDialog({
   const startHost = async () => {
     if (!userId || !username) {
       toast.error("Sign in to start a live stream.");
+      return;
+    }
+    const latest = liveEligibility.loading
+      ? await fetchGoLiveEligibility(userId, username)
+      : liveEligibility;
+    if (!latest.allowed) {
+      toast.error(goLiveGateMessage(latest));
       return;
     }
     setMode("host");
@@ -1142,21 +1162,57 @@ export function LiveStreamDialog({
           </DialogDescription>
           <div className="space-y-3 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6">
             <button
+              type="button"
+              data-testid="go-live-menu-button"
               onClick={() => {
+                if (liveEligibility.loading) {
+                  toast("Checking your likes count…");
+                  return;
+                }
+                if (!liveEligibility.allowed) {
+                  toast.error(goLiveGateMessage(liveEligibility));
+                  return;
+                }
                 closeMenu();
                 void startHost();
               }}
               disabled={!userId}
-              className="flex w-full items-center gap-4 rounded-2xl border border-primary/40 bg-primary/10 p-4 text-left transition hover:bg-primary/20 disabled:opacity-50"
+              className={`flex w-full items-center gap-4 rounded-2xl border p-4 text-left transition disabled:opacity-50 ${
+                userId && !liveEligibility.loading && !liveEligibility.allowed
+                  ? "border-white/15 bg-white/5 text-white/80 hover:bg-white/10"
+                  : "border-primary/40 bg-primary/10 hover:bg-primary/20"
+              }`}
             >
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary text-white">
-                <Radio />
+              <span
+                className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white ${
+                  userId && !liveEligibility.loading && !liveEligibility.allowed
+                    ? "bg-white/10 text-zinc-300"
+                    : "bg-primary"
+                }`}
+              >
+                {userId && !liveEligibility.loading && !liveEligibility.allowed ? (
+                  <Lock className="h-5 w-5" />
+                ) : (
+                  <Radio />
+                )}
               </span>
-              <span className="min-w-0">
+              <span className="min-w-0 flex-1">
                 <span className="block font-bold">Go live</span>
-                <span className="text-sm text-zinc-400">Broadcast from your camera</span>
+                <span className="text-sm text-zinc-400">
+                  {!userId
+                    ? "Sign in to broadcast"
+                    : liveEligibility.loading
+                      ? "Checking likes…"
+                      : liveEligibility.allowed
+                        ? "Broadcast from your camera"
+                        : `Requires 20K likes (${liveEligibility.likesReceived.toLocaleString()} / 20,000)`}
+                </span>
               </span>
-              <Circle className="ml-auto h-3 w-3 fill-red-500 text-red-500" />
+              {userId && liveEligibility.allowed ? (
+                <Circle className="ml-auto h-3 w-3 shrink-0 fill-red-500 text-red-500" />
+              ) : userId && !liveEligibility.loading ? (
+                <Lock className="ml-auto h-4 w-4 shrink-0 text-zinc-500" />
+              ) : null}
             </button>
             <div className="rounded-2xl border border-white/10 p-4">
               <div className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-zinc-500">
@@ -1397,9 +1453,7 @@ export function LiveStreamDialog({
                   type="button"
                   onClick={() => void toggleFollow()}
                   disabled={followBusy}
-                  className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-extrabold transition active:scale-95 disabled:opacity-60 ${
-                    following ? "bg-white text-black" : "bg-[#FE2C55] text-white"
-                  }`}
+                  className="shrink-0 rounded-full bg-white px-3 py-1 text-[11px] font-extrabold text-black disabled:opacity-60"
                 >
                   {following ? "Following" : "Follow"}
                 </button>

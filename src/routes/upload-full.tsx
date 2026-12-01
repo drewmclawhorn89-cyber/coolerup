@@ -21,12 +21,15 @@ import {
   type UploadProgress,
 } from "@/lib/fullVideos";
 import { clearPendingVideo, registerPendingVideo } from "@/lib/pendingUploads";
+import { PaidVideoFields, paidSelectionInvalid } from "@/components/PaidVideoFields";
+import { MatureVideoFields } from "@/components/MatureVideoFields";
 import {
   cancelCompression,
   compressVideoTo720p,
   compressionHint,
   shouldCompress,
 } from "@/lib/videoCompression";
+import { detectExternalWatermark } from "@/lib/smartWatermark";
 
 export const Route = createFileRoute("/upload-full")({
   head: () => ({
@@ -94,6 +97,11 @@ function UploadFullPage() {
   const [speed, setSpeed] = useState<UploadProgress | null>(null);
   const [uploaded, setUploaded] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  // Paid videos: OFF by default, so publishing is unchanged unless turned on.
+  const [isPaid, setIsPaid] = useState(false);
+  const [priceCents, setPriceCents] = useState<number | null>(null);
+  // 18+ Mature: OFF by default. Only the creator can mark their own video.
+  const [isMature, setIsMature] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   /** 720p re-encode progress, shown before the bytes start moving. */
@@ -124,6 +132,8 @@ function UploadFullPage() {
   /** Storage path reserved when the file was picked, so the row can point at it. */
   const videoPathRef = useRef<string>("");
   const [videoPath, setVideoPath] = useState("");
+  /** Smart Watermark detection promise on the un-compressed original upload file. */
+  const externalWatermarkRef = useRef<Promise<boolean> | null>(null);
 
   // Release object URLs when they are replaced or the page unmounts.
   useEffect(
@@ -230,6 +240,12 @@ function UploadFullPage() {
     setCompStage("");
     setCompressing(false);
     setSourceFile(next);
+    externalWatermarkRef.current = detectExternalWatermark({
+      blob: next,
+      filename: next.name,
+    })
+      .then((res) => res.detected)
+      .catch(() => false);
     try {
       const meta = await probeVideo(next);
       if (flow !== flowRef.current) return;
@@ -347,6 +363,10 @@ function UploadFullPage() {
       setError("Give your video a title of at least 3 characters.");
       return;
     }
+    if (paidSelectionInvalid(isPaid, priceCents)) {
+      setError("Pick a price between $0.50 and $1,000 for your paid video.");
+      return;
+    }
 
     setError(null);
     setPublishing(true);
@@ -355,6 +375,9 @@ function UploadFullPage() {
       // video is visible in the grid and playable from local disk within a
       // second, while the bytes keep moving in the background.
       setStage("saving");
+      const hasExternalWatermark = externalWatermarkRef.current
+        ? await externalWatermarkRef.current.catch(() => false)
+        : false;
       const created = await createFullVideo({
         userId: auth.user.id,
         username: auth.handle ?? auth.name ?? "coolerup",
@@ -370,6 +393,10 @@ function UploadFullPage() {
         // Lets the watch page detect an upload that finished but never got
         // flipped to `ready` (e.g. the tab closed right at the end).
         expectedBytes: file.size,
+        isPaid,
+        priceCents,
+        isMature,
+        hasExternalWatermark,
       });
 
       // Let the watch page read straight off the user's disk until the real
@@ -711,6 +738,14 @@ function UploadFullPage() {
             {error}
           </p>
         )}
+
+        <MatureVideoFields enabled={isMature} onEnabledChange={setIsMature} />
+        <PaidVideoFields
+          enabled={isPaid}
+          onEnabledChange={setIsPaid}
+          priceCents={priceCents}
+          onPriceCentsChange={setPriceCents}
+        />
 
         {(uploading || stage === "saving" || stage === "done" || uploaded) && (
           <div className="space-y-2 rounded-xl border border-border bg-card p-4">

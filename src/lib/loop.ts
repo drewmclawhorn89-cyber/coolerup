@@ -1,17 +1,29 @@
 import { supabase } from "@/integrations/supabase/client";
+import { untypedDb } from "./untypedDb";
 import { createQualityVersions, qualityColumns } from "./videoQuality";
 import { requestOfflineSync } from "./offlineEvents";
+import { paidColumns } from "./paidVideos";
+import { detectExternalWatermark } from "./smartWatermark";
+import { filterVideosForPrivacy } from "./privateAccount";
 
 export type Video = {
   id: string;
+  user_id?: string | null;
   username: string;
   caption: string;
   video_url: string;
   likes_count: number;
   comments_count: number;
   shares_count: number;
+  views_count?: number | null;
   created_at: string;
   is_live?: boolean | null;
+  /** True when the creator marked this video 18+ (mature). */
+  is_mature?: boolean | null;
+  /** True when the creator is selling this video. */
+  is_paid?: boolean | null;
+  /** Price in cents when `is_paid`; null/undefined for a free video. */
+  price_cents?: number | null;
   /** Repost count, kept in sync with the `reposts` table. */
   reposts?: number;
   /** Raw column name returned by `select("*")` on the videos table. */
@@ -37,6 +49,18 @@ export type Video = {
    * The feed renders it big at the bottom-left over the video.
    */
   poster_username?: string | null;
+  /** True for rows pulled in by the 24/7 TikTok sync. */
+  is_tiktok?: boolean;
+  /** Numeric TikTok post id; playback goes through TikTok's embed player. */
+  tiktok_id?: string | null;
+  /** Creator handle the clip belongs to, without the leading "@". */
+  tiktok_author?: string | null;
+  /** External ingestion provider (e.g. "pexels"), when synced from another source. */
+  source_provider?: string | null;
+  /** Original source page URL for imported clips. */
+  source_url?: string | null;
+  /** True when the uploaded file already carried a social media watermark. */
+  has_external_watermark?: boolean | null;
 };
 
 /** Minimal sound shape embedded in feed rows. */
@@ -112,27 +136,64 @@ export function isImageUrl(url: string) {
   return /\.(jpe?g|png|webp|gif|avif)(\?|#|$)/i.test(url);
 }
 
+const PUBLIC_VIDEOS_MARKER = "/object/public/videos/";
 const signedUrlCache = new Map<string, { promise: Promise<string>; at: number }>();
 const SIGNED_TTL = 60 * 60 * 6;
 
+function extractVideosBucketPath(url: string): string | null {
+  if (!url) return null;
+  if (url.startsWith(STORAGE_PREFIX)) {
+    const raw = url.slice(STORAGE_PREFIX.length).trim();
+    return raw || null;
+  }
+  const idx = url.indexOf(PUBLIC_VIDEOS_MARKER);
+  if (idx !== -1) {
+    const raw =
+      url
+        .slice(idx + PUBLIC_VIDEOS_MARKER.length)
+        .split("?")[0]
+        ?.split("#")[0] ?? "";
+    if (!raw) return null;
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  }
+  return null;
+}
+
+export function invalidateResolvedVideoUrl(url: string): void {
+  if (!url) return;
+  signedUrlCache.delete(url);
+}
+
 export function resolveVideoUrl(url: string): Promise<string> {
-  if (!url.startsWith(STORAGE_PREFIX)) return Promise.resolve(url);
-  const hit = signedUrlCache.get(url);
+  const trimmed = typeof url === "string" ? url.trim() : "";
+  if (!trimmed) return Promise.resolve("");
+
+  const storagePath = extractVideosBucketPath(trimmed);
+  if (!storagePath) return Promise.resolve(trimmed);
+
+  const hit = signedUrlCache.get(trimmed);
   // Reuse for up to 5h so the 6h signed link never expires while cached.
   if (hit && Date.now() - hit.at < (SIGNED_TTL - 3600) * 1000) return hit.promise;
   const promise = supabase.storage
     .from("videos")
-    .createSignedUrl(url.slice(STORAGE_PREFIX.length), SIGNED_TTL)
-    .then(({ data }) => {
+    .createSignedUrl(storagePath, SIGNED_TTL)
+    .then(({ data, error }) => {
       const out = data?.signedUrl ?? "";
-      if (!out) signedUrlCache.delete(url);
+      if (!out || error) {
+        signedUrlCache.delete(trimmed);
+        return "";
+      }
       return out;
     })
     .catch(() => {
-      signedUrlCache.delete(url);
+      signedUrlCache.delete(trimmed);
       return "";
     });
-  signedUrlCache.set(url, { promise, at: Date.now() });
+  signedUrlCache.set(trimmed, { promise, at: Date.now() });
   return promise;
 }
 
@@ -165,9 +226,13 @@ const ID_PAGE_SIZE = 1000;
 async function loadVideoIds(): Promise<string[]> {
   const ids: string[] = [];
   for (let from = 0; ; from += ID_PAGE_SIZE) {
+    // `hidden` is excluded here as well as by RLS. Belt and braces: if the
+    // restrictive policy is ever dropped, a moderated video still cannot enter
+    // the shuffle and reappear in someone's feed.
     const { data, error } = await supabase
       .from("videos")
       .select("id")
+      .eq("hidden", false)
       .order("id", { ascending: true })
       .range(from, from + ID_PAGE_SIZE - 1);
     if (error) throw error;
@@ -211,33 +276,88 @@ export async function fetchVideos(page = 0, pageSize = 20) {
   // `videos` (videos.sound_id and sounds.original_video_id), so a bare
   // `sounds(...)` embed is ambiguous and PostgREST rejects the whole query with
   // PGRST201 — which surfaced to users as "Couldn't load videos".
+  // `is_tiktok` / `tiktok_id` / `tiktok_author` must be selected or the card
+  // cannot tell an ingested clip from a normal upload: it would try to play the
+  // TikTok share URL as a media file and silently fail.
   const withSound =
-    "id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id, sounds!videos_sound_id_fkey(id, original_video_id, audio_url, title, creator_username, uses_count)";
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature, sounds!videos_sound_id_fkey(id, original_video_id, audio_url, title, creator_username, uses_count)";
   const withoutSound =
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature";
+  // Fallback when views_count migration hasn't been applied to the remote DB yet.
+  const withoutViews =
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature";
+  // Used only when the TikTok columns are absent from the database. `is_mature`
+  // is kept here on purpose: dropping it would silently un-gate every 18+
+  // video, so the feed would play adult content with no lock.
+  const LEGACY_COLUMNS =
+    "id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id, is_mature";
+  // Truly ancient schema: even the 18+ column is missing, so no row can be
+  // marked mature and there is nothing to gate.
+  const ANCIENT_COLUMNS =
     "id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id";
 
-  let { data, error } = await supabase.from("videos").select(withSound).in("id", ids);
+  type FetchedVideoRow = Omit<Video, "reposts" | "sound"> & {
+    sounds?: SoundSummary | SoundSummary[] | null;
+  };
+
+  const first = await untypedDb.from("videos").select(withSound).in("id", ids);
+  let rows = (first.data ?? []) as unknown as FetchedVideoRow[];
+  let error = first.error;
 
   // A broken/ambiguous embed must never blank the feed. Retry with the plain
   // columns; the sound is then resolved lazily by the card.
   if (error) {
-    const retry = await supabase.from("videos").select(withoutSound).in("id", ids);
-    data = retry.data as typeof data;
+    const retry = await untypedDb.from("videos").select(withoutSound).in("id", ids);
+    rows = (retry.data ?? []) as unknown as FetchedVideoRow[];
     error = retry.error;
+  }
+
+  // Graceful fallback if views_count column is not present yet.
+  if (error && /views_count/i.test(error.message ?? "")) {
+    const noViews = await untypedDb.from("videos").select(withoutViews).in("id", ids);
+    rows = (noViews.data ?? []) as unknown as FetchedVideoRow[];
+    error = noViews.error;
+  }
+
+  // Last resort: the TikTok migration has not been applied yet, so the
+  // provenance columns do not exist. Fall back to the pre-TikTok column list
+  // rather than breaking the whole feed for every user.
+  if (
+    error &&
+    /is_tiktok|tiktok_id|tiktok_author|is_paid|price_cents|is_mature/i.test(error.message ?? "")
+  ) {
+    const legacy = await untypedDb.from("videos").select(LEGACY_COLUMNS).in("id", ids);
+    rows = (legacy.data ?? []) as unknown as FetchedVideoRow[];
+    error = legacy.error;
+  }
+
+  // If `is_mature` itself is missing, no row can be 18+, so the ancient column
+  // list is safe and still lets the feed load.
+  if (error && /is_mature/i.test(error.message ?? "")) {
+    const ancient = await untypedDb.from("videos").select(ANCIENT_COLUMNS).in("id", ids);
+    rows = (ancient.data ?? []) as unknown as FetchedVideoRow[];
+    error = ancient.error;
   }
 
   if (error) throw error;
 
   // `.in()` does not preserve order, so re-apply the shuffled queue order.
-  const byId = new Map((data ?? []).map((v) => [v.id as string, v]));
-  return ids
+  // Skip rows with empty/null video_url (unless they are TikTok embeds) so a
+  // broken database row never stalls the feed on a loading screen.
+  const byId = new Map(rows.map((v) => [v.id, v]));
+  const mapped = ids
     .map((id) => byId.get(id))
-    .filter((v): v is NonNullable<typeof v> => !!v)
+    .filter((v): v is FetchedVideoRow => {
+      if (!v) return false;
+      if (v.is_tiktok && v.tiktok_id) return true;
+      return typeof v.video_url === "string" && v.video_url.trim().length > 0;
+    })
     .map((v) => ({
       ...v,
       reposts: v.reposts_count ?? 0,
-      sound: ((v as { sounds?: SoundSummary | null }).sounds ?? null) as SoundSummary | null,
+      sound: Array.isArray(v.sounds) ? (v.sounds[0] ?? null) : (v.sounds ?? null),
     })) as Video[];
+  return filterVideosForPrivacy(mapped);
 }
 
 /**
@@ -251,19 +371,42 @@ export async function fetchVideoCounts(ids: string[]) {
   const unique = [...new Set(ids)].filter(Boolean);
   const counts = new Map<
     string,
-    { likes_count: number; comments_count: number; shares_count: number; reposts_count: number }
+    {
+      likes_count: number;
+      comments_count: number;
+      shares_count: number;
+      reposts_count: number;
+      views_count: number;
+    }
   >();
   if (unique.length === 0) return counts;
-  const { data } = await supabase
+  type VideoCountRow = {
+    id: string;
+    likes_count: number | null;
+    comments_count: number | null;
+    shares_count: number | null;
+    reposts_count: number | null;
+    views_count?: number | null;
+  };
+  const primary = await untypedDb
     .from("videos")
-    .select("id, likes_count, comments_count, shares_count, reposts_count")
+    .select("id, likes_count, comments_count, shares_count, reposts_count, views_count")
     .in("id", unique);
-  for (const row of data ?? []) {
+  let rows = (primary.data ?? []) as unknown as VideoCountRow[];
+  if (primary.error) {
+    const retry = await untypedDb
+      .from("videos")
+      .select("id, likes_count, comments_count, shares_count, reposts_count")
+      .in("id", unique);
+    rows = (retry.data ?? []) as unknown as VideoCountRow[];
+  }
+  for (const row of rows) {
     counts.set(row.id, {
       likes_count: row.likes_count ?? 0,
       comments_count: row.comments_count ?? 0,
       shares_count: row.shares_count ?? 0,
       reposts_count: row.reposts_count ?? 0,
+      views_count: row.views_count ?? 0,
     });
   }
   return counts;
@@ -353,6 +496,9 @@ export async function uploadVideo(
   song?: Song | null,
   full = false,
   soundId?: string | null,
+  paid?: { isPaid: boolean; priceCents: number | null } | null,
+  /** Creator-marked 18+ video. OFF by default. */
+  mature = false,
 ): Promise<string | null> {
   // Fail before the bytes leave the device. The `videos` bucket caps objects at
   // 1 GiB (see 20261122000000_videos_bucket_size_limit.sql); without this guard
@@ -367,7 +513,9 @@ export async function uploadVideo(
     throw new Error("That file is empty. Pick another one.");
   }
   const ext = file.name.split(".").pop() || "mp4";
-  const { data: { user: uploader } } = await supabase.auth.getUser();
+  const {
+    data: { user: uploader },
+  } = await supabase.auth.getUser();
   if (!uploader) throw new Error("Sign in to upload");
   const path = `${uploader.id}/${crypto.randomUUID()}.${ext}`;
   const { error: upErr } = await supabase.storage
@@ -378,20 +526,60 @@ export async function uploadVideo(
   // The upload is the 1080p rendition. Lower qualities reuse it until the
   // transcode-video Edge Function exists, so the selector works today.
   const renditions = isVideo ? await createQualityVersions(STORAGE_PREFIX + path) : null;
-  const { data, error } = await supabase
-    .from("videos")
-    .insert({
-      user_id: uploader.id,
-      username,
-      caption:
-        withSong(caption, file.type.startsWith("image/") ? song : null) +
-        (full && isVideo ? "[[full]]" : ""),
-      video_url: STORAGE_PREFIX + path,
-      sound_id: isVideo ? (soundId ?? null) : null,
-      ...(renditions ? qualityColumns(renditions) : {}),
-    })
-    .select("id")
-    .single();
+  const externalWatermark = await detectExternalWatermark({
+    blob: file,
+    filename: file.name,
+  }).catch(() => ({ detected: false }));
+
+  // Paid videos / mature / smart watermark flags add optional columns. If this
+  // database hasn't run a migration yet, drop missing optional columns rather
+  // than failing the upload.
+  const paidRow: Record<string, unknown> = {
+    ...paidColumns(paid?.isPaid ?? false, paid?.priceCents ?? null),
+    ...(mature ? { is_mature: true } : {}),
+    ...(externalWatermark.detected ? { has_external_watermark: true } : {}),
+  };
+  const insertVideo = (extra: Record<string, unknown>) =>
+    supabase
+      .from("videos")
+      .insert({
+        // Without user_id the row has no owner: the "owners read own videos"
+        // policy can never match it, so the uploader can't see their own video
+        // and nobody else can either.
+        user_id: uploader.id,
+        username,
+        caption:
+          withSong(caption, file.type.startsWith("image/") ? song : null) +
+          (full && isVideo ? "[[full]]" : ""),
+        video_url: STORAGE_PREFIX + path,
+        sound_id: isVideo ? (soundId ?? null) : null,
+        ...(renditions ? qualityColumns(renditions) : {}),
+        ...extra,
+      })
+      .select("id")
+      .single();
+
+  let { data, error } = await insertVideo(paidRow);
+  if (
+    error &&
+    /has_external_watermark/i.test(`${error.message ?? ""} ${error.details ?? ""}`) &&
+    "has_external_watermark" in paidRow
+  ) {
+    const rest = { ...paidRow };
+    delete rest["has_external_watermark"];
+    ({ data, error } = await insertVideo(rest));
+  }
+  if (
+    error &&
+    /is_paid|price_cents|is_mature/i.test(`${error.message ?? ""} ${error.details ?? ""}`)
+  ) {
+    ({ data, error } = await insertVideo(
+      externalWatermark.detected ? { has_external_watermark: true } : {},
+    ));
+    if (error && /has_external_watermark/i.test(`${error.message ?? ""} ${error.details ?? ""}`)) {
+      ({ data, error } = await insertVideo({}));
+    }
+  }
   if (error) throw error;
   const id = (data as { id?: string } | null)?.id ?? null;
   if (id && isVideo) await ensureOriginalSound(id);
@@ -407,7 +595,9 @@ export async function uploadRecording(
 ): Promise<string | null> {
   const contentType = blob.type || "video/webm";
   const ext = contentType.includes("mp4") ? "mp4" : "webm";
-  const { data: { user: recorder } } = await supabase.auth.getUser();
+  const {
+    data: { user: recorder },
+  } = await supabase.auth.getUser();
   if (!recorder) throw new Error("Sign in to upload");
   const path = `${recorder.id}/recorded-${Date.now()}.${ext}`;
   const { error: upErr } = await supabase.storage
@@ -417,6 +607,7 @@ export async function uploadRecording(
   const { data, error } = await supabase
     .from("videos")
     .insert({
+      // Same as uploadVideo: the row needs an owner or it is unreadable.
       user_id: recorder.id,
       username,
       caption: `${caption}${soundBaked ? "[[baked]]" : ""}`,
@@ -441,10 +632,57 @@ async function ensureOriginalSound(videoId: string) {
   }
 }
 
+/** TikTok-style compact counter: 999, 1.2K, 45K, 1.1M. */
 export function formatCount(n: number) {
-  if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + "M";
-  if (n >= 1000) return (n / 1000).toFixed(1) + "K";
-  return String(n);
+  const safe = Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+  if (safe >= 1_000_000) return `${(safe / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  if (safe >= 1_000) return `${(safe / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
+  return String(safe);
+}
+
+const POSTED_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+/**
+ * TikTok-style posted timestamp from `videos.created_at`:
+ * Just now (<1m), 5m ago, 2h ago, 1d ago, 1w ago, Jan 12 / Dec 1 (>1 month).
+ */
+export function formatPostedTime(
+  iso: string | null | undefined,
+  nowMs: number = Date.now(),
+): string {
+  if (!iso) return "";
+  const thenDate = new Date(iso);
+  const thenMs = thenDate.getTime();
+  if (Number.isNaN(thenMs)) return "";
+
+  const diffMs = Math.max(0, nowMs - thenMs);
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  const week = 7 * day;
+  const month = 30 * day;
+
+  if (diffMs < minute) return "Just now";
+  if (diffMs < hour) return `${Math.floor(diffMs / minute)}m ago`;
+  if (diffMs < day) return `${Math.floor(diffMs / hour)}h ago`;
+  if (diffMs < week) return `${Math.floor(diffMs / day)}d ago`;
+  if (diffMs < month) return `${Math.floor(diffMs / week)}w ago`;
+
+  const m = POSTED_MONTHS[thenDate.getMonth()];
+  return `${m} ${thenDate.getDate()}`;
 }
 
 export async function setVideoSaved(videoId: string, on: boolean) {
@@ -530,7 +768,7 @@ export async function fetchRepostsByHandles(handles: string[]) {
           }
         : null,
   );
-  return videoRows.filter((v): v is Video => v !== null);
+  return filterVideosForPrivacy(videoRows.filter((v): v is Video => v !== null));
 }
 
 export async function deleteVideo(video: Video) {
@@ -539,4 +777,168 @@ export async function deleteVideo(video: Video) {
   if (video.video_url.startsWith(STORAGE_PREFIX)) {
     await supabase.storage.from("videos").remove([video.video_url.slice(STORAGE_PREFIX.length)]);
   }
+}
+
+/**
+ * Rebuild a caption after an edit, keeping the hidden metadata tags that the
+ * feed relies on (borrowed song, baked-in audio, full-video marker).
+ *
+ * Editing a caption must never silently detach a video from its sound or flip a
+ * full video back into the Shorts pool, so those tags are carried over from the
+ * original row rather than being retyped by the user.
+ */
+export function rebuildCaption(
+  text: string,
+  original: string,
+  opts?: { song?: Song | null; dropSong?: boolean },
+): string {
+  const { song, baked, full } = parseCaption(original);
+  const nextSong = opts?.dropSong ? null : opts?.song !== undefined ? opts.song : song;
+  let next = withSong(text.trim(), nextSong);
+  if (baked) next += "[[baked]]";
+  if (full) next += "[[full]]";
+  return next;
+}
+
+/** Every field the post form can set, and therefore the editor can change. */
+export type VideoEditPatch = {
+  caption?: string;
+  username?: string;
+  /** Borrowed sound for a video; null = the clip's own original audio. */
+  sound_id?: string | null;
+  is_paid?: boolean;
+  price_cents?: number | null;
+};
+
+type PaidEditColumns = { is_paid?: boolean; price_cents?: number | null };
+
+/** Only the columns that actually exist in this database get sent. */
+function paidEditColumns(patch: VideoEditPatch): PaidEditColumns {
+  const cols: PaidEditColumns = {};
+  if (patch.is_paid !== undefined) cols.is_paid = patch.is_paid;
+  if (patch.price_cents !== undefined) cols.price_cents = patch.price_cents;
+  return cols;
+}
+
+/**
+ * Apply an edit to a video the signed-in user owns.
+ *
+ * Mirrors `uploadVideo`: the same columns the post form writes are the ones the
+ * editor can change. If this database predates the paid-videos migration the
+ * paid columns are dropped and the rest of the edit still lands, so an edit
+ * never fails because of a missing optional column.
+ */
+export async function updateVideoDetails(videoId: string, patch: VideoEditPatch): Promise<void> {
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error("Sign in to edit");
+
+  const base: { caption?: string; username?: string; sound_id?: string | null } = {};
+  if (patch.caption !== undefined) base.caption = patch.caption;
+  if (patch.username !== undefined) base.username = patch.username;
+  if (patch.sound_id !== undefined) base.sound_id = patch.sound_id;
+
+  const write = (extra: PaidEditColumns) =>
+    supabase
+      .from("videos")
+      .update({ ...base, ...extra })
+      .eq("id", videoId)
+      .eq("user_id", user.id);
+
+  const paid = paidEditColumns(patch);
+  let { error } = await write(paid);
+  if (error && /is_paid|price_cents/i.test(`${error.message ?? ""} ${error.details ?? ""}`)) {
+    ({ error } = await write({}));
+  }
+  if (error) throw error;
+}
+
+/**
+ * Upload a re-cut version of a Short and point the existing row at it.
+ *
+ * The row keeps its id, so every like, comment and share already attached to
+ * the video survives the edit. The old object is removed from storage after the
+ * update succeeds; a failed cleanup is ignored because the row no longer
+ * references it.
+ */
+export async function replaceVideoFile(
+  video: Video,
+  file: File,
+  patch: VideoEditPatch,
+): Promise<{ video_url: string }> {
+  if (file.size > MAX_FEED_UPLOAD_BYTES) {
+    throw new Error(
+      `That file is ${(file.size / (1024 * 1024)).toFixed(0)} MB. The limit is ${MAX_FEED_UPLOAD_MB} MB.`,
+    );
+  }
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error("Sign in to edit");
+
+  const ext = file.name.split(".").pop() || "mp4";
+  const path = `${user.id}/${crypto.randomUUID()}.${ext}`;
+  const { error: upErr } = await supabase.storage
+    .from("videos")
+    .upload(path, file, { contentType: file.type || "video/mp4" });
+  if (upErr) throw upErr;
+
+  const renditions = await createQualityVersions(STORAGE_PREFIX + path);
+  const nextUrl = STORAGE_PREFIX + path;
+
+  const base: { video_url: string; caption?: string; username?: string; sound_id?: string | null } =
+    {
+      video_url: nextUrl,
+      ...qualityColumns(renditions),
+    };
+  if (patch.caption !== undefined) base.caption = patch.caption;
+  if (patch.username !== undefined) base.username = patch.username;
+  if (patch.sound_id !== undefined) base.sound_id = patch.sound_id;
+
+  const externalWatermark = await detectExternalWatermark({
+    blob: file,
+    filename: file.name,
+  }).catch(() => ({ detected: false }));
+
+  const write = (extra: Record<string, unknown>) =>
+    supabase
+      .from("videos")
+      .update({ ...base, ...extra })
+      .eq("id", video.id)
+      .eq("user_id", user.id);
+
+  const paid: Record<string, unknown> = {
+    ...paidEditColumns(patch),
+    has_external_watermark: externalWatermark.detected,
+  };
+  let { error } = await write(paid);
+  if (error && /has_external_watermark/i.test(`${error.message ?? ""} ${error.details ?? ""}`)) {
+    const rest = { ...paid };
+    delete rest["has_external_watermark"];
+    ({ error } = await write(rest));
+  }
+  if (error && /is_paid|price_cents/i.test(`${error.message ?? ""} ${error.details ?? ""}`)) {
+    ({ error } = await write({}));
+  }
+  if (error) {
+    // Don't leave an orphan behind if the row update is rejected.
+    await supabase.storage
+      .from("videos")
+      .remove([path])
+      .catch(() => {});
+    throw error;
+  }
+
+  if (video.video_url.startsWith(STORAGE_PREFIX)) {
+    const oldPath = video.video_url.slice(STORAGE_PREFIX.length);
+    if (oldPath !== path) {
+      await supabase.storage
+        .from("videos")
+        .remove([oldPath])
+        .catch(() => {});
+    }
+  }
+
+  return { video_url: nextUrl };
 }

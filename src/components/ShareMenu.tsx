@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Check, Download, Gauge, Link2, Lock, Share2, Trash2, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Check, Download, Flag, Gauge, Link2, Lock, Pencil, Share2, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
@@ -7,6 +8,14 @@ import { deleteVideo, resolveVideoUrl, type Video } from "@/lib/loop";
 import { formatBytes, getSaved, removeOffline, saveOffline } from "@/lib/offline";
 import { useOfflineUnlocked } from "@/lib/subscriptions";
 import { OfflinePaywallDialog } from "@/components/OfflinePaywallDialog";
+import { EditVideoDialog } from "@/components/EditVideoDialog";
+import {
+  downloadExtension,
+  prepareWatermarkedFile,
+  saveFileToDisk,
+  WatermarkError,
+  watermarkCause,
+} from "@/lib/watermark";
 
 export function ShareMenu({
   video,
@@ -15,6 +24,8 @@ export function ShareMenu({
   onDeleted,
   qualityLabel,
   onOpenQuality,
+  onReport,
+  onEdited,
 }: {
   video: Video;
   onClose: () => void;
@@ -22,11 +33,25 @@ export function ShareMenu({
   onDeleted?: () => void;
   qualityLabel?: string;
   onOpenQuality?: () => void;
+  /** Opens the report flow. Report lives here now instead of on the action rail. */
+  onReport?: (() => void) | undefined;
+  /** Patch the card in place after the owner edits the clip or its details. */
+  onEdited?:
+    | ((next: {
+        caption: string;
+        username?: string;
+        sound_id?: string | null;
+        is_paid?: boolean;
+        price_cents?: number | null;
+        video_url?: string;
+      }) => void)
+    | undefined;
 }) {
   const [savedSize, setSavedSize] = useState<number | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
   const auth = useAuth();
   const [paywallOpen, setPaywallOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   // Offline mode is a paid feature — no trial, no downloads without a plan.
   const offlineUnlocked = useOfflineUnlocked(auth.handle);
   const isOwner = !!auth.user && !!auth.handle && auth.handle === video.username;
@@ -82,17 +107,16 @@ export function ShareMenu({
       const resp = await fetch(src);
       if (!resp.ok) throw new Error("Network response was not ok");
       const blob = await resp.blob();
-      const extMatch = (video.video_url || "").match(/\.([a-z0-9]{2,4})(?:[?#]|$)/i);
-      const ext =
-        extMatch?.[1] ??
-        (blob.type.includes("webm")
-          ? "webm"
-          : blob.type.startsWith("image/")
-            ? blob.type.split("/")[1]
-            : "mp4");
+      const ext = downloadExtension(src, blob);
       const filename = `${video.id}.${ext}`;
-      const type = blob.type || `video/${ext}`;
-      const file = new File([blob], filename, { type });
+
+      // Smart detection preserves existing stamps; clean videos must be marked.
+      const file = await prepareWatermarkedFile({
+        blob,
+        username: video.poster_username ?? video.username,
+        filename,
+        onProgress: ({ percent, stage }) => toast.loading(`${stage}… ${percent}%`, { id: t }),
+      });
 
       // On phones, the share sheet is the way to save to the camera roll / Files.
       const isTouch =
@@ -103,37 +127,40 @@ export function ShareMenu({
           toast.success("Saved", { id: t });
           onShared();
           return;
-        } catch (e: any) {
-          if (e?.name === "AbortError") {
+        } catch (e) {
+          if (e instanceof Error && e.name === "AbortError") {
             toast.dismiss(t);
             return;
           }
         }
       }
 
-      const href = URL.createObjectURL(file);
-      const a = document.createElement("a");
-      a.href = href;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(href), 10000);
+      saveFileToDisk(file);
       toast.success("Download started", { id: t });
       onShared();
     } catch (err) {
-      console.error(err);
-      toast.error("Couldn't download this video. Try again.", { id: t });
+      console.error("Download failed:", watermarkCause(err) || err);
+      toast.error(
+        err instanceof WatermarkError
+          ? `Couldn't watermark this video, so the download was cancelled.${watermarkCause(err) ? ` (${watermarkCause(err)})` : ""}`
+          : "Couldn't download this video. Try again.",
+        { id: t },
+      );
     }
   };
 
-  return (
+  const sheet = (
     <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end justify-center p-0"
+      className="fixed inset-0 z-[90] flex items-end justify-center bg-black/80 p-0 backdrop-blur-sm"
       onClick={onClose}
+      onTouchStart={(e) => e.stopPropagation()}
+      onTouchMove={(e) => e.stopPropagation()}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Share video"
     >
       <div
-        className="bg-zinc-900 w-full max-w-md rounded-t- p-6 space-y-5"
+        className="sheet-up w-full max-w-md space-y-5 rounded-t-2xl bg-zinc-900 p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
@@ -154,7 +181,9 @@ export function ShareMenu({
                 try {
                   await navigator.share({ title: "CoolerUp", url });
                   onShared();
-                } catch {}
+                } catch {
+                  /* user dismissed the share sheet - not an error */
+                }
               } else {
                 await navigator.clipboard.writeText(url);
                 toast.success("Link copied");
@@ -166,6 +195,16 @@ export function ShareMenu({
             </div>
             <span className="text-xs text-zinc-300">Share</span>
           </button>
+
+          {/* EDIT — owner-only. Opens the trim/caption editor for this Short. */}
+          {isOwner && (
+            <button className="flex flex-col items-center gap-2" onClick={() => setEditing(true)}>
+              <div className="w-14 h-14 rounded-full bg-zinc-800 flex items-center justify-center">
+                <Pencil size={22} />
+              </div>
+              <span className="text-xs text-zinc-300">Edit</span>
+            </button>
+          )}
 
           <button
             className="flex flex-col items-center gap-2"
@@ -239,6 +278,22 @@ export function ShareMenu({
               <span className="text-xs text-red-400">Delete</span>
             </button>
           )}
+
+          {/* REPORT — moved off the video rail and into the share sheet */}
+          {onReport && (
+            <button
+              className="flex flex-col items-center gap-2"
+              onClick={() => {
+                onClose();
+                onReport();
+              }}
+            >
+              <div className="w-14 h-14 rounded-full bg-zinc-800 flex items-center justify-center">
+                <Flag size={22} />
+              </div>
+              <span className="text-xs text-zinc-300">Report</span>
+            </button>
+          )}
         </div>
 
         {progress !== null && (
@@ -247,10 +302,30 @@ export function ShareMenu({
           </div>
         )}
 
-        <div className="text-xs text-zinc-500 text-center pt-2">{url}</div>
+        <div className="break-all pt-2 text-center text-xs text-zinc-500">{url}</div>
       </div>
 
       <OfflinePaywallDialog open={paywallOpen} onClose={() => setPaywallOpen(false)} />
+
+      {/* Stop clicks inside the editor from reaching the sheet's backdrop
+          handler, which would unmount the editor mid-edit. */}
+      <div onClick={(e) => e.stopPropagation()}>
+        <EditVideoDialog
+          video={video}
+          open={editing}
+          onClose={() => setEditing(false)}
+          onSaved={(next) => {
+            onEdited?.(next);
+            setEditing(false);
+            onClose();
+          }}
+        />
+      </div>
     </div>
   );
+
+  if (typeof document !== "undefined" && document.body) {
+    return createPortal(sheet, document.body);
+  }
+  return sheet;
 }

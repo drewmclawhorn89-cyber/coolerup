@@ -19,7 +19,14 @@ export const USERNAME_MIN = 3;
 export const USERNAME_MAX = 30;
 
 /** Usernames nobody may claim, even if the DB table is unavailable. */
-export const RESERVED_USERNAMES = new Set(["drewmclawhorn3", "coolerup", "admin", "support"]);
+export const RESERVED_USERNAMES = new Set([
+  "drewmclawhorn3",
+  "coolerup",
+  "admin",
+  "support",
+  "safety",
+  "moderator",
+]);
 
 /**
  * Spam / bot-looking usernames we refuse:

@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate, useParams } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Bookmark,
@@ -20,10 +20,13 @@ import {
 import { toast } from "sonner";
 import { OfflinePaywallDialog } from "@/components/OfflinePaywallDialog";
 import { YouTubePlayer } from "@/components/YouTubePlayer";
-import { EditFullVideoDialog } from "@/components/EditFullVideoDialog";
-import { FullVideoShareMenu } from "@/components/FullVideoShareMenu";
+import { ReportButton } from "@/components/ReportButton";
+import { captureVideoScreenshot, resolveSafeHttpUrl } from "@/lib/reportScreenshot";
 import { FullVideoCard } from "@/components/FullVideoCard";
-import { GifPicker } from "@/components/GifPicker";
+import { PaidVideoGate } from "@/components/PaidVideoGate";
+import { useVideoOwnership } from "@/lib/paidVideos";
+import { MATURE_LABEL, useMatureGate } from "@/lib/matureVideos";
+import { GifGridSkeleton, ListRowSkeleton } from "@/components/Skeletons";
 import { useYouTubeDurations, withYouTubeDurations } from "@/lib/useYouTubeDurations";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
@@ -53,6 +56,27 @@ import {
   type FullVideoComment,
   type Reaction,
 } from "@/lib/fullVideos";
+import { followUser, unfollowUser } from "@/lib/follow";
+import {
+  cancelFollowRequest,
+  getFollowRelation,
+  isVideoOwnerPrivateAndLocked,
+  type FollowRelationStatus,
+} from "@/lib/privateAccount";
+
+const AgeVerificationDialog = lazy(() =>
+  import("@/components/AgeVerificationDialog").then((m) => ({ default: m.AgeVerificationDialog })),
+);
+const EditFullVideoDialog = lazy(() =>
+  import("@/components/EditFullVideoDialog").then((m) => ({ default: m.EditFullVideoDialog })),
+);
+const FullVideoShareMenu = lazy(() =>
+  import("@/components/FullVideoShareMenu").then((m) => ({ default: m.FullVideoShareMenu })),
+);
+const GifPicker = lazy(() =>
+  import("@/components/GifPicker").then((m) => ({ default: m.GifPicker })),
+);
+const WATCH_COMMENTS_PAGE_SIZE = 10;
 
 export const Route = createFileRoute("/watch/$id")({
   head: () => ({
@@ -75,6 +99,7 @@ function WatchPage() {
   const { id } = useParams({ from: "/watch/$id" });
   const auth = useAuth();
   const navigate = useNavigate();
+  const playerWrapRef = useRef<HTMLDivElement>(null);
 
   const [video, setVideo] = useState<FullVideo | null>(null);
   const [related, setRelated] = useState<FullVideo[]>([]);
@@ -92,7 +117,8 @@ function WatchPage() {
   const [dislikes, setDislikes] = useState(0);
   const [myReaction, setMyReaction] = useState<Reaction | null>(null);
 
-  const [subscribed, setSubscribed] = useState(false);
+  const [followStatus, setFollowStatus] = useState<FollowRelationStatus>("none");
+  const [privateLocked, setPrivateLocked] = useState(false);
   // Saved state lives in a shared store, so a video saved here shows the same
   // yellow button on the /videos grid and in the "Up next" rail.
   const { saved, toggle: toggleSave } = useFullVideoSave(video?.id ?? id);
@@ -102,6 +128,10 @@ function WatchPage() {
   const [shareOpen, setShareOpen] = useState(false);
 
   const [comments, setComments] = useState<FullVideoComment[]>([]);
+  const [commentsHasMore, setCommentsHasMore] = useState(false);
+  const [loadingMoreComments, setLoadingMoreComments] = useState(false);
+  const commentsSentinelRef = useRef<HTMLDivElement | null>(null);
+  const commentsLoadingMoreRef = useRef(false);
   const [commentText, setCommentText] = useState("");
   const [commentGif, setCommentGif] = useState<string | null>(null);
   const [commentGifCredit, setCommentGifCredit] = useState<string | null>(null);
@@ -138,6 +168,18 @@ function WatchPage() {
         }
         setVideo(row);
 
+        const locked = await isVideoOwnerPrivateAndLocked(row.id, auth.user?.id, "full_videos");
+        if (!alive) return;
+        setPrivateLocked(locked);
+        if (locked) {
+          setSrc("");
+          setPoster("");
+          setComments([]);
+          setCommentsHasMore(false);
+          setLoading(false);
+          return;
+        }
+
         // Still uploading? If this tab did the upload we have the file on
         // disk, so play that instead of waiting for the object to exist.
         const local = row.status === "processing" ? getPendingVideo(row.id) : undefined;
@@ -168,8 +210,14 @@ function WatchPage() {
           if (alive) setMyReaction(mine);
         }
 
-        const rows = await listComments(row.id, auth.user?.id ?? null);
-        if (alive) setComments(rows);
+        const rows = await listComments(row.id, auth.user?.id ?? null, {
+          limit: WATCH_COMMENTS_PAGE_SIZE,
+          offset: 0,
+        });
+        if (alive) {
+          setComments(rows);
+          setCommentsHasMore(rows.length === WATCH_COMMENTS_PAGE_SIZE);
+        }
       } catch (err) {
         if (alive) setError(err instanceof Error ? err.message : "Could not load this video.");
       } finally {
@@ -181,6 +229,41 @@ function WatchPage() {
       alive = false;
     };
   }, [id, auth.user]);
+
+  const loadMoreComments = useCallback(async () => {
+    if (!video?.id || commentsLoadingMoreRef.current || !commentsHasMore) return;
+    commentsLoadingMoreRef.current = true;
+    setLoadingMoreComments(true);
+    try {
+      const nextRows = await listComments(video.id, auth.user?.id ?? null, {
+        limit: WATCH_COMMENTS_PAGE_SIZE,
+        offset: comments.length,
+      });
+      setComments((prev) => {
+        const seen = new Set(prev.map((c) => c.id));
+        return [...prev, ...nextRows.filter((c) => !seen.has(c.id))];
+      });
+      setCommentsHasMore(nextRows.length === WATCH_COMMENTS_PAGE_SIZE);
+    } catch {
+      // keep existing comments if loading more fails
+    } finally {
+      commentsLoadingMoreRef.current = false;
+      setLoadingMoreComments(false);
+    }
+  }, [video?.id, auth.user?.id, commentsHasMore, comments.length]);
+
+  useEffect(() => {
+    const el = commentsSentinelRef.current;
+    if (!el || !commentsHasMore || typeof IntersectionObserver === "undefined") return;
+    const obs = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) void loadMoreComments();
+      },
+      { rootMargin: "160px" },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [commentsHasMore, loadMoreComments, comments.length]);
 
   /* ---------------- poll while the upload finishes ---------------- */
 
@@ -248,19 +331,22 @@ function WatchPage() {
   const recordWatchedVideo = useCallback(() => {
     if (!auth.user?.id || !video) return;
     const isYt = Boolean(video.is_youtube && video.youtube_id);
+    const isTt = Boolean(video.is_tiktok && video.tiktok_id);
     const ytThumb = isYt
       ? `https://i.ytimg.com/vi/${encodeURIComponent(video.youtube_id!)}/hqdefault.jpg`
       : "";
     void recordWatchHistory(auth.user.id, {
       videoId: video.id,
-      source: isYt ? "youtube" : "videos",
+      source: isYt ? "youtube" : isTt ? "tiktok" : "videos",
       title: video.title,
       creator: video.username,
       thumbnailUrl: poster || video.thumbnail_url || ytThumb,
       videoUrl: video.video_url,
       sourceUrl: isYt
         ? `https://www.youtube.com/watch?v=${encodeURIComponent(video.youtube_id!)}`
-        : "",
+        : isTt
+          ? video.video_url
+          : "",
       watchRouteId: video.id,
       youtubeId: isYt ? (video.youtube_id ?? "") : "",
     });
@@ -290,21 +376,17 @@ function WatchPage() {
     };
   }, [auth.user?.id, video?.id, video?.is_youtube, video?.youtube_id, recordWatchedVideo]);
 
-  /* ---------------- subscription state ---------------- */
+  /* ---------------- subscription / follow state ---------------- */
 
   useEffect(() => {
-    if (!auth.user || !video) return;
+    if (!auth.user || !video) {
+      setFollowStatus("none");
+      return;
+    }
     let alive = true;
-    void (async () => {
-      const db = supabase as any;
-      const { data } = await db
-        .from("follows")
-        .select("id")
-        .eq("follower_id", auth.user!.id)
-        .eq("following_username", video.username)
-        .maybeSingle();
-      if (alive) setSubscribed(Boolean(data));
-    })();
+    void getFollowRelation(auth.user.id, video.username).then((status) => {
+      if (alive) setFollowStatus(status);
+    });
     return () => {
       alive = false;
     };
@@ -314,6 +396,23 @@ function WatchPage() {
 
   /** Only the uploader can rename, re-tag or delete their own video. */
   const isOwner = !!auth.user && !!video && video.user_id === auth.user.id;
+
+  /* ---------------- paid videos ---------------- */
+
+  /** A paid video is only "paid" once it has a real price attached. */
+  const isPaid = Boolean(video?.is_paid) && (video?.price_cents ?? 0) > 0;
+  const paidOwned = useVideoOwnership(video?.id ?? null, "full", isPaid);
+  /** The uploader always sees their own video; buyers see it once they've paid. */
+  const showPaidLock = isPaid && !isOwner && !paidOwned;
+
+  /* ---------------- 18+ mature videos ---------------- */
+
+  // The creator's 18+ flag plus the viewer's account birthday. Under-18
+  // accounts are blocked outright; adults unlock with one tap. No camera.
+  const matureGate = useMatureGate(video);
+  const [matureUnlocked, setMatureUnlocked] = useState(false);
+  const [ageDialogOpen, setAgeDialogOpen] = useState(false);
+  const matureLocked = matureGate.mature && (!matureUnlocked || !matureGate.allowed);
 
   /**
    * True when the row exists but the bytes are still in flight AND this browser
@@ -348,9 +447,10 @@ function WatchPage() {
   const countView = useCallback(() => {
     if (!video || viewCounted.current) return;
     viewCounted.current = true;
+    if (auth.user?.id && video.user_id && auth.user.id === video.user_id) return;
     void incrementFullVideoViews(video.id);
     setVideo((v) => (v ? { ...v, views: Number(v.views) + 1 } : v));
-  }, [video]);
+  }, [auth.user?.id, video]);
 
   const react = async (next: Reaction) => {
     if (!auth.user) {
@@ -382,31 +482,43 @@ function WatchPage() {
       return;
     }
     if (!video) return;
-    const db = supabase as any;
     const handle = auth.handle ?? auth.name ?? "you";
 
-    if (subscribed) {
-      setSubscribed(false);
-      const { error } = await db
-        .from("follows")
-        .delete()
-        .eq("follower_id", auth.user.id)
-        .eq("following_username", video.username);
-      if (error) {
-        setSubscribed(true);
-        toast.error("Could not unsubscribe.");
+    if (followStatus === "following") {
+      setFollowStatus("none");
+      const res = await unfollowUser(auth.user.id, video.username);
+      if (!res.ok) {
+        setFollowStatus("following");
+        toast.error(res.error ?? "Could not unfollow.");
       }
+      return;
+    }
+
+    if (followStatus === "requested") {
+      setFollowStatus("none");
+      const res = await cancelFollowRequest(auth.user.id, video.username);
+      if (!res.ok) {
+        setFollowStatus("requested");
+        toast.error(res.error ?? "Could not cancel request.");
+      }
+      return;
+    }
+
+    const res = await followUser({
+      followerId: auth.user.id,
+      followerUsername: handle,
+      followingUsername: video.username,
+    });
+    if (!res.ok) {
+      toast.error(res.error ?? "Could not follow.");
+      return;
+    }
+    if (res.status === "requested") {
+      setFollowStatus("requested");
+      toast.success("Follow request sent");
     } else {
-      setSubscribed(true);
-      const { error } = await db.from("follows").insert({
-        follower_id: auth.user.id,
-        follower_username: handle,
-        following_username: video.username,
-      });
-      if (error) {
-        setSubscribed(false);
-        toast.error("Could not subscribe.");
-      }
+      setFollowStatus("following");
+      setPrivateLocked(false);
     }
   };
 
@@ -494,15 +606,23 @@ function WatchPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center text-muted-foreground">
-        <Loader2 className="h-6 w-6 animate-spin" />
+      <div
+        role="status"
+        aria-label="Loading video"
+        className="min-h-dvh w-full bg-background pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-white"
+      >
+        <div className="mx-auto w-full max-w-6xl space-y-4 px-3 py-4 text-white">
+          <div className="aspect-video w-full animate-pulse rounded-xl bg-white/10" />
+          <div className="h-5 w-2/3 animate-pulse rounded bg-white/10" />
+          <ListRowSkeleton count={3} />
+        </div>
       </div>
     );
   }
 
   if (error || !video) {
     return (
-      <div className="mx-auto max-w-lg px-4 py-16 text-center">
+      <div className="min-h-dvh w-full bg-background px-4 py-16 text-center text-white">
         <p className="text-base font-semibold">{error ?? "Video not found"}</p>
         <Link to="/videos" className="mt-4 inline-block text-sm underline">
           Browse videos
@@ -512,9 +632,9 @@ function WatchPage() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-0 pb-24 sm:px-3">
+    <div className="mx-auto w-full max-w-6xl px-0 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-[env(safe-area-inset-top)] sm:px-3">
       <div className="flex items-center gap-2 px-3 py-2">
-        <Link to="/videos" aria-label="Back to videos" className="rounded-full p-1 hover:bg-accent">
+        <Link to="/videos" aria-label="Back to videos" className="rounded-full p-1 text-white">
           <ArrowLeft className="h-5 w-5" />
         </Link>
         <span className="text-sm font-semibold">Watch</span>
@@ -522,114 +642,247 @@ function WatchPage() {
 
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-6">
         <div className="min-w-0">
-          {waitingForUpload ? (
-            // The object isn't in storage yet, so there is nothing to play.
-            // Show an honest placeholder instead of a dead player; the poll
-            // above swaps this out the moment the upload finishes.
-            <div className="mx-3 mt-2 flex aspect-video flex-col items-center justify-center gap-3 rounded-xl bg-muted text-center sm:mx-0">
-              <Loader2 className="size-7 animate-spin text-muted-foreground" />
-              <div className="px-6">
-                <p className="text-sm font-semibold">This video is still uploading</p>
-                <p className="mt-1 text-[13px] text-muted-foreground">
-                  It'll start playing here on its own — no need to refresh.
-                </p>
+          <div ref={playerWrapRef} className="relative">
+            {privateLocked ? (
+              <div className="mx-3 mt-2 flex aspect-video flex-col items-center justify-center gap-3 rounded-xl border border-white/15 bg-black text-center text-white sm:mx-0">
+                <span className="flex h-14 w-14 items-center justify-center rounded-full border border-white/25 bg-white/10">
+                  <Lock className="h-6 w-6" />
+                </span>
+                <div className="px-6">
+                  <p className="text-base font-bold">This account is private</p>
+                  <p className="mt-1 text-sm text-white/75">Follow to see their videos</p>
+                </div>
               </div>
-            </div>
-          ) : uploadFailed ? (
-            <div className="mx-3 mt-2 flex aspect-video flex-col items-center justify-center gap-3 rounded-xl bg-muted text-center sm:mx-0">
-              <div className="px-6">
-                <p className="text-sm font-semibold">This upload didn't finish</p>
-                <p className="mt-1 text-[13px] text-muted-foreground">
-                  {isOwner
-                    ? (video.upload_error ?? "The file never finished uploading.")
-                    : "The owner can re-upload it."}
-                </p>
-                {isOwner && (
-                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+            ) : matureLocked ? (
+              <div className="relative mx-3 mt-2 aspect-video overflow-hidden rounded-xl bg-black text-center sm:mx-0">
+                {poster && (
+                  <img
+                    src={poster}
+                    alt=""
+                    aria-hidden
+                    className="absolute inset-0 h-full w-full scale-110 object-cover blur-2xl"
+                  />
+                )}
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/60 px-6">
+                  <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/70 text-2xl">
+                    🔒
+                  </span>
+                  <p className="text-base font-bold" style={{ color: "#fff" }}>
+                    {MATURE_LABEL}
+                  </p>
+                  {matureGate.allowed ? (
+                    <>
+                      <p className="max-w-sm text-xs" style={{ color: "rgba(255,255,255,0.75)" }}>
+                        This video is for adults. Your ID is verified.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setMatureUnlocked(true)}
+                        className="rounded-full px-5 py-2 text-sm font-bold"
+                        style={{ backgroundColor: "#fff", color: "#000" }}
+                      >
+                        Watch 18+ video
+                      </button>
+                    </>
+                  ) : matureGate.needsVerification ? (
+                    <>
+                      <p className="max-w-sm text-sm font-semibold" style={{ color: "#fff" }}>
+                        {matureGate.blockedMessage}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setAgeDialogOpen(true)}
+                        className="rounded-full px-5 py-2 text-sm font-bold"
+                        style={{ backgroundColor: "#FE2C55", color: "#fff" }}
+                      >
+                        Verify my ID
+                      </button>
+                    </>
+                  ) : matureGate.needsBirthday ? (
+                    <>
+                      <p className="max-w-sm text-sm font-semibold" style={{ color: "#fff" }}>
+                        {matureGate.blockedMessage}
+                      </p>
+                      <Link
+                        to="/settings"
+                        className="rounded-full px-5 py-2 text-sm font-bold"
+                        style={{ backgroundColor: "#fff", color: "#000" }}
+                      >
+                        Open Settings
+                      </Link>
+                    </>
+                  ) : (
+                    <p className="max-w-sm text-sm font-semibold" style={{ color: "#FE2C55" }}>
+                      {matureGate.blockedMessage ?? MATURE_LABEL}
+                    </p>
+                  )}
+                </div>
+                {ageDialogOpen && (
+                  <Suspense fallback={null}>
+                    <AgeVerificationDialog
+                      open={ageDialogOpen}
+                      onOpenChange={setAgeDialogOpen}
+                      onSubmitted={() => setAgeDialogOpen(false)}
+                    />
+                  </Suspense>
+                )}
+              </div>
+            ) : waitingForUpload ? (
+              // The object isn't in storage yet, so there is nothing to play.
+              // Show an honest placeholder instead of a dead player; the poll
+              // above swaps this out the moment the upload finishes.
+              <div className="mx-3 mt-2 flex aspect-video flex-col items-center justify-center gap-3 rounded-xl bg-muted text-center sm:mx-0">
+                <Loader2 className="size-7 animate-spin text-muted-foreground" />
+                <div className="px-6">
+                  <p className="text-sm font-semibold">This video is still uploading</p>
+                  <p className="mt-1 text-[13px] text-muted-foreground">
+                    It'll start playing here on its own — no need to refresh.
+                  </p>
+                </div>
+              </div>
+            ) : uploadFailed ? (
+              <div className="mx-3 mt-2 flex aspect-video flex-col items-center justify-center gap-3 rounded-xl bg-muted text-center sm:mx-0">
+                <div className="px-6">
+                  <p className="text-sm font-semibold">This upload didn't finish</p>
+                  <p className="mt-1 text-[13px] text-muted-foreground">
+                    {isOwner
+                      ? (video.upload_error ?? "The file never finished uploading.")
+                      : "The owner can re-upload it."}
+                  </p>
+                  {isOwner && (
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void navigate({ to: "/upload-full" })}
+                        className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+                      >
+                        Upload again
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void removeFailed()}
+                        className="rounded-full bg-secondary px-4 py-2 text-sm font-semibold text-secondary-foreground"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : unplayable ? (
+              <div className="mx-3 mt-2 flex aspect-video flex-col items-center justify-center gap-3 rounded-xl bg-muted text-center sm:mx-0">
+                <div className="px-6">
+                  <p className="text-sm font-semibold">This video can't be played</p>
+                  <p className="mt-1 text-[13px] text-muted-foreground">
+                    {isOwner
+                      ? "The file isn't in storage. Upload it again to fix this."
+                      : "The file is missing from storage."}
+                  </p>
+                  {isOwner && (
                     <button
                       type="button"
                       onClick={() => void navigate({ to: "/upload-full" })}
-                      className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+                      className="mt-4 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
                     >
                       Upload again
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => void removeFailed()}
-                      className="rounded-full bg-secondary px-4 py-2 text-sm font-semibold text-secondary-foreground"
-                    >
-                      Delete
-                    </button>
+                  )}
+                </div>
+              </div>
+            ) : video.is_tiktok && video.tiktok_id ? (
+              <div className="mx-3 mt-2 sm:mx-0">
+                {/* TikTok provenance, same rule as YouTube: we embed the original
+                  and never rehost the file. */}
+                <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-card px-3 py-2 text-white">
+                  <span className="flex items-center gap-1.5 text-[13px] font-bold">
+                    <Play className="size-4 fill-current" /> TikTok
+                  </span>
+                  <span className="text-[12px] opacity-90">
+                    Playing from @{video.tiktok_author || video.username}
+                  </span>
+                </div>
+
+                <div className="flex justify-center">
+                  <div className="aspect-[9/16] w-full max-w-[420px] overflow-hidden bg-black sm:rounded-lg">
+                    <iframe
+                      className="h-full w-full"
+                      title={video.title}
+                      src={`https://www.tiktok.com/embed/v2/${encodeURIComponent(video.tiktok_id)}`}
+                      allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      allowFullScreen
+                    />
                   </div>
-                )}
+                </div>
+
+                <a
+                  href={video.video_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-sm font-semibold text-black transition hover:opacity-90"
+                >
+                  <Play className="size-4 fill-current" />
+                  Watch on TikTok
+                  <ExternalLink className="size-3.5" />
+                </a>
               </div>
-            </div>
-          ) : unplayable ? (
-            <div className="mx-3 mt-2 flex aspect-video flex-col items-center justify-center gap-3 rounded-xl bg-muted text-center sm:mx-0">
-              <div className="px-6">
-                <p className="text-sm font-semibold">This video can't be played</p>
-                <p className="mt-1 text-[13px] text-muted-foreground">
-                  {isOwner
-                    ? "The file isn't in storage. Upload it again to fix this."
-                    : "The file is missing from storage."}
-                </p>
-                {isOwner && (
-                  <button
-                    type="button"
-                    onClick={() => void navigate({ to: "/upload-full" })}
-                    className="mt-4 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
-                  >
-                    Upload again
-                  </button>
-                )}
-              </div>
-            </div>
-          ) : video.is_youtube && video.youtube_id ? (
-            <div className="mx-3 mt-2 sm:mx-0">
-              {/* Red provenance badge above the player, the way a YouTube embed
+            ) : video.is_youtube && video.youtube_id ? (
+              <div className="mx-3 mt-2 sm:mx-0">
+                {/* Red provenance badge above the player, the way a YouTube embed
                   announces itself. The grid stays clean; this is the one place
                   we tell the viewer the bytes come from YouTube. */}
-              <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-youtube px-3 py-2 text-youtube-foreground">
-                <span className="flex items-center gap-1.5 text-[13px] font-bold">
-                  <Play className="size-4 fill-current" /> YouTube
-                </span>
-                <span className="text-[12px] opacity-90">Playing from YouTube</span>
-              </div>
+                <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-youtube px-3 py-2 text-youtube-foreground">
+                  <span className="flex items-center gap-1.5 text-[13px] font-bold">
+                    <Play className="size-4 fill-current" /> YouTube
+                  </span>
+                  <span className="text-[12px] opacity-90">Playing from YouTube</span>
+                </div>
 
-              <div className="aspect-video w-full overflow-hidden bg-background sm:rounded-lg">
-                {/* The official IFrame player, with YouTube's own branding and
+                <div className="aspect-video w-full overflow-hidden bg-background sm:rounded-lg">
+                  {/* The official IFrame player, with YouTube's own branding and
                     logo kept in the control bar (modestbranding=0). */}
-                <iframe
-                  className="h-full w-full"
-                  title={video.title}
-                  src={`https://www.youtube.com/embed/${encodeURIComponent(video.youtube_id)}?rel=0&modestbranding=0&playsinline=1`}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                  referrerPolicy="strict-origin-when-cross-origin"
-                  allowFullScreen
-                />
-              </div>
+                  <iframe
+                    className="h-full w-full"
+                    title={video.title}
+                    src={`https://www.youtube.com/embed/${encodeURIComponent(video.youtube_id)}?rel=0&modestbranding=0&playsinline=1`}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    allowFullScreen
+                  />
+                </div>
 
-              <a
-                href={`https://www.youtube.com/watch?v=${encodeURIComponent(video.youtube_id)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-youtube px-4 py-2 text-sm font-semibold text-youtube-foreground transition hover:opacity-90"
-              >
-                <Play className="size-4 fill-current" />
-                Watch on YouTube
-                <ExternalLink className="size-3.5" />
-              </a>
-            </div>
-          ) : (
-            <YouTubePlayer
-              src={src}
-              poster={poster || undefined}
-              sources={renditions}
-              onFirstPlay={countView}
-              onWatchThreshold={recordWatchedVideo}
-              className="sm:rounded-xl"
-            />
-          )}
+                <a
+                  href={`https://www.youtube.com/watch?v=${encodeURIComponent(video.youtube_id)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-youtube px-4 py-2 text-sm font-semibold text-youtube-foreground transition hover:opacity-90"
+                >
+                  <Play className="size-4 fill-current" />
+                  Watch on YouTube
+                  <ExternalLink className="size-3.5" />
+                </a>
+              </div>
+            ) : (
+              <YouTubePlayer
+                src={src}
+                poster={poster || undefined}
+                sources={renditions}
+                onFirstPlay={countView}
+                onWatchThreshold={recordWatchedVideo}
+                className="sm:rounded-xl"
+              />
+            )}
+
+            {showPaidLock && (
+              <PaidVideoGate
+                videoId={video.id}
+                kind="full"
+                priceCents={video.price_cents ?? 0}
+                title={video.title}
+                thumbnailUrl={poster || null}
+              />
+            )}
+          </div>
 
           {video.status === "processing" && (
             <div className="mx-3 mt-3 flex items-start gap-2 rounded-lg bg-amber-500/10 px-3 py-2 text-sm text-amber-700 dark:text-amber-400">
@@ -666,16 +919,14 @@ function WatchPage() {
                 <button
                   type="button"
                   onClick={() => void toggleSubscribe()}
-                  className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold ${
-                    subscribed
-                      ? "bg-secondary text-secondary-foreground"
-                      : "bg-red-600 text-white hover:bg-red-700"
-                  }`}
+                  className="shrink-0 rounded-full bg-white px-4 py-2 text-sm font-semibold text-black"
                 >
-                  {subscribed ? (
+                  {followStatus === "following" ? (
                     <span className="flex items-center gap-1">
                       <Check className="h-4 w-4" /> Following
                     </span>
+                  ) : followStatus === "requested" ? (
+                    "Requested"
                   ) : (
                     "Follow"
                   )}
@@ -729,6 +980,28 @@ function WatchPage() {
               >
                 <Share2 className="h-4 w-4" /> Share
               </button>
+              <ReportButton
+                username={video.username}
+                videoId={video.id}
+                target="full_video"
+                targetUrl={typeof window !== "undefined" ? window.location.href : null}
+                targetText={video.title}
+                thumbnailUrl={
+                  resolveSafeHttpUrl(poster) ??
+                  resolveSafeHttpUrl(video.thumbnail_url) ??
+                  (video.is_youtube && video.youtube_id
+                    ? `https://i.ytimg.com/vi/${encodeURIComponent(video.youtube_id)}/hqdefault.jpg`
+                    : null)
+                }
+                getScreenshot={() =>
+                  captureVideoScreenshot(
+                    playerWrapRef.current?.querySelector<HTMLVideoElement>("video") ?? null,
+                  )
+                }
+                label="Report"
+                className="flex items-center gap-1.5 rounded-full bg-secondary px-3 py-2 text-sm font-semibold text-secondary-foreground transition-colors hover:text-[#FE2C55]"
+                iconClassName="h-4 w-4"
+              />
               <button
                 type="button"
                 onClick={toggleSave}
@@ -743,7 +1016,7 @@ function WatchPage() {
               <button
                 type="button"
                 onClick={() => void offline.toggle()}
-                disabled={offline.progress !== null || video.is_youtube}
+                disabled={offline.progress !== null || video.is_youtube || video.is_tiktok}
                 aria-pressed={offline.isSaved}
                 aria-label={
                   offline.isSaved
@@ -797,116 +1070,151 @@ function WatchPage() {
 
             {/* Comments — a list below the player, not an overlay. */}
             <section className="mt-5">
-              <h2 className="text-sm font-bold">{comments.length} Comments</h2>
+              {privateLocked ? (
+                <div className="rounded-xl border border-white/15 bg-secondary/40 p-6 text-center">
+                  <p className="text-sm font-bold">This account is private</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Follow @{video.username} to see comments.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <h2 className="text-sm font-bold">{comments.length} Comments</h2>
 
-              {commentGif && (
-                <div className="relative mt-2 inline-block">
-                  <img src={commentGif} alt="Selected GIF" className="max-h-32 rounded-lg" />
-                  {commentGifCredit && (
-                    <p className="mt-1 text-[10px] font-semibold text-muted-foreground">
-                      Made by {commentGifCredit}
-                    </p>
+                  {commentGif && (
+                    <div className="relative mt-2 inline-block">
+                      <img src={commentGif} alt="Selected GIF" className="max-h-32 rounded-lg" />
+                      {commentGifCredit && (
+                        <p className="mt-1 text-[10px] font-semibold text-muted-foreground">
+                          Made by {commentGifCredit}
+                        </p>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCommentGif(null);
+                          setCommentGifCredit(null);
+                        }}
+                        aria-label="Remove GIF"
+                        className="absolute right-1 top-1 rounded-full bg-background/80 p-1"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCommentGif(null);
-                      setCommentGifCredit(null);
-                    }}
-                    aria-label="Remove GIF"
-                    className="absolute right-1 top-1 rounded-full bg-background/80 p-1"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </div>
-              )}
-              {showGifs && (
-                <GifPicker
-                  className="mt-2 rounded-xl bg-secondary/40"
-                  onPick={(url, meta) => {
-                    setCommentGif(url);
-                    setCommentGifCredit(meta?.username ? `@${meta.username}` : null);
-                    setShowGifs(false);
-                  }}
-                  onClose={() => setShowGifs(false)}
-                />
-              )}
-              <form onSubmit={submitComment} className="mt-2 flex items-start gap-2">
-                <input
-                  value={commentText}
-                  onChange={(e) => setCommentText(e.target.value)}
-                  placeholder={
-                    replyTo
-                      ? `Reply to @${replyTo.username}…`
-                      : auth.user
-                        ? "Add a comment…"
-                        : "Sign in to comment"
-                  }
-                  aria-label="Add a comment"
-                  className="min-w-0 flex-1 border-b bg-transparent pb-1 text-sm outline-none focus:border-foreground"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowGifs((v) => !v)}
-                  aria-pressed={showGifs}
-                  className="rounded-full bg-secondary px-3 py-1.5 text-sm font-semibold"
-                >
-                  GIF
-                </button>
-                <button
-                  type="submit"
-                  disabled={(!commentText.trim() && !commentGif) || posting}
-                  className="rounded-full bg-secondary px-3 py-1.5 text-sm font-semibold disabled:opacity-50"
-                >
-                  {posting ? "Posting…" : replyTo ? "Reply" : "Comment"}
-                </button>
-              </form>
-
-              {replyTo && (
-                <div className="mt-1.5 flex items-center justify-between text-[12px] text-muted-foreground">
-                  <span>Replying to @{replyTo.username}</span>
-                  <button
-                    type="button"
-                    onClick={() => setReplyTo(null)}
-                    aria-label="Cancel reply"
-                    className="flex items-center gap-0.5 font-semibold hover:text-foreground"
-                  >
-                    <X className="h-3 w-3" /> Cancel
-                  </button>
-                </div>
-              )}
-
-              <ul className="mt-4 space-y-4">
-                {comments
-                  .filter((c) => !c.parent_id)
-                  .map((c) => (
-                    <li key={c.id}>
-                      <CommentRow
-                        comment={c}
-                        onReply={() => setReplyTo(c)}
-                        onLike={() => void likeComment(c)}
+                  {showGifs && (
+                    <Suspense
+                      fallback={<GifGridSkeleton className="mt-2 rounded-xl bg-secondary/40 p-3" />}
+                    >
+                      <GifPicker
+                        className="mt-2 rounded-xl bg-secondary/40"
+                        onPick={(url, meta) => {
+                          setCommentGif(url);
+                          setCommentGifCredit(meta?.username ? `@${meta.username}` : null);
+                          setShowGifs(false);
+                        }}
+                        onClose={() => setShowGifs(false)}
                       />
-                      {comments
-                        .filter((r) => r.parent_id === c.id)
-                        .slice()
-                        .reverse()
-                        .map((r) => (
-                          <div key={r.id} className="mt-3 pl-10">
-                            <CommentRow
-                              comment={r}
-                              onReply={() => setReplyTo(r)}
-                              onLike={() => void likeComment(r)}
-                            />
-                          </div>
-                        ))}
-                    </li>
-                  ))}
-                {comments.length === 0 && (
-                  <li className="text-sm text-muted-foreground">
-                    No comments yet. Start the conversation.
-                  </li>
-                )}
-              </ul>
+                    </Suspense>
+                  )}
+                  <form onSubmit={submitComment} className="mt-2 flex items-start gap-2">
+                    <input
+                      value={commentText}
+                      onChange={(e) => setCommentText(e.target.value)}
+                      placeholder={
+                        replyTo
+                          ? `Reply to @${replyTo.username}…`
+                          : auth.user
+                            ? "Add a comment…"
+                            : "Sign in to comment"
+                      }
+                      aria-label="Add a comment"
+                      className="min-w-0 flex-1 border-b bg-transparent pb-1 text-sm outline-none focus:border-foreground"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowGifs((v) => !v)}
+                      aria-pressed={showGifs}
+                      className="rounded-full bg-secondary px-3 py-1.5 text-sm font-semibold"
+                    >
+                      GIF
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={(!commentText.trim() && !commentGif) || posting}
+                      className="rounded-full bg-secondary px-3 py-1.5 text-sm font-semibold disabled:opacity-50"
+                    >
+                      {posting ? "Posting…" : replyTo ? "Reply" : "Comment"}
+                    </button>
+                  </form>
+
+                  {replyTo && (
+                    <div className="mt-1.5 flex items-center justify-between text-[12px] text-muted-foreground">
+                      <span>Replying to @{replyTo.username}</span>
+                      <button
+                        type="button"
+                        onClick={() => setReplyTo(null)}
+                        aria-label="Cancel reply"
+                        className="flex items-center gap-0.5 font-semibold hover:text-foreground"
+                      >
+                        <X className="h-3 w-3" /> Cancel
+                      </button>
+                    </div>
+                  )}
+
+                  <ul className="mt-4 space-y-4">
+                    {comments
+                      .filter((c) => !c.parent_id)
+                      .map((c) => (
+                        <li key={c.id}>
+                          <CommentRow
+                            comment={c}
+                            videoId={video.id}
+                            onReply={() => setReplyTo(c)}
+                            onLike={() => void likeComment(c)}
+                          />
+                          {comments
+                            .filter((r) => r.parent_id === c.id)
+                            .slice()
+                            .reverse()
+                            .map((r) => (
+                              <div key={r.id} className="mt-3 pl-10">
+                                <CommentRow
+                                  comment={r}
+                                  videoId={video.id}
+                                  onReply={() => setReplyTo(r)}
+                                  onLike={() => void likeComment(r)}
+                                />
+                              </div>
+                            ))}
+                        </li>
+                      ))}
+                    {comments.length === 0 && (
+                      <li className="text-sm text-muted-foreground">
+                        No comments yet. Start the conversation.
+                      </li>
+                    )}
+                  </ul>
+                  {commentsHasMore && (
+                    <div
+                      ref={commentsSentinelRef}
+                      className="mt-3 flex flex-col items-center gap-2"
+                    >
+                      {loadingMoreComments ? (
+                        <ListRowSkeleton count={2} />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void loadMoreComments()}
+                          className="rounded-full bg-secondary px-4 py-1.5 text-xs font-semibold text-secondary-foreground"
+                        >
+                          Load more comments
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
             </section>
           </div>
         </div>
@@ -926,20 +1234,24 @@ function WatchPage() {
       </div>
 
       {video && shareOpen && (
-        <FullVideoShareMenu video={video} onClose={() => setShareOpen(false)} />
+        <Suspense fallback={null}>
+          <FullVideoShareMenu video={video} onClose={() => setShareOpen(false)} />
+        </Suspense>
       )}
 
       <OfflinePaywallDialog open={offline.paywallOpen} onClose={offline.closePaywall} />
 
-      {video && auth.user && (
-        <EditFullVideoDialog
-          video={video}
-          userId={auth.user.id}
-          open={editing}
-          onClose={() => setEditing(false)}
-          onSaved={setVideo}
-          onDeleted={() => void navigate({ to: "/videos" })}
-        />
+      {video && auth.user && editing && (
+        <Suspense fallback={null}>
+          <EditFullVideoDialog
+            video={video}
+            userId={auth.user.id}
+            open={editing}
+            onClose={() => setEditing(false)}
+            onSaved={setVideo}
+            onDeleted={() => void navigate({ to: "/videos" })}
+          />
+        </Suspense>
       )}
     </div>
   );
@@ -948,10 +1260,12 @@ function WatchPage() {
 /** One comment or reply, with a like toggle and a reply affordance. */
 function CommentRow({
   comment,
+  videoId,
   onReply,
   onLike,
 }: {
   comment: FullVideoComment;
+  videoId: string;
   onReply: () => void;
   onLike: () => void;
 }) {
@@ -1005,6 +1319,18 @@ function CommentRow({
           >
             <CornerDownRight className="h-3.5 w-3.5" /> Reply
           </button>
+
+          <ReportButton
+            username={comment.username}
+            videoId={videoId}
+            commentId={comment.id}
+            target="comment"
+            targetUrl={typeof window !== "undefined" ? window.location.href : null}
+            targetText={comment.body?.trim() || (comment.gif_url ? "[GIF comment]" : null)}
+            thumbnailUrl={comment.gif_url}
+            className="flex items-center gap-1 text-[12px] font-semibold text-muted-foreground hover:text-[#FE2C55]"
+            label="Report"
+          />
         </div>
       </div>
     </div>

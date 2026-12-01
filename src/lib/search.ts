@@ -15,6 +15,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { parseCaption, type Video } from "@/lib/loop";
 import type { Sound } from "@/lib/sounds";
 import type { LiveHost } from "@/lib/liveDirectory";
+import { isBannedAuthor, loadBannedHandles } from "@/lib/safety";
+import { filterVideosForPrivacy } from "@/lib/privateAccount";
 
 export type SearchTab = "top" | "videos" | "users" | "sounds" | "hashtags" | "live";
 
@@ -42,6 +44,9 @@ export const TRENDING_SEARCHES = [
   "pet tok",
 ] as const;
 
+/** Results fetched per page in Search. */
+export const SEARCH_PAGE_SIZE = 10;
+
 /** Longest query we'll send to the database. */
 export const MAX_QUERY_LENGTH = 80;
 
@@ -50,6 +55,8 @@ export type SearchUser = {
   handle: string;
   display_name: string | null;
   avatar_url: string | null;
+  cover_url?: string | null;
+  cover_hidden?: boolean | null;
 };
 
 export type SearchHashtag = {
@@ -132,8 +139,7 @@ export function filterLiveHosts(hosts: LiveHost[], raw: string): LiveHost[] {
   const q = sanitizeLike(raw).toLowerCase();
   if (!q) return hosts;
   return hosts.filter(
-    (host) =>
-      host.username.toLowerCase().includes(q) || host.title.toLowerCase().includes(q),
+    (host) => host.username.toLowerCase().includes(q) || host.title.toLowerCase().includes(q),
   );
 }
 
@@ -141,49 +147,90 @@ export function filterLiveHosts(hosts: LiveHost[], raw: string): LiveHost[] {
 /*  Queries                                                                   */
 /* -------------------------------------------------------------------------- */
 
+/** Banned handles, or an empty set if the lookup fails (RLS still covers the rows). */
+async function bannedHandles(): Promise<Set<string>> {
+  try {
+    return await loadBannedHandles();
+  } catch {
+    return new Set<string>();
+  }
+}
+
 const VIDEO_COLUMNS =
   "id, username, caption, video_url, likes_count, comments_count, shares_count, created_at, sound_id";
 
 /** Videos whose caption, username or hashtags match. Newest + most-liked first. */
-export async function searchVideos(raw: string, limit = 48): Promise<Video[]> {
+export async function searchVideos(
+  raw: string,
+  limit = SEARCH_PAGE_SIZE,
+  offset = 0,
+): Promise<Video[]> {
   const term = sanitizeLike(raw);
   if (!term) return [];
+  const from = Math.max(0, offset);
+  const to = from + Math.max(1, Math.min(100, limit)) - 1;
   const { data, error } = await supabase
     .from("videos")
     .select(VIDEO_COLUMNS)
+    .eq("hidden", false)
     .or(`caption.ilike.%${term}%,username.ilike.%${term}%`)
     .order("likes_count", { ascending: false })
     .order("created_at", { ascending: false })
-    .limit(Math.max(1, Math.min(100, limit)));
+    .range(from, to);
   if (error) return [];
-  return (data ?? []) as unknown as Video[];
+  const banned = await bannedHandles();
+  const visible = ((data ?? []) as unknown as Video[]).filter(
+    (video) => !isBannedAuthor(banned, video.username),
+  );
+  return filterVideosForPrivacy(visible);
 }
 
 /** Profiles whose username, handle or display name match. */
-export async function searchUsers(raw: string, limit = 30): Promise<SearchUser[]> {
+export async function searchUsers(
+  raw: string,
+  limit = SEARCH_PAGE_SIZE,
+  offset = 0,
+): Promise<SearchUser[]> {
   const term = sanitizeLike(raw);
   if (!term) return [];
-  const { data, error } = await supabase
+  const from = Math.max(0, offset);
+  const to = from + Math.max(1, Math.min(50, limit)) - 1;
+  const filter = `username.ilike.%${term}%,handle.ilike.%${term}%,display_name.ilike.%${term}%`;
+  let { data, error } = await supabase
     .from("profiles")
-    .select("id, handle, display_name, avatar_url")
-    .or(
-      `username.ilike.%${term}%,handle.ilike.%${term}%,display_name.ilike.%${term}%`,
-    )
-    .limit(Math.max(1, Math.min(50, limit)));
+    .select("id, handle, display_name, avatar_url, cover_url, cover_hidden")
+    .or(filter)
+    .range(from, to);
+  if (error) {
+    const legacy = await supabase
+      .from("profiles")
+      .select("id, handle, display_name, avatar_url")
+      .or(filter)
+      .range(from, to);
+    data = legacy.data as typeof data;
+    error = legacy.error;
+  }
   if (error) return [];
-  return (data ?? []) as SearchUser[];
+  const banned = await bannedHandles();
+  return ((data ?? []) as SearchUser[]).filter((user) => !isBannedAuthor(banned, user.handle));
 }
 
 /** Sounds whose title or creator matches. */
-export async function searchSounds(raw: string, limit = 20): Promise<Sound[]> {
+export async function searchSounds(
+  raw: string,
+  limit = SEARCH_PAGE_SIZE,
+  offset = 0,
+): Promise<Sound[]> {
   const term = sanitizeLike(raw);
   if (!term) return [];
+  const from = Math.max(0, offset);
+  const to = from + Math.max(1, Math.min(50, limit)) - 1;
   const { data, error } = await supabase
     .from("sounds")
     .select("*")
     .or(`title.ilike.%${term}%,creator_username.ilike.%${term}%`)
     .order("uses_count", { ascending: false })
-    .limit(Math.max(1, Math.min(50, limit)));
+    .range(from, to);
   if (error) return [];
   return (data ?? []) as Sound[];
 }
@@ -192,7 +239,10 @@ export async function searchSounds(raw: string, limit = 20): Promise<Sound[]> {
  * Hashtags are not their own table — they live inside captions. We search
  * videos (a `#fyp` query matches the caption) and tally the tags we find.
  */
-export async function searchHashtags(raw: string, limit = 20): Promise<SearchHashtag[]> {
+export async function searchHashtags(
+  raw: string,
+  limit = SEARCH_PAGE_SIZE,
+): Promise<SearchHashtag[]> {
   const term = sanitizeLike(raw);
   if (!term) return [];
   const videos = await searchVideos(term, 100);
@@ -204,19 +254,30 @@ export async function searchHashtags(raw: string, limit = 20): Promise<SearchHas
 
 /** "You may like": a handful of profiles to suggest before anyone types. */
 export async function suggestedUsers(limit = 6): Promise<SearchUser[]> {
-  const { data, error } = await supabase
+  const capped = Math.max(1, Math.min(20, limit));
+  let { data, error } = await supabase
     .from("profiles")
-    .select("id, handle, display_name, avatar_url")
+    .select("id, handle, display_name, avatar_url, cover_url, cover_hidden")
     .order("created_at", { ascending: false })
-    .limit(Math.max(1, Math.min(20, limit)));
+    .limit(capped);
+  if (error) {
+    const legacy = await supabase
+      .from("profiles")
+      .select("id, handle, display_name, avatar_url")
+      .order("created_at", { ascending: false })
+      .limit(capped);
+    data = legacy.data as typeof data;
+    error = legacy.error;
+  }
   if (error) return [];
-  return (data ?? []) as SearchUser[];
+  const banned = await bannedHandles();
+  return ((data ?? []) as SearchUser[]).filter((user) => !isBannedAuthor(banned, user.handle));
 }
 
 /** One call for the Top tab: everything at once, in parallel. */
 export async function searchAll(raw: string): Promise<SearchResultsBundle> {
   const [videos, users, sounds] = await Promise.all([
-    searchVideos(raw, 12),
+    searchVideos(raw, SEARCH_PAGE_SIZE),
     searchUsers(raw, 6),
     searchSounds(raw, 6),
   ]);
@@ -263,7 +324,10 @@ export async function loadSearchHistory(userId?: string | null): Promise<string[
 }
 
 /** Records a search, moving an existing entry back to the top. */
-export async function saveSearchTerm(userId: string | null | undefined, raw: string): Promise<void> {
+export async function saveSearchTerm(
+  userId: string | null | undefined,
+  raw: string,
+): Promise<void> {
   const query = normalizeQuery(raw);
   if (!query) return;
 
@@ -272,10 +336,12 @@ export async function saveSearchTerm(userId: string | null | undefined, raw: str
 
   if (!userId) return;
   // Upsert on (user_id, query_key) so "Cats" and "cats" are one row.
-  const { error } = await supabase.from("search_history").upsert(
-    { user_id: userId, query, created_at: new Date().toISOString() },
-    { onConflict: "user_id,query_key" },
-  );
+  const { error } = await supabase
+    .from("search_history")
+    .upsert(
+      { user_id: userId, query, created_at: new Date().toISOString() },
+      { onConflict: "user_id,query_key" },
+    );
   if (error) {
     // Unique-violation races are harmless; anything else is non-fatal.
     return;

@@ -168,25 +168,63 @@
 @layer base {
   * {
     border-color: var(--color-border);
+    -webkit-tap-highlight-color: transparent !important;
+    -webkit-touch-callout: none;
   }
 
-  html {
-    -webkit-text-size-adjust: 100%;
-    text-size-adjust: 100%;
-  }
-
-  body {
-    background-color: var(--color-background);
+  html,
+  body,
+  #root {
+    background-color: var(--background) !important;
     color: var(--color-foreground);
     font-family: var(--font-sans);
+    width: 100%;
+    min-height: 100dvh;
+    margin: 0;
+    padding: 0;
   }
 
-  /* Remove the 300ms tap delay and the grey flash on mobile. */
+  @media (display-mode: standalone) {
+    html,
+    body,
+    #root {
+      background-color: var(--background) !important;
+      width: 100%;
+      min-height: 100dvh;
+      margin: 0;
+      padding: 0;
+      overscroll-behavior: none;
+    }
+  }
+
+  /* Remove the 300ms tap delay, focus outlines, tap flashes, and visited shifts. */
   button,
   a,
-  [role="button"] {
-    -webkit-tap-highlight-color: transparent;
+  [role="button"],
+  summary {
+    -webkit-tap-highlight-color: transparent !important;
+    -webkit-touch-callout: none;
     touch-action: manipulation;
+    outline: none !important;
+    --tw-ring-color: transparent !important;
+  }
+
+  button:focus,
+  button:focus-visible,
+  button:active,
+  a:focus,
+  a:focus-visible,
+  a:active,
+  [role="button"]:focus,
+  [role="button"]:focus-visible,
+  [role="button"]:active {
+    outline: none !important;
+    --tw-ring-color: transparent !important;
+    --tw-ring-shadow: 0 0 #0000 !important;
+  }
+
+  a:visited {
+    color: inherit;
   }
 }
 
@@ -221,12 +259,6 @@
   background-color: #ec4899;
   color: #ffffff;
   --tw-shadow-color: #ec4899;
-  &:hover {
-    background-color: #db2777;
-  }
-  &:active {
-    background-color: #be185d;
-  }
 }
 
 .video-caption {
@@ -237,8 +269,7 @@
   padding-top: max(0.5rem, env(safe-area-inset-top));
   padding-bottom: 0.5rem;
 }
-.mobile-bottom-nav,
-.mobile-comments {
+.mobile-bottom-nav {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
@@ -697,4 +728,24 @@
   100% {
     opacity: 0;
   }
+}
+
+/* ---------------------------------------------------------------------------
+   Lovable "Edit with Lovable" badge removal fallback.
+   LovableBadgeGuard deletes the entire badge DOM node, wrapper, and X close
+   button on load and via MutationObserver; these selectors ensure zero flash
+   for the entire container and close button before hydration finishes.
+   --------------------------------------------------------------------------- */
+[data-lovable-badge],
+[data-lovable-badge-close],
+#lovable-badge,
+#lovable-badge-close,
+#lovable-badge-wrapper,
+.lovable-badge,
+[id*="lovable-badge"],
+[class*="lovable-badge"] {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
 }

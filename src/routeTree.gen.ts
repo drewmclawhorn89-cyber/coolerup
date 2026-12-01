@@ -48,9 +48,19 @@ import { Route as WatchIndexRouteImport } from './routes/watch.index'
 import { Route as WatchIdRouteImport } from './routes/watch.$id'
 import { Route as ApiBrowserProxyRouteImport } from './routes/api/browser/proxy'
 import { Route as ApiFacebookResolveRouteImport } from './routes/api/facebook/resolve'
+import { Route as ApiPexelsHeartbeatRouteImport } from './routes/api/pexels/heartbeat'
+import { Route as ApiPexelsSyncRouteImport } from './routes/api/pexels/sync'
+import { Route as ApiReportsNotifyRouteImport } from './routes/api/reports/notify'
+import { Route as ApiTiktokHeartbeatRouteImport } from './routes/api/tiktok/heartbeat'
+import { Route as ApiTiktokPublishRouteImport } from './routes/api/tiktok/publish'
+import { Route as ApiTiktokSyncRouteImport } from './routes/api/tiktok/sync'
+import { Route as ApiTiktokUnlinkRouteImport } from './routes/api/tiktok/unlink'
+import { Route as ApiTiktokVideosRouteImport } from './routes/api/tiktok/videos'
 import { Route as ApiTwitchFollowRouteImport } from './routes/api/twitch/follow'
 import { Route as ApiTwitchMeRouteImport } from './routes/api/twitch/me'
 import { Route as ApiTwitchStreamsRouteImport } from './routes/api/twitch/streams'
+import { Route as ApiTiktokAuthCallbackRouteImport } from './routes/api/tiktok/auth/callback'
+import { Route as ApiTiktokAuthUrlRouteImport } from './routes/api/tiktok/auth/url'
 import { Route as ApiTwitchAuthCallbackRouteImport } from './routes/api/twitch/auth/callback'
 import { Route as ApiTwitchAuthUrlRouteImport } from './routes/api/twitch/auth/url'
 
@@ -249,6 +259,46 @@ const ApiFacebookResolveRoute = ApiFacebookResolveRouteImport.update({
   path: '/api/facebook/resolve',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPexelsHeartbeatRoute = ApiPexelsHeartbeatRouteImport.update({
+  id: '/api/pexels/heartbeat',
+  path: '/api/pexels/heartbeat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPexelsSyncRoute = ApiPexelsSyncRouteImport.update({
+  id: '/api/pexels/sync',
+  path: '/api/pexels/sync',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiReportsNotifyRoute = ApiReportsNotifyRouteImport.update({
+  id: '/api/reports/notify',
+  path: '/api/reports/notify',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTiktokHeartbeatRoute = ApiTiktokHeartbeatRouteImport.update({
+  id: '/api/tiktok/heartbeat',
+  path: '/api/tiktok/heartbeat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTiktokPublishRoute = ApiTiktokPublishRouteImport.update({
+  id: '/api/tiktok/publish',
+  path: '/api/tiktok/publish',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTiktokSyncRoute = ApiTiktokSyncRouteImport.update({
+  id: '/api/tiktok/sync',
+  path: '/api/tiktok/sync',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTiktokUnlinkRoute = ApiTiktokUnlinkRouteImport.update({
+  id: '/api/tiktok/unlink',
+  path: '/api/tiktok/unlink',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTiktokVideosRoute = ApiTiktokVideosRouteImport.update({
+  id: '/api/tiktok/videos',
+  path: '/api/tiktok/videos',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiTwitchFollowRoute = ApiTwitchFollowRouteImport.update({
   id: '/api/twitch/follow',
   path: '/api/twitch/follow',
@@ -262,6 +312,16 @@ const ApiTwitchMeRoute = ApiTwitchMeRouteImport.update({
 const ApiTwitchStreamsRoute = ApiTwitchStreamsRouteImport.update({
   id: '/api/twitch/streams',
   path: '/api/twitch/streams',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTiktokAuthCallbackRoute = ApiTiktokAuthCallbackRouteImport.update({
+  id: '/api/tiktok/auth/callback',
+  path: '/api/tiktok/auth/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTiktokAuthUrlRoute = ApiTiktokAuthUrlRouteImport.update({
+  id: '/api/tiktok/auth/url',
+  path: '/api/tiktok/auth/url',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiTwitchAuthCallbackRoute = ApiTwitchAuthCallbackRouteImport.update({
@@ -315,9 +375,19 @@ export interface FileRoutesByFullPath {
   '/watch/': typeof WatchIndexRoute
   '/api/browser/proxy': typeof ApiBrowserProxyRoute
   '/api/facebook/resolve': typeof ApiFacebookResolveRoute
+  '/api/pexels/heartbeat': typeof ApiPexelsHeartbeatRoute
+  '/api/pexels/sync': typeof ApiPexelsSyncRoute
+  '/api/reports/notify': typeof ApiReportsNotifyRoute
+  '/api/tiktok/heartbeat': typeof ApiTiktokHeartbeatRoute
+  '/api/tiktok/publish': typeof ApiTiktokPublishRoute
+  '/api/tiktok/sync': typeof ApiTiktokSyncRoute
+  '/api/tiktok/unlink': typeof ApiTiktokUnlinkRoute
+  '/api/tiktok/videos': typeof ApiTiktokVideosRoute
   '/api/twitch/follow': typeof ApiTwitchFollowRoute
   '/api/twitch/me': typeof ApiTwitchMeRoute
   '/api/twitch/streams': typeof ApiTwitchStreamsRoute
+  '/api/tiktok/auth/callback': typeof ApiTiktokAuthCallbackRoute
+  '/api/tiktok/auth/url': typeof ApiTiktokAuthUrlRoute
   '/api/twitch/auth/callback': typeof ApiTwitchAuthCallbackRoute
   '/api/twitch/auth/url': typeof ApiTwitchAuthUrlRoute
 }
@@ -359,9 +429,19 @@ export interface FileRoutesByTo {
   '/watch': typeof WatchIndexRoute
   '/api/browser/proxy': typeof ApiBrowserProxyRoute
   '/api/facebook/resolve': typeof ApiFacebookResolveRoute
+  '/api/pexels/heartbeat': typeof ApiPexelsHeartbeatRoute
+  '/api/pexels/sync': typeof ApiPexelsSyncRoute
+  '/api/reports/notify': typeof ApiReportsNotifyRoute
+  '/api/tiktok/heartbeat': typeof ApiTiktokHeartbeatRoute
+  '/api/tiktok/publish': typeof ApiTiktokPublishRoute
+  '/api/tiktok/sync': typeof ApiTiktokSyncRoute
+  '/api/tiktok/unlink': typeof ApiTiktokUnlinkRoute
+  '/api/tiktok/videos': typeof ApiTiktokVideosRoute
   '/api/twitch/follow': typeof ApiTwitchFollowRoute
   '/api/twitch/me': typeof ApiTwitchMeRoute
   '/api/twitch/streams': typeof ApiTwitchStreamsRoute
+  '/api/tiktok/auth/callback': typeof ApiTiktokAuthCallbackRoute
+  '/api/tiktok/auth/url': typeof ApiTiktokAuthUrlRoute
   '/api/twitch/auth/callback': typeof ApiTwitchAuthCallbackRoute
   '/api/twitch/auth/url': typeof ApiTwitchAuthUrlRoute
 }
@@ -406,9 +486,19 @@ export interface FileRoutesById {
   '/watch/': typeof WatchIndexRoute
   '/api/browser/proxy': typeof ApiBrowserProxyRoute
   '/api/facebook/resolve': typeof ApiFacebookResolveRoute
+  '/api/pexels/heartbeat': typeof ApiPexelsHeartbeatRoute
+  '/api/pexels/sync': typeof ApiPexelsSyncRoute
+  '/api/reports/notify': typeof ApiReportsNotifyRoute
+  '/api/tiktok/heartbeat': typeof ApiTiktokHeartbeatRoute
+  '/api/tiktok/publish': typeof ApiTiktokPublishRoute
+  '/api/tiktok/sync': typeof ApiTiktokSyncRoute
+  '/api/tiktok/unlink': typeof ApiTiktokUnlinkRoute
+  '/api/tiktok/videos': typeof ApiTiktokVideosRoute
   '/api/twitch/follow': typeof ApiTwitchFollowRoute
   '/api/twitch/me': typeof ApiTwitchMeRoute
   '/api/twitch/streams': typeof ApiTwitchStreamsRoute
+  '/api/tiktok/auth/callback': typeof ApiTiktokAuthCallbackRoute
+  '/api/tiktok/auth/url': typeof ApiTiktokAuthUrlRoute
   '/api/twitch/auth/callback': typeof ApiTwitchAuthCallbackRoute
   '/api/twitch/auth/url': typeof ApiTwitchAuthUrlRoute
 }
@@ -454,9 +544,19 @@ export interface FileRouteTypes {
     | '/watch/'
     | '/api/browser/proxy'
     | '/api/facebook/resolve'
+    | '/api/pexels/heartbeat'
+    | '/api/pexels/sync'
+    | '/api/reports/notify'
+    | '/api/tiktok/heartbeat'
+    | '/api/tiktok/publish'
+    | '/api/tiktok/sync'
+    | '/api/tiktok/unlink'
+    | '/api/tiktok/videos'
     | '/api/twitch/follow'
     | '/api/twitch/me'
     | '/api/twitch/streams'
+    | '/api/tiktok/auth/callback'
+    | '/api/tiktok/auth/url'
     | '/api/twitch/auth/callback'
     | '/api/twitch/auth/url'
   fileRoutesByTo: FileRoutesByTo
@@ -498,9 +598,19 @@ export interface FileRouteTypes {
     | '/watch'
     | '/api/browser/proxy'
     | '/api/facebook/resolve'
+    | '/api/pexels/heartbeat'
+    | '/api/pexels/sync'
+    | '/api/reports/notify'
+    | '/api/tiktok/heartbeat'
+    | '/api/tiktok/publish'
+    | '/api/tiktok/sync'
+    | '/api/tiktok/unlink'
+    | '/api/tiktok/videos'
     | '/api/twitch/follow'
     | '/api/twitch/me'
     | '/api/twitch/streams'
+    | '/api/tiktok/auth/callback'
+    | '/api/tiktok/auth/url'
     | '/api/twitch/auth/callback'
     | '/api/twitch/auth/url'
   id:
@@ -544,9 +654,19 @@ export interface FileRouteTypes {
     | '/watch/'
     | '/api/browser/proxy'
     | '/api/facebook/resolve'
+    | '/api/pexels/heartbeat'
+    | '/api/pexels/sync'
+    | '/api/reports/notify'
+    | '/api/tiktok/heartbeat'
+    | '/api/tiktok/publish'
+    | '/api/tiktok/sync'
+    | '/api/tiktok/unlink'
+    | '/api/tiktok/videos'
     | '/api/twitch/follow'
     | '/api/twitch/me'
     | '/api/twitch/streams'
+    | '/api/tiktok/auth/callback'
+    | '/api/tiktok/auth/url'
     | '/api/twitch/auth/callback'
     | '/api/twitch/auth/url'
   fileRoutesById: FileRoutesById
@@ -585,9 +705,19 @@ export interface RootRouteChildren {
   WatchIndexRoute: typeof WatchIndexRoute
   ApiBrowserProxyRoute: typeof ApiBrowserProxyRoute
   ApiFacebookResolveRoute: typeof ApiFacebookResolveRoute
+  ApiPexelsHeartbeatRoute: typeof ApiPexelsHeartbeatRoute
+  ApiPexelsSyncRoute: typeof ApiPexelsSyncRoute
+  ApiReportsNotifyRoute: typeof ApiReportsNotifyRoute
+  ApiTiktokHeartbeatRoute: typeof ApiTiktokHeartbeatRoute
+  ApiTiktokPublishRoute: typeof ApiTiktokPublishRoute
+  ApiTiktokSyncRoute: typeof ApiTiktokSyncRoute
+  ApiTiktokUnlinkRoute: typeof ApiTiktokUnlinkRoute
+  ApiTiktokVideosRoute: typeof ApiTiktokVideosRoute
   ApiTwitchFollowRoute: typeof ApiTwitchFollowRoute
   ApiTwitchMeRoute: typeof ApiTwitchMeRoute
   ApiTwitchStreamsRoute: typeof ApiTwitchStreamsRoute
+  ApiTiktokAuthCallbackRoute: typeof ApiTiktokAuthCallbackRoute
+  ApiTiktokAuthUrlRoute: typeof ApiTiktokAuthUrlRoute
   ApiTwitchAuthCallbackRoute: typeof ApiTwitchAuthCallbackRoute
   ApiTwitchAuthUrlRoute: typeof ApiTwitchAuthUrlRoute
 }
@@ -867,6 +997,62 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiFacebookResolveRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/pexels/heartbeat': {
+      id: '/api/pexels/heartbeat'
+      path: '/api/pexels/heartbeat'
+      fullPath: '/api/pexels/heartbeat'
+      preLoaderRoute: typeof ApiPexelsHeartbeatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/pexels/sync': {
+      id: '/api/pexels/sync'
+      path: '/api/pexels/sync'
+      fullPath: '/api/pexels/sync'
+      preLoaderRoute: typeof ApiPexelsSyncRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/reports/notify': {
+      id: '/api/reports/notify'
+      path: '/api/reports/notify'
+      fullPath: '/api/reports/notify'
+      preLoaderRoute: typeof ApiReportsNotifyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/tiktok/heartbeat': {
+      id: '/api/tiktok/heartbeat'
+      path: '/api/tiktok/heartbeat'
+      fullPath: '/api/tiktok/heartbeat'
+      preLoaderRoute: typeof ApiTiktokHeartbeatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/tiktok/publish': {
+      id: '/api/tiktok/publish'
+      path: '/api/tiktok/publish'
+      fullPath: '/api/tiktok/publish'
+      preLoaderRoute: typeof ApiTiktokPublishRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/tiktok/sync': {
+      id: '/api/tiktok/sync'
+      path: '/api/tiktok/sync'
+      fullPath: '/api/tiktok/sync'
+      preLoaderRoute: typeof ApiTiktokSyncRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/tiktok/unlink': {
+      id: '/api/tiktok/unlink'
+      path: '/api/tiktok/unlink'
+      fullPath: '/api/tiktok/unlink'
+      preLoaderRoute: typeof ApiTiktokUnlinkRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/tiktok/videos': {
+      id: '/api/tiktok/videos'
+      path: '/api/tiktok/videos'
+      fullPath: '/api/tiktok/videos'
+      preLoaderRoute: typeof ApiTiktokVideosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/twitch/follow': {
       id: '/api/twitch/follow'
       path: '/api/twitch/follow'
@@ -886,6 +1072,20 @@ declare module '@tanstack/react-router' {
       path: '/api/twitch/streams'
       fullPath: '/api/twitch/streams'
       preLoaderRoute: typeof ApiTwitchStreamsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/tiktok/auth/callback': {
+      id: '/api/tiktok/auth/callback'
+      path: '/api/tiktok/auth/callback'
+      fullPath: '/api/tiktok/auth/callback'
+      preLoaderRoute: typeof ApiTiktokAuthCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/tiktok/auth/url': {
+      id: '/api/tiktok/auth/url'
+      path: '/api/tiktok/auth/url'
+      fullPath: '/api/tiktok/auth/url'
+      preLoaderRoute: typeof ApiTiktokAuthUrlRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/twitch/auth/callback': {
@@ -977,9 +1177,19 @@ const rootRouteChildren: RootRouteChildren = {
   WatchIndexRoute: WatchIndexRoute,
   ApiBrowserProxyRoute: ApiBrowserProxyRoute,
   ApiFacebookResolveRoute: ApiFacebookResolveRoute,
+  ApiPexelsHeartbeatRoute: ApiPexelsHeartbeatRoute,
+  ApiPexelsSyncRoute: ApiPexelsSyncRoute,
+  ApiReportsNotifyRoute: ApiReportsNotifyRoute,
+  ApiTiktokHeartbeatRoute: ApiTiktokHeartbeatRoute,
+  ApiTiktokPublishRoute: ApiTiktokPublishRoute,
+  ApiTiktokSyncRoute: ApiTiktokSyncRoute,
+  ApiTiktokUnlinkRoute: ApiTiktokUnlinkRoute,
+  ApiTiktokVideosRoute: ApiTiktokVideosRoute,
   ApiTwitchFollowRoute: ApiTwitchFollowRoute,
   ApiTwitchMeRoute: ApiTwitchMeRoute,
   ApiTwitchStreamsRoute: ApiTwitchStreamsRoute,
+  ApiTiktokAuthCallbackRoute: ApiTiktokAuthCallbackRoute,
+  ApiTiktokAuthUrlRoute: ApiTiktokAuthUrlRoute,
   ApiTwitchAuthCallbackRoute: ApiTwitchAuthCallbackRoute,
   ApiTwitchAuthUrlRoute: ApiTwitchAuthUrlRoute,
 }

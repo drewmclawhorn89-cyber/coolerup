@@ -14,12 +14,14 @@ import { Suspense, lazy, useEffect, useState, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { pingTikTokSync } from "../lib/tiktokHeartbeat";
+import { restoreTakenDownContent } from "../lib/restoreContent";
 import { CallProvider } from "../lib/calls";
 import { CallOverlay } from "../components/CallOverlay";
 import { PhoneAuthDialog } from "../components/PhoneAuthDialog";
 import { OnboardingRequiredDialog } from "../components/OnboardingBanner";
 import { Toaster } from "sonner";
-import { WellbeingWatcher } from "../components/MoreSettings";
+import { WellbeingWatcher } from "../components/WellbeingWatcher";
 import { OnlineStatusWatcher } from "../lib/onlineStatus";
 import { PushRegistrar } from "../components/PushRegistrar";
 import { OfflineAutoDownloadWatcher } from "../components/OfflineAutoDownloadWatcher";
@@ -29,7 +31,11 @@ import { BanGate } from "../components/BanGate";
 import { UpdateGate } from "../components/UpdateGate";
 import { applyPrefs } from "../lib/prefs";
 import { AuthProvider, useAuth } from "../hooks/useAuth";
+import { resolveSupabaseUrl } from "../integrations/supabase/project";
 import { SnowEffect } from "../components/SnowEffect";
+import { LovableBadgeGuard } from "../components/LovableBadgeGuard";
+import { SubscriptionSync } from "../components/SubscriptionSync";
+import { ThemeSync } from "../components/ThemeSync";
 import { MiniPlayer } from "../components/MiniPlayer";
 import { USE_SOUND_EVENT, type PlayerTrack } from "../lib/songPlayer";
 import type { Sound } from "../lib/sounds";
@@ -163,8 +169,11 @@ const COOLERUP_JSON_LD = JSON.stringify({
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => {
-    const supabaseUrl = import.meta.env["VITE_SUPABASE_URL"] as string | undefined;
-    const supabaseOrigin = supabaseUrl ? new URL(supabaseUrl).origin : undefined;
+    // Preconnect even when the deploy only set the publishable key: the URL is
+    // derived from the public project ref, so the hint still helps.
+    const supabaseOrigin = new URL(
+      resolveSupabaseUrl(import.meta.env["VITE_SUPABASE_URL"] as string | undefined),
+    ).origin;
     return {
       meta: [
         { charSet: "utf-8" },
@@ -199,7 +208,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         { name: "theme-color", content: "#000000" },
         { name: "mobile-web-app-capable", content: "yes" },
         { name: "apple-mobile-web-app-capable", content: "yes" },
-        { name: "apple-mobile-web-app-status-bar-style", content: "black" },
+        { name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" },
         { name: "apple-mobile-web-app-title", content: "coolerup" },
       ],
       links: [
@@ -240,7 +249,7 @@ function RootShell({ children }: { children: ReactNode }) {
         <HeadContent />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: COOLERUP_JSON_LD }} />
       </head>
-      <body>
+      <body className="bg-background text-foreground">
         {children}
         <Scripts />
       </body>
@@ -304,6 +313,20 @@ function RootComponent() {
     navigator.serviceWorker.register("/sw.js").catch(() => undefined);
   }, []);
 
+  // Nudge the TikTok ingestion job. This is the fallback for deployments with
+  // no cron secret and no scheduler: the database still enforces the real
+  // cadence, so a page load can only ever ask "is it time yet?".
+  useEffect(() => {
+    pingTikTokSync();
+  }, []);
+
+  // Put back anything moderation took down (hidden videos, deleted comments
+  // and messages, banned or muted accounts). Runs once per session on load —
+  // there is no button for this anywhere in the UI.
+  useEffect(() => {
+    void restoreTakenDownContent();
+  }, []);
+
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
@@ -335,6 +358,9 @@ function RootComponent() {
             playing when you switch top tabs, lock the phone, or leave the app. */}
         <MiniPlayer />
         <UseSoundHandler />
+        <SubscriptionSync />
+        <ThemeSync />
+        <LovableBadgeGuard />
       </AuthProvider>
     </QueryClientProvider>
   );

@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Heart, Loader2, Music2, Pause, Play, Radio, SearchX, Hash } from "lucide-react";
+import { Heart, Music2, Pause, Play, Radio, SearchX, Hash } from "lucide-react";
+import { ProfileBannerBackdrop } from "@/components/ProfileCover";
 import { SearchAvatar } from "@/components/SearchAvatar";
 import { formatCount, isImageUrl, parseCaption, resolveVideoUrl, type Video } from "@/lib/loop";
 import { soundAudioUrl, type Sound } from "@/lib/sounds";
 import type { LiveHost } from "@/lib/liveDirectory";
+import { useCompressedThumbnail } from "@/lib/thumbnailCache";
+import { ListRowSkeleton, SearchSkeleton } from "@/components/Skeletons";
+import { FeedLoadingSpinner } from "@/components/FeedLoadingSpinner";
 import {
   SEARCH_TABS,
   type SearchHashtag,
@@ -18,6 +22,9 @@ type Props = {
   onTabChange: (tab: SearchTab) => void;
   results: SearchResultsBundle;
   loading: boolean;
+  loadingMore?: boolean;
+  hasMore?: boolean;
+  onLoadMore?: () => void;
   liveHosts: LiveHost[];
   onOpenVideo: (video: Video) => void;
   onOpenUser: (user: SearchUser) => void;
@@ -26,6 +33,8 @@ type Props = {
   onWatchLive: (host: LiveHost) => void;
   /** Handles of people the viewer already follows. */
   following: Set<string>;
+  /** Handles of private accounts with a pending follow request. */
+  requested?: Set<string>;
   onToggleFollow: (user: SearchUser) => void;
   isSignedIn: boolean;
 };
@@ -39,6 +48,10 @@ function Thumb({ video }: { video: Video }) {
   useEffect(() => {
     const el = boxRef.current;
     if (!el) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setNear(true);
+      return;
+    }
     const obs = new IntersectionObserver(
       ([entry]) => {
         if (entry?.isIntersecting) {
@@ -66,12 +79,19 @@ function Thumb({ video }: { video: Video }) {
   const caption = parseCaption(video.caption).text;
   const image =
     isImageUrl(video.video_url) || /\.(jpe?g|png|webp|gif|avif)$/i.test(video.video_url);
+  const compressed = useCompressedThumbnail(image && src ? src : null, { maxDim: 240 });
 
   return (
     <div ref={boxRef} className="h-full w-full bg-[#1c1c1c]">
       {src ? (
         image ? (
-          <img src={src} alt={caption} loading="lazy" className="h-full w-full object-cover" />
+          <img
+            src={compressed ?? src}
+            alt={caption}
+            loading="lazy"
+            decoding="async"
+            className="h-full w-full object-cover"
+          />
         ) : (
           <video
             src={`${src}#t=0.5`}
@@ -111,43 +131,57 @@ function VideoTile({ video, onOpen }: { video: Video; onOpen: (video: Video) => 
 function UserRow({
   user,
   following,
+  requested = false,
   onOpen,
   onToggleFollow,
   isSignedIn,
 }: {
   user: SearchUser;
   following: boolean;
+  requested?: boolean;
   onOpen: (user: SearchUser) => void;
   onToggleFollow: (user: SearchUser) => void;
   isSignedIn: boolean;
 }) {
   return (
-    <div className="flex items-center gap-3 py-2.5">
-      <button
-        type="button"
-        onClick={() => onOpen(user)}
-        className="flex min-w-0 flex-1 items-center gap-3 text-left"
-      >
-        <SearchAvatar name={user.handle} avatarUrl={user.avatar_url} size={48} />
-        <span className="min-w-0">
-          <span className="block truncate text-[14px] font-bold text-white">@{user.handle}</span>
-          <span className="block truncate text-[12px] text-white/45">
-            {user.display_name || "Coolerup creator"}
+    <div
+      data-testid={`search-user-card-${user.handle}`}
+      className="relative my-1.5 overflow-hidden rounded-xl border border-white/10"
+    >
+      <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+        <ProfileBannerBackdrop
+          coverUrl={user.cover_url}
+          coverHidden={user.cover_hidden}
+          displayName={user.display_name || user.handle}
+          compact
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-black/75 via-black/55 to-black/75" />
+      </div>
+      <div className="relative z-10 flex items-center gap-3 px-3 py-3">
+        <button
+          type="button"
+          onClick={() => onOpen(user)}
+          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+        >
+          <SearchAvatar name={user.handle} avatarUrl={user.avatar_url} size={48} />
+          <span className="min-w-0">
+            <span className="block truncate text-[14px] font-bold text-white drop-shadow-sm">
+              @{user.handle}
+            </span>
+            <span className="block truncate text-[12px] text-white/75 drop-shadow-sm">
+              {user.display_name || "Coolerup creator"}
+            </span>
           </span>
-        </span>
-      </button>
-      <button
-        type="button"
-        onClick={() => onToggleFollow(user)}
-        title={isSignedIn ? undefined : "Sign in to follow"}
-        className={`shrink-0 rounded-full px-4 py-1.5 text-[13px] font-bold transition active:scale-95 ${
-          following
-            ? "border border-white/20 bg-transparent text-white/80"
-            : "bg-[#fe2c55] text-white"
-        }`}
-      >
-        {following ? "Following" : "Follow"}
-      </button>
+        </button>
+        <button
+          type="button"
+          onClick={() => onToggleFollow(user)}
+          title={isSignedIn ? undefined : "Sign in to follow"}
+          className="shrink-0 rounded-full bg-white px-4 py-1.5 text-[13px] font-bold text-black"
+        >
+          {following ? "Following" : requested ? "Requested" : "Follow"}
+        </button>
+      </div>
     </div>
   );
 }
@@ -197,8 +231,8 @@ function SoundRow({ sound, onOpen }: { sound: Sound; onOpen: (sound: Sound) => v
       <button type="button" onClick={() => onOpen(sound)} className="min-w-0 flex-1 text-left">
         <span className="block truncate text-[14px] font-bold text-white">{sound.title}</span>
         <span className="block truncate text-[12px] text-white/45">
-          <Music2 className="mr-1 inline h-3 w-3" aria-hidden />
-          @{sound.creator_username} · {formatCount(sound.uses_count ?? 0)} videos
+          <Music2 className="mr-1 inline h-3 w-3" aria-hidden />@{sound.creator_username} ·{" "}
+          {formatCount(sound.uses_count ?? 0)} videos
         </span>
       </button>
     </div>
@@ -279,6 +313,9 @@ export function SearchResults({
   onTabChange,
   results,
   loading,
+  loadingMore = false,
+  hasMore = false,
+  onLoadMore,
   liveHosts,
   onOpenVideo,
   onOpenUser,
@@ -286,10 +323,42 @@ export function SearchResults({
   onOpenHashtag,
   onWatchLive,
   following,
+  requested,
   onToggleFollow,
   isSignedIn,
 }: Props) {
   const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const root = scrollRef.current;
+    const sentinel = sentinelRef.current;
+    if (
+      !root ||
+      !sentinel ||
+      !hasMore ||
+      !onLoadMore ||
+      typeof IntersectionObserver === "undefined"
+    ) {
+      return;
+    }
+    const obs = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) onLoadMore();
+      },
+      { root, rootMargin: "150px" },
+    );
+    obs.observe(sentinel);
+    return () => obs.disconnect();
+  }, [
+    hasMore,
+    onLoadMore,
+    tab,
+    results.videos.length,
+    results.users.length,
+    results.sounds.length,
+  ]);
 
   const tabIndex = SEARCH_TABS.findIndex((entry) => entry.id === tab);
 
@@ -353,15 +422,23 @@ export function SearchResults({
       </div>
 
       <div
+        ref={scrollRef}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          if (
+            hasMore &&
+            !loadingMore &&
+            onLoadMore &&
+            el.scrollTop + el.clientHeight >= el.scrollHeight - 100
+          ) {
+            onLoadMore();
+          }
+        }}
         className="min-h-0 flex-1 overflow-y-auto px-3 pb-28 pt-3"
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}
       >
-        {loading && (
-          <div className="flex items-center justify-center py-16 text-white/50">
-            <Loader2 className="h-6 w-6 animate-spin" aria-label="Searching" />
-          </div>
-        )}
+        {loading && <SearchSkeleton />}
 
         {!loading && nothing && <EmptyState query={query} />}
 
@@ -376,6 +453,7 @@ export function SearchResults({
                       key={user.id}
                       user={user}
                       following={following.has(user.handle.toLowerCase())}
+                      requested={requested?.has(user.handle.toLowerCase()) ?? false}
                       onOpen={onOpenUser}
                       onToggleFollow={onToggleFollow}
                       isSignedIn={isSignedIn}
@@ -454,6 +532,7 @@ export function SearchResults({
                   key={user.id}
                   user={user}
                   following={following.has(user.handle.toLowerCase())}
+                  requested={requested?.has(user.handle.toLowerCase()) ?? false}
                   onOpen={onOpenUser}
                   onToggleFollow={onToggleFollow}
                   isSignedIn={isSignedIn}
@@ -502,6 +581,13 @@ export function SearchResults({
           ) : (
             <EmptyState query={query} />
           ))}
+
+        {!loading && hasMore && <div ref={sentinelRef} className="h-3 w-full" aria-hidden="true" />}
+        {loadingMore && (
+          <div className="py-3">
+            <FeedLoadingSpinner />
+          </div>
+        )}
       </div>
     </div>
   );

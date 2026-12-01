@@ -19,6 +19,17 @@ export type CallState =
   | { status: "incoming"; peer: string; peerId: string }
   | { status: "active"; peer: string; peerId: string; startedAt: number };
 
+export type CallEffectId = "none" | "warm" | "cool" | "bw" | "vivid" | "soft";
+
+export const CALL_EFFECTS: { id: CallEffectId; label: string; filter: string }[] = [
+  { id: "none", label: "None", filter: "none" },
+  { id: "warm", label: "Warm", filter: "sepia(0.28) saturate(1.25) brightness(1.04)" },
+  { id: "cool", label: "Cool", filter: "hue-rotate(15deg) saturate(1.1) contrast(1.05)" },
+  { id: "bw", label: "B&W", filter: "grayscale(1) contrast(1.12)" },
+  { id: "vivid", label: "Vivid", filter: "saturate(1.45) contrast(1.08)" },
+  { id: "soft", label: "Soft", filter: "brightness(1.08) contrast(0.94) saturate(1.06)" },
+];
+
 type Signal =
   | { kind: "offer"; from: string; fromId: string; video?: boolean; sdp: RTCSessionDescriptionInit }
   | { kind: "answer"; from: string; sdp: RTCSessionDescriptionInit }
@@ -31,6 +42,11 @@ type CallContextValue = {
   muted: boolean;
   video: boolean;
   cameraOff: boolean;
+  facingMode: "user" | "environment";
+  speakerOn: boolean;
+  activeEffect: CallEffectId;
+  minimized: boolean;
+  invitedPeers: string[];
   localStream: MediaStream | null;
   remoteStream: MediaStream | null;
   startCall: (peerUsername: string, peerId: string, withVideo?: boolean) => Promise<void>;
@@ -39,6 +55,11 @@ type CallContextValue = {
   endCall: () => void;
   toggleMute: () => void;
   toggleCamera: () => void;
+  flipCamera: () => Promise<void>;
+  toggleSpeaker: () => void;
+  setActiveEffect: (effect: CallEffectId) => void;
+  setMinimized: (minimized: boolean) => void;
+  inviteToCall: (peerUsername: string, peerId: string) => Promise<void>;
 };
 
 const CallContext = createContext<CallContextValue | null>(null);
@@ -59,9 +80,11 @@ const RTC_CONFIG: RTCConfiguration = {
   ],
 };
 
-function formatCallDuration(ms: number) {
-  const total = Math.floor(ms / 1000);
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+export function formatCallDuration(ms: number) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const m = String(Math.floor(total / 60)).padStart(2, "0");
+  const s = String(total % 60).padStart(2, "0");
+  return `${m}:${s}`;
 }
 
 const RING_TIMEOUT_MS = 30_000;
@@ -72,6 +95,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const [muted, setMuted] = useState(false);
   const [video, setVideo] = useState(false);
   const [cameraOff, setCameraOff] = useState(false);
+  const [facingMode, setFacingMode] = useState<"user" | "environment">("user");
+  const [speakerOn, setSpeakerOn] = useState(true);
+  const [activeEffect, setActiveEffect] = useState<CallEffectId>("none");
+  const [minimized, setMinimized] = useState(false);
+  const [invitedPeers, setInvitedPeers] = useState<string[]>([]);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
   const videoRef = useRef(false);
@@ -96,15 +124,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   /**
    * Signals (offer / answer / ICE / end) travel over Supabase Realtime broadcast.
-   *
-   * The original implementation opened a brand-new channel for every single
-   * signal, sent, then immediately removed the channel. That tears the socket
-   * down before the queued broadcast flushes: in a burst of 8 signals only 1
-   * arrived, so the offer would land but the answer and every ICE candidate were
-   * dropped and the media path never formed.
-   *
-   * Instead we keep one channel per peer alive for the duration of the call and
-   * only send once the channel reports SUBSCRIBED.
+   * Keep one channel per peer alive for the duration of the call and only send
+   * once the channel reports SUBSCRIBED.
    */
   const sendSignal = useCallback(async (peerId: string, signal: Signal) => {
     const bus = signalBusRef.current;
@@ -159,6 +180,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
     videoRef.current = false;
     setVideo(false);
     setCameraOff(false);
+    setFacingMode("user");
+    setSpeakerOn(true);
+    setActiveEffect("none");
+    setMinimized(false);
+    setInvitedPeers([]);
     setLocalStream(null);
     setRemoteStream(null);
     setMuted(false);
@@ -256,6 +282,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       startingRef.current = true;
       videoRef.current = withVideo;
       setVideo(withVideo);
+      setMinimized(false);
       // Paint the calling screen immediately — the mic/camera permission prompt
       // can take seconds, and before this the user saw nothing at all.
       setCall({ status: "outgoing", peer: peerUsername, peerId });
@@ -315,6 +342,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       }
       pendingIceRef.current = [];
       await sendSignal(c.peerId, { kind: "answer", from: auth.handle, sdp: answer });
+      setMinimized(false);
       setCall({ status: "active", peer: c.peer, peerId: c.peerId, startedAt: Date.now() });
     } catch {
       toast.error("Couldn't access your microphone or camera");
@@ -346,19 +374,83 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
   const toggleCamera = useCallback(() => {
     const stream = localStreamRef.current;
-    if (!stream) return;
     const next = !cameraOff;
-    stream.getVideoTracks().forEach((t) => (t.enabled = !next));
+    if (stream) {
+      stream.getVideoTracks().forEach((t) => (t.enabled = !next));
+    }
     setCameraOff(next);
   }, [cameraOff]);
 
   const toggleMute = useCallback(() => {
     const stream = localStreamRef.current;
-    if (!stream) return;
     const next = !muted;
-    stream.getAudioTracks().forEach((t) => (t.enabled = !next));
+    if (stream) {
+      stream.getAudioTracks().forEach((t) => (t.enabled = !next));
+    }
     setMuted(next);
   }, [muted]);
+
+  const flipCamera = useCallback(async () => {
+    const nextFacing = facingMode === "user" ? "environment" : "user";
+    setFacingMode(nextFacing);
+    const currentStream = localStreamRef.current;
+    if (!currentStream || !navigator.mediaDevices?.getUserMedia) return;
+
+    try {
+      const nextCamStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: nextFacing } },
+        audio: false,
+      });
+      const newTrack = nextCamStream.getVideoTracks()[0];
+      if (!newTrack) return;
+      newTrack.enabled = !cameraOff;
+
+      currentStream.getVideoTracks().forEach((oldTrack) => {
+        oldTrack.stop();
+        if (typeof currentStream.removeTrack === "function") {
+          currentStream.removeTrack(oldTrack);
+        }
+      });
+
+      const audioTracks = currentStream.getAudioTracks();
+      const updated = new MediaStream();
+      for (const t of audioTracks) updated.addTrack(t);
+      updated.addTrack(newTrack);
+      localStreamRef.current = updated;
+      setLocalStream(updated);
+
+      const sender = pcRef.current?.getSenders?.().find((s) => s.track?.kind === "video");
+      if (sender && typeof sender.replaceTrack === "function") {
+        await sender.replaceTrack(newTrack).catch(() => {});
+      }
+    } catch {
+      toast.error("Couldn't switch camera");
+    }
+  }, [facingMode, cameraOff]);
+
+  const toggleSpeaker = useCallback(() => {
+    setSpeakerOn((prev) => !prev);
+  }, []);
+
+  const inviteToCall = useCallback(
+    async (peerUsername: string, peerId: string) => {
+      const clean = peerUsername.trim().replace(/^@+/, "");
+      if (!clean || !peerId) return;
+      setInvitedPeers((prev) => (prev.includes(clean) ? prev : [...prev, clean]));
+      void sendCallPush({ data: { peerId } }).catch(() => {});
+      if (auth.user && auth.handle) {
+        void supabase.from("direct_messages").insert({
+          from_id: auth.user.id,
+          to_id: peerId,
+          from_username: auth.handle,
+          to_username: clean,
+          message: `📞 Invited @${clean} to a Coolerup call`,
+        });
+      }
+      toast.success(`Invited @${clean} to call`);
+    },
+    [auth.user, auth.handle],
+  );
 
   // Listen for incoming call signals on my own channel.
   useEffect(() => {
@@ -378,6 +470,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
           }
           videoRef.current = payload.video === true;
           setVideo(payload.video === true);
+          setMinimized(false);
           const pc = createPeerConnection(payload.fromId, payload.from);
           try {
             await pc.setRemoteDescription(payload.sdp);
@@ -483,6 +576,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
         muted,
         video,
         cameraOff,
+        facingMode,
+        speakerOn,
+        activeEffect,
+        minimized,
+        invitedPeers,
         localStream,
         remoteStream,
         startCall,
@@ -491,6 +589,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
         endCall,
         toggleMute,
         toggleCamera,
+        flipCamera,
+        toggleSpeaker,
+        setActiveEffect,
+        setMinimized,
+        inviteToCall,
       }}
     >
       {children}

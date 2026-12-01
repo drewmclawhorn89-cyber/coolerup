@@ -19,7 +19,6 @@ import {
   Search,
   ShoppingBag,
   Store,
-  Tv,
   User,
   Users,
   Wifi,
@@ -27,16 +26,19 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ProfileBannerBackdrop } from "@/components/ProfileCover";
 import { VideoCard } from "@/components/VideoCard";
 import { SantaHat } from "@/components/SantaHat";
 import { ChristmasLights } from "@/components/ChristmasLights";
 import { ChristmasCountdown } from "@/components/ChristmasCountdown";
 import { LiveNowList } from "@/components/LiveNowList";
 import { useLiveDirectory, type LiveHost } from "@/lib/liveDirectory";
+import { goLiveGateMessage, useGoLiveEligibility } from "@/lib/liveEligibility";
 import { OnboardingBanner, useOnboardingGuard } from "@/components/OnboardingBanner";
 import { isChristmasCountdownVisible, useChristmasMode } from "@/lib/christmas";
 import { useChristmasCodesSeason } from "@/lib/christmas-codes";
 import { matchesKeyword, readBool } from "@/lib/prefs";
+import { SHOW_MATURE_PREF } from "@/lib/matureVideos";
 // Heavy, interaction-only surfaces are split out so the initial feed bundle stays small.
 const UploadDialog = lazy(() =>
   import("@/components/UploadDialog").then((m) => ({ default: m.UploadDialog })),
@@ -53,6 +55,9 @@ const Marketplace = lazy(() =>
 const GroupsPanel = lazy(() =>
   import("@/components/GroupsPanel").then((m) => ({ default: m.GroupsPanel })),
 );
+const DatingPanel = lazy(() =>
+  import("@/components/DatingPanel").then((m) => ({ default: m.DatingPanel })),
+);
 const ChristmasCodesPanel = lazy(() =>
   import("@/components/ChristmasCodesPanel").then((m) => ({ default: m.ChristmasCodesPanel })),
 );
@@ -65,12 +70,6 @@ const RecordDialog = lazy(() =>
 const PhotoDialog = lazy(() =>
   import("@/components/PhotoDialog").then((m) => ({ default: m.PhotoDialog })),
 );
-const FacebookPanel = lazy(() =>
-  import("@/components/FacebookPanel").then((m) => ({ default: m.FacebookPanel })),
-);
-const TwitchPanel = lazy(() =>
-  import("@/components/TwitchPanel").then((m) => ({ default: m.TwitchPanel })),
-);
 import {
   fetchMyLikes,
   fetchRepostsByHandles,
@@ -82,12 +81,38 @@ import {
 } from "@/lib/loop";
 import { listSaved, onOfflineChange } from "@/lib/offline";
 import { readFeedCache, writeFeedCache } from "@/lib/feed-cache";
-import { feedPageSize, isLiteMode, useNetwork } from "@/lib/network";
-import { useBlocked } from "@/lib/safety";
+import { feedPageSize, isLiteMode, useLowDataMode, useNetwork } from "@/lib/network";
+import { preloadModeFor } from "@/lib/feedPaging";
+import { FeedLoadingSpinner } from "@/components/FeedLoadingSpinner";
+import { useCompressedThumbnail } from "@/lib/thumbnailCache";
+import {
+  FeedSkeleton,
+  InboxSkeleton,
+  ListRowSkeleton,
+  PanelSkeleton,
+} from "@/components/Skeletons";
+import { isBannedAuthor, useBannedHandles, useBlocked } from "@/lib/safety";
 import { fetchRepostAttribution, REPOST_EVENT } from "@/lib/reposts";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
+import { InboxNotificationCard } from "@/components/InboxNotificationCard";
+import {
+  hydrateNotificationActors,
+  hydrateNotificationVideos,
+  parseCommentNotification,
+  parseFollowHandle,
+  type HighlightCommentTarget,
+  type InboxActor,
+  type NotificationRow,
+} from "@/lib/inboxNotifications";
+import {
+  fetchPendingFollowRequests,
+  FOLLOW_REQUESTS_CHANGED_EVENT,
+  respondToFollowRequest,
+  type FollowRequestRow,
+} from "@/lib/privateAccount";
+import { useCommentsSheetOpen } from "@/lib/commentsOverlay";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -131,11 +156,10 @@ type FeedTab =
   | "home"
   | "following"
   | "foryou"
-  | "twitch"
-  | "facebook"
   | "explore"
   | "marketplace"
   | "groups"
+  | "dating"
   | "live"
   | "codes";
 type NotificationFilter = "all" | "unread";
@@ -243,7 +267,7 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
   }, [activeIndex, items.length]);
 
   const arrowClass =
-    "flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/20 text-white transition hover:bg-white/30 disabled:bg-white/5 disabled:text-white/25";
+    "flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/20 text-white disabled:bg-white/5 disabled:text-white/25";
   const mask = ends.atEnd
     ? undefined
     : "linear-gradient(to right, black 0, black calc(100% - 24px), transparent 100%)";
@@ -276,7 +300,7 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
             onClick={item.onClick}
             aria-current={item.active ? "page" : undefined}
             className={`flex shrink-0 items-center gap-1 whitespace-nowrap border-b-2 pb-0.5 text-[13px] ${
-              item.active ? "border-white font-bold text-white" : "border-transparent text-white/70"
+              item.active ? "border-white font-bold text-white" : "border-transparent text-white"
             }`}
           >
             {item.icon}
@@ -300,7 +324,7 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
           type="button"
           aria-label="Search videos"
           onClick={onSearch}
-          className="flex h-7 w-7 items-center justify-center rounded-full bg-white/20 text-white transition hover:bg-white/30"
+          className="flex h-7 w-7 items-center justify-center rounded-full bg-white/20 text-white"
         >
           <Search className="size-4" />
         </button>
@@ -308,7 +332,7 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
           type="button"
           aria-label={authUser ? "Sign out" : "Sign in"}
           onClick={onAuth}
-          className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full bg-white/20 text-white transition hover:bg-white/30"
+          className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full bg-white/20 text-white"
         >
           {authAvatar ? (
             <img src={authAvatar} alt="" className="h-full w-full object-cover" />
@@ -323,16 +347,11 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
   );
 }
 
-type NotificationRow = {
-  id: string;
-  text: string | null;
-  type: string | null;
-  read: boolean | null;
-  created_at: string | null;
-  actor_user_id: string | null;
-  target_user_id: string | null;
-  video_id: string | null;
-};
+/** How many notifications to load per page in Inbox. */
+const INBOX_PAGE_SIZE = 10;
+
+/** How long a feed request may stay pending before we show the retry state. */
+const FEED_LOAD_TIMEOUT_MS = 20_000;
 
 const NAV: { id: Tab; label: string; icon: typeof Home }[] = [
   { id: "foryou", label: "Home", icon: Home },
@@ -358,7 +377,9 @@ function Index() {
   const navigate = useNavigate();
   const me = auth.handle;
   const net = useNetwork();
+  const lowData = useLowDataMode();
   const lite = isLiteMode(net);
+  const avatarThumb = useCompressedThumbnail(auth.avatar, { maxDim: 120 });
   // Incomplete accounts can still browse, but posting/liking opens a modal.
   const guardOnboarding = useOnboardingGuard();
   const showOnboardingBanner =
@@ -388,6 +409,7 @@ function Index() {
       .from("videos")
       .select("id", { count: "exact", head: true })
       .eq("username", me)
+      .eq("hidden", false)
       .then(({ count }) => setMyPostCount(count ?? 0));
   }, [me, videos]);
   const [page, setPage] = useState(0);
@@ -407,6 +429,8 @@ function Index() {
 
   // Moderation: videos the user tapped "Not interested" on, plus blocked authors.
   const { blocked } = useBlocked();
+  // Banned accounts lose their whole catalogue, even from a stale cached page.
+  const bannedHandles = useBannedHandles();
   const [notInterested, setNotInterested] = useState<Set<string>>(() => new Set());
 
   // Apply deep links (?tab=..., ?feed=...) and dismissed challenge state after hydration.
@@ -423,6 +447,7 @@ function Index() {
       wantedFeed === "explore" ||
       wantedFeed === "marketplace" ||
       wantedFeed === "groups" ||
+      wantedFeed === "dating" ||
       wantedFeed === "live"
     ) {
       setFeedTab(wantedFeed);
@@ -501,7 +526,18 @@ function Index() {
   }, [auth.user?.id, followingList]);
   const [query, setQuery] = useState("");
   const [photoOpen, setPhotoOpen] = useState(false);
-  const [muted, setMuted] = useState(false);
+  // Start muted so iPhone Safari & standalone PWA can autoplay immediately;
+  // viewers unmute with one tap on the floating sound button.
+  const [muted, setMuted] = useState(true);
+  const [brokenVideoIds, setBrokenVideoIds] = useState<Set<string>>(() => new Set());
+  const handleBrokenVideo = useCallback((id: string) => {
+    setBrokenVideoIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  }, []);
   const [uploading, setUploading] = useState(false);
   const [uploadFull, setUploadFull] = useState(false);
   const [recordingOpen, setRecordingOpen] = useState(false);
@@ -512,6 +548,7 @@ function Index() {
   // menu before switching to the broadcast view, so unmounting here would
   // throw away the live-stream state and the broadcast screen would never show.
   const [createMenuMounted, setCreateMenuMounted] = useState(false);
+  const liveEligibility = useGoLiveEligibility(auth.user?.id, me);
   const [error, setError] = useState(false);
   const [userResults, setUserResults] = useState<
     { id: string; handle: string | null; display_name: string | null; avatar_url: string | null }[]
@@ -540,7 +577,7 @@ function Index() {
         .select("id, handle, display_name, avatar_url")
         .or(`handle.ilike.%${q}%,display_name.ilike.%${q}%`)
         .limit(8);
-      if (active) setUserResults(((data ?? []) as any[]).filter((u) => u.handle));
+      if (active) setUserResults((data ?? []).filter((u) => u.handle));
     }, 250);
     return () => {
       active = false;
@@ -548,7 +585,29 @@ function Index() {
     };
   }, [query]);
   const [notifications, setNotifications] = useState<NotificationRow[]>([]);
+  const [followRequests, setFollowRequests] = useState<FollowRequestRow[]>([]);
+  const [respondingRequestId, setRespondingRequestId] = useState<string | null>(null);
   const [notificationFilter, setNotificationFilter] = useState<NotificationFilter>("all");
+  const [inboxVideos, setInboxVideos] = useState<Map<string, Video>>(() => new Map());
+  const [inboxActors, setInboxActors] = useState<Map<string, InboxActor>>(() => new Map());
+  const [inboxLoading, setInboxLoading] = useState(false);
+  const [inboxLoadingMore, setInboxLoadingMore] = useState(false);
+  const [inboxHasMore, setInboxHasMore] = useState(true);
+  const [inboxUnreadTotal, setInboxUnreadTotal] = useState<number | null>(null);
+  const inboxOffsetRef = useRef(0);
+  const inboxLoadingRef = useRef(false);
+  const inboxHasMoreRef = useRef(true);
+  const feedScrollRef = useRef<HTMLDivElement | null>(null);
+  const [activeVideoIndex, setActiveVideoIndex] = useState(0);
+
+  useEffect(() => {
+    setActiveVideoIndex(0);
+  }, [tab, feedTab]);
+  const [inboxViewer, setInboxViewer] = useState<{
+    video: Video;
+    openComments: boolean;
+    highlightComment?: HighlightCommentTarget | null;
+  } | null>(null);
 
   // Ref guard (not just state) so two loads can never overlap: a stale
   // `loadingMore` closure used to let the sentinel append a page while the
@@ -560,14 +619,32 @@ function Index() {
     if (loadingRef.current) return;
     loadingRef.current = true;
     setLoadingMore(true);
+
+    // A request that never settles (dead network, stalled proxy, sleeping tab)
+    // used to leave the feed stuck on "Loading your feed..." forever, with no
+    // way out but a hard reload. Fail into the retry state instead; a late
+    // success still wins because it clears `error` when it finally lands.
+    let settled = false;
+    const watchdog = setTimeout(() => {
+      if (settled) return;
+      loadingRef.current = false;
+      setLoadingMore(false);
+      setError(true);
+    }, FEED_LOAD_TIMEOUT_MS);
+
     fetchVideos(pageNum, feedPageSize())
-      .then((v: any) => {
+      .then((v: Video[]) => {
         if (!v || v.length === 0) {
           setHasMore(false);
-          if (!append) setVideos((cur: any) => cur ?? []);
+          if (!append) setVideos([]);
         } else {
-          if (append) setVideos((prev: any) => [...(prev || []), ...v]);
-          else {
+          if (append) {
+            setVideos((prev) => {
+              const cur = prev ?? [];
+              const seen = new Set(cur.map((item) => item.id));
+              return [...cur, ...v.filter((item) => !seen.has(item.id))];
+            });
+          } else {
             setVideos(v);
             writeFeedCache(v);
           }
@@ -577,19 +654,22 @@ function Index() {
       })
       .catch(() => setError(true))
       .finally(() => {
+        settled = true;
+        clearTimeout(watchdog);
         loadingRef.current = false;
         setLoadingMore(false);
       });
   }, []);
 
-  const loadMore = () => {
+  const loadMore = useCallback(() => {
     // `page === 0` means the first page has not landed yet — never append
     // before it does or the cached order survives the refresh.
     if (!hasMore || loadingRef.current || page === 0) return;
     load(page, true);
-  };
+  }, [hasMore, load, page]);
 
   useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry?.isIntersecting) loadMore();
@@ -684,21 +764,92 @@ function Index() {
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, [load]);
 
+  const hydrateInboxRows = useCallback(async (rows: NotificationRow[]) => {
+    const videoIds = rows.map((r) => r.video_id).filter((id): id is string => Boolean(id));
+    const actorIds = rows.map((r) => r.actor_user_id).filter((id): id is string => Boolean(id));
+    if (videoIds.length === 0 && actorIds.length === 0) return;
+    const [videosMap, actorsMap] = await Promise.all([
+      hydrateNotificationVideos(videoIds),
+      hydrateNotificationActors(actorIds),
+    ]);
+    if (videosMap.size > 0) {
+      setInboxVideos((prev) => {
+        const next = new Map(prev);
+        for (const [k, v] of videosMap) next.set(k, v);
+        return next;
+      });
+    }
+    if (actorsMap.size > 0) {
+      setInboxActors((prev) => {
+        const next = new Map(prev);
+        for (const [k, v] of actorsMap) next.set(k, v);
+        return next;
+      });
+    }
+  }, []);
+
+  const loadNotificationsPage = useCallback(
+    async (append: boolean) => {
+      if (!auth.user || inboxLoadingRef.current) return;
+      if (append && !inboxHasMoreRef.current) return;
+      inboxLoadingRef.current = true;
+      if (append) setInboxLoadingMore(true);
+      else setInboxLoading(true);
+      try {
+        const offset = append ? inboxOffsetRef.current : 0;
+        const { data, error: fetchErr } = await supabase
+          .from("notifications")
+          .select("id, actor_user_id, target_user_id, text, type, video_id, created_at, read")
+          .eq("target_user_id", auth.user.id)
+          .order("created_at", { ascending: false })
+          .range(offset, offset + INBOX_PAGE_SIZE - 1);
+        if (fetchErr) return;
+        const rows = (data ?? []) as NotificationRow[];
+        inboxOffsetRef.current = offset + rows.length;
+        const more = rows.length === INBOX_PAGE_SIZE;
+        inboxHasMoreRef.current = more;
+        setInboxHasMore(more);
+        setNotifications((prev) => {
+          if (!append) return rows;
+          const seen = new Set(prev.map((x) => x.id));
+          return [...prev, ...rows.filter((r) => !seen.has(r.id))];
+        });
+        void hydrateInboxRows(rows);
+      } finally {
+        inboxLoadingRef.current = false;
+        setInboxLoading(false);
+        setInboxLoadingMore(false);
+      }
+    },
+    [auth.user, hydrateInboxRows],
+  );
+
   useEffect(() => {
-    if (!auth.user) return;
+    if (!auth.user) {
+      setNotifications([]);
+      setInboxVideos(new Map());
+      setInboxActors(new Map());
+      setInboxUnreadTotal(null);
+      inboxOffsetRef.current = 0;
+      inboxHasMoreRef.current = true;
+      setInboxHasMore(true);
+      return;
+    }
     let mounted = true;
+    inboxOffsetRef.current = 0;
+    inboxHasMoreRef.current = true;
+    setInboxHasMore(true);
+    void loadNotificationsPage(false);
 
-    const loadNotifications = async () => {
-      const { data } = await supabase
-        .from("notifications")
-        .select("id, actor_user_id, target_user_id, text, type, video_id, created_at, read")
-        .eq("target_user_id", auth.user!.id)
-        .order("created_at", { ascending: false });
-      if (!mounted) return;
-      setNotifications((data ?? []) as NotificationRow[]);
-    };
-
-    void loadNotifications();
+    // Accurate unread count even when older unread items sit past page 1.
+    supabase
+      .from("notifications")
+      .select("id", { count: "exact", head: true })
+      .eq("target_user_id", auth.user.id)
+      .eq("read", false)
+      .then(({ count }) => {
+        if (mounted && typeof count === "number") setInboxUnreadTotal(count);
+      });
 
     const channel = supabase
       .channel(`notifications:user=${auth.user.id}`)
@@ -711,7 +862,13 @@ function Index() {
           filter: `target_user_id=eq.${auth.user.id}`,
         },
         (payload) => {
-          setNotifications((cur) => [payload.new as NotificationRow, ...cur]);
+          const inserted = payload.new as NotificationRow;
+          setNotifications((cur) => [inserted, ...cur.filter((x) => x.id !== inserted.id)]);
+          inboxOffsetRef.current += 1;
+          if (!inserted.read) {
+            setInboxUnreadTotal((c) => (c === null ? null : c + 1));
+          }
+          void hydrateInboxRows([inserted]);
         },
       )
       .on(
@@ -733,16 +890,92 @@ function Index() {
       mounted = false;
       try {
         supabase.removeChannel(channel);
-      } catch {}
+      } catch {
+        /* teardown is best-effort; a dead socket must not break unmount */
+      }
     };
   }, [auth.user?.id]);
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  // Pending Follow Requests for private accounts (top of Inbox).
+  useEffect(() => {
+    const uid = auth.user?.id;
+    if (!uid) {
+      setFollowRequests([]);
+      return;
+    }
+    let mounted = true;
+    const loadRequests = () => {
+      void fetchPendingFollowRequests(uid).then((rows) => {
+        if (mounted) setFollowRequests(rows);
+      });
+    };
+    loadRequests();
+    window.addEventListener(FOLLOW_REQUESTS_CHANGED_EVENT, loadRequests);
+
+    const reqChannel = supabase
+      .channel(`follow-requests:target=${uid}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "follow_requests",
+          filter: `target_id=eq.${uid}`,
+        },
+        () => loadRequests(),
+      )
+      .subscribe();
+
+    return () => {
+      mounted = false;
+      window.removeEventListener(FOLLOW_REQUESTS_CHANGED_EVENT, loadRequests);
+      try {
+        supabase.removeChannel(reqChannel);
+      } catch {
+        /* best-effort channel cleanup */
+      }
+    };
+  }, [auth.user?.id]);
+
+  // Observe Inbox bottom sentinel to load next 10 notifications on scroll.
+  useEffect(() => {
+    if (tab !== "inbox" || !inboxHasMore || typeof IntersectionObserver === "undefined") return;
+    const el = document.getElementById("inbox-scroll-sentinel");
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) void loadNotificationsPage(true);
+      },
+      { threshold: 0.1 },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [tab, inboxHasMore, notifications.length, loadNotificationsPage]);
+
+  const loadedUnreadCount = notifications.filter((n) => !n.read).length;
+  const unreadCount = Math.max(loadedUnreadCount, inboxUnreadTotal ?? loadedUnreadCount);
 
   const markRead = async (id: string) => {
+    let wasUnread = false;
+    setNotifications((n) =>
+      n.map((x) => {
+        if (x.id === id) {
+          wasUnread = !x.read;
+          return { ...x, read: true };
+        }
+        return x;
+      }),
+    );
+    if (wasUnread) {
+      setInboxUnreadTotal((c) => (c === null ? null : Math.max(0, c - 1)));
+    }
     const { error } = await supabase.from("notifications").update({ read: true }).eq("id", id);
-    if (error) return;
-    setNotifications((n) => n.map((x) => (x.id === id ? { ...x, read: true } : x)));
+    if (error) {
+      setNotifications((n) => n.map((x) => (x.id === id ? { ...x, read: false } : x)));
+      if (wasUnread) {
+        setInboxUnreadTotal((c) => (c === null ? null : c + 1));
+      }
+    }
   };
 
   const markAllRead = async () => {
@@ -754,6 +987,88 @@ function Index() {
       .eq("read", false);
     if (error) return;
     setNotifications((n) => n.map((x) => ({ ...x, read: true })));
+    setInboxUnreadTotal(0);
+  };
+
+  const handleRespondFollowRequest = async (req: FollowRequestRow, accept: boolean) => {
+    setRespondingRequestId(req.id);
+    const res = await respondToFollowRequest(req.id, accept);
+    setRespondingRequestId(null);
+    if (!res.ok) {
+      toast.error(res.error ?? "Couldn't update follow request");
+      return;
+    }
+    setFollowRequests((prev) => prev.filter((item) => item.id !== req.id));
+    setNotifications((prev) =>
+      prev.map((n) =>
+        n.type === "follow_request" && n.actor_user_id === req.requester_id
+          ? { ...n, read: true }
+          : n,
+      ),
+    );
+    toast.success(
+      accept ? `Approved @${req.requester_username}` : `Declined @${req.requester_username}`,
+    );
+  };
+
+  const handleNotificationClick = async (n: NotificationRow) => {
+    if (!n.read) void markRead(n.id);
+    const actor = n.actor_user_id ? inboxActors.get(n.actor_user_id) : undefined;
+
+    if (n.type === "follow" || n.type === "follow_request") {
+      let handle = parseFollowHandle(n.text, actor?.handle);
+      if (!handle && n.actor_user_id) {
+        const fetched = await hydrateNotificationActors([n.actor_user_id]);
+        handle = fetched.get(n.actor_user_id)?.handle ?? null;
+      }
+      if (!handle) {
+        toast.error("Couldn't find that user's profile");
+        return;
+      }
+      void navigate({ to: "/u/$username", params: { username: handle } });
+      return;
+    }
+
+    if (
+      n.video_id &&
+      (n.type === "like" || n.type === "comment" || n.type === "repost" || n.type === "gift")
+    ) {
+      let video = inboxVideos.get(n.video_id);
+      if (!video) {
+        const fetched = await hydrateNotificationVideos([n.video_id]);
+        video = fetched.get(n.video_id);
+        if (video) {
+          setInboxVideos((prev) => {
+            const next = new Map(prev);
+            next.set(video!.id, video!);
+            return next;
+          });
+        }
+      }
+      if (!video) {
+        toast.error("Video is no longer available");
+        return;
+      }
+      if (n.type === "comment") {
+        const parsed = parseCommentNotification(n.text, actor?.handle);
+        setInboxViewer({
+          video,
+          openComments: true,
+          highlightComment: {
+            username: parsed.username,
+            bodyPrefix: parsed.bodyPrefix,
+            createdAt: n.created_at,
+          },
+        });
+      } else {
+        setInboxViewer({ video, openComments: false });
+      }
+      return;
+    }
+
+    if (n.type === "message") {
+      void navigate({ to: "/messages" });
+    }
   };
 
   const filteredNotifications =
@@ -774,6 +1089,11 @@ function Index() {
     // "Not interested" and blocked authors never come back in this browser.
     if (notInterested.size > 0) list = list.filter((v) => !notInterested.has(v.id));
     if (blocked.size > 0) list = list.filter((v) => !blocked.has(v.username));
+    if (bannedHandles.size > 0)
+      list = list.filter((v) => !isBannedAuthor(bannedHandles, v.username));
+    // Settings > Privacy > "Show 18+ Videos". OFF hides every mature video
+    // from every feed tab, including saved and following.
+    if (!readBool(SHOW_MATURE_PREF, true)) list = list.filter((v) => !v.is_mature);
     if (activeTab === "explore") list = [...list].sort((a, b) => b.likes_count - a.likes_count);
     if (activeTab === "following") {
       const own = list.filter((v) => followingList.includes(v.username));
@@ -794,6 +1114,10 @@ function Index() {
       if (readBool("restricted"))
         list = list.filter((v) => !/\b(nsfw|18\+|gore|explicit)\b/i.test(v.caption ?? ""));
     }
+    // Skip broken/deleted storage URLs so the feed never stalls on a dead slot.
+    if (activeTab !== "saved" && brokenVideoIds.size > 0) {
+      list = list.filter((v) => !brokenVideoIds.has(v.id));
+    }
     return list;
   }, [
     videos,
@@ -807,6 +1131,42 @@ function Index() {
     repostedFeed,
     notInterested,
     blocked,
+    bannedHandles,
+    brokenVideoIds,
+  ]);
+
+  // If broken videos get skipped and the remaining buffer shrinks near the end
+  // of the loaded batch, automatically fetch the next 10-video batch.
+  useEffect(() => {
+    if (
+      activeTab === "saved" ||
+      offlineMode ||
+      query.trim() ||
+      feedTab === "live" ||
+      !hasMore ||
+      page === 0 ||
+      loadingRef.current
+    ) {
+      return;
+    }
+    if (
+      (activeTab === "foryou" || activeTab === "explore") &&
+      ((shown.length > 0 && shown.length - activeVideoIndex <= 3) ||
+        (brokenVideoIds.size > 0 && shown.length === 0))
+    ) {
+      loadMore();
+    }
+  }, [
+    activeTab,
+    activeVideoIndex,
+    brokenVideoIds.size,
+    feedTab,
+    hasMore,
+    loadMore,
+    offlineMode,
+    page,
+    query,
+    shown.length,
   ]);
 
   // Who reposted what — one batched query per feed page. The label names a
@@ -879,7 +1239,7 @@ function Index() {
     }
   }, [codesSeason, feedTab]);
 
-  // One shared top tab bar (Home | Following | For You | Videos | Music | Twitch | Browser | Marketplace | Groups | LIVE | Codes | Explore | Shop).
+  // One shared top tab bar (Home | Following | For You | Videos | Music | Browser | Marketplace | Groups | LIVE | Codes | Explore | Shop).
   // It renders on every screen and at every breakpoint, scrolls smoothly with touch/wheel,
   // and steps left/right with the always-visible arrows so no tab is ever unreachable.
   const topTabItems: TopTabItem[] = [
@@ -913,20 +1273,6 @@ function Index() {
       active: false,
     },
     {
-      key: "twitch",
-      label: "Twitch",
-      icon: <Tv className="size-3.5" />,
-      onClick: () => pickFeedTab("twitch"),
-      active: topTab === "twitch",
-    },
-    {
-      key: "facebook",
-      label: "Facebook",
-      icon: <Tv className="size-3.5" />,
-      onClick: () => pickFeedTab("facebook"),
-      active: topTab === "facebook",
-    },
-    {
       key: "browser",
       label: "Browser",
       icon: <Globe className="size-3.5" />,
@@ -946,6 +1292,13 @@ function Index() {
       icon: <Users className="size-3.5" />,
       onClick: () => pickFeedTab("groups"),
       active: topTab === "groups",
+    },
+    {
+      key: "dating",
+      label: "Dating",
+      icon: <Heart className="size-3.5" />,
+      onClick: () => pickFeedTab("dating"),
+      active: topTab === "dating",
     },
     {
       key: "live",
@@ -989,21 +1342,37 @@ function Index() {
     onSearch: () => void navigate({ to: "/search" }),
     onAuth: auth.user ? auth.signOut : auth.signIn,
     authUser: !!auth.user,
-    authAvatar: auth.avatar,
+    authAvatar: avatarThumb || auth.avatar,
   };
 
-  // The bar sits in normal flow at the top of the screen on every breakpoint so
-  // it never floats over the video (which made the tabs unreadable on phones).
-  // Solid background + border keeps it legible over any content.
+  // On the mobile video feed, the top tabs sit on top of the edge-to-edge
+  // full-screen video (no black bar shrinking the frame). Non-feed tabs keep
+  // a solid bar above their scrollable list.
+  const topTabsFeedClass =
+    "absolute inset-x-0 top-0 z-30 flex shrink-0 items-center gap-1 bg-gradient-to-b from-black/75 via-black/35 to-transparent px-2 pb-4 " +
+    "md:relative md:inset-x-auto md:top-auto md:gap-2 md:border-b md:border-white/10 md:bg-background md:bg-none md:px-4 md:pb-2 md:pt-2 " +
+    (christmas
+      ? "pt-[calc(max(0.5rem,env(safe-area-inset-top))+0.65rem)]"
+      : "pt-[max(0.5rem,env(safe-area-inset-top))]");
   const topTabsClass =
-    "relative z-30 flex shrink-0 items-center gap-1 border-b border-white/10 bg-black px-2 pb-2 " +
+    "relative z-30 flex shrink-0 items-center gap-1 border-b border-white/10 bg-background px-2 pb-2 " +
     "md:gap-2 md:px-4 md:pb-2 md:pt-2 " +
     (christmas
       ? "pt-[calc(max(0.5rem,env(safe-area-inset-top))+0.65rem)]"
       : "pt-[max(0.5rem,env(safe-area-inset-top))]");
   // Non-feed screens (Inbox, Shop, Subscriptions) use the same solid bar.
   const topTabsStaticClass =
-    "relative z-30 flex shrink-0 items-center gap-1 border-b border-white/10 bg-black px-2 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)] md:gap-2 md:px-4 md:pb-2 md:pt-2";
+    "relative z-30 flex shrink-0 items-center gap-1 border-b border-white/10 bg-background px-2 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)] md:gap-2 md:px-4 md:pb-2 md:pt-2";
+  const isFeedView =
+    !onLiveTab &&
+    feedTab !== "codes" &&
+    !(
+      activeTab === "foryou" &&
+      (feedTab === "marketplace" || feedTab === "groups" || feedTab === "dating")
+    ) &&
+    activeTab !== "shop" &&
+    activeTab !== "subscriptions" &&
+    activeTab !== "inbox";
 
   const [title, sub] = query
     ? [`Results for "${query}"`, `${shown.length} videos`]
@@ -1023,6 +1392,7 @@ function Index() {
   // user signs in/out and whenever the app returns to the foreground, so likes
   // made on another device (or before a stale session) show as filled hearts.
   const authUserId = auth.user?.id;
+  const commentsSheetOpen = useCommentsSheetOpen();
   useEffect(() => {
     if (!authUserId) {
       setLiked(new Set());
@@ -1066,12 +1436,12 @@ function Index() {
   }, []);
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-background">
+    <div className="flex h-[100dvh] w-full overflow-hidden bg-background">
       <aside className="hidden w-72 shrink-0 flex-col gap-6 border-r bg-sidebar p-6 md:flex">
         <div>
           <h1 className="font-display text-4xl tracking-tight">
             coolerup
-            <span className="relative inline-block text-primary">
+            <span className="relative inline-block text-white">
               .
               {christmas && (
                 <SantaHat className="pointer-events-none absolute -top-[0.62em] left-1/2 h-[0.7em] w-[0.8em] -translate-x-1/2 rotate-[8deg] drop-shadow-[0_2px_3px_rgba(0,0,0,0.45)]" />
@@ -1086,7 +1456,7 @@ function Index() {
         <button
           type="button"
           onClick={() => void navigate({ to: "/search" })}
-          className="flex items-center gap-2 rounded-full bg-secondary px-4 py-2.5 text-left transition hover:bg-accent"
+          className="flex items-center gap-2 rounded-full bg-secondary px-4 py-2.5 text-left"
         >
           <Search className="h-4 w-4 text-muted-foreground" />
           <span className="text-sm text-muted-foreground">Search videos</span>
@@ -1097,17 +1467,13 @@ function Index() {
             <Fragment key={id}>
               <button
                 onClick={() => setTab(id)}
-                className={`flex items-center gap-3 rounded-xl px-4 py-3 text-left font-bold transition ${
-                  activeTab === id
-                    ? "bg-primary/10 text-primary"
-                    : "text-foreground hover:bg-secondary"
-                }`}
+                className="flex items-center gap-3 rounded-xl px-4 py-3 text-left font-bold text-foreground"
               >
                 <Icon className="h-5 w-5" />
                 <span className="flex items-center gap-2">
                   {label}
                   {id === "inbox" && unreadCount > 0 && (
-                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] text-primary-foreground">
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1 text-[10px] text-black">
                       {unreadCount}
                     </span>
                   )}
@@ -1121,15 +1487,21 @@ function Index() {
           onClick={() =>
             guardOnboarding(() => (auth.user ? setCreateMenuOpen(true) : auth.signIn()))
           }
-          className="flex items-center justify-center gap-2 rounded-full create-pink py-3.5 font-bold shadow-[0_10px_30px_-10px_#ec4899] transition hover:brightness-95"
+          className="flex items-center justify-center gap-2 rounded-full create-pink py-3.5 font-bold shadow-[0_10px_30px_-10px_#ec4899]"
         >
           <Plus className="h-5 w-5" /> Create
         </button>
 
         {auth.ready && auth.user ? (
           <div className="mt-auto flex items-center gap-3 rounded-xl bg-secondary p-3">
-            {auth.avatar ? (
-              <img src={auth.avatar} alt="" className="h-10 w-10 rounded-full object-cover" />
+            {avatarThumb || auth.avatar ? (
+              <img
+                src={avatarThumb || auth.avatar!}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                className="h-10 w-10 rounded-full object-cover"
+              />
             ) : (
               <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary font-display uppercase text-primary-foreground">
                 {auth.name?.[0]}
@@ -1139,33 +1511,29 @@ function Index() {
               <p className="text-muted-foreground">Signed in as</p>
               <p className="truncate font-bold">{auth.name}</p>
             </div>
-            <button
-              onClick={auth.signOut}
-              aria-label="Sign out"
-              className="text-muted-foreground hover:text-foreground"
-            >
+            <button onClick={auth.signOut} aria-label="Sign out" className="text-muted-foreground">
               <LogOut className="h-4 w-4" />
             </button>
           </div>
         ) : (
           <button
             onClick={auth.signIn}
-            className="mt-auto flex items-center justify-center gap-2 rounded-xl border bg-secondary p-3 font-bold transition hover:bg-accent"
+            className="mt-auto flex items-center justify-center gap-2 rounded-xl border bg-secondary p-3 font-bold"
           >
             Sign in
           </button>
         )}
       </aside>
 
-      <main className="relative mx-auto flex h-[100dvh] w-full min-w-0 max-w-[430px] flex-1 flex-col bg-black md:h-auto md:max-w-none md:bg-transparent">
+      <main className="relative flex h-[100dvh] w-full min-w-0 flex-1 flex-col overflow-hidden bg-background md:h-auto md:bg-transparent">
         {offlineMode && (
-          <div className="flex shrink-0 items-center gap-2 bg-primary/10 px-4 py-2 text-sm font-bold text-primary md:px-10">
+          <div className="flex shrink-0 items-center gap-2 bg-white/10 px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] text-sm font-bold text-white md:px-10 md:py-2">
             <WifiOff className="h-4 w-4" /> You're offline — watching saved videos
           </div>
         )}
 
         {!offlineMode && lite && (
-          <div className="flex shrink-0 items-center gap-2 bg-secondary px-4 py-1.5 text-xs font-bold text-muted-foreground md:px-10">
+          <div className="flex shrink-0 items-center gap-2 bg-secondary px-4 pb-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] text-xs font-bold text-muted-foreground md:px-10 md:py-1.5">
             <Wifi className="h-3.5 w-3.5" /> Lite mode — saving data on a slow connection
           </div>
         )}
@@ -1191,7 +1559,7 @@ function Index() {
                   key={u.id}
                   to="/u/$username"
                   params={{ username: u.handle! }}
-                  className="flex items-center gap-3 rounded-xl px-2 py-2 transition hover:bg-secondary"
+                  className="flex items-center gap-3 rounded-xl px-2 py-2 transition"
                 >
                   <span className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-secondary font-bold uppercase">
                     {u.avatar_url ? (
@@ -1216,22 +1584,8 @@ function Index() {
           </div>
         )}
 
-        {activeTab === "foryou" && feedTab === "facebook" ? (
-          <div className="relative flex min-h-0 flex-1 flex-col bg-black">
-            <TopTabs className={topTabsClass} ctx={topTabsCtx} />
-            <Suspense fallback={null}>
-              <FacebookPanel />
-            </Suspense>
-          </div>
-        ) : activeTab === "foryou" && feedTab === "twitch" ? (
-          <div className="relative flex min-h-0 flex-1 flex-col bg-black">
-            <TopTabs className={topTabsClass} ctx={topTabsCtx} />
-            <Suspense fallback={null}>
-              <TwitchPanel />
-            </Suspense>
-          </div>
-        ) : onLiveTab ? (
-          <div className="relative flex min-h-0 flex-1 flex-col bg-black">
+        {onLiveTab ? (
+          <div className="relative flex min-h-0 flex-1 flex-col bg-background">
             <TopTabs className={topTabsClass} ctx={topTabsCtx} />
             <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto pt-2">
               <LiveNowList
@@ -1240,63 +1594,89 @@ function Index() {
                   setLiveWatchHost(host);
                   setCreateMenuOpen(true);
                 }}
+                goLiveLocked={Boolean(
+                  auth.user && !liveEligibility.loading && !liveEligibility.allowed,
+                )}
+                goLiveSubtitle={
+                  auth.user && !liveEligibility.loading && !liveEligibility.allowed
+                    ? `${liveEligibility.likesReceived.toLocaleString()} / 20,000 likes`
+                    : null
+                }
                 onGoLive={() =>
                   guardOnboarding(() => {
                     setLiveWatchHost(null);
-                    if (auth.user) setCreateMenuOpen(true);
-                    else auth.signIn();
+                    if (!auth.user) {
+                      auth.signIn();
+                      return;
+                    }
+                    if (liveEligibility.loading) {
+                      toast("Checking your likes count…");
+                      return;
+                    }
+                    if (!liveEligibility.allowed) {
+                      toast.error(goLiveGateMessage(liveEligibility));
+                      return;
+                    }
+                    setCreateMenuOpen(true);
                   })
                 }
               />
             </div>
           </div>
         ) : feedTab === "codes" ? (
-          <div className="relative flex min-h-0 flex-1 flex-col bg-black">
+          <div className="relative flex min-h-0 flex-1 flex-col bg-background">
             <TopTabs className={topTabsClass} ctx={topTabsCtx} />
-            <Suspense fallback={null}>
+            <Suspense fallback={<PanelSkeleton />}>
               <ChristmasCodesPanel handle={me} onSignIn={auth.signIn} />
             </Suspense>
           </div>
         ) : activeTab === "foryou" && feedTab === "marketplace" && !offlineMode ? (
-          <div className="relative flex min-h-0 flex-1 flex-col">
+          <div className="relative flex min-h-0 flex-1 flex-col bg-background">
             <TopTabs className={topTabsClass} ctx={topTabsCtx} />
-            <Suspense fallback={null}>
+            <Suspense fallback={<PanelSkeleton />}>
               <Marketplace />
             </Suspense>
           </div>
         ) : activeTab === "shop" || activeTab === "subscriptions" ? (
-          <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex min-h-0 flex-1 flex-col bg-background">
             <TopTabs className={topTabsStaticClass} ctx={topTabsCtx} />
             <div className="min-h-0 flex-1 overflow-y-auto">
               {activeTab === "subscriptions" ? (
-                <Suspense fallback={null}>
+                <Suspense fallback={<PanelSkeleton />}>
                   <SubscriptionsPanel handle={me} onSignIn={auth.signIn} />
                 </Suspense>
               ) : (
-                <Suspense fallback={null}>
+                <Suspense fallback={<PanelSkeleton />}>
                   <ShopPanel handle={me} posts={myPostCount} />
                 </Suspense>
               )}
             </div>
           </div>
         ) : activeTab === "foryou" && feedTab === "groups" && !offlineMode ? (
-          <div className="relative flex min-h-0 flex-1 flex-col bg-black">
+          <div className="relative flex min-h-0 flex-1 flex-col bg-background">
             <TopTabs className={topTabsClass} ctx={topTabsCtx} />
             <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto pt-2">
-              <Suspense fallback={null}>
+              <Suspense fallback={<PanelSkeleton />}>
                 <GroupsPanel />
               </Suspense>
             </div>
           </div>
+        ) : activeTab === "foryou" && feedTab === "dating" && !offlineMode ? (
+          <div className="relative flex min-h-0 flex-1 flex-col bg-background">
+            <TopTabs className={topTabsClass} ctx={topTabsCtx} />
+            <Suspense fallback={<PanelSkeleton />}>
+              <DatingPanel />
+            </Suspense>
+          </div>
         ) : activeTab === "inbox" ? (
-          <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex min-h-0 flex-1 flex-col bg-background text-white">
             <TopTabs className={topTabsStaticClass} ctx={topTabsCtx} />
-            <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain">
-              <div className="sticky top-0 z-10 border-b bg-black/85 px-6 pb-4 pt-4 backdrop-blur">
+            <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain bg-background">
+              <div className="sticky top-0 z-10 border-b border-white/10 bg-background/90 px-6 pb-4 pt-4 backdrop-blur">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-2xl font-display font-bold">Inbox</h2>
-                    <p className="mt-1 text-sm text-muted-foreground">
+                    <h2 className="text-2xl font-display font-bold text-white">Inbox</h2>
+                    <p className="mt-1 text-sm text-white/60">
                       {notifications.length === 0
                         ? "All your notifications in one place"
                         : `${notifications.length} notification${notifications.length === 1 ? "" : "s"}${
@@ -1306,20 +1686,26 @@ function Index() {
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Button
-                      variant={notificationFilter === "unread" ? "default" : "outline"}
+                      variant="outline"
                       size="sm"
+                      className="border-white/20 bg-transparent text-white"
                       onClick={() => setNotificationFilter((f) => (f === "all" ? "unread" : "all"))}
                     >
                       {notificationFilter === "all" ? "Unread only" : "Show all"}
                     </Button>
                     {unreadCount > 0 && (
-                      <Button variant="ghost" size="sm" onClick={markAllRead}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-white"
+                        onClick={markAllRead}
+                      >
                         Mark all read
                       </Button>
                     )}
                     <Link
                       to="/messages"
-                      className="flex items-center gap-3 rounded-xl px-4 py-3 font-bold transition hover:bg-secondary"
+                      className="flex items-center gap-3 rounded-xl px-4 py-3 font-bold text-white"
                     >
                       <MessageCircle className="h-5 w-5" />
                       Messages
@@ -1328,39 +1714,121 @@ function Index() {
                 </div>
               </div>
 
-              <div className="mx-auto w-full max-w-2xl space-y-3 px-6 pb-28 pt-6">
-                {filteredNotifications.length === 0 ? (
-                  <div className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
+              <div className="mx-auto w-full max-w-2xl space-y-3 px-6 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-6">
+                {followRequests.length > 0 && (
+                  <section
+                    aria-label="Follow Requests"
+                    className="mb-4 space-y-2 rounded-2xl border border-white/15 bg-card p-4"
+                  >
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-base font-bold text-white">Follow Requests</h3>
+                      <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-bold text-white">
+                        {followRequests.length}
+                      </span>
+                    </div>
+                    <div className="space-y-3">
+                      {followRequests.map((req) => (
+                        <div
+                          key={req.id}
+                          data-testid={`follow-request-card-${req.requester_username}`}
+                          className="overflow-hidden rounded-xl border border-white/15 bg-background/60"
+                        >
+                          <div className="h-20 w-full overflow-hidden">
+                            <ProfileBannerBackdrop
+                              coverUrl={req.cover_url}
+                              coverHidden={req.cover_hidden}
+                              displayName={req.display_name || req.requester_username}
+                              compact
+                            />
+                          </div>
+                          <div className="flex items-center justify-between gap-3 px-3 pb-3 pt-2">
+                            <Link
+                              to="/u/$username"
+                              params={{ username: req.requester_username }}
+                              className="flex min-w-0 flex-1 items-center gap-3"
+                            >
+                              <div className="-mt-7 flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-white bg-primary text-sm font-bold uppercase text-primary-foreground shadow-md">
+                                {req.avatar_url ? (
+                                  <img
+                                    src={req.avatar_url}
+                                    alt={`@${req.requester_username}`}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  req.requester_username[0]?.toUpperCase() || "?"
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-bold text-white">
+                                  @{req.requester_username}
+                                </p>
+                                {req.display_name && (
+                                  <p className="truncate text-xs text-white/60">
+                                    {req.display_name}
+                                  </p>
+                                )}
+                              </div>
+                            </Link>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={respondingRequestId === req.id}
+                                onClick={() => void handleRespondFollowRequest(req, true)}
+                                className="h-8 rounded-full bg-white px-3 text-xs font-bold text-black"
+                              >
+                                Approve
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={respondingRequestId === req.id}
+                                onClick={() => void handleRespondFollowRequest(req, false)}
+                                className="h-8 rounded-full border-white/25 bg-transparent px-3 text-xs font-semibold text-white"
+                              >
+                                Decline
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {inboxLoading && notifications.length === 0 ? (
+                  <InboxSkeleton count={5} />
+                ) : filteredNotifications.length === 0 && followRequests.length === 0 ? (
+                  <div className="rounded-xl border bg-card p-4 text-sm text-card-foreground">
                     {notificationFilter === "unread"
                       ? "No unread notifications"
                       : "No notifications"}
                   </div>
                 ) : (
-                  filteredNotifications.map((n) => (
-                    <div
-                      key={n.id}
-                      className={`flex items-center gap-3 rounded-xl border bg-card p-4 ${n.read ? "opacity-70" : ""}`}
-                      onClick={() => !n.read && markRead(n.id)}
-                    >
-                      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-zinc-500/10 text-lg">
-                        {n.type === "like"
-                          ? "❤️"
-                          : n.type === "follow"
-                            ? "👤"
-                            : n.type === "gift"
-                              ? "🎁"
-                              : "💬"}
-                      </div>
-                      <div className="flex-1">
-                        <p className="text-sm">{n.text}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {n.created_at ? new Date(n.created_at).toLocaleString() : ""}
-                        </p>
-                      </div>
-                      {!n.read && <div className="h-2 w-2 rounded-full bg-primary" />}
-                    </div>
-                  ))
+                  filteredNotifications.map((n) => {
+                    const matchedReq =
+                      n.type === "follow_request" && n.actor_user_id
+                        ? followRequests.find((r) => r.requester_id === n.actor_user_id)
+                        : undefined;
+                    return (
+                      <InboxNotificationCard
+                        key={n.id}
+                        notification={n}
+                        actor={n.actor_user_id ? inboxActors.get(n.actor_user_id) : undefined}
+                        video={n.video_id ? inboxVideos.get(n.video_id) : undefined}
+                        onSelect={(item) => void handleNotificationClick(item)}
+                        pendingRequest={matchedReq}
+                        responding={matchedReq ? respondingRequestId === matchedReq.id : false}
+                        onRespondFollowRequest={(req, accept) =>
+                          void handleRespondFollowRequest(req, accept)
+                        }
+                      />
+                    );
+                  })
                 )}
+                {inboxLoadingMore && <ListRowSkeleton count={2} />}
+                <div id="inbox-scroll-sentinel" className="h-8 w-full" />
               </div>
             </div>
           </div>
@@ -1396,7 +1864,7 @@ function Index() {
                     onClick={() =>
                       guardOnboarding(() => (auth.user ? setRecordingOpen(true) : auth.signIn()))
                     }
-                    className="shrink-0 rounded-full bg-white px-3 py-1.5 text-[11px] font-bold text-black transition hover:bg-white/90"
+                    className="shrink-0 rounded-full bg-white px-3 py-1.5 text-[11px] font-bold text-black"
                   >
                     Post
                   </button>
@@ -1411,36 +1879,48 @@ function Index() {
                         /* ignore */
                       }
                     }}
-                    className="shrink-0 text-white/70 transition hover:text-white"
+                    className="shrink-0 text-white/70"
                   >
                     <X className="h-4 w-4" />
                   </button>
                 </div>
               )}
 
-            <div className="relative flex min-h-0 flex-1 flex-col">
-              <TopTabs className={topTabsClass} ctx={topTabsCtx} />
-              <div className="no-scrollbar min-h-0 flex-1 snap-y snap-mandatory overflow-y-scroll overscroll-contain scroll-smooth">
+            <div className="relative flex min-h-0 flex-1 flex-col bg-background">
+              <TopTabs className={topTabsFeedClass} ctx={topTabsCtx} />
+              <div
+                ref={feedScrollRef}
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  if (el.clientHeight <= 0 || shown.length === 0) return;
+                  const idx = Math.max(
+                    0,
+                    Math.min(shown.length - 1, Math.round(el.scrollTop / el.clientHeight)),
+                  );
+                  setActiveVideoIndex((prev) => (prev === idx ? prev : idx));
+                }}
+                className="no-scrollbar min-h-0 flex-1 snap-y snap-mandatory overflow-y-scroll overscroll-contain scroll-smooth"
+              >
                 {error && !offlineMode && !(videos && videos.length > 0) && (
                   <Empty text="Couldn't load videos. Refresh to try again." />
                 )}
-                {!error && videos === null && activeTab !== "saved" && (
-                  <Empty text="Loading your feed..." />
-                )}
-                {(videos || activeTab === "saved") && shown.length === 0 && (
-                  <Empty
-                    text={
-                      activeTab === "saved"
-                        ? "No saved videos yet. Tap Share → Save for offline on any video."
-                        : activeTab === "foryou" && feedTab === "live"
-                          ? "No LIVE now"
-                          : activeTab === "following"
-                            ? "Follow creators to see their videos here."
-                            : "Nothing here yet."
-                    }
-                  />
-                )}
-                {shown.map((v) => (
+                {!error && videos === null && activeTab !== "saved" && <FeedSkeleton />}
+                {(!error || offlineMode) &&
+                  (videos || activeTab === "saved") &&
+                  shown.length === 0 && (
+                    <Empty
+                      text={
+                        activeTab === "saved"
+                          ? "No saved videos yet. Tap Share → Save for offline on any video."
+                          : activeTab === "foryou" && feedTab === "live"
+                            ? "No LIVE now"
+                            : activeTab === "following"
+                              ? "Follow creators to see their videos here."
+                              : "Nothing here yet."
+                      }
+                    />
+                  )}
+                {shown.map((v, idx) => (
                   <VideoCard
                     key={`${activeTab}-${v.id}`}
                     video={v}
@@ -1454,84 +1934,90 @@ function Index() {
                     onSavedChange={handleSavedChange}
                     repostedBy={repostBy.get(v.id) ?? v.reposted_by ?? null}
                     posterUsername={v.poster_username ?? v.username}
+                    preloadMode={preloadModeFor(idx, activeVideoIndex, { lite, lowData })}
+                    onBrokenVideo={handleBrokenVideo}
+                    overlayBottomNav
                   />
                 ))}
+                {loadingMore && shown.length > 0 && <FeedLoadingSpinner />}
                 <div id="scroll-sentinel" className="h-10 w-full" />
               </div>
             </div>
           </>
         )}
 
-        <nav
-          aria-label="Phone navigation"
-          className="mobile-top-nav grid shrink-0 grid-cols-5 place-items-center w-full gap-0 border-0 bg-black px-0 rounded-none md:hidden"
-        >
-          {NAV.filter((n) => n.id === "foryou" || n.id === "following").map(
-            ({ id, label, icon: Icon }) => (
-              <Button
-                key={id}
-                variant="ghost"
-                onClick={() => {
-                  setTab(id);
-                  if (id === "foryou") setFeedTab("foryou");
-                }}
-                aria-current={activeTab === id ? "page" : undefined}
-                className={`h-14 min-w-0 flex-col gap-1 rounded-none px-0 text-[9px] ${
-                  activeTab === id ? "text-primary" : "text-muted-foreground"
-                }`}
-              >
-                <Icon className="h-5 w-5" />
-                {label}
-              </Button>
-            ),
-          )}
-          <Button
-            aria-label="Create video or go live"
-            onClick={() =>
-              guardOnboarding(() => (auth.user ? setCreateMenuOpen(true) : auth.signIn()))
-            }
-            style={{ backgroundColor: "#ec4899", color: "#ffffff" }}
-            className="m-auto h-9 w-10 rounded-lg px-0 hover:brightness-95 [&_svg]:size-6"
+        {!commentsSheetOpen && (
+          <nav
+            aria-label="Phone navigation"
+            className={`mobile-bottom-nav grid w-full grid-cols-5 place-items-center gap-0 rounded-none border-0 px-0 md:hidden ${
+              isFeedView
+                ? "absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/90 via-black/65 to-transparent pt-2"
+                : "shrink-0 bg-background"
+            }`}
           >
-            <Plus />
-          </Button>
-          {NAV.filter((n) => n.id === "inbox").map(({ id, label, icon: Icon }) => (
-            <Fragment key={id}>
+            {NAV.filter((n) => n.id === "foryou" || n.id === "following").map(
+              ({ id, label, icon: Icon }) => (
+                <Button
+                  key={id}
+                  variant="ghost"
+                  onClick={() => {
+                    setTab(id);
+                    if (id === "foryou") setFeedTab("foryou");
+                  }}
+                  aria-current={activeTab === id ? "page" : undefined}
+                  className="h-14 min-w-0 flex-col gap-1 rounded-none px-0 text-[9px] text-white"
+                >
+                  <Icon className="h-5 w-5" />
+                  {label}
+                </Button>
+              ),
+            )}
+            <Button
+              aria-label="Create video or go live"
+              onClick={() =>
+                guardOnboarding(() => (auth.user ? setCreateMenuOpen(true) : auth.signIn()))
+              }
+              style={{ backgroundColor: "#ec4899", color: "#ffffff" }}
+              className="m-auto h-9 w-10 rounded-lg px-0 [&_svg]:size-6"
+            >
+              <Plus />
+            </Button>
+            {NAV.filter((n) => n.id === "inbox").map(({ id, label, icon: Icon }) => (
+              <Fragment key={id}>
+                <Button
+                  variant="ghost"
+                  onClick={() => setTab(id)}
+                  aria-current={activeTab === id ? "page" : undefined}
+                  className="h-14 min-w-0 flex-col gap-1 rounded-none px-0 text-[9px] text-white"
+                >
+                  <Icon className="h-5 w-5" />
+                  {label}
+                </Button>
+              </Fragment>
+            ))}
+            {auth.user && auth.handle ? (
+              <Link
+                to="/u/$username"
+                params={{ username: auth.handle }}
+                aria-label="Profile"
+                className="flex h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-none px-0 text-[9px] text-white [&_svg]:size-5"
+              >
+                <User />
+                Profile
+              </Link>
+            ) : (
               <Button
                 variant="ghost"
-                onClick={() => setTab(id)}
-                aria-current={activeTab === id ? "page" : undefined}
-                className={`h-14 min-w-0 flex-col gap-1 rounded-none px-0 text-[9px] ${
-                  activeTab === id ? "text-primary" : "text-muted-foreground"
-                }`}
+                aria-label="Profile"
+                onClick={() => auth.signIn()}
+                className="h-14 min-w-0 flex-col gap-1 rounded-none px-0 text-[9px] text-white [&_svg]:size-5"
               >
-                <Icon className="h-5 w-5" />
-                {label}
+                <User />
+                Profile
               </Button>
-            </Fragment>
-          ))}
-          {auth.user && auth.handle ? (
-            <Link
-              to="/u/$username"
-              params={{ username: auth.handle }}
-              aria-label="Profile"
-              className="flex h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-none px-0 text-[9px] text-muted-foreground [&_svg]:size-5"
-            >
-              <User />
-              Profile
-            </Link>
-          ) : (
-            <Button
-              variant="ghost"
-              aria-label="Profile"
-              onClick={() => auth.signIn()}
-              className="h-14 min-w-0 flex-col gap-1 rounded-none px-0 text-[9px] text-muted-foreground [&_svg]:size-5"
-            >
-              <User />
-              Profile
-            </Button>
-          )}
-        </nav>
+            )}
+          </nav>
+        )}
       </main>
 
       <aside className="hidden w-80 shrink-0 flex-col justify-center p-8 xl:flex">
@@ -1621,6 +2107,38 @@ function Index() {
             }}
           />
         </Suspense>
+      )}
+
+      {inboxViewer && (
+        <div className="fixed inset-0 z-40 bg-black">
+          <button
+            type="button"
+            aria-label="Close video"
+            onClick={() => setInboxViewer(null)}
+            className="absolute left-3 top-[calc(env(safe-area-inset-top)+0.75rem)] z-50 flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <div className="h-dvh w-full">
+            <VideoCard
+              video={inboxViewer.video}
+              liked={liked.has(inboxViewer.video.id)}
+              muted={muted}
+              onToggleMute={handleToggleMute}
+              onLikeChange={handleLikeChange}
+              isFollowing={followingList.includes(inboxViewer.video.username)}
+              onFollowChange={handleFollowChange}
+              isSaved={savedIds.has(inboxViewer.video.id)}
+              onSavedChange={handleSavedChange}
+              repostedBy={
+                repostBy.get(inboxViewer.video.id) ?? inboxViewer.video.reposted_by ?? null
+              }
+              posterUsername={inboxViewer.video.poster_username ?? inboxViewer.video.username}
+              initialShowComments={inboxViewer.openComments}
+              highlightComment={inboxViewer.highlightComment ?? null}
+            />
+          </div>
+        </div>
       )}
     </div>
   );

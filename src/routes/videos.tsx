@@ -1,14 +1,15 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, ArrowLeft, Search, Upload, WifiOff, Plus, Play } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft, Search, Upload, WifiOff, Plus, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { AddYouTubeModal } from "@/components/AddYouTubeModal";
 import { useYouTubeDurations, withYouTubeDurations } from "@/lib/useYouTubeDurations";
 import { FullVideoCard } from "@/components/FullVideoCard";
-import { EditFullVideoDialog } from "@/components/EditFullVideoDialog";
+import { FullVideoGridSkeleton } from "@/components/Skeletons";
+import { FeedLoadingSpinner } from "@/components/FeedLoadingSpinner";
 import { useAuth } from "@/hooks/useAuth";
 import { useOfflineUnlocked } from "@/lib/subscriptions";
 import { FULL_VIDEO_CATEGORIES, listFullVideos, type FullVideo } from "@/lib/fullVideos";
+import { showMatureVideos } from "@/lib/matureVideos";
 import type { Video } from "@/lib/loop";
 import {
   MAX_OFFLINE_VIDEOS,
@@ -23,13 +24,21 @@ import {
   type OfflineUsage,
 } from "@/lib/offline";
 import { useIsOnline } from "@/lib/offlineMode";
-import { OfflinePaywallDialog } from "@/components/OfflinePaywallDialog";
+
+const AddYouTubeModal = lazy(() =>
+  import("@/components/AddYouTubeModal").then((m) => ({ default: m.AddYouTubeModal })),
+);
+const EditFullVideoDialog = lazy(() =>
+  import("@/components/EditFullVideoDialog").then((m) => ({ default: m.EditFullVideoDialog })),
+);
+const OfflinePaywallDialog = lazy(() =>
+  import("@/components/OfflinePaywallDialog").then((m) => ({ default: m.OfflinePaywallDialog })),
+);
 
 /**
- * How many cards to fetch per page. Two screens' worth on a phone, so the grid
- * feels populated immediately without pulling the whole library down.
+ * Load 10 videos at a time and fetch the next 10 when scrolling to the bottom.
  */
-const PAGE_SIZE = 12;
+const PAGE_SIZE = 10;
 
 export const Route = createFileRoute("/videos")({
   head: () => ({
@@ -118,7 +127,7 @@ function VideosPage() {
         viewerId: auth.user?.id ?? null,
       });
       if (token !== requestRef.current) return;
-      setVideos(page);
+      setVideos(showMatureVideos() ? page : page.filter((v) => !v.is_mature));
       // A short page means there is nothing after it.
       setHasMore(page.length === PAGE_SIZE);
     } catch (err) {
@@ -227,7 +236,8 @@ function VideosPage() {
       setVideos((prev) => {
         // Dedupe: a video created between pages would otherwise appear twice.
         const seen = new Set(prev.map((v) => v.id));
-        return [...prev, ...page.filter((v) => !seen.has(v.id))];
+        const visible = showMatureVideos() ? page : page.filter((v) => !v.is_mature);
+        return [...prev, ...visible.filter((v) => !seen.has(v.id))];
       });
       setHasMore(page.length === PAGE_SIZE);
     } catch {
@@ -243,7 +253,7 @@ function VideosPage() {
    */
   useEffect(() => {
     const node = sentinelRef.current;
-    if (!node || !hasMore || offlineOnly) return;
+    if (!node || !hasMore || offlineOnly || typeof IntersectionObserver === "undefined") return;
     const io = new IntersectionObserver(
       (entries) => {
         if (entries.some((e) => e.isIntersecting)) void loadMore();
@@ -264,7 +274,7 @@ function VideosPage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-3 pb-24 pt-3">
+    <div className="mx-auto w-full max-w-6xl px-3 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-[calc(env(safe-area-inset-top)+0.75rem)]">
       <div className="mb-3 flex items-center justify-between gap-3">
         <h1 className="text-xl font-bold">Videos</h1>
         <Button
@@ -281,7 +291,7 @@ function VideosPage() {
         </Button>
       </div>
       {/* Search bar, YouTube style: a wide rounded field with the icon inside. */}
-      <div className="sticky top-0 z-20 -mx-3 bg-background/95 px-3 pb-2 pt-1 backdrop-blur">
+      <div className="sticky top-0 z-20 -mx-3 bg-background/95 px-3 pb-2 pt-[max(0.25rem,env(safe-area-inset-top))] backdrop-blur">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -304,7 +314,7 @@ function VideosPage() {
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Search full videos"
               aria-label="Search full videos"
-              className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+              className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground sm:text-sm"
             />
           </div>
           <button
@@ -378,8 +388,8 @@ function VideosPage() {
 
       {offlineOnly ? (
         savedLoading ? (
-          <div className="flex items-center justify-center py-20 text-muted-foreground">
-            <Loader2 className="h-6 w-6 animate-spin" />
+          <div className="mt-3">
+            <FullVideoGridSkeleton count={6} />
           </div>
         ) : savedVideos.length === 0 && savedShorts.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
@@ -488,8 +498,8 @@ function VideosPage() {
           </>
         )
       ) : loading ? (
-        <div className="flex items-center justify-center py-20 text-muted-foreground">
-          <Loader2 className="h-6 w-6 animate-spin" />
+        <div className="mt-3">
+          <FullVideoGridSkeleton count={6} />
         </div>
       ) : videos.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 text-center">
@@ -526,22 +536,7 @@ function VideosPage() {
           {/* Scroll target: the next page loads as this comes into view. */}
           <div ref={sentinelRef} aria-hidden className="h-px w-full" />
 
-          {loadingMore && (
-            <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Loading more…
-            </div>
-          )}
-
-          {hasMore && !loadingMore && (
-            <button
-              type="button"
-              onClick={() => void loadMore()}
-              className="rounded-full bg-secondary px-4 py-2 text-sm font-semibold text-secondary-foreground hover:bg-accent"
-            >
-              Load more
-            </button>
-          )}
+          {loadingMore && <FeedLoadingSpinner />}
 
           {!hasMore && (
             <p className="py-2 text-[13px] text-muted-foreground">That's everything for now.</p>
@@ -555,32 +550,40 @@ function VideosPage() {
 
       {/* Owner-only editor, opened from the pencil on a card. */}
       {addingYouTube && (
-        <AddYouTubeModal
-          open
-          onClose={() => setAddingYouTube(false)}
-          onAdded={() => {
-            setOfflineOnly(false);
-            setCategory("All");
-            setSearchInput("");
-            setSearch("");
-            void load();
-          }}
-        />
+        <Suspense fallback={null}>
+          <AddYouTubeModal
+            open
+            onClose={() => setAddingYouTube(false)}
+            onAdded={() => {
+              setOfflineOnly(false);
+              setCategory("All");
+              setSearchInput("");
+              setSearch("");
+              void load();
+            }}
+          />
+        </Suspense>
       )}
       {editing && auth.user && (
-        <EditFullVideoDialog
-          video={editing}
-          userId={auth.user.id}
-          open
-          onClose={() => setEditing(null)}
-          onSaved={(next) => setVideos((prev) => prev.map((v) => (v.id === next.id ? next : v)))}
-          onDeleted={(id) => setVideos((prev) => prev.filter((v) => v.id !== id))}
-        />
+        <Suspense fallback={null}>
+          <EditFullVideoDialog
+            video={editing}
+            userId={auth.user.id}
+            open
+            onClose={() => setEditing(null)}
+            onSaved={(next) => setVideos((prev) => prev.map((v) => (v.id === next.id ? next : v)))}
+            onDeleted={(id) => setVideos((prev) => prev.filter((v) => v.id !== id))}
+          />
+        </Suspense>
       )}
-      <OfflinePaywallDialog
-        open={showOfflinePaywall}
-        onClose={() => setShowOfflinePaywall(false)}
-      />
+      {showOfflinePaywall && (
+        <Suspense fallback={null}>
+          <OfflinePaywallDialog
+            open={showOfflinePaywall}
+            onClose={() => setShowOfflinePaywall(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

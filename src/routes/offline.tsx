@@ -1,4 +1,4 @@
-import { parseCaption } from "@/lib/loop";
+import { parseCaption, type Video } from "@/lib/loop";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Download, Eye, Lock, Trash2, ArrowLeft, Play, X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -16,13 +16,19 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { offlinePlan, useOfflineUnlocked } from "@/lib/subscriptions";
 import { toast } from "sonner";
+import {
+  prepareWatermarkedFile,
+  saveFileToDisk,
+  WatermarkError,
+  watermarkCause,
+} from "@/lib/watermark";
 
 export const Route = createFileRoute("/offline")({
   head: () => ({ meta: [{ title: "Offline videos — Coolerup" }] }),
   component: OfflinePage,
 });
 
-type FeedItem = { id: string; video: any; size: number };
+type FeedItem = { id: string; video: Video; size: number };
 
 function OfflinePage() {
   const auth = useAuth();
@@ -69,9 +75,14 @@ function OfflinePage() {
         toast.error("Couldn't find saved video");
         return;
       }
+      // Play in the in-app player rather than opening the raw blob in a new tab
+      // — a blob tab exposes the browser's own "save video" button, which would
+      // hand out a copy without the watermark.
       const url = URL.createObjectURL(saved.blob);
-      window.open(url, "_blank", "noopener");
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setPlaying({
+        url,
+        title: parseCaption(saved.video?.caption ?? "").text || `@${saved.video?.username ?? ""}`,
+      });
     } catch (e) {
       console.error(e);
       toast.error("Couldn't open saved video");
@@ -79,24 +90,38 @@ function OfflinePage() {
   };
 
   const handleDownload = async (id: string) => {
+    const t = toast.loading("Preparing download…");
     try {
       const saved = await getSaved(id);
       if (!saved?.blob) {
-        toast.error("Couldn't find saved video");
+        toast.error("Couldn't find saved video", { id: t });
         return;
       }
-      const url = URL.createObjectURL(saved.blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `coolerup-${id}.mp4`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      toast.success("Download started");
+      // Coolerup's moving watermark is mandatory for original Coolerup videos;
+      // Smart Watermark leaves already-watermarked external uploads untouched.
+      const file = await prepareWatermarkedFile({
+        blob: saved.blob,
+        username: saved.video?.username,
+        filename: `coolerup-${id}.mp4`,
+        source: {
+          hasExternalWatermark: saved.video?.has_external_watermark,
+          isTikTok: saved.video?.is_tiktok,
+          sourceProvider: saved.video?.source_provider,
+          sourceUrl: saved.video?.source_url,
+          videoUrl: saved.video?.video_url,
+        },
+        onProgress: ({ percent, stage }) => toast.loading(`${stage}… ${percent}%`, { id: t }),
+      });
+      saveFileToDisk(file);
+      toast.success("Download started", { id: t });
     } catch (e) {
-      console.error(e);
-      toast.error("Couldn't download saved video");
+      console.error("Download failed:", watermarkCause(e) || e);
+      toast.error(
+        e instanceof WatermarkError
+          ? `Couldn't watermark this video, so the download was cancelled.${watermarkCause(e) ? ` (${watermarkCause(e)})` : ""}`
+          : "Couldn't download saved video",
+        { id: t },
+      );
     }
   };
 
@@ -125,19 +150,33 @@ function OfflinePage() {
   };
 
   const handleFullDownload = async (item: SavedFullVideo) => {
+    const t = toast.loading("Preparing download…");
     try {
-      const url = URL.createObjectURL(item.blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `coolerup-${item.id}.mp4`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      toast.success("Download started");
+      // Coolerup's moving watermark is mandatory for original Coolerup videos;
+      // Smart Watermark leaves already-watermarked external uploads untouched.
+      const file = await prepareWatermarkedFile({
+        blob: item.blob,
+        username: item.video?.username,
+        filename: `coolerup-${item.id}.mp4`,
+        source: {
+          hasExternalWatermark: item.video?.has_external_watermark,
+          isTikTok: item.video?.is_tiktok,
+          isYouTube: item.video?.is_youtube,
+          sourceProvider: item.video?.source_provider,
+          videoUrl: item.video?.video_url,
+        },
+        onProgress: ({ percent, stage }) => toast.loading(`${stage}… ${percent}%`, { id: t }),
+      });
+      saveFileToDisk(file);
+      toast.success("Download started", { id: t });
     } catch (e) {
-      console.error(e);
-      toast.error("Couldn't download saved video");
+      console.error("Download failed:", watermarkCause(e) || e);
+      toast.error(
+        e instanceof WatermarkError
+          ? `Couldn't watermark this video, so the download was cancelled.${watermarkCause(e) ? ` (${watermarkCause(e)})` : ""}`
+          : "Couldn't download saved video",
+        { id: t },
+      );
     }
   };
 
@@ -247,14 +286,11 @@ function OfflinePage() {
                   className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-background px-3 py-2"
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <div className="h-12 w-16 overflow-hidden rounded bg-zinc-800">
-                      {item.video?.poster_url ? (
-                        <img
-                          src={item.video.poster_url}
-                          alt=""
-                          className="h-full w-full object-cover"
-                        />
-                      ) : null}
+                    <div className="flex h-12 w-16 items-center justify-center overflow-hidden rounded bg-zinc-800 text-white/60">
+                      {/* The videos table has no poster column, so this used to
+                          test `item.video.poster_url` and always render nothing.
+                          Show a play badge instead of an empty black box. */}
+                      <Play className="h-4 w-4" aria-hidden />
                     </div>
                     <div className="min-w-0">
                       <div className="truncate text-sm font-medium">

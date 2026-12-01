@@ -187,17 +187,31 @@ export async function checkCreatorFund(userId?: string | null): Promise<CreatorF
 }
 
 /**
- * Records a view. Anonymous viewers and the creator's own views are rejected by
- * the database, and a signed-in viewer only ever counts once per video.
+ * Records a view and returns `{ counted, viewsCount }`. The database rejects
+ * the creator's own views so self-views never increment the counter.
  */
-export async function recordVideoView(videoId: string): Promise<boolean> {
-  if (!videoId) return false;
+export async function recordVideoViewResult(
+  videoId: string,
+): Promise<{ counted: boolean; viewsCount?: number }> {
+  if (!videoId) return { counted: false };
   try {
     const data = obj(await rpc<unknown>("record_video_view", { p_video_id: videoId }));
-    return data["counted"] === true;
+    const counted = data["counted"] === true;
+    const rawViews = data["views_count"];
+    const viewsCount =
+      typeof rawViews === "number" && Number.isFinite(rawViews) ? rawViews : undefined;
+    return viewsCount !== undefined ? { counted, viewsCount } : { counted };
   } catch {
-    return false;
+    return { counted: false };
   }
+}
+
+/**
+ * Records a view. Creator's own views are rejected by the database.
+ */
+export async function recordVideoView(videoId: string): Promise<boolean> {
+  const res = await recordVideoViewResult(videoId);
+  return res.counted;
 }
 
 export type LiveCreatorFund = CreatorFund & {

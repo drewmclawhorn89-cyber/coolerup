@@ -14,6 +14,54 @@ export type Database = {
   }
   public: {
     Tables: {
+      age_verifications: {
+        Row: {
+          country: string | null
+          created_at: string
+          document_path: string | null
+          document_type: string | null
+          id_date_of_birth: string | null
+          rejection_reason: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          selfie_path: string | null
+          status: string
+          submitted_at: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          country?: string | null
+          created_at?: string
+          document_path?: string | null
+          document_type?: string | null
+          id_date_of_birth?: string | null
+          rejection_reason?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          selfie_path?: string | null
+          status?: string
+          submitted_at?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          country?: string | null
+          created_at?: string
+          document_path?: string | null
+          document_type?: string | null
+          id_date_of_birth?: string | null
+          rejection_reason?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          selfie_path?: string | null
+          status?: string
+          submitted_at?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       app_settings: {
         Row: {
           id: number
@@ -369,32 +417,47 @@ export type Database = {
       }
       comments: {
         Row: {
+          banned_by: string | null
           body: string
           created_at: string
           gif_credit: string | null
           gif_url: string | null
+          hidden: boolean
+          hidden_at: string | null
+          hidden_reason: string | null
           id: string
           parent_id: string | null
+          user_id: string | null
           username: string
           video_id: string
         }
         Insert: {
+          banned_by?: string | null
           body: string
           created_at?: string
           gif_credit?: string | null
           gif_url?: string | null
+          hidden?: boolean
+          hidden_at?: string | null
+          hidden_reason?: string | null
           id?: string
           parent_id?: string | null
+          user_id?: string | null
           username: string
           video_id: string
         }
         Update: {
+          banned_by?: string | null
           body?: string
           created_at?: string
           gif_credit?: string | null
           gif_url?: string | null
+          hidden?: boolean
+          hidden_at?: string | null
+          hidden_reason?: string | null
           id?: string
           parent_id?: string | null
+          user_id?: string | null
           username?: string
           video_id?: string
         }
@@ -465,8 +528,12 @@ export type Database = {
       }
       direct_messages: {
         Row: {
+          banned_by: string | null
           created_at: string
-          from_id: string | null
+          from_id: string
+          hidden: boolean
+          hidden_at: string | null
+          hidden_reason: string | null | null
           from_username: string
           gif_credit: string | null
           gif_url: string | null
@@ -557,6 +624,39 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      follow_requests: {
+        Row: {
+          created_at: string
+          id: string
+          requester_id: string
+          requester_username: string
+          status: string
+          target_id: string
+          target_username: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          requester_id: string
+          requester_username: string
+          status?: string
+          target_id: string
+          target_username: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          requester_id?: string
+          requester_username?: string
+          status?: string
+          target_id?: string
+          target_username?: string
+          updated_at?: string
+        }
+        Relationships: []
       }
       follows: {
         Row: {
@@ -701,7 +801,10 @@ export type Database = {
           description: string
           duration: number
           id: string
+          is_mature: boolean
+          is_paid: boolean
           is_youtube: boolean
+          price_cents: number | null
           status: string
           tags: string[]
           thumbnail_url: string | null
@@ -721,7 +824,10 @@ export type Database = {
           description?: string
           duration?: number
           id?: string
+          is_mature?: boolean
+          is_paid?: boolean
           is_youtube?: boolean
+          price_cents?: number | null
           status?: string
           tags?: string[]
           thumbnail_url?: string | null
@@ -741,7 +847,10 @@ export type Database = {
           description?: string
           duration?: number
           id?: string
+          is_mature?: boolean
+          is_paid?: boolean
           is_youtube?: boolean
+          price_cents?: number | null
           status?: string
           tags?: string[]
           thumbnail_url?: string | null
@@ -1165,6 +1274,42 @@ export type Database = {
         }
         Relationships: []
       }
+      identity_bans: {
+        Row: {
+          active: boolean
+          banned_user_id: string | null
+          banned_username: string | null
+          created_at: string
+          id: string
+          kind: string
+          reason: string | null
+          value_hash: string
+          value_hint: string | null
+        }
+        Insert: {
+          active?: boolean
+          banned_user_id?: string | null
+          banned_username?: string | null
+          created_at?: string
+          id?: string
+          kind: string
+          reason?: string | null
+          value_hash: string
+          value_hint?: string | null
+        }
+        Update: {
+          active?: boolean
+          banned_user_id?: string | null
+          banned_username?: string | null
+          created_at?: string
+          id?: string
+          kind?: string
+          reason?: string | null
+          value_hash?: string
+          value_hint?: string | null
+        }
+        Relationships: []
+      }
       likes: {
         Row: {
           created_at: string
@@ -1466,13 +1611,19 @@ export type Database = {
         Row: {
           action: string
           actor: string | null
+          actor_id: string | null
           auto: boolean
+          content_excerpt: string | null
+          content_id: string | null
+          content_type: string | null
           created_at: string
           expires_at: string | null
           id: string
           is_permanent: boolean
+          kind: string | null
           reason: string | null
           report_count: number | null
+          strike_count: number | null
           user_id: string | null
           username: string | null
           window_hours: number | null
@@ -1480,13 +1631,19 @@ export type Database = {
         Insert: {
           action: string
           actor?: string | null
+          actor_id?: string | null
           auto?: boolean
+          content_excerpt?: string | null
+          content_id?: string | null
+          content_type?: string | null
           created_at?: string
           expires_at?: string | null
           id?: string
           is_permanent?: boolean
+          kind?: string | null
           reason?: string | null
           report_count?: number | null
+          strike_count?: number | null
           user_id?: string | null
           username?: string | null
           window_hours?: number | null
@@ -1494,13 +1651,19 @@ export type Database = {
         Update: {
           action?: string
           actor?: string | null
+          actor_id?: string | null
           auto?: boolean
+          content_excerpt?: string | null
+          content_id?: string | null
+          content_type?: string | null
           created_at?: string
           expires_at?: string | null
           id?: string
           is_permanent?: boolean
+          kind?: string | null
           reason?: string | null
           report_count?: number | null
+          strike_count?: number | null
           user_id?: string | null
           username?: string | null
           window_hours?: number | null
@@ -1616,16 +1779,133 @@ export type Database = {
           },
         ]
       }
+      pexels_sources: {
+        Row: {
+          added_by: string | null
+          created_at: string
+          enabled: boolean
+          id: string
+          kind: string
+          label: string
+          last_error: string | null
+          last_synced_at: string | null
+          value: string
+        }
+        Insert: {
+          added_by?: string | null
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          kind: string
+          label?: string
+          last_error?: string | null
+          last_synced_at?: string | null
+          value?: string
+        }
+        Update: {
+          added_by?: string | null
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          kind?: string
+          label?: string
+          last_error?: string | null
+          last_synced_at?: string | null
+          value?: string
+        }
+        Relationships: []
+      }
+      pexels_sync_runs: {
+        Row: {
+          api_calls: number
+          finished_at: string | null
+          id: string
+          message: string | null
+          sources_checked: number
+          started_at: string
+          status: string
+          trigger: string
+          videos_added: number
+          videos_skipped: number
+        }
+        Insert: {
+          api_calls?: number
+          finished_at?: string | null
+          id?: string
+          message?: string | null
+          sources_checked?: number
+          started_at?: string
+          status?: string
+          trigger?: string
+          videos_added?: number
+          videos_skipped?: number
+        }
+        Update: {
+          api_calls?: number
+          finished_at?: string | null
+          id?: string
+          message?: string | null
+          sources_checked?: number
+          started_at?: string
+          status?: string
+          trigger?: string
+          videos_added?: number
+          videos_skipped?: number
+        }
+        Relationships: []
+      }
+      pexels_sync_settings: {
+        Row: {
+          auto_publish: boolean
+          enabled: boolean
+          id: number
+          interval_minutes: number
+          max_per_run: number
+          max_per_source: number
+          owner_user_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          auto_publish?: boolean
+          enabled?: boolean
+          id?: number
+          interval_minutes?: number
+          max_per_run?: number
+          max_per_source?: number
+          owner_user_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          auto_publish?: boolean
+          enabled?: boolean
+          id?: number
+          interval_minutes?: number
+          max_per_run?: number
+          max_per_source?: number
+          owner_user_id?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
+          allow_messages_from_everyone: boolean
           avatar_url: string | null
           bio: string | null
           birthday: string | null
+          cover_deleted_at: string | null
+          cover_hidden: boolean
+          cover_url: string | null
           created_at: string
           display_name: string | null
+          banned_by: string | null
           handle: string
+          hidden: boolean
+          hidden_at: string | null
+          hidden_reason: string | null
           id: string
           is_admin: boolean
+          is_private: boolean
           links: Json
           onboarding_complete: boolean
           show_liked: boolean
@@ -1633,14 +1913,19 @@ export type Database = {
           venmo_handle: string | null
         }
         Insert: {
+          allow_messages_from_everyone?: boolean
           avatar_url?: string | null
           bio?: string | null
           birthday?: string | null
+          cover_deleted_at?: string | null
+          cover_hidden?: boolean
+          cover_url?: string | null
           created_at?: string
           display_name?: string | null
           handle: string
           id: string
           is_admin?: boolean
+          is_private?: boolean
           links?: Json
           onboarding_complete?: boolean
           show_liked?: boolean
@@ -1648,14 +1933,19 @@ export type Database = {
           venmo_handle?: string | null
         }
         Update: {
+          allow_messages_from_everyone?: boolean
           avatar_url?: string | null
           bio?: string | null
           birthday?: string | null
+          cover_deleted_at?: string | null
+          cover_hidden?: boolean
+          cover_url?: string | null
           created_at?: string
           display_name?: string | null
           handle?: string
           id?: string
           is_admin?: boolean
+          is_private?: boolean
           links?: Json
           onboarding_complete?: boolean
           show_liked?: boolean
@@ -2162,6 +2452,108 @@ export type Database = {
           },
         ]
       }
+      tiktok_sources: {
+        Row: {
+          added_by: string | null
+          created_at: string
+          enabled: boolean
+          id: string
+          kind: string
+          label: string
+          last_error: string | null
+          last_synced_at: string | null
+          value: string
+        }
+        Insert: {
+          added_by?: string | null
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          kind: string
+          label?: string
+          last_error?: string | null
+          last_synced_at?: string | null
+          value: string
+        }
+        Update: {
+          added_by?: string | null
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          kind?: string
+          label?: string
+          last_error?: string | null
+          last_synced_at?: string | null
+          value?: string
+        }
+        Relationships: []
+      }
+      tiktok_sync_runs: {
+        Row: {
+          finished_at: string | null
+          id: string
+          message: string | null
+          sources_checked: number
+          started_at: string
+          status: string
+          trigger: string
+          videos_added: number
+          videos_skipped: number
+        }
+        Insert: {
+          finished_at?: string | null
+          id?: string
+          message?: string | null
+          sources_checked?: number
+          started_at?: string
+          status?: string
+          trigger?: string
+          videos_added?: number
+          videos_skipped?: number
+        }
+        Update: {
+          finished_at?: string | null
+          id?: string
+          message?: string | null
+          sources_checked?: number
+          started_at?: string
+          status?: string
+          trigger?: string
+          videos_added?: number
+          videos_skipped?: number
+        }
+        Relationships: []
+      }
+      tiktok_sync_settings: {
+        Row: {
+          auto_publish: boolean
+          enabled: boolean
+          id: number
+          interval_minutes: number
+          max_per_source: number
+          owner_user_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          auto_publish?: boolean
+          enabled?: boolean
+          id?: number
+          interval_minutes?: number
+          max_per_source?: number
+          owner_user_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          auto_publish?: boolean
+          enabled?: boolean
+          id?: number
+          interval_minutes?: number
+          max_per_source?: number
+          owner_user_id?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       user_balance: {
         Row: {
           diamonds: number
@@ -2238,6 +2630,30 @@ export type Database = {
           },
         ]
       }
+      user_devices: {
+        Row: {
+          created_at: string
+          device_id: string
+          id: string
+          last_seen: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          device_id: string
+          id?: string
+          last_seen?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          device_id?: string
+          id?: string
+          last_seen?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       user_presence: {
         Row: {
           handle: string
@@ -2291,6 +2707,93 @@ export type Database = {
         }
         Relationships: []
       }
+      user_strikes: {
+        Row: {
+          banned_at: string | null
+          created_at: string
+          is_permanent: boolean
+          last_content_id: string | null
+          last_content_type: string | null
+          last_kind: string | null
+          last_reason: string | null
+          muted_until: string | null
+          strike_count: number
+          updated_at: string
+          user_id: string
+          username: string
+        }
+        Insert: {
+          banned_at?: string | null
+          created_at?: string
+          is_permanent?: boolean
+          last_content_id?: string | null
+          last_content_type?: string | null
+          last_kind?: string | null
+          last_reason?: string | null
+          muted_until?: string | null
+          strike_count?: number
+          updated_at?: string
+          user_id: string
+          username: string
+        }
+        Update: {
+          banned_at?: string | null
+          created_at?: string
+          is_permanent?: boolean
+          last_content_id?: string | null
+          last_content_type?: string | null
+          last_kind?: string | null
+          last_reason?: string | null
+          muted_until?: string | null
+          strike_count?: number
+          updated_at?: string
+          user_id?: string
+          username?: string
+        }
+        Relationships: []
+      }
+      video_purchases: {
+        Row: {
+          amount_cents: number
+          buyer_id: string
+          coins_spent: number
+          created_at: string
+          creator_cents: number
+          creator_id: string
+          id: string
+          kind: string
+          paid_with: string
+          platform_cents: number
+          video_id: string
+        }
+        Insert: {
+          amount_cents: number
+          buyer_id: string
+          coins_spent?: number
+          created_at?: string
+          creator_cents: number
+          creator_id: string
+          id?: string
+          kind: string
+          paid_with: string
+          platform_cents: number
+          video_id: string
+        }
+        Update: {
+          amount_cents?: number
+          buyer_id?: string
+          coins_spent?: number
+          created_at?: string
+          creator_cents?: number
+          creator_id?: string
+          id?: string
+          kind?: string
+          paid_with?: string
+          platform_cents?: number
+          video_id?: string
+        }
+        Relationships: []
+      }
       video_views: {
         Row: {
           created_at: string
@@ -2335,17 +2838,31 @@ export type Database = {
       }
       videos: {
         Row: {
+          banned_by: string | null
           caption: string
           comments_count: number
           created_at: string
           hidden: boolean
+          hidden_at: string | null
+          hidden_by: string | null
           hidden_reason: string | null
           id: string
+          is_mature: boolean
+          is_paid: boolean
+          is_tiktok: boolean
           likes_count: number
+          price_cents: number | null
           quality: string
           reposts_count: number
+          rights_basis: string | null
           shares_count: number
           sound_id: string | null
+          source_author: string | null
+          source_id: string | null
+          source_provider: string | null
+          source_url: string | null
+          tiktok_author: string | null
+          tiktok_id: string | null
           user_id: string | null
           username: string
           video_1080_url: string | null
@@ -2359,13 +2876,26 @@ export type Database = {
           comments_count?: number
           created_at?: string
           hidden?: boolean
+          hidden_at?: string | null
+          hidden_by?: string | null
           hidden_reason?: string | null
           id?: string
+          is_mature?: boolean
+          is_paid?: boolean
+          is_tiktok?: boolean
           likes_count?: number
+          price_cents?: number | null
           quality?: string
           reposts_count?: number
+          rights_basis?: string | null
           shares_count?: number
           sound_id?: string | null
+          source_author?: string | null
+          source_id?: string | null
+          source_provider?: string | null
+          source_url?: string | null
+          tiktok_author?: string | null
+          tiktok_id?: string | null
           user_id?: string | null
           username: string
           video_1080_url?: string | null
@@ -2379,13 +2909,26 @@ export type Database = {
           comments_count?: number
           created_at?: string
           hidden?: boolean
+          hidden_at?: string | null
+          hidden_by?: string | null
           hidden_reason?: string | null
           id?: string
+          is_mature?: boolean
+          is_paid?: boolean
+          is_tiktok?: boolean
           likes_count?: number
+          price_cents?: number | null
           quality?: string
           reposts_count?: number
+          rights_basis?: string | null
           shares_count?: number
           sound_id?: string | null
+          source_author?: string | null
+          source_id?: string | null
+          source_provider?: string | null
+          source_url?: string | null
+          tiktok_author?: string | null
+          tiktok_id?: string | null
           user_id?: string | null
           username?: string
           video_1080_url?: string | null
@@ -2512,9 +3055,37 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      _record_paid_video_purchase: {
+        Args: {
+          p_buyer: string
+          p_kind: string
+          p_paid_with: string
+          p_video_id: string
+        }
+        Returns: Json
+      }
+      account_is_banned: { Args: { _uid: string }; Returns: boolean }
       add_live_mod: {
         Args: { p_live_id: string; p_user_id: string }
         Returns: number
+      }
+      admin_age_verifications: {
+        Args: { _status?: string }
+        Returns: {
+          country: string
+          display_name: string
+          document_path: string
+          document_type: string
+          id_date_of_birth: string
+          profile_birthday: string
+          rejection_reason: string
+          reviewed_at: string
+          selfie_path: string
+          status: string
+          submitted_at: string
+          user_id: string
+          username: string
+        }[]
       }
       admin_ban: {
         Args: {
@@ -2524,6 +3095,26 @@ export type Database = {
           _username: string
         }
         Returns: Json
+      }
+      admin_ban_list: {
+        Args: never
+        Returns: {
+          active: boolean
+          auto: boolean
+          banned_by: string
+          created_at: string
+          expires_at: string
+          id: string
+          identity_count: number
+          is_permanent: boolean
+          kind: string
+          last_content_type: string
+          last_kind: string
+          reason: string
+          strike_count: number
+          user_id: string
+          username: string
+        }[]
       }
       admin_bans: {
         Args: never
@@ -2538,6 +3129,26 @@ export type Database = {
           kind: string
           reason: string
           report_count: number
+          user_id: string
+          username: string
+        }[]
+      }
+      admin_bot_logs: {
+        Args: { p_limit?: number }
+        Returns: {
+          action: string
+          actor: string
+          auto: boolean
+          content_excerpt: string
+          content_id: string
+          content_type: string
+          created_at: string
+          expires_at: string
+          id: string
+          is_permanent: boolean
+          kind: string
+          reason: string
+          strike_count: number
           user_id: string
           username: string
         }[]
@@ -2628,6 +3239,46 @@ export type Database = {
           video_id: string
         }[]
       }
+      admin_hidden_content: {
+        Args: { _limit?: number }
+        Returns: {
+          content_type: string
+          content_id: string
+          username: string | null
+          user_id: string | null
+          thumbnail_url: string | null
+          media_url: string | null
+          preview: string | null
+          reason: string | null
+          hidden_at: string | null
+          banned_by: string | null
+          reported_by: string | null
+          report_reason: string | null
+          likes: number
+          views: number
+          created_at: string
+        }[]
+      }
+      admin_restore_hidden: {
+        Args: { _content_type: string; _content_id: string }
+        Returns: Json
+      }
+      admin_keep_hidden: {
+        Args: { _content_type: string; _content_id: string }
+        Returns: Json
+      }
+      admin_restore_all_auto_banned: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
+      admin_hide_content: {
+        Args: { _content_type: string; _content_id: string; _reason?: string }
+        Returns: Json
+      }
+      admin_review_age_verification: {
+        Args: { _approve: boolean; _reason?: string; _user_id: string }
+        Returns: Json
+      }
       admin_review_coin_venmo_order: {
         Args: { _action: string; _note?: string; _order_id: string }
         Returns: Json
@@ -2665,11 +3316,32 @@ export type Database = {
         }
         Returns: Json
       }
+      auto_moderate: {
+        Args: {
+          p_content_id?: string
+          p_content_type?: string
+          p_kind: string
+          p_reason: string
+          p_user_id: string
+          p_username: string
+        }
+        Returns: Json
+      }
       award_first_follower_reward: {
         Args: { _user_id: string; _username?: string }
         Returns: Json
       }
       award_gta6_badge: { Args: never; Returns: boolean }
+      ban_identity: {
+        Args: {
+          p_kind: string
+          p_reason: string
+          p_user_id: string
+          p_username: string
+          p_value: string
+        }
+        Returns: undefined
+      }
       ban_status_for_handle: {
         Args: { _handle: string }
         Returns: {
@@ -2679,12 +3351,27 @@ export type Database = {
           reason: string
         }[]
       }
+      banned_handles: { Args: never; Returns: string[] }
       can_notify: { Args: { _target: string }; Returns: boolean }
       check_creator_fund: { Args: { p_user_id?: string }; Returns: Json }
+      check_identity_ban: {
+        Args: { p_kind: string; p_value: string }
+        Returns: Json
+      }
       coin_admin_ok: { Args: never; Returns: boolean }
       contains_banned_word: { Args: { _text: string }; Returns: boolean }
       create_sound_from_video: { Args: { _video_id: string }; Returns: string }
       end_live_session: { Args: { p_live_id: string }; Returns: undefined }
+      grant_paid_video_purchase: {
+        Args: {
+          p_buyer: string
+          p_kind: string
+          p_payment_ref?: string
+          p_video_id: string
+        }
+        Returns: Json
+      }
+      handle_is_banned: { Args: { _username: string }; Returns: boolean }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -2692,6 +3379,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      identity_hash: { Args: { _value: string }; Returns: string }
       increment_full_video_views: {
         Args: { video_id: string }
         Returns: undefined
@@ -2716,6 +3404,8 @@ export type Database = {
         Returns: boolean
       }
       is_muted: { Args: { _username: string }; Returns: boolean }
+      is_owner: { Args: never; Returns: boolean }
+      is_owner_uid: { Args: { _uid: string }; Returns: boolean }
       is_reserved_username: { Args: { _username: string }; Returns: boolean }
       leave_live_guest: {
         Args: { p_live_id: string; p_user_id?: string }
@@ -2724,6 +3414,17 @@ export type Database = {
       mute_live_user: {
         Args: { p_live_id: string; p_minutes?: number; p_user_id: string }
         Returns: string
+      }
+      my_age_verification: {
+        Args: never
+        Returns: {
+          country: string
+          document_type: string
+          rejection_reason: string
+          reviewed_at: string
+          status: string
+          submitted_at: string
+        }[]
       }
       my_ban_status: {
         Args: never
@@ -2742,18 +3443,31 @@ export type Database = {
       my_gift_earnings: { Args: { p_limit?: number }; Returns: Json }
       my_lifetime_subscription: { Args: never; Returns: Json }
       my_offline_entitlement: { Args: never; Returns: Json }
+      my_paid_video_earnings: { Args: never; Returns: Json }
+      my_paid_video_entitlements: {
+        Args: { p_full_ids?: string[]; p_short_ids?: string[] }
+        Returns: {
+          kind: string
+          video_id: string
+        }[]
+      }
       my_payouts: { Args: { p_limit?: number }; Returns: Json }
       my_profile: {
         Args: never
         Returns: {
+          allow_messages_from_everyone: boolean
           avatar_url: string | null
           bio: string | null
           birthday: string | null
+          cover_deleted_at: string | null
+          cover_hidden: boolean
+          cover_url: string | null
           created_at: string
           display_name: string | null
           handle: string
           id: string
           is_admin: boolean
+          is_private: boolean
           links: Json
           onboarding_complete: boolean
           show_liked: boolean
@@ -2767,7 +3481,22 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      my_purchased_videos: {
+        Args: { p_limit?: number }
+        Returns: {
+          amount_cents: number
+          caption: string
+          created_at: string
+          kind: string
+          purchase_id: string
+          thumbnail_url: string
+          username: string
+          video_id: string
+          video_url: string
+        }[]
+      }
       my_real_balance: { Args: never; Returns: number }
+      my_strike_status: { Args: never; Returns: Json }
       my_wallet: { Args: never; Returns: Json }
       norm_handle: { Args: { _handle: string }; Returns: string }
       owner_grant_lifetime: {
@@ -2775,12 +3504,43 @@ export type Database = {
         Returns: Json
       }
       owner_revoke_lifetime: { Args: { _handle: string }; Returns: Json }
+      owner_unban: { Args: { p_username: string }; Returns: Json }
+      paid_video_lock_state: {
+        Args: { p_full_ids?: string[]; p_short_ids?: string[] }
+        Returns: {
+          kind: string
+          owned: boolean
+          price_cents: number
+          video_id: string
+        }[]
+      }
+      paid_video_split: {
+        Args: { p_amount_cents: number }
+        Returns: {
+          creator_cents: number
+          platform_cents: number
+        }[]
+      }
+      pexels_claim_run: {
+        Args: { p_interval_minutes: number; p_trigger: string }
+        Returns: string
+      }
       pin_live_message: {
         Args: { p_live_id: string; p_message: Json }
         Returns: Json
       }
+      purchase_paid_video: {
+        Args: { p_kind: string; p_paid_with?: string; p_video_id: string }
+        Returns: Json
+      }
+      purge_hidden_videos: { Args: never; Returns: Json }
       record_video_view: { Args: { p_video_id: string }; Returns: Json }
       redeem_subscription_code: { Args: { _code: string }; Returns: Json }
+      register_device: { Args: { p_device_id: string }; Returns: Json }
+      remove_follower: {
+        Args: { _follower_username: string }
+        Returns: Json
+      }
       remove_live_mod: {
         Args: { p_live_id: string; p_user_id: string }
         Returns: number
@@ -2794,6 +3554,10 @@ export type Database = {
         }
         Returns: Json
       }
+      request_follow: {
+        Args: { _target_username: string }
+        Returns: Json
+      }
       request_follower_payout: {
         Args: { _venmo_handle: string }
         Returns: Json
@@ -2803,10 +3567,33 @@ export type Database = {
         Args: { p_amount?: number; p_destination?: string; p_method?: string }
         Returns: Json
       }
+      respond_follow_request: {
+        Args: { _accept: boolean; _request_id: string }
+        Returns: Json
+      }
       respond_join_request: {
         Args: { p_accept: boolean; p_request_id: string }
         Returns: string
       }
+      safety_bot_sweep: { Args: never; Returns: Json }
+      safety_classify: {
+        Args: { _scope?: string; _text: string }
+        Returns: string
+      }
+      safety_log: {
+        Args: {
+          _action: string
+          _content_id: string
+          _content_type: string
+          _excerpt: string
+          _kind: string
+          _user_id: string
+          _username: string
+        }
+        Returns: undefined
+      }
+      safety_normalize: { Args: { _text: string }; Returns: string }
+      safety_reason: { Args: { _kind: string }; Returns: string }
       send_live_gift: {
         Args: {
           p_coins: number
@@ -2839,11 +3626,25 @@ export type Database = {
         Args: { _caption: string; _username: string }
         Returns: string
       }
+      submit_age_verification: {
+        Args: {
+          _country?: string
+          _document_path: string
+          _document_type: string
+          _id_date_of_birth?: string
+          _selfie_path: string
+        }
+        Returns: string
+      }
       submit_coin_venmo_payment: {
         Args: { _order_id: string; _payer_handle: string; _venmo_note?: string }
         Returns: Json
       }
       take_follower_reward_notice: { Args: never; Returns: Json }
+      tiktok_claim_run: {
+        Args: { p_interval_minutes: number; p_trigger: string }
+        Returns: string
+      }
       unmute_live_user: {
         Args: { p_live_id: string; p_user_id: string }
         Returns: undefined

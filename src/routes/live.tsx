@@ -1,9 +1,11 @@
 import { lazy, Suspense, useCallback, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { Radio, Sparkles, Users } from "lucide-react";
+import { Lock, Radio, Sparkles, Users } from "lucide-react";
+import { toast } from "sonner";
 import { LiveNowList } from "@/components/LiveNowList";
-import { useAuth } from "@/hooks/useAuth";
+import { openAuthDialog, useAuth } from "@/hooks/useAuth";
 import { useLiveDirectory, type LiveHost } from "@/lib/liveDirectory";
+import { GO_LIVE_MIN_LIKES, goLiveGateMessage, useGoLiveEligibility } from "@/lib/liveEligibility";
 
 const LiveStreamDialog = lazy(() =>
   import("@/components/LiveStreamDialog").then((mod) => ({ default: mod.LiveStreamDialog })),
@@ -45,6 +47,12 @@ function LivePage() {
   const [watching, setWatching] = useState<LiveHost | null>(null);
 
   const { hosts } = useLiveDirectory({ key: auth.user?.id ?? null });
+  const liveEligibility = useGoLiveEligibility(auth.user?.id, auth.handle);
+  const goLiveLocked = Boolean(auth.user && !liveEligibility.loading && !liveEligibility.allowed);
+  const progressPct = Math.min(
+    100,
+    Math.round((liveEligibility.likesReceived / GO_LIVE_MIN_LIKES) * 100),
+  );
 
   const deepHost = host ? { userId: host, username: name ?? "host" } : null;
   const initialHost = watching ?? deepHost ?? undefined;
@@ -55,9 +63,21 @@ function LivePage() {
   }, []);
 
   const startLive = useCallback(() => {
+    if (!auth.user) {
+      openAuthDialog();
+      return;
+    }
+    if (liveEligibility.loading) {
+      toast("Checking your likes count…");
+      return;
+    }
+    if (!liveEligibility.allowed) {
+      toast.error(goLiveGateMessage(liveEligibility));
+      return;
+    }
     setWatching(null);
     setOpen(true);
-  }, []);
+  }, [auth.user, liveEligibility]);
 
   const close = useCallback(() => {
     setOpen(false);
@@ -77,13 +97,25 @@ function LivePage() {
           <button
             type="button"
             onClick={startLive}
-            className="rounded-full bg-[#fe2c55] px-4 py-2 text-xs font-extrabold text-white transition active:scale-[0.98]"
+            className={`flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-extrabold text-white transition active:scale-[0.98] ${
+              goLiveLocked ? "border border-white/20 bg-white/10" : "bg-[#fe2c55]"
+            }`}
           >
+            {goLiveLocked && <Lock className="h-3.5 w-3.5" />}
             Go LIVE
           </button>
         </header>
 
-        <LiveNowList hosts={hosts} onWatch={watch} onGoLive={startLive} className="-mx-5 mt-2 px-5" />
+        <LiveNowList
+          hosts={hosts}
+          onWatch={watch}
+          onGoLive={startLive}
+          goLiveLocked={goLiveLocked}
+          goLiveSubtitle={
+            goLiveLocked ? `${liveEligibility.likesReceived.toLocaleString()} / 20,000 likes` : null
+          }
+          className="-mx-5 mt-2 px-5"
+        />
 
         <section className="mt-10 text-center">
           <h1 className="text-2xl font-black leading-tight">
@@ -109,11 +141,40 @@ function LivePage() {
             </div>
           </div>
 
+          {goLiveLocked && (
+            <div
+              data-testid="live-page-20k-gate"
+              className="mt-5 rounded-2xl border border-white/15 bg-white/5 p-4 text-left"
+            >
+              <div className="flex items-center justify-between text-xs font-bold text-white">
+                <span className="flex items-center gap-1.5">
+                  <Lock className="h-3.5 w-3.5 text-[#fe2c55]" /> 20,000 likes required to go LIVE
+                </span>
+                <span className="tabular-nums text-white/75">
+                  {liveEligibility.likesReceived.toLocaleString()} / 20,000
+                </span>
+              </div>
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/10">
+                <div
+                  className="h-full rounded-full bg-[#fe2c55] transition-all"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+              <p className="mt-2 text-[11px] text-white/60">
+                Get {liveEligibility.remainingLikes.toLocaleString()} more likes across your videos
+                to unlock live streaming.
+              </p>
+            </div>
+          )}
+
           <button
             type="button"
             onClick={startLive}
-            className="mt-6 w-full rounded-full bg-[#fe2c55] py-3.5 text-sm font-extrabold text-white transition active:scale-[0.99]"
+            className={`mt-6 flex w-full items-center justify-center gap-2 rounded-full py-3.5 text-sm font-extrabold text-white transition active:scale-[0.99] ${
+              goLiveLocked ? "border border-white/20 bg-white/10" : "bg-[#fe2c55]"
+            }`}
           >
+            {goLiveLocked && <Lock className="h-4 w-4" />}
             Start a LIVE
           </button>
           {!auth.user && (

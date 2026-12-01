@@ -1,4 +1,4 @@
-import { Eye, Radio } from "lucide-react";
+import { Eye, Lock, Radio } from "lucide-react";
 import type { LiveHost } from "@/lib/liveDirectory";
 
 /** Initials for the avatar bubble, so cards look like people not placeholders. */
@@ -36,6 +36,8 @@ type Props = {
   hosts: LiveHost[];
   onWatch: (host: LiveHost) => void;
   onGoLive: () => void;
+  goLiveLocked?: boolean;
+  goLiveSubtitle?: string | null;
   /** Extra classes for the scroll container. */
   className?: string;
 };
@@ -44,9 +46,19 @@ type Props = {
  * The LIVE tab body: everyone currently broadcasting, plus a Go LIVE action.
  * Used by both the feed's top tabs and the `/live` route so the two never drift.
  */
-export function LiveNowList({ hosts, onWatch, onGoLive, className = "" }: Props) {
+export function LiveNowList({
+  hosts,
+  onWatch,
+  onGoLive,
+  goLiveLocked = false,
+  goLiveSubtitle = null,
+  className = "",
+}: Props) {
   return (
-    <div className={`mx-auto w-full max-w-md px-5 pb-28 pt-6 ${className}`} data-testid="live-directory">
+    <div
+      className={`mx-auto w-full max-w-md px-5 pb-28 pt-6 ${className}`}
+      data-testid="live-directory"
+    >
       <div className="mb-3 flex items-center justify-between">
         <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-white/40">
           <span className="relative flex h-2 w-2">
@@ -64,11 +76,24 @@ export function LiveNowList({ hosts, onWatch, onGoLive, className = "" }: Props)
         <button
           type="button"
           onClick={onGoLive}
-          className="flex items-center gap-1.5 rounded-full bg-[#fe2c55] px-3.5 py-1.5 text-xs font-extrabold text-white transition active:scale-[0.98]"
+          className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-extrabold text-white transition active:scale-[0.98] ${
+            goLiveLocked ? "border border-white/20 bg-white/10" : "bg-[#fe2c55]"
+          }`}
         >
-          <Radio className="h-3.5 w-3.5" /> Go LIVE
+          {goLiveLocked ? <Lock className="h-3.5 w-3.5" /> : <Radio className="h-3.5 w-3.5" />} Go
+          LIVE
         </button>
       </div>
+
+      {goLiveLocked && goLiveSubtitle && (
+        <p
+          data-testid="go-live-requirement-note"
+          className="mb-3 flex items-center gap-2 rounded-2xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-xs text-white/75"
+        >
+          <Lock className="h-3.5 w-3.5 shrink-0 text-white/60" />
+          <span>Requires 20,000 likes to go LIVE · {goLiveSubtitle}</span>
+        </p>
+      )}
 
       {hosts.length === 0 ? (
         <p className="rounded-2xl border border-white/10 bg-white/5 p-4 text-sm text-white/50">

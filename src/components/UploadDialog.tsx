@@ -8,6 +8,11 @@ import { describeUploadError, withUploadRetry } from "@/lib/uploadErrors";
 import { fetchTracks, type Track } from "@/components/MusicPlayer";
 import { SoundPickerDialog } from "@/components/SoundPickerDialog";
 import type { Sound } from "@/lib/sounds";
+import { PaidVideoFields, paidSelectionInvalid } from "@/components/PaidVideoFields";
+import { MatureVideoFields } from "@/components/MatureVideoFields";
+import { TikTokPostFields } from "@/components/TikTokPostFields";
+import { publishVideoToTikTok, useTikTokAccount } from "@/lib/tiktokLink";
+import { useAuth } from "@/hooks/useAuth";
 
 export function UploadDialog({
   onClose,
@@ -23,6 +28,7 @@ export function UploadDialog({
   /** Pre-selected sound ("Use this sound" from a sound page). */
   sound?: Sound | null;
 }) {
+  const auth = useAuth();
   const [files, setFiles] = useState<File[]>([]);
   const file = files[0] ?? null;
   const [preview, setPreview] = useState("");
@@ -39,6 +45,15 @@ export function UploadDialog({
   const [chosenSound, setChosenSound] = useState<Sound | null>(sound ?? null);
   const [soundPickerOpen, setSoundPickerOpen] = useState(false);
   const autoOpenedSound = useRef(false);
+  // Paid videos: OFF by default, so posting behaves exactly as it always has
+  // until the creator deliberately turns this on and picks a price.
+  const [isPaid, setIsPaid] = useState(false);
+  const [priceCents, setPriceCents] = useState<number | null>(null);
+  // 18+ Mature: OFF by default, so posting behaves exactly as it always has
+  // until the creator deliberately marks this video as mature.
+  const [isMature, setIsMature] = useState(false);
+  const [alsoPostToTikTok, setAlsoPostToTikTok] = useState(false);
+  const tiktok = useTikTokAccount(!!auth.user);
 
   const findSongs = async () => {
     setSearching(true);
@@ -140,23 +155,54 @@ export function UploadDialog({
     }
     const name = username.trim().replace(/^@/, "").slice(0, 40);
     const cap = caption.trim().slice(0, 500);
+    // Paid only applies to video posts, never to a photo.
+    const paidForPost = !isPhoto && isPaid;
+    const matureForPost = !isPhoto && isMature;
+    if (paidForPost && paidSelectionInvalid(true, priceCents)) {
+      toast.error("Pick a price between $0.50 and $1,000 for your paid video.");
+      return;
+    }
     const batch = files;
     const chosenSong = song;
+    // TikTok cross-posting only applies to videos, and only when the creator
+    // has a linked account to post to.
+    const crossPost = !isPhoto && alsoPostToTikTok && Boolean(tiktok.account);
     // Close immediately and upload in the background so posting feels instant.
     onClose();
     toast.promise(
       (async () => {
+        const postedIds: string[] = [];
         for (const f of batch) {
-          await uploadVideo(
+          const newId = await uploadVideo(
             f,
             name,
             cap,
             f.type.startsWith("image/") ? chosenSong : null,
             full,
             f.type.startsWith("video/") ? (chosenSound?.id ?? null) : null,
+            paidForPost ? { isPaid: true, priceCents } : null,
+            matureForPost,
           );
+          if (newId) postedIds.push(newId);
         }
         onDone();
+
+        // Cross-post after the Coolerup post is safely saved, so a TikTok
+        // failure can never cost the creator their upload.
+        if (crossPost) {
+          for (const id of postedIds) {
+            try {
+              const result = await publishVideoToTikTok({ videoId: id, caption: cap });
+              toast.success(result.message);
+            } catch (error) {
+              toast.error(
+                error instanceof Error
+                  ? `Saved to Coolerup, but TikTok failed: ${error.message}`
+                  : "Saved to Coolerup, but the TikTok post failed.",
+              );
+            }
+          }
+        }
       })(),
       {
         loading: batch.length > 1 ? `Posting ${batch.length} items…` : "Posting…",
@@ -321,6 +367,25 @@ export function UploadDialog({
                   )}
                 </div>
               </div>
+            )}
+            {!isPhoto && (
+              <MatureVideoFields enabled={isMature} onEnabledChange={setIsMature} />
+            )}
+            {!isPhoto && (
+              <TikTokPostFields
+                enabled={alsoPostToTikTok}
+                onEnabledChange={setAlsoPostToTikTok}
+                linkedUsername={tiktok.account?.username ?? null}
+                checking={tiktok.loading && !tiktok.checked}
+              />
+            )}
+            {!isPhoto && (
+              <PaidVideoFields
+                enabled={isPaid}
+                onEnabledChange={setIsPaid}
+                priceCents={priceCents}
+                onPriceCentsChange={setPriceCents}
+              />
             )}
             <button
               disabled={!file || busy}

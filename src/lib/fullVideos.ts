@@ -1,5 +1,10 @@
 import { supabase } from "@/integrations/supabase/client";
+import { isValidPaidPriceCents } from "@/lib/paidVideos";
+import { resolveSupabaseUrl } from "@/integrations/supabase/project";
 import { requestOfflineSync } from "./offlineEvents";
+import { untypedDb } from "@/lib/untypedDb";
+import { isBannedAuthor, loadBannedHandles } from "@/lib/safety";
+import { filterVideosForPrivacy } from "@/lib/privateAccount";
 
 /**
  * Long-form ("YouTube style") videos.
@@ -12,7 +17,23 @@ import { requestOfflineSync } from "./offlineEvents";
  * The generated Supabase types don't know about these tables yet, so queries
  * go through a loosely typed handle — same approach as lib/groups.ts.
  */
-const db = supabase as any;
+const db = untypedDb;
+
+/**
+ * Drop anything by a banned author. RLS already refuses these rows; this is the
+ * belt-and-braces pass for lists that were fetched before the ban landed.
+ */
+async function withoutBannedAuthors(rows: FullVideo[]): Promise<FullVideo[]> {
+  if (rows.length === 0) return rows;
+  let banned: Set<string>;
+  try {
+    banned = await loadBannedHandles();
+  } catch {
+    return rows;
+  }
+  if (banned.size === 0) return rows;
+  return rows.filter((row) => !isBannedAuthor(banned, row.username));
+}
 
 /** Hard cap for a full-length upload: 60 minutes, like YouTube's default. */
 export const MAX_FULL_VIDEO_SECONDS = 60 * 60;
@@ -44,12 +65,28 @@ export type FullVideo = {
    * its own — the owner can retry or delete it. Older rows predate the column,
    * so it is optional.
    */
-  status?: "processing" | "ready" | "failed";
+  status?: "processing" | "ready" | "failed" | "draft";
   /** Why the upload failed. Only meaningful when `status` is `failed`. */
   upload_error?: string | null;
   /** Size the finished file should be, used to detect a completed upload. */
   expected_bytes?: number | null;
   created_at: string;
+  /** True for rows pulled in by the 24/7 TikTok sync. */
+  is_tiktok?: boolean;
+  /** Numeric TikTok post id; playback goes through TikTok's embed player. */
+  tiktok_id?: string | null;
+  /** Creator handle the clip belongs to, without the leading "@". */
+  tiktok_author?: string | null;
+  /** True when the creator marked this video 18+ (mature). */
+  is_mature?: boolean | null;
+  /** True when the creator is selling this video. */
+  is_paid?: boolean | null;
+  /** Price in cents when `is_paid`; null/undefined for a free video. */
+  price_cents?: number | null;
+  /** External ingestion provider (e.g. "pexels"), if synced. */
+  source_provider?: string | null;
+  /** True when the uploaded file already carried a social media watermark. */
+  has_external_watermark?: boolean | null;
 };
 
 export type FullVideoComment = {
@@ -193,7 +230,7 @@ function missingStatusColumn(error: { message?: string; details?: string } | nul
  * across title, username and description with a single ilike OR clause.
  */
 export async function listFullVideos(opts: ListOptions = {}): Promise<FullVideo[]> {
-  const { category, search, limit = 60, offset = 0, viewerId } = opts;
+  const { category, search, limit = 10, offset = 0, viewerId } = opts;
 
   const build = (hideInFlight: boolean) => {
     let query = db
@@ -223,13 +260,15 @@ export async function listFullVideos(opts: ListOptions = {}): Promise<FullVideo[
   if (missingStatusColumn(error)) ({ data, error } = await build(false));
 
   if (error) throw error;
-  return (data ?? []) as FullVideo[];
+  const visible = await withoutBannedAuthors((data ?? []) as FullVideo[]);
+  return filterVideosForPrivacy(visible);
 }
 
 export async function getFullVideo(id: string): Promise<FullVideo | null> {
   const { data, error } = await db.from("full_videos").select("*").eq("id", id).maybeSingle();
   if (error) throw error;
-  return (data ?? null) as FullVideo | null;
+  const [video] = await withoutBannedAuthors(data ? [data as FullVideo] : []);
+  return video ?? null;
 }
 
 /**
@@ -242,11 +281,11 @@ export async function listFullVideosByIds(ids: string[]): Promise<FullVideo[]> {
   if (unique.length === 0) return [];
   const { data, error } = await db.from("full_videos").select("*").in("id", unique);
   if (error) throw error;
-  return (data ?? []) as FullVideo[];
+  return withoutBannedAuthors((data ?? []) as FullVideo[]);
 }
 
 /** Related videos for the "Up Next" rail: same category first, then recent. */
-export async function listRelatedVideos(video: FullVideo, limit = 12): Promise<FullVideo[]> {
+export async function listRelatedVideos(video: FullVideo, limit = 10): Promise<FullVideo[]> {
   const build = (hideInFlight: boolean) => {
     let query = db
       .from("full_videos")
@@ -263,7 +302,8 @@ export async function listRelatedVideos(video: FullVideo, limit = 12): Promise<F
   if (missingStatusColumn(error)) ({ data, error } = await build(false));
   if (error) throw error;
 
-  const rows = (data ?? []) as FullVideo[];
+  const bannedFiltered = await withoutBannedAuthors((data ?? []) as FullVideo[]);
+  const rows = await filterVideosForPrivacy(bannedFiltered);
   // Same-category matches float to the top, keeping recency within each group.
   return [...rows]
     .sort((a, b) => {
@@ -372,12 +412,16 @@ export async function setReaction(
 export async function listComments(
   videoId: string,
   viewerId?: string | null,
+  opts: { limit?: number; offset?: number } = {},
 ): Promise<FullVideoComment[]> {
+  const limit = Math.max(1, opts.limit ?? 10);
+  const offset = Math.max(0, opts.offset ?? 0);
   const { data, error } = await db
     .from("full_video_comments")
     .select("*")
     .eq("video_id", videoId)
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .range(offset, offset + limit - 1);
   if (error) throw error;
 
   const rows = (data ?? []) as Omit<FullVideoComment, "like_count" | "liked_by_me">[];
@@ -491,6 +535,12 @@ export type FullVideoEdit = {
   tags: string[];
   /** New `storage:` ref (or plain URL) when the thumbnail was replaced. */
   thumbnailUrl?: string | null;
+  /**
+   * The paid switch. Omitted means "don't touch the price" — which is what
+   * every caller did before paid videos existed. `false` clears the price.
+   */
+  isPaid?: boolean;
+  priceCents?: number | null;
 };
 
 /**
@@ -518,15 +568,34 @@ export async function updateFullVideo(
   };
   if (patch.thumbnailUrl !== undefined) row["thumbnail_url"] = patch.thumbnailUrl;
 
-  const { data, error } = await db
-    .from("full_videos")
-    .update(row)
-    .eq("id", id)
-    .eq("user_id", userId)
-    .select("*")
-    .single();
-  if (error) throw error;
-  return data as FullVideo;
+  if (patch.isPaid !== undefined) {
+    if (patch.isPaid) {
+      if (!isValidPaidPriceCents(patch.priceCents ?? null)) {
+        throw new Error("Pick a price between $0.50 and $1,000.");
+      }
+      row["is_paid"] = true;
+      row["price_cents"] = patch.priceCents;
+    } else {
+      // Free again: the check constraint wants the price gone, not zero.
+      row["is_paid"] = false;
+      row["price_cents"] = null;
+    }
+  }
+
+  // Same tolerance as the insert path: if this database predates the paid
+  // columns, save everything else instead of failing the whole edit.
+  for (let attempt = 0; attempt < OPTIONAL_COLUMNS.length + 1; attempt += 1) {
+    const { data, error } = await db
+      .from("full_videos")
+      .update(row)
+      .eq("id", id)
+      .eq("user_id", userId)
+      .select("*")
+      .single();
+    if (!error) return data as FullVideo;
+    if (!dropUnknownColumn(row, error)) throw error;
+  }
+  throw new Error("Could not save your changes. Try again.");
 }
 
 /** Remove a video the user owns. Storage objects are left alone (cheap, safe). */
@@ -937,11 +1006,9 @@ async function resumableUpload(
   contentType: string,
   onProgress: ProgressHandler,
 ): Promise<void> {
-  const supabaseUrl = (
-    import.meta.env["VITE_SUPABASE_URL"] ||
-    process.env["SUPABASE_URL"] ||
-    ""
-  ).replace(/\/+$/, "");
+  const supabaseUrl = resolveSupabaseUrl(
+    import.meta.env["VITE_SUPABASE_URL"] || process.env["SUPABASE_URL"] || "",
+  );
 
   if (!supabaseUrl) throw new Error("Storage is not configured.");
 
@@ -1101,7 +1168,15 @@ async function resumableUpload(
  * entirely. Every write below retries without the unknown column instead, so
  * the app keeps working on an un-migrated database.
  */
-const OPTIONAL_COLUMNS = ["status", "expected_bytes", "upload_error"] as const;
+const OPTIONAL_COLUMNS = [
+  "status",
+  "expected_bytes",
+  "upload_error",
+  "is_paid",
+  "price_cents",
+  "is_mature",
+  "has_external_watermark",
+] as const;
 
 type PgError = { message?: string; details?: string; hint?: string; code?: string } | null;
 
@@ -1122,6 +1197,9 @@ function dropUnknownColumn(payload: Record<string, unknown>, error: PgError): bo
   for (const col of OPTIONAL_COLUMNS) {
     if (text.includes(col) && col in payload) {
       delete payload[col];
+      // A paid row without its price violates the check constraint, so drop
+      // both together if the price column is the one missing.
+      if (col === "price_cents") delete payload["is_paid"];
       return true;
     }
   }
@@ -1146,9 +1224,17 @@ export type CreateFullVideoInput = {
   videoUrl: string;
   thumbnailUrl: string | null;
   /** Defaults to `ready`; pass `processing` when the bytes are still moving. */
-  status?: "processing" | "ready" | "failed";
+  status?: "processing" | "ready" | "failed" | "draft";
   /** Size of the file being uploaded, so a finished upload can be detected. */
   expectedBytes?: number | null;
+  /** Sell this video. Omitted/false leaves it free. */
+  isPaid?: boolean;
+  /** Price in cents, required when `isPaid` is true. */
+  priceCents?: number | null;
+  /** Mark this video 18+. Omitted/false leaves it safe for everyone. */
+  isMature?: boolean;
+  /** True when upload detection found a TikTok/Instagram/YouTube watermark. */
+  hasExternalWatermark?: boolean;
 };
 
 export async function createFullVideo(input: CreateFullVideoInput): Promise<FullVideo> {
@@ -1165,6 +1251,17 @@ export async function createFullVideo(input: CreateFullVideoInput): Promise<Full
     status: input.status ?? "ready",
     expected_bytes: input.expectedBytes ?? null,
   };
+
+  // Only write the paid columns when the video is actually for sale, so a free
+  // upload never touches a column this database might not have yet.
+  if (input.isPaid) {
+    payload["is_paid"] = true;
+    payload["price_cents"] = input.priceCents ?? null;
+  }
+
+  // Same rule for 18+: only write the column when the creator opted in.
+  if (input.isMature) payload["is_mature"] = true;
+  if (input.hasExternalWatermark) payload["has_external_watermark"] = true;
 
   // Retry without any column this database doesn't have yet, so posting still
   // works before the migrations are run.

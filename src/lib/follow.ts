@@ -11,6 +11,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { requestOrFollowUser } from "@/lib/privateAccount";
 import { normalizeVenmoHandle } from "@/lib/venmo";
 
 /** Dollars paid for the first follower. */
@@ -208,33 +209,23 @@ export async function adminMarkPayoutPaid(
   }
 }
 
-export type FollowResult = { ok: boolean; error?: string };
+export type FollowResult = {
+  ok: boolean;
+  status?: "following" | "requested";
+  error?: string;
+};
 
 /**
- * Follows a creator. The $1 reward is decided by the database trigger, so there
- * is nothing extra to do here — the followed user's app picks it up in realtime.
+ * Follows a public creator, or sends a Follow Request if the target account is
+ * private. The $1 reward is decided by the database trigger on `follows`, so
+ * nothing here can manufacture money.
  */
 export async function followUser(input: {
   followerId: string;
   followerUsername: string;
   followingUsername: string;
 }): Promise<FollowResult> {
-  const { followerId, followerUsername, followingUsername } = input;
-  if (!followerId) return { ok: false, error: "Sign in to follow" };
-  if (
-    !followingUsername ||
-    followerUsername.trim().toLowerCase() === followingUsername.trim().toLowerCase()
-  ) {
-    return { ok: false, error: "You can't follow yourself" };
-  }
-  const { error } = await supabase.from("follows").insert({
-    follower_id: followerId,
-    follower_username: followerUsername,
-    following_username: followingUsername,
-  });
-  // 23505 = already following, which is a success from the user's point of view.
-  if (error && error.code !== "23505") return { ok: false, error: error.message };
-  return { ok: true };
+  return requestOrFollowUser(input);
 }
 
 export async function unfollowUser(input: {

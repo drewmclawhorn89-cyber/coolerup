@@ -1,5 +1,5 @@
 import { findItem, useEquipped } from "@/lib/shop";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -7,11 +7,13 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import {
   ArrowLeft,
   Bookmark,
+  Clock,
   Eye,
   EyeOff,
   Grid3x3,
   Heart,
   Lock,
+  MessageCircle,
   Pencil,
   Plus,
   Repeat2,
@@ -20,13 +22,21 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
+import { BANNED_TEXT, useIsBanned } from "@/lib/safety";
 import {
   EditProfileDialog,
   LINK_FIELDS,
   normalizeLink,
   resolveAvatarUrl,
 } from "@/components/EditProfileDialog";
-import { fetchMyLikes, isImageUrl, parseCaption, resolveVideoUrl, type Video } from "@/lib/loop";
+import {
+  fetchMyLikes,
+  formatCount,
+  isImageUrl,
+  parseCaption,
+  resolveVideoUrl,
+  type Video,
+} from "@/lib/loop";
 import {
   EMPTY_PROFILE_COUNTS,
   PROFILE_PAGE_SIZE,
@@ -37,16 +47,47 @@ import {
   fetchSavedVideosPage,
   type ProfileCounts,
 } from "@/lib/profile";
+import { ProfileCover } from "@/components/ProfileCover";
 import { ProfileStats } from "@/components/ProfileStats";
+import { TikTokProfileCard } from "@/components/TikTokProfileCard";
 import { VideoCard } from "@/components/VideoCard";
 import { StoryViewer } from "@/components/StoryViewer";
 import { fetchStories, postStory, type Story } from "@/lib/stories";
 import { useChristmasMode } from "@/lib/christmas";
 import { toast } from "sonner";
-import { followUser, isFollowing as checkIsFollowing, unfollowUser } from "@/lib/follow";
+import { followUser, unfollowUser } from "@/lib/follow";
+import { notifyUser } from "@/lib/notify";
+import {
+  cancelFollowRequest,
+  canViewAccountContent,
+  fetchLockedPrivateFollowerCount,
+  FOLLOW_REQUESTS_CHANGED_EVENT,
+  getFollowRelation,
+  PRIVATE_ACCOUNT_CHANGED_EVENT,
+  removeFollower,
+  type FollowRelationStatus,
+} from "@/lib/privateAccount";
 import type { Profile as ProfileRow } from "@/hooks/useAuth";
 import { OnlineDot, OnlineStatusSubtitle } from "@/components/OnlineStatusBadge";
 import { normalizePresenceHandle, useOnlineStatus, useOnlineStatuses } from "@/lib/onlineStatus";
+import { ReportButton } from "@/components/ReportButton";
+import { PaidVideoGate } from "@/components/PaidVideoGate";
+import { PAID_GOLD } from "@/components/PaidVideoFields";
+import {
+  formatPriceCents,
+  useMyPaidVideos,
+  usePurchasedVideos,
+  useVideoOwnership,
+  type PaidVideoKind,
+} from "@/lib/paidVideos";
+import { useCompressedThumbnail } from "@/lib/thumbnailCache";
+import { isLiteMode, useNetwork } from "@/lib/network";
+import { preloadModeFor } from "@/lib/feedPaging";
+import { planById, useSubscription } from "@/lib/subscriptions";
+import { FeedLoadingSpinner } from "@/components/FeedLoadingSpinner";
+import { ListRowSkeleton, VideoGridSkeleton } from "@/components/Skeletons";
+
+const FOLLOW_PAGE_SIZE = 10;
 
 export const Route = createFileRoute("/u/$username")({
   component: Profile,
@@ -56,9 +97,16 @@ function Thumb({ url, caption }: { url: string; caption: string }) {
   const [src, setSrc] = useState("");
   const boxRef = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
+  const isImage = isImageUrl(url) || /\.(jpe?g|png|webp|gif|avif)$/i.test(url);
+  const compressed = useCompressedThumbnail(isImage && src ? src : null, { maxDim: 240 });
+
   useEffect(() => {
     const el = boxRef.current;
     if (!el) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setNear(true);
+      return;
+    }
     const obs = new IntersectionObserver(
       ([e]) => {
         if (e?.isIntersecting) {
@@ -81,11 +129,10 @@ function Thumb({ url, caption }: { url: string; caption: string }) {
       alive = false;
     };
   }, [url, near]);
-  if (!src) return <div ref={boxRef} className="h-full w-full" />;
-  const isImage = isImageUrl(url) || /\.(jpe?g|png|webp|gif|avif)$/i.test(url);
+  if (!src) return <div ref={boxRef} className="h-full w-full bg-zinc-900" />;
   return isImage ? (
     <img
-      src={src}
+      src={compressed ?? src}
       alt={caption}
       loading="lazy"
       decoding="async"
@@ -97,6 +144,19 @@ function Thumb({ url, caption }: { url: string; caption: string }) {
       muted
       playsInline
       preload="metadata"
+      className="h-full w-full object-cover"
+    />
+  );
+}
+
+function FollowAvatarImg({ avatar, alt }: { avatar: string; alt: string }) {
+  const compressed = useCompressedThumbnail(avatar, { maxDim: 120 });
+  return (
+    <img
+      src={compressed ?? avatar}
+      alt={alt}
+      loading="lazy"
+      decoding="async"
       className="h-full w-full object-cover"
     />
   );
@@ -118,14 +178,155 @@ const TABS = [
   { key: "saved", label: "Saved videos", icon: Bookmark },
 ] as const;
 
+/* -------------------------------------------------------------------------- */
+/*  Paid video shelves                                                        */
+/* -------------------------------------------------------------------------- */
+
+/** One card on either shelf, normalised from the two different row shapes. */
+type ShelfItem = {
+  id: string;
+  kind: PaidVideoKind;
+  title: string;
+  thumbnailUrl: string | null;
+  videoUrl: string;
+  priceCents: number;
+  subtitle?: string | undefined;
+};
+
+/**
+ * A single shelf card. Long form opens the real watch page; short form opens a
+ * small in-page player, because short videos have no page of their own.
+ */
+function PaidShelfCard({ item, onOpen }: { item: ShelfItem; onOpen: (item: ShelfItem) => void }) {
+  const owned = useVideoOwnership(item.id, item.kind, true);
+  const [src, setSrc] = useState("");
+  useEffect(() => {
+    let alive = true;
+    resolveVideoUrl(item.videoUrl)
+      .then((u) => {
+        if (alive) setSrc(u);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [item.videoUrl]);
+
+  const inner = (
+    <>
+      <div className="absolute inset-0 bg-secondary">
+        {src ? (
+          <video
+            src={src}
+            muted
+            playsInline
+            preload="metadata"
+            className="h-full w-full object-cover"
+          />
+        ) : null}
+      </div>
+      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-1.5 pb-1.5 pt-6">
+        <p className="line-clamp-2 text-[11px] font-semibold leading-tight text-white">
+          {item.title || "Paid video"}
+        </p>
+        {item.subtitle && (
+          <p className="mt-0.5 truncate text-[10px] text-white/60">{item.subtitle}</p>
+        )}
+      </div>
+      <span
+        className="absolute left-1.5 top-1.5 flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-bold leading-none"
+        style={{ backgroundColor: "rgba(0,0,0,0.78)", color: PAID_GOLD }}
+      >
+        <span aria-hidden>{owned ? "✓" : "🔒"}</span>
+        {owned ? "Unlocked" : formatPriceCents(item.priceCents)}
+      </span>
+    </>
+  );
+
+  if (item.kind === "full") {
+    return (
+      <Link
+        to="/watch/$id"
+        params={{ id: item.id }}
+        className="group relative aspect-[3/4] w-32 shrink-0 overflow-hidden rounded-lg bg-secondary"
+        aria-label={`Open ${item.title || "paid video"}`}
+      >
+        {inner}
+      </Link>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(item)}
+      className="group relative aspect-[3/4] w-32 shrink-0 overflow-hidden rounded-lg bg-secondary"
+      aria-label={`Play ${item.title || "paid video"}`}
+    >
+      {inner}
+    </button>
+  );
+}
+
+/** A titled horizontal shelf with an honest empty state. */
+function PaidShelf({
+  title,
+  hint,
+  empty,
+  items,
+  loading,
+  onOpen,
+}: {
+  title: string;
+  hint?: string;
+  empty: string;
+  items: ShelfItem[];
+  loading: boolean;
+  onOpen: (item: ShelfItem) => void;
+}) {
+  return (
+    <section className="rounded-2xl border border-border p-3">
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="flex items-center gap-1.5 text-sm font-bold">
+          <span aria-hidden style={{ color: PAID_GOLD }}>
+            🔒
+          </span>
+          {title}
+        </h2>
+        {items.length > 0 && (
+          <span className="text-xs tabular-nums text-muted-foreground">{items.length}</span>
+        )}
+      </div>
+      {hint && <p className="mt-0.5 text-[11px] text-muted-foreground">{hint}</p>}
+      {loading ? (
+        <p className="mt-3 text-xs text-muted-foreground">Loading…</p>
+      ) : items.length === 0 ? (
+        <p className="mt-3 text-xs text-muted-foreground">{empty}</p>
+      ) : (
+        <div className="mt-2.5 flex gap-2 overflow-x-auto pb-1">
+          {items.map((item) => (
+            <PaidShelfCard key={`${item.kind}:${item.id}`} item={item} onOpen={onOpen} />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function Profile() {
   const { username } = Route.useParams();
+  const navigate = useNavigate();
+  // A banned account keeps no public profile: no grid, no counts, no videos.
+  const banned = useIsBanned(username);
   const auth = useAuth();
   // Red/green ring instead of the usual pink gradient, Nov 15 2026 -> Jan 1 2027.
   const christmas = useChristmasMode();
+  const net = useNetwork();
+  const lite = isLiteMode(net);
   const [counts, setCounts] = useState<ProfileCounts | null>(null);
   const [videos, setVideos] = useState<Video[] | null>(null);
   const [open, setOpen] = useState<number | null>(null);
+  const [viewerActiveIndex, setViewerActiveIndex] = useState(0);
   const [profile, setProfile] = useState<ProfileRow | null>(null);
   const [avatar, setAvatar] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -151,17 +352,60 @@ function Profile() {
   const [storyOpen, setStoryOpen] = useState(false);
   const [storyUploading, setStoryUploading] = useState(false);
   const storyFile = useRef<HTMLInputElement>(null);
-  const [following, setFollowing] = useState(false);
+  const [followStatus, setFollowStatus] = useState<FollowRelationStatus>("none");
+  const following = followStatus === "following";
   const [followBusy, setFollowBusy] = useState(false);
+  const [lockedFollowerCount, setLockedFollowerCount] = useState<number | null>(null);
+  const [removingFollower, setRemovingFollower] = useState<string | null>(null);
   const [followingOpen, setFollowingOpen] = useState(false);
   const [followingUsers, setFollowingUsers] = useState<FollowingUser[] | null>(null);
+  const [followingHasMore, setFollowingHasMore] = useState(false);
+  const [followingLoadingMore, setFollowingLoadingMore] = useState(false);
+  const followingOffsetRef = useRef(0);
+  const followingLoadingRef = useRef(false);
+  const followingScrollRef = useRef<HTMLDivElement | null>(null);
+  const followingSentinelRef = useRef<HTMLDivElement | null>(null);
   const [followersOpen, setFollowersOpen] = useState(false);
   const [followersUsers, setFollowersUsers] = useState<FollowingUser[] | null>(null);
+  const [followersHasMore, setFollowersHasMore] = useState(false);
+  const [followersLoadingMore, setFollowersLoadingMore] = useState(false);
+  const followersOffsetRef = useRef(0);
+  const followersLoadingRef = useRef(false);
+  const followersScrollRef = useRef<HTMLDivElement | null>(null);
+  const followersSentinelRef = useRef<HTMLDivElement | null>(null);
 
   const equipped = useEquipped(username);
   const isOwn = !!auth.handle && auth.handle === username;
+  // The owner's plan is read from the account, so it follows them to a new
+  // phone. Other viewers see nothing here.
+  const mySubscription = useSubscription(isOwn ? auth.handle : null);
+  /** Paid shelves are private: they only ever load for your own profile. */
+  const myPaid = useMyPaidVideos(isOwn ? (profile?.id ?? null) : null);
+  const purchased = usePurchasedVideos(isOwn ? (auth.user?.id ?? null) : null);
+  const [paidPreview, setPaidPreview] = useState<ShelfItem | null>(null);
+  const [paidPreviewSrc, setPaidPreviewSrc] = useState("");
+  useEffect(() => {
+    if (!paidPreview) {
+      setPaidPreviewSrc("");
+      return;
+    }
+    let alive = true;
+    resolveVideoUrl(paidPreview.videoUrl)
+      .then((u) => {
+        if (alive) setPaidPreviewSrc(u);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [paidPreview]);
   const showLiked = profile?.show_liked !== false;
-  const canSeeLiked = showLiked || isOwn;
+  const isLockedPrivate = !canViewAccountContent({
+    isPrivate: profile?.is_private,
+    isOwn,
+    isFollowing: followStatus === "following",
+  });
+  const canSeeLiked = !isLockedPrivate && (showLiked || isOwn);
   const profilePresence = useOnlineStatus(username);
   const dialogHandles = useMemo(
     () => [
@@ -174,15 +418,22 @@ function Profile() {
 
   useEffect(() => {
     if (!username || !auth.user || isOwn) {
-      setFollowing(false);
+      setFollowStatus("none");
       return;
     }
     let active = true;
-    void checkIsFollowing(auth.user.id, username).then((value) => {
-      if (active) setFollowing(value);
-    });
+    const refreshRelation = () => {
+      void getFollowRelation(auth.user?.id, username).then((status) => {
+        if (active) setFollowStatus(status);
+      });
+    };
+    refreshRelation();
+    window.addEventListener(FOLLOW_REQUESTS_CHANGED_EVENT, refreshRelation);
+    window.addEventListener(PRIVATE_ACCOUNT_CHANGED_EVENT, refreshRelation);
     return () => {
       active = false;
+      window.removeEventListener(FOLLOW_REQUESTS_CHANGED_EVENT, refreshRelation);
+      window.removeEventListener(PRIVATE_ACCOUNT_CHANGED_EVENT, refreshRelation);
     };
   }, [username, auth.user?.id, isOwn]);
 
@@ -196,116 +447,304 @@ function Profile() {
       toast.error("Complete your profile before following accounts");
       return;
     }
-    const next = !following;
+    const prev = followStatus;
     setFollowBusy(true);
-    setFollowing(next);
-    const result = next
-      ? await followUser({
-          followerId: auth.user.id,
-          followerUsername: auth.handle,
-          followingUsername: username,
-        })
-      : await unfollowUser({ followerId: auth.user.id, followingUsername: username });
-    if (!result.ok) {
-      setFollowing(!next);
-      toast.error(result.error || "Couldn't update follow");
+    if (prev === "following") {
+      setFollowStatus("none");
+      const result = await unfollowUser({ followerId: auth.user.id, followingUsername: username });
+      if (!result.ok) {
+        setFollowStatus(prev);
+        toast.error(result.error || "Couldn't update follow");
+      }
+    } else if (prev === "requested") {
+      setFollowStatus("none");
+      const result = await cancelFollowRequest(auth.user.id, username);
+      if (!result.ok) {
+        setFollowStatus(prev);
+        toast.error(result.error || "Couldn't cancel follow request");
+      } else {
+        toast.success("Follow request cancelled");
+      }
+    } else {
+      const targetPrivate = Boolean(profile?.is_private);
+      setFollowStatus(targetPrivate ? "requested" : "following");
+      const result = await followUser({
+        followerId: auth.user.id,
+        followerUsername: auth.handle,
+        followingUsername: username,
+      });
+      if (!result.ok) {
+        setFollowStatus(prev);
+        toast.error(result.error || "Couldn't update follow");
+      } else {
+        const nextStatus: FollowRelationStatus =
+          result.status === "requested" ? "requested" : "following";
+        setFollowStatus(nextStatus);
+        if (nextStatus === "requested") {
+          toast.success(`Requested to follow @${username}`);
+        } else if (profile?.id) {
+          void notifyUser({
+            targetUserId: profile.id,
+            actorUserId: auth.user.id,
+            type: "follow",
+            text: `@${auth.handle} started following you`,
+            url: `/u/${auth.handle}`,
+            title: "New follower",
+          });
+        }
+      }
     }
     setFollowBusy(false);
   }
 
-  useEffect(() => {
-    if (!followingOpen || !username) return;
-    let alive = true;
-    setFollowingUsers(null);
-    (async () => {
-      const { data: rows } = await supabase
-        .from("follows")
-        .select("following_username")
-        .eq("follower_username", username)
-        .order("created_at", { ascending: false })
-        .limit(200);
-      const handles = (rows ?? []).map((r) => r.following_username);
-      if (handles.length === 0) {
-        if (alive) setFollowingUsers([]);
+  const hydrateFollowProfiles = useCallback(async (handles: string[]): Promise<FollowingUser[]> => {
+    const unique = Array.from(new Set(handles.filter(Boolean)));
+    if (unique.length === 0) return [];
+    const { data: profiles } = await supabase
+      .from("profiles")
+      .select("handle, display_name, avatar_url")
+      .in("handle", unique);
+    const byHandle = new Map((profiles ?? []).map((p) => [p.handle, p]));
+    return Promise.all(
+      unique.map(async (handle) => {
+        const p = byHandle.get(handle);
+        return {
+          handle,
+          display_name: p?.display_name ?? null,
+          avatar: await resolveAvatarUrl(p?.avatar_url),
+        } as FollowingUser;
+      }),
+    );
+  }, []);
+
+  const loadFollowingPage = useCallback(
+    async (append: boolean) => {
+      if (!username || followingLoadingRef.current) return;
+      if (isLockedPrivate) {
+        setFollowingUsers([]);
+        setFollowingHasMore(false);
         return;
       }
-      const { data: profiles } = await supabase
-        .from("profiles")
-        .select("handle, display_name, avatar_url")
-        .in("handle", handles);
-      const byHandle = new Map((profiles ?? []).map((p) => [p.handle, p]));
-      const list = await Promise.all(
-        handles.map(async (handle) => {
-          const p = byHandle.get(handle);
-          return {
-            handle,
-            display_name: p?.display_name ?? null,
-            avatar: await resolveAvatarUrl(p?.avatar_url),
-          } as FollowingUser;
-        }),
-      );
-      if (alive) setFollowingUsers(list);
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [followingOpen, username]);
+      if (append && !followingHasMore) return;
+      followingLoadingRef.current = true;
+      if (append) setFollowingLoadingMore(true);
+      try {
+        const offset = append ? followingOffsetRef.current : 0;
+        const { data: rows } = await supabase
+          .from("follows")
+          .select("following_username")
+          .eq("follower_username", username)
+          .order("created_at", { ascending: false })
+          .range(offset, offset + FOLLOW_PAGE_SIZE - 1);
+        const rawHandles = (rows ?? []).map((r) => r.following_username).filter(Boolean);
+        followingOffsetRef.current = offset + rawHandles.length;
+        setFollowingHasMore(rawHandles.length === FOLLOW_PAGE_SIZE);
+        const list = await hydrateFollowProfiles(rawHandles);
+        setFollowingUsers((prev) => {
+          if (!append) return list;
+          const cur = prev ?? [];
+          const seen = new Set(cur.map((u) => u.handle));
+          return [...cur, ...list.filter((u) => !seen.has(u.handle))];
+        });
+      } finally {
+        followingLoadingRef.current = false;
+        setFollowingLoadingMore(false);
+      }
+    },
+    [username, followingHasMore, hydrateFollowProfiles, isLockedPrivate],
+  );
+
+  useEffect(() => {
+    if (!followingOpen || !username) return;
+    followingOffsetRef.current = 0;
+    setFollowingHasMore(false);
+    setFollowingUsers(null);
+    void loadFollowingPage(false);
+  }, [followingOpen, username, isLockedPrivate]);
+
+  useEffect(() => {
+    const root = followingScrollRef.current;
+    const sentinel = followingSentinelRef.current;
+    if (
+      !followingOpen ||
+      !root ||
+      !sentinel ||
+      !followingHasMore ||
+      typeof IntersectionObserver === "undefined"
+    ) {
+      return;
+    }
+    const obs = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) void loadFollowingPage(true);
+      },
+      { root, rootMargin: "100px" },
+    );
+    obs.observe(sentinel);
+    return () => obs.disconnect();
+  }, [followingOpen, followingHasMore, followingUsers?.length, loadFollowingPage]);
+
+  const loadFollowersPage = useCallback(
+    async (append: boolean) => {
+      if (!username || followersLoadingRef.current) return;
+      if (isLockedPrivate) {
+        setFollowersUsers([]);
+        setFollowersHasMore(false);
+        return;
+      }
+      if (append && !followersHasMore) return;
+      followersLoadingRef.current = true;
+      if (append) setFollowersLoadingMore(true);
+      try {
+        const offset = append ? followersOffsetRef.current : 0;
+        const { data: rows } = await supabase
+          .from("follows")
+          .select("follower_username")
+          .eq("following_username", username)
+          .order("created_at", { ascending: false })
+          .range(offset, offset + FOLLOW_PAGE_SIZE - 1);
+        const rawHandles = (rows ?? []).map((r) => r.follower_username).filter(Boolean);
+        followersOffsetRef.current = offset + rawHandles.length;
+        setFollowersHasMore(rawHandles.length === FOLLOW_PAGE_SIZE);
+        const list = await hydrateFollowProfiles(rawHandles);
+        setFollowersUsers((prev) => {
+          if (!append) return list;
+          const cur = prev ?? [];
+          const seen = new Set(cur.map((u) => u.handle));
+          return [...cur, ...list.filter((u) => !seen.has(u.handle))];
+        });
+      } finally {
+        followersLoadingRef.current = false;
+        setFollowersLoadingMore(false);
+      }
+    },
+    [username, followersHasMore, hydrateFollowProfiles, isLockedPrivate],
+  );
 
   useEffect(() => {
     if (!followersOpen || !username) return;
-    let alive = true;
+    followersOffsetRef.current = 0;
+    setFollowersHasMore(false);
     setFollowersUsers(null);
-    (async () => {
-      const { data: rows } = await supabase
-        .from("follows")
-        .select("follower_username")
-        .eq("following_username", username)
-        .order("created_at", { ascending: false })
-        .limit(200);
-      const handles = Array.from(
-        new Set((rows ?? []).map((r) => r.follower_username).filter(Boolean)),
-      );
-      if (handles.length === 0) {
-        if (alive) setFollowersUsers([]);
-        return;
-      }
-      const { data: profiles } = await supabase
-        .from("profiles")
-        .select("handle, display_name, avatar_url")
-        .in("handle", handles);
-      const byHandle = new Map((profiles ?? []).map((p) => [p.handle, p]));
-      const list = await Promise.all(
-        handles.map(async (handle) => {
-          const p = byHandle.get(handle);
-          return {
-            handle,
-            display_name: p?.display_name ?? null,
-            avatar: await resolveAvatarUrl(p?.avatar_url),
-          } as FollowingUser;
-        }),
-      );
-      if (alive) setFollowersUsers(list);
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [followersOpen, username]);
+    void loadFollowersPage(false);
+  }, [followersOpen, username, isLockedPrivate]);
+
+  useEffect(() => {
+    const root = followersScrollRef.current;
+    const sentinel = followersSentinelRef.current;
+    if (
+      !followersOpen ||
+      !root ||
+      !sentinel ||
+      !followersHasMore ||
+      typeof IntersectionObserver === "undefined"
+    ) {
+      return;
+    }
+    const obs = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) void loadFollowersPage(true);
+      },
+      { root, rootMargin: "100px" },
+    );
+    obs.observe(sentinel);
+    return () => obs.disconnect();
+  }, [followersOpen, followersHasMore, followersUsers?.length, loadFollowersPage]);
 
   useEffect(() => {
     if (!username) return;
-    supabase
-      .from("profiles")
-      .select(
-        "id, handle, username, display_name, bio, avatar_url, links, created_at, onboarding_complete, show_liked, is_admin",
-      )
-      .eq("handle", username)
-      .maybeSingle()
-      .then(({ data }) => {
+    let alive = true;
+    const loadProfile = async () => {
+      try {
+        const cols =
+          "id, handle, username, display_name, bio, avatar_url, cover_url, cover_hidden, cover_deleted_at, links, created_at, onboarding_complete, show_liked, is_admin, is_private, allow_messages_from_everyone";
+        const initial = await supabase
+          .from("profiles")
+          .select(cols)
+          .eq("handle", username)
+          .maybeSingle();
+        let data = initial.data;
+        if (!initial.error && !data) {
+          const ci = await supabase
+            .from("profiles")
+            .select(cols)
+            .ilike("handle", username)
+            .maybeSingle();
+          data = ci.data;
+        }
+        if (initial.error) {
+          // Graceful fallback if the remote DB hasn't applied the latest columns yet.
+          const legacy = await supabase
+            .from("profiles")
+            .select(
+              "id, handle, username, display_name, bio, avatar_url, links, created_at, onboarding_complete, show_liked, is_admin",
+            )
+            .eq("handle", username)
+            .maybeSingle();
+          data = legacy.data as typeof data;
+        }
+        if (!alive) return;
         const row = (data as ProfileRow | null) ?? null;
         setProfile(row);
-        resolveAvatarUrl(row?.avatar_url).then(setAvatar);
-      });
-  }, [username, auth.profile?.avatar_url, auth.profile?.display_name, auth.profile?.bio]);
+        try {
+          const url = await resolveAvatarUrl(row?.avatar_url);
+          if (alive) setAvatar(url);
+        } catch {
+          if (alive) setAvatar(null);
+        }
+      } catch {
+        if (!alive) return;
+        setProfile(null);
+        setAvatar(null);
+      }
+    };
+    void loadProfile();
+    const onPrivChange = () => void loadProfile();
+    window.addEventListener(PRIVATE_ACCOUNT_CHANGED_EVENT, onPrivChange);
+    return () => {
+      alive = false;
+      window.removeEventListener(PRIVATE_ACCOUNT_CHANGED_EVENT, onPrivChange);
+    };
+  }, [
+    username,
+    auth.profile?.avatar_url,
+    auth.profile?.cover_url,
+    auth.profile?.cover_hidden,
+    auth.profile?.display_name,
+    auth.profile?.bio,
+    auth.profile?.is_private,
+  ]);
+
+  // Keep cover banner & profile header synced immediately for visitors when owner updates it.
+  useEffect(() => {
+    const profileId = profile?.id;
+    if (!profileId || typeof supabase.channel !== "function") return;
+    const ch = supabase
+      .channel(`profile-banner:${profileId}`)
+      .on(
+        "postgres_changes",
+        { event: "UPDATE", schema: "public", table: "profiles", filter: `id=eq.${profileId}` },
+        (payload) => {
+          const next = payload.new as Partial<ProfileRow> | undefined;
+          if (!next) return;
+          setProfile((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  ...(next.cover_url !== undefined ? { cover_url: next.cover_url } : {}),
+                  ...(next.cover_hidden !== undefined ? { cover_hidden: next.cover_hidden } : {}),
+                  ...(next.display_name !== undefined ? { display_name: next.display_name } : {}),
+                  ...(next.bio !== undefined ? { bio: next.bio } : {}),
+                }
+              : prev,
+          );
+        },
+      )
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(ch);
+    };
+  }, [profile?.id]);
 
   // Exact totals for every profile number. `count: "exact"` ignores the 1000
   // row response cap that used to freeze counts at "1000".
@@ -324,7 +763,21 @@ function Profile() {
     return () => {
       alive = false;
     };
-  }, [username, profile?.id, reloadKey]);
+  }, [username, profile?.id, reloadKey, followStatus]);
+
+  useEffect(() => {
+    if (!username || !isLockedPrivate) {
+      setLockedFollowerCount(null);
+      return;
+    }
+    let alive = true;
+    void fetchLockedPrivateFollowerCount(username).then((count) => {
+      if (alive) setLockedFollowerCount(count);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [username, isLockedPrivate, reloadKey]);
 
   // Re-read the exact counts when the tab regains focus, so a device that was
   // showing a stale cached number (the old "1000" cap) snaps to the same total
@@ -373,7 +826,7 @@ function Profile() {
 
   const loadPage = useCallback(
     async (key: TabKey, offset: number): Promise<{ rows: Video[]; hasMore: boolean }> => {
-      if (!username) return { rows: [], hasMore: false };
+      if (!username || isLockedPrivate) return { rows: [], hasMore: false };
       if (key === "videos")
         return fetchProfileVideosPage(username, offset, PROFILE_PAGE_SIZE, profile?.id);
       if (!profile?.id) return { rows: [], hasMore: false };
@@ -388,7 +841,7 @@ function Profile() {
       }
       return fetchRepostedVideosPage(profile.id, offset, PROFILE_PAGE_SIZE);
     },
-    [username, profile?.id, canSeeLiked, isOwn],
+    [username, profile?.id, canSeeLiked, isOwn, isLockedPrivate],
   );
 
   const applyRows = useCallback((key: TabKey, rows: Video[], replace: boolean) => {
@@ -465,6 +918,7 @@ function Profile() {
   }, [tab, isOwn]);
   useEffect(() => {
     if (open === null) return;
+    setViewerActiveIndex(open);
     const el = viewer.current;
     if (el) el.scrollTop = open * el.clientHeight;
   }, [open]);
@@ -473,26 +927,37 @@ function Profile() {
   // exact count-query values — never `array.length`, which is only one page and
   // used to freeze at 1000. Header formats compact, tabs stay exact, but the
   // underlying number is the same variable.
-  const videoCount = counts?.videos ?? 0;
+  const videoCount = isLockedPrivate ? 0 : (counts?.videos ?? 0);
   // Liked tab is private when the owner hides it — don't leak the number either.
-  const likesGivenCount = canSeeLiked ? (counts?.likes ?? 0) : 0;
-  const likesReceivedCount = counts?.likesReceived ?? 0;
-  const repostsCount = counts?.reposts ?? 0;
+  const likesGivenCount = isLockedPrivate ? 0 : canSeeLiked ? (counts?.likes ?? 0) : 0;
+  const likesReceivedCount = isLockedPrivate ? 0 : (counts?.likesReceived ?? 0);
+  const repostsCount = isLockedPrivate ? 0 : (counts?.reposts ?? 0);
   // Vault/Saved is private, like TikTok: owner sees their real total, everyone
   // else gets 0 and no tab at all.
   const savedCount = isOwn ? (counts?.saved ?? 0) : 0;
+  const followerDisplayCount = isLockedPrivate
+    ? Math.max(counts?.followers ?? 0, lockedFollowerCount ?? 0)
+    : (counts?.followers ?? 0);
   const statCounts: ProfileCounts | null = counts
     ? {
         ...counts,
+        followers: followerDisplayCount,
+        following: isLockedPrivate ? 0 : counts.following,
         videos: videoCount,
         likes: likesGivenCount,
         likesReceived: likesReceivedCount,
         reposts: repostsCount,
         saved: savedCount,
       }
-    : null;
-  const shownVideos =
-    tab === "saved"
+    : lockedFollowerCount !== null
+      ? {
+          ...EMPTY_PROFILE_COUNTS,
+          followers: lockedFollowerCount,
+        }
+      : null;
+  const shownVideos = isLockedPrivate
+    ? []
+    : tab === "saved"
       ? saved
       : tab === "reposts"
         ? reposts
@@ -502,12 +967,14 @@ function Profile() {
             : []
           : videos;
   const displayName = profile?.display_name || username;
+  const rawAvatar = avatar;
+  const shownAvatar = useCompressedThumbnail(rawAvatar, { maxDim: 200 }) ?? rawAvatar;
   const total = shownVideos?.length ?? 0;
   const sentinel = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const el = sentinel.current;
-    if (!el || !hasMore[tab] || loadingMore) return;
+    if (!el || !hasMore[tab] || loadingMore || typeof IntersectionObserver === "undefined") return;
     const obs = new IntersectionObserver(
       ([e]) => {
         if (e?.isIntersecting) void loadMore();
@@ -518,33 +985,80 @@ function Profile() {
     return () => obs.disconnect();
   }, [hasMore, tab, loadingMore, loadMore, total]);
 
-  return (
-    <div className="min-h-dvh bg-background">
-      <div className="mx-auto max-w-4xl px-4 pt-4">
-        <Link to="/" className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-          <ArrowLeft className="h-4 w-4" /> Home
-        </Link>
+  if (banned && !isOwn) {
+    return (
+      <div className="min-h-dvh w-full bg-background pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-white">
+        <div className="mx-auto max-w-4xl px-4 pt-4">
+          <Link to="/" className="inline-flex items-center gap-2 text-sm text-white">
+            <ArrowLeft className="h-4 w-4" /> Home
+          </Link>
+          <div className="flex flex-col items-center gap-3 py-24 text-center">
+            <Lock className="h-10 w-10 text-white/75" />
+            <h1 className="text-xl font-semibold text-white">{BANNED_TEXT}</h1>
+            <p className="max-w-sm text-sm text-white/75">
+              @{username} can&apos;t be shown on Coolerup right now.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
-        <div className="flex flex-col items-center gap-3 py-8 text-center">
-          <div className="relative">
+  const effectiveCoverUrl =
+    profile?.cover_url ??
+    (isOwn
+      ? (auth.profile?.cover_url ??
+        (typeof auth.user?.user_metadata?.["cover_url"] === "string"
+          ? auth.user.user_metadata["cover_url"]
+          : null))
+      : null);
+  const effectiveCoverHidden = Boolean(
+    profile?.cover_hidden ??
+    (isOwn ? (auth.profile?.cover_hidden ?? auth.user?.user_metadata?.["cover_hidden"]) : false),
+  );
+
+  return (
+    <div className="min-h-dvh w-full bg-background pb-[calc(2rem+env(safe-area-inset-bottom))] text-white">
+      <ProfileCover
+        userId={profile?.id ?? (isOwn ? auth.user?.id : null)}
+        username={username}
+        displayName={displayName}
+        coverUrl={effectiveCoverUrl}
+        coverHidden={effectiveCoverHidden}
+        isOwn={isOwn}
+        onCoverChanged={(nextRawUrl, nextHidden) =>
+          setProfile((prev) =>
+            prev ? { ...prev, cover_url: nextRawUrl, cover_hidden: nextHidden } : prev,
+          )
+        }
+      />
+
+      <div className="mx-auto max-w-4xl px-4">
+        <div className="flex flex-col items-start gap-3 pb-6 text-left">
+          <div className="relative z-10 -mt-[50px]">
             <button
               type="button"
               disabled={stories.length === 0}
               onClick={() => setStoryOpen(true)}
               aria-label={stories.length ? "View story" : "Profile photo"}
-              className={`rounded-full p-1 ${
+              className={`rounded-full border-[3px] border-white bg-background ${
                 christmas
-                  ? "christmas-ring"
+                  ? "christmas-ring p-0.5"
                   : stories.length
-                    ? "bg-gradient-to-tr from-primary to-pink-500"
+                    ? "bg-gradient-to-tr from-primary to-pink-500 p-0.5"
                     : ""
               }`}
             >
               <div
-                className={`flex h-24 w-24 items-center justify-center overflow-hidden rounded-full bg-primary ${findItem(equipped.top)?.className ?? ""} text-4xl uppercase text-primary-foreground`}
+                className={`flex h-[100px] w-[100px] items-center justify-center overflow-hidden rounded-full bg-primary ${findItem(equipped.top)?.className ?? ""} text-4xl uppercase text-primary-foreground`}
               >
-                {avatar ? (
-                  <img src={avatar} alt={displayName} className="h-full w-full object-cover" />
+                {shownAvatar ? (
+                  <img
+                    src={shownAvatar}
+                    alt={displayName}
+                    decoding="async"
+                    className="h-full w-full object-cover"
+                  />
                 ) : (
                   username?.[0]
                 )}
@@ -562,7 +1076,7 @@ function Profile() {
                   onClick={() => storyFile.current?.click()}
                   disabled={storyUploading}
                   aria-label="Add to your story"
-                  className="absolute bottom-0 right-0 flex h-8 w-8 items-center justify-center rounded-full border-2 border-background bg-primary text-primary-foreground disabled:opacity-50"
+                  className="absolute bottom-0 right-0 flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-primary text-primary-foreground disabled:opacity-50"
                 >
                   <Plus className="h-4 w-4" />
                 </button>
@@ -576,44 +1090,36 @@ function Profile() {
               </>
             )}
           </div>
-          <div>
-            <h1 className={`text-2xl ${findItem(equipped.name)?.className ?? ""}`}>
+          <div className="min-w-0 max-w-full">
+            <h1
+              className={`flex flex-wrap items-center gap-2 break-words text-2xl font-bold text-white ${findItem(equipped.name)?.className ?? ""}`}
+            >
               {findItem(equipped.top)?.emoji} {displayName}
             </h1>
-            <p className="flex flex-wrap items-center justify-center gap-1.5 text-sm text-muted-foreground">
+            <p className="flex flex-wrap items-center gap-1.5 text-sm text-white/75">
               <span>@{username}</span>
             </p>
+            {isOwn && mySubscription?.status === "active" && (
+              <p className="mt-1 flex justify-start">
+                <span className="rounded-full border border-border bg-secondary/60 px-2 py-0.5 text-xs font-medium">
+                  {mySubscription.isLifetime
+                    ? "Lifetime"
+                    : (planById(mySubscription.planId)?.label ?? mySubscription.planId)}{" "}
+                  plan
+                </span>
+              </p>
+            )}
             {profilePresence.visible && !profilePresence.isOnline && (
-              <div className="mt-0.5 flex justify-center">
+              <div className="mt-0.5 flex justify-start">
                 <OnlineStatusSubtitle status={profilePresence} />
               </div>
             )}
           </div>
-          {!isOwn && auth.ready && (
-            <Button
-              type="button"
-              onClick={() => void toggleProfileFollow()}
-              disabled={followBusy}
-              variant={following ? "outline" : "default"}
-              className={`min-w-36 rounded-full font-bold ${
-                following ? "border-border" : "bg-[#fe2c55] text-white hover:bg-[#e9274d]"
-              }`}
-              aria-pressed={following}
-            >
-              {following ? (
-                <>
-                  <UserRoundCheck className="mr-2 h-4 w-4" /> Following
-                </>
-              ) : (
-                <>
-                  <UserRoundPlus className="mr-2 h-4 w-4" /> Follow
-                </>
-              )}
-            </Button>
+          {profile?.bio && (
+            <p className="max-w-lg break-words text-sm text-white/80">{profile.bio}</p>
           )}
-          {profile?.bio && <p className="max-w-md text-sm text-muted-foreground">{profile.bio}</p>}
           {profile?.links && Object.keys(profile.links).length > 0 && (
-            <div className="flex flex-wrap justify-center gap-2">
+            <div className="flex flex-wrap justify-start gap-2">
               {LINK_FIELDS.filter(
                 (f) => profile.links?.[f.key] && normalizeLink(profile.links[f.key] as string),
               ).map((f) => (
@@ -622,21 +1128,70 @@ function Profile() {
                   href={normalizeLink(profile.links![f.key] as string)!}
                   target="_blank"
                   rel="noopener noreferrer nofollow"
-                  className="rounded-full border border-border px-3 py-1 text-xs font-semibold hover:bg-accent"
+                  className="rounded-full border border-border px-3 py-1 text-xs font-semibold text-white"
                 >
                   {f.label}
                 </a>
               ))}
             </div>
           )}
+          {!isOwn && auth.ready && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Button
+                type="button"
+                onClick={() => void toggleProfileFollow()}
+                disabled={followBusy}
+                className="min-w-36 rounded-full bg-white font-bold text-black"
+                aria-pressed={followStatus !== "none"}
+              >
+                {followStatus === "following" ? (
+                  <>
+                    <UserRoundCheck className="mr-2 h-4 w-4" /> Following
+                  </>
+                ) : followStatus === "requested" ? (
+                  <>
+                    <Clock className="mr-2 h-4 w-4" /> Requested
+                  </>
+                ) : (
+                  <>
+                    <UserRoundPlus className="mr-2 h-4 w-4" /> Follow
+                  </>
+                )}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  void navigate({ to: "/messages", search: { user: username } as never })
+                }
+                className="rounded-full border-white/25 bg-black/40 font-bold text-white"
+              >
+                <MessageCircle className="mr-2 h-4 w-4" /> Message
+              </Button>
+              <ReportButton
+                username={username}
+                target="profile"
+                targetUrl={typeof window !== "undefined" ? window.location.href : null}
+                targetText={profile?.bio?.trim() || profile?.display_name?.trim() || `@${username}`}
+                thumbnailUrl={avatar}
+                className="rounded-full border border-border p-2 text-white/80"
+                iconClassName="h-4 w-4"
+              />
+            </div>
+          )}
           {isOwn && (
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setEditing(true)}
+                className="border-white/25 bg-transparent text-white"
+              >
                 <Pencil className="mr-2 h-3.5 w-3.5" /> Edit profile
               </Button>
               <Link
                 to="/settings"
-                className="inline-flex items-center rounded-md border px-3 py-1 text-sm"
+                className="inline-flex items-center rounded-md border border-white/25 bg-white px-3 py-1 text-sm font-medium text-black"
               >
                 Settings
               </Link>
@@ -645,9 +1200,11 @@ function Profile() {
           <ProfileStats
             counts={statCounts}
             username={username}
+            align="start"
             onOpenFollowers={() => setFollowersOpen(true)}
             onOpenFollowing={() => setFollowingOpen(true)}
           />
+          {isOwn && <TikTokProfileCard username={username} />}
         </div>
 
         <div className="mt-4 flex justify-around border-b border-border">
@@ -672,10 +1229,8 @@ function Profile() {
                 aria-label={t.label}
                 aria-selected={active}
                 role="tab"
-                className={`flex flex-1 items-center justify-center gap-1.5 border-b-2 pb-2 pt-1 transition-colors ${
-                  active
-                    ? "border-foreground text-foreground"
-                    : "border-transparent text-muted-foreground hover:text-foreground/80"
+                className={`flex flex-1 items-center justify-center gap-1.5 border-b-2 pb-2 pt-1 text-white ${
+                  active ? "border-white font-bold" : "border-transparent"
                 }`}
               >
                 <Icon className={`h-5 w-5 ${active && t.key === "liked" ? "fill-current" : ""}`} />
@@ -685,7 +1240,15 @@ function Profile() {
           })}
         </div>
 
-        {tab === "liked" && !canSeeLiked ? (
+        {isLockedPrivate ? (
+          <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
+            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
+              <Lock className="h-7 w-7 text-muted-foreground" />
+            </span>
+            <p className="text-base font-bold text-white">This account is private</p>
+            <p className="max-w-xs text-sm text-white/70">Follow to see their videos</p>
+          </div>
+        ) : tab === "liked" && !canSeeLiked ? (
           <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
             <span className="flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
               <Lock className="h-7 w-7 text-muted-foreground" />
@@ -696,11 +1259,7 @@ function Profile() {
             </p>
           </div>
         ) : tab === "liked" && likedLoading && likedVideos === null ? (
-          <div className="grid grid-cols-3 gap-1">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <div key={i} className="aspect-[3/4] animate-pulse bg-secondary" />
-            ))}
-          </div>
+          <VideoGridSkeleton count={6} />
         ) : tab === "liked" && likesGivenCount === 0 ? (
           <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
             <span className="flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
@@ -719,9 +1278,11 @@ function Profile() {
           <p className="py-10 text-center text-sm text-muted-foreground">No saved videos yet.</p>
         ) : tab === "reposts" && repostsCount === 0 ? (
           <p className="py-10 text-center text-sm text-muted-foreground">No reposts yet.</p>
+        ) : shownVideos === null ? (
+          <VideoGridSkeleton count={6} />
         ) : (
           <div className="grid grid-cols-3 gap-1">
-            {shownVideos?.map((v, i) => (
+            {shownVideos.map((v, i) => (
               <button
                 key={v.id}
                 type="button"
@@ -730,9 +1291,13 @@ function Profile() {
                 aria-label={`Open video by @${v.username}`}
               >
                 <Thumb url={v.video_url} caption={parseCaption(v.caption || "").text} />
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/70 to-transparent px-1.5 pb-1 pt-4 text-[11px] font-bold text-white">
-                  <Heart className="h-3 w-3 fill-current" />
-                  {v.likes_count || 0}
+                <div
+                  data-testid={`profile-grid-views-${v.id}`}
+                  aria-label={`${formatCount(v.views_count ?? 0)} views`}
+                  className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/75 to-transparent px-1.5 pb-1.5 pt-5 text-[11px] font-bold text-white drop-shadow"
+                >
+                  <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  <span className="tabular-nums">{formatCount(v.views_count ?? 0)}</span>
                 </div>
               </button>
             ))}
@@ -745,10 +1310,70 @@ function Profile() {
           </p>
         )}
         {hasMore[tab] && <div ref={sentinel} className="h-10" />}
-        {loadingMore && (
-          <p className="py-4 text-center text-xs text-muted-foreground">Loading more…</p>
+        {loadingMore && shownVideos !== null && <FeedLoadingSpinner />}
+
+        {isOwn && (
+          <div className="mt-5 space-y-3 px-1">
+            <PaidShelf
+              title="My Paid Videos"
+              hint="You keep 80% of every unlock."
+              empty="No paid videos yet. Turn on “Make this video Paid” when you upload."
+              loading={myPaid.loading}
+              items={myPaid.videos.map((v) => ({
+                id: v.id,
+                kind: v.kind,
+                title: v.title,
+                thumbnailUrl: v.thumbnailUrl,
+                videoUrl: v.videoUrl,
+                priceCents: v.priceCents,
+              }))}
+              onOpen={setPaidPreview}
+            />
+            <PaidShelf
+              title="Purchased Videos"
+              empty="You haven't unlocked any paid videos yet."
+              loading={purchased.loading}
+              items={purchased.videos.map((v) => ({
+                id: v.videoId,
+                kind: v.kind,
+                title: v.caption || "Paid video",
+                thumbnailUrl: v.thumbnailUrl,
+                videoUrl: v.videoUrl,
+                priceCents: v.amountCents,
+                subtitle: v.username ? `@${v.username}` : undefined,
+              }))}
+              onOpen={setPaidPreview}
+            />
+          </div>
         )}
       </div>
+
+      <Dialog open={paidPreview !== null} onOpenChange={(o) => !o && setPaidPreview(null)}>
+        <DialogContent className="max-w-md border-white/10 bg-black p-0 text-white">
+          <DialogHeader className="px-4 pb-1 pt-4">
+            <DialogTitle className="text-sm font-bold text-white">
+              {paidPreview?.title || "Paid video"}
+            </DialogTitle>
+          </DialogHeader>
+          {paidPreview && (
+            <div className="relative aspect-[9/16] w-full overflow-hidden bg-black">
+              <video
+                src={paidPreviewSrc}
+                controls
+                playsInline
+                className="h-full w-full object-contain"
+              />
+              <PaidVideoGate
+                videoId={paidPreview.id}
+                kind={paidPreview.kind}
+                priceCents={paidPreview.priceCents}
+                title={paidPreview.title}
+                thumbnailUrl={paidPreview.thumbnailUrl}
+              />
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {open !== null && shownVideos && (
         <div className="fixed inset-0 z-40 bg-black">
@@ -759,7 +1384,7 @@ function Profile() {
               setOpen(null);
               setReloadKey((k) => k + 1);
             }}
-            className="absolute left-3 top-3 z-50 text-white"
+            className="absolute left-3 top-[calc(env(safe-area-inset-top)+0.75rem)] z-50 flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-white"
           >
             <X />
           </Button>
@@ -768,31 +1393,38 @@ function Profile() {
             className="h-dvh snap-y snap-mandatory overflow-y-scroll"
             onScroll={(e) => {
               const el = e.currentTarget;
+              const vh = el.clientHeight || window.innerHeight || 1;
+              const nextIdx = Math.max(0, Math.round(el.scrollTop / vh));
+              setViewerActiveIndex((cur) => (cur === nextIdx ? cur : nextIdx));
               // Near the last loaded card? Pull the next page so the viewer can
-              // keep swiping through every video, not just the first 30.
+              // keep swiping through every video, not just the first 10.
               if (el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight * 2) {
                 void loadMore();
               }
             }}
           >
-            {shownVideos.map((v) => (
-              <div key={v.id} className="h-dvh snap-start snap-always">
-                <VideoCard
-                  video={v}
-                  liked={likedIds.has(v.id)}
-                  muted={muted}
-                  onToggleMute={() => setMuted((m) => !m)}
-                  onLikeChange={(on) =>
-                    setLikedIds((prev) => {
-                      const n = new Set(prev);
-                      if (on) n.add(v.id);
-                      else n.delete(v.id);
-                      return n;
-                    })
-                  }
-                />
-              </div>
-            ))}
+            {shownVideos.map((v, i) => {
+              const preloadMode = preloadModeFor(i, viewerActiveIndex, { lite });
+              return (
+                <div key={v.id} className="h-dvh snap-start snap-always">
+                  <VideoCard
+                    video={v}
+                    liked={likedIds.has(v.id)}
+                    muted={muted}
+                    preloadMode={preloadMode}
+                    onToggleMute={() => setMuted((m) => !m)}
+                    onLikeChange={(on) =>
+                      setLikedIds((prev) => {
+                        const n = new Set(prev);
+                        if (on) n.add(v.id);
+                        else n.delete(v.id);
+                        return n;
+                      })
+                    }
+                  />
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -816,68 +1448,85 @@ function Profile() {
           <DialogHeader>
             <DialogTitle>Following</DialogTitle>
           </DialogHeader>
-          <div className="-mx-6 max-h-[60dvh] overflow-y-auto px-6">
-            {followingUsers === null ? (
-              <div className="space-y-2 py-2">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <div key={i} className="flex items-center gap-3 py-2">
-                    <div className="h-10 w-10 animate-pulse rounded-full bg-muted" />
-                    <div className="h-3 w-32 animate-pulse rounded bg-muted" />
-                  </div>
-                ))}
+          <div
+            ref={followingScrollRef}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              if (
+                followingHasMore &&
+                !followingLoadingMore &&
+                el.scrollTop + el.clientHeight >= el.scrollHeight - 80
+              ) {
+                void loadFollowingPage(true);
+              }
+            }}
+            className="-mx-6 max-h-[60dvh] overflow-y-auto px-6"
+          >
+            {isLockedPrivate ? (
+              <div className="flex flex-col items-center gap-2 py-10 text-center">
+                <Lock className="h-6 w-6 text-muted-foreground" />
+                <p className="text-sm font-semibold">This account is private</p>
+                <p className="text-xs text-muted-foreground">Follow to see their videos</p>
               </div>
+            ) : followingUsers === null ? (
+              <ListRowSkeleton count={5} />
             ) : followingUsers.length === 0 ? (
               <p className="py-10 text-center text-sm text-muted-foreground">
                 @{username} isn't following anyone yet.
               </p>
             ) : (
-              <ul className="divide-y">
-                {followingUsers.map((u) => {
-                  const st = dialogPresence[normalizePresenceHandle(u.handle)] ?? {
-                    visible: false,
-                    isOnline: false,
-                    statusText: null,
-                  };
-                  return (
-                    <li key={u.handle}>
-                      <Link
-                        to="/u/$username"
-                        params={{ username: u.handle }}
-                        onClick={() => setFollowingOpen(false)}
-                        className="flex items-center gap-3 py-3 hover:opacity-80"
-                      >
-                        <div className="relative shrink-0">
-                          <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-primary text-sm uppercase text-primary-foreground">
-                            {u.avatar ? (
-                              <img
-                                src={u.avatar}
-                                alt={u.display_name || u.handle}
-                                className="h-full w-full object-cover"
-                              />
-                            ) : (
-                              u.handle[0]
+              <>
+                <ul className="divide-y">
+                  {followingUsers.map((u) => {
+                    const st = dialogPresence[normalizePresenceHandle(u.handle)] ?? {
+                      visible: false,
+                      isOnline: false,
+                      statusText: null,
+                    };
+                    return (
+                      <li key={u.handle}>
+                        <Link
+                          to="/u/$username"
+                          params={{ username: u.handle }}
+                          onClick={() => setFollowingOpen(false)}
+                          className="flex items-center gap-3 py-3"
+                        >
+                          <div className="relative shrink-0">
+                            <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-primary text-sm uppercase text-primary-foreground">
+                              {u.avatar ? (
+                                <FollowAvatarImg
+                                  avatar={u.avatar}
+                                  alt={u.display_name || u.handle}
+                                />
+                              ) : (
+                                u.handle[0]
+                              )}
+                            </div>
+                            <OnlineDot
+                              visible={st.visible && st.isOnline}
+                              size="md"
+                              className="absolute bottom-0 right-0"
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold">
+                              {u.display_name || u.handle}
+                            </p>
+                            <p className="truncate text-xs text-muted-foreground">@{u.handle}</p>
+                            {st.visible && !st.isOnline && st.statusText && (
+                              <OnlineStatusSubtitle status={st} className="block truncate" />
                             )}
                           </div>
-                          <OnlineDot
-                            visible={st.visible && st.isOnline}
-                            size="md"
-                            className="absolute bottom-0 right-0"
-                          />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold">
-                            {u.display_name || u.handle}
-                          </p>
-                          <p className="truncate text-xs text-muted-foreground">@{u.handle}</p>
-                          {st.visible && !st.isOnline && st.statusText && (
-                            <OnlineStatusSubtitle status={st} className="block truncate" />
-                          )}
-                        </div>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {followingHasMore && (
+                  <div ref={followingSentinelRef} className="h-3 w-full" aria-hidden="true" />
+                )}
+                {followingLoadingMore && <ListRowSkeleton count={2} />}
+              </>
             )}
           </div>
         </DialogContent>
@@ -888,68 +1537,117 @@ function Profile() {
           <DialogHeader>
             <DialogTitle>Followers</DialogTitle>
           </DialogHeader>
-          <div className="-mx-6 max-h-[60dvh] overflow-y-auto px-6">
-            {followersUsers === null ? (
-              <div className="space-y-2 py-2">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <div key={i} className="flex items-center gap-3 py-2">
-                    <div className="h-10 w-10 animate-pulse rounded-full bg-muted" />
-                    <div className="h-3 w-32 animate-pulse rounded bg-muted" />
-                  </div>
-                ))}
+          <div
+            ref={followersScrollRef}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              if (
+                followersHasMore &&
+                !followersLoadingMore &&
+                el.scrollTop + el.clientHeight >= el.scrollHeight - 80
+              ) {
+                void loadFollowersPage(true);
+              }
+            }}
+            className="-mx-6 max-h-[60dvh] overflow-y-auto px-6"
+          >
+            {isLockedPrivate ? (
+              <div className="flex flex-col items-center gap-2 py-10 text-center">
+                <Lock className="h-6 w-6 text-muted-foreground" />
+                <p className="text-sm font-semibold">This account is private</p>
+                <p className="text-xs text-muted-foreground">Follow to see their videos</p>
               </div>
+            ) : followersUsers === null ? (
+              <ListRowSkeleton count={5} />
             ) : followersUsers.length === 0 ? (
               <p className="py-10 text-center text-sm text-muted-foreground">
                 @{username} doesn't have any followers yet.
               </p>
             ) : (
-              <ul className="divide-y">
-                {followersUsers.map((u) => {
-                  const st = dialogPresence[normalizePresenceHandle(u.handle)] ?? {
-                    visible: false,
-                    isOnline: false,
-                    statusText: null,
-                  };
-                  return (
-                    <li key={u.handle}>
-                      <Link
-                        to="/u/$username"
-                        params={{ username: u.handle }}
-                        onClick={() => setFollowersOpen(false)}
-                        className="flex items-center gap-3 py-3 hover:opacity-80"
-                      >
-                        <div className="relative shrink-0">
-                          <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-primary text-sm uppercase text-primary-foreground">
-                            {u.avatar ? (
-                              <img
-                                src={u.avatar}
-                                alt={u.display_name || u.handle}
-                                className="h-full w-full object-cover"
-                              />
-                            ) : (
-                              u.handle[0]
+              <>
+                <ul className="divide-y">
+                  {followersUsers.map((u) => {
+                    const st = dialogPresence[normalizePresenceHandle(u.handle)] ?? {
+                      visible: false,
+                      isOnline: false,
+                      statusText: null,
+                    };
+                    return (
+                      <li key={u.handle} className="flex items-center justify-between gap-2">
+                        <Link
+                          to="/u/$username"
+                          params={{ username: u.handle }}
+                          onClick={() => setFollowersOpen(false)}
+                          className="flex min-w-0 flex-1 items-center gap-3 py-3"
+                        >
+                          <div className="relative shrink-0">
+                            <div className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-primary text-sm uppercase text-primary-foreground">
+                              {u.avatar ? (
+                                <FollowAvatarImg
+                                  avatar={u.avatar}
+                                  alt={u.display_name || u.handle}
+                                />
+                              ) : (
+                                u.handle[0]
+                              )}
+                            </div>
+                            <OnlineDot
+                              visible={st.visible && st.isOnline}
+                              size="md"
+                              className="absolute bottom-0 right-0"
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold">
+                              {u.display_name || u.handle}
+                            </p>
+                            <p className="truncate text-xs text-muted-foreground">@{u.handle}</p>
+                            {st.visible && !st.isOnline && st.statusText && (
+                              <OnlineStatusSubtitle status={st} className="block truncate" />
                             )}
                           </div>
-                          <OnlineDot
-                            visible={st.visible && st.isOnline}
-                            size="md"
-                            className="absolute bottom-0 right-0"
-                          />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold">
-                            {u.display_name || u.handle}
-                          </p>
-                          <p className="truncate text-xs text-muted-foreground">@{u.handle}</p>
-                          {st.visible && !st.isOnline && st.statusText && (
-                            <OnlineStatusSubtitle status={st} className="block truncate" />
-                          )}
-                        </div>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
+                        </Link>
+                        {isOwn && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={removingFollower === u.handle}
+                            onClick={async () => {
+                              setRemovingFollower(u.handle);
+                              const res = await removeFollower({
+                                ownerHandle: username,
+                                followerUsername: u.handle,
+                              });
+                              setRemovingFollower(null);
+                              if (!res.ok) {
+                                toast.error(res.error ?? "Couldn't remove follower");
+                                return;
+                              }
+                              setFollowersUsers((prev) =>
+                                prev ? prev.filter((item) => item.handle !== u.handle) : prev,
+                              );
+                              setCounts((prev) =>
+                                prev
+                                  ? { ...prev, followers: Math.max(0, prev.followers - 1) }
+                                  : prev,
+                              );
+                              toast.success(`Removed @${u.handle}`);
+                            }}
+                            className="shrink-0 border-white/25 text-xs"
+                          >
+                            {removingFollower === u.handle ? "..." : "Remove"}
+                          </Button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+                {followersHasMore && (
+                  <div ref={followersSentinelRef} className="h-3 w-full" aria-hidden="true" />
+                )}
+                {followersLoadingMore && <ListRowSkeleton count={2} />}
+              </>
             )}
           </div>
         </DialogContent>

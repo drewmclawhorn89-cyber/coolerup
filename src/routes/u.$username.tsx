@@ -29,7 +29,14 @@ import {
   normalizeLink,
   resolveAvatarUrl,
 } from "@/components/EditProfileDialog";
-import { fetchMyLikes, isImageUrl, parseCaption, resolveVideoUrl, type Video } from "@/lib/loop";
+import {
+  fetchMyLikes,
+  formatCount,
+  isImageUrl,
+  parseCaption,
+  resolveVideoUrl,
+  type Video,
+} from "@/lib/loop";
 import {
   EMPTY_PROFILE_COUNTS,
   PROFILE_PAGE_SIZE,
@@ -1284,9 +1291,13 @@ function Profile() {
                 aria-label={`Open video by @${v.username}`}
               >
                 <Thumb url={v.video_url} caption={parseCaption(v.caption || "").text} />
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/70 to-transparent px-1.5 pb-1 pt-4 text-[11px] font-bold text-white">
-                  <Heart className="h-3 w-3 fill-current" />
-                  {v.likes_count || 0}
+                <div
+                  data-testid={`profile-grid-views-${v.id}`}
+                  aria-label={`${formatCount(v.views_count ?? 0)} views`}
+                  className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/75 to-transparent px-1.5 pb-1.5 pt-5 text-[11px] font-bold text-white drop-shadow"
+                >
+                  <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  <span className="tabular-nums">{formatCount(v.views_count ?? 0)}</span>
                 </div>
               </button>
             ))}

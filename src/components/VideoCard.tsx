@@ -12,6 +12,7 @@ import { createPortal } from "react-dom";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   Bookmark,
+  Eye,
   Heart,
   Loader2,
   MessageCircle,
@@ -46,7 +47,7 @@ import {
   type Sound,
 } from "@/lib/sounds";
 import { useAuth } from "@/hooks/useAuth";
-import { recordVideoView } from "@/lib/creatorFund";
+import { recordVideoViewResult } from "@/lib/creatorFund";
 import { requireOnboarding } from "@/lib/auth";
 import { haptic, readBool } from "@/lib/prefs";
 import { isLiteMode, useLowDataMode, useNetwork } from "@/lib/network";
@@ -240,6 +241,7 @@ function VideoCardImpl({
   const [likes, setLikes] = useState(video.likes_count);
   const [comments, setComments] = useState(video.comments_count);
   const [shares, setShares] = useState(video.shares_count);
+  const [views, setViews] = useState(video.views_count ?? 0);
   const [reposted, setReposted] = useState(false);
   const [repostCount, setRepostCount] = useState(video.reposts ?? video.reposts_count ?? 0);
   // Long-press on the ❤️ opens a TikTok-style bottom sheet (Repost / Not
@@ -284,9 +286,39 @@ function VideoCardImpl({
   const [previewEnded, setPreviewEnded] = useState(false);
   // Video id whose view has already been reported this session.
   const viewRecordedRef = useRef<string | null>(null);
+  const viewTimerRef = useRef<number | null>(null);
   const watchTrackerRef = useRef<ReturnType<typeof createWatchDurationTracker> | null>(null);
+  const isOwnVideo = Boolean(
+    (auth.user?.id && video.user_id && auth.user.id === video.user_id) ||
+    (myUsername && video.username && myUsername.toLowerCase() === video.username.toLowerCase()),
+  );
+  const cancelPendingView = useCallback(() => {
+    if (viewTimerRef.current !== null) {
+      window.clearTimeout(viewTimerRef.current);
+      viewTimerRef.current = null;
+    }
+  }, []);
+  const scheduleViewCount = useCallback(
+    (videoId: string) => {
+      if (isOwnVideo || viewRecordedRef.current === videoId || viewTimerRef.current !== null) {
+        return;
+      }
+      viewTimerRef.current = window.setTimeout(() => {
+        viewTimerRef.current = null;
+        if (viewRecordedRef.current === videoId || isOwnVideo) return;
+        viewRecordedRef.current = videoId;
+        void recordVideoViewResult(videoId).then((res) => {
+          if (res.counted) {
+            setViews((prev) => (typeof res.viewsCount === "number" ? res.viewsCount : prev + 1));
+          }
+        });
+      }, 2000);
+    },
+    [isOwnVideo],
+  );
   useEffect(() => {
     resumeRef.current = 0;
+    cancelPendingView();
     setPreviewEnded(false);
     setMatureUnlocked(false);
     setFullImageLoaded(false);
@@ -296,7 +328,7 @@ function VideoCardImpl({
     setShowRetryPrompt(false);
     autoRetriedRef.current = false;
     brokenReportedRef.current = false;
-  }, [video.id, initialShowComments]);
+  }, [video.id, initialShowComments, cancelPendingView]);
 
   // The row as the card should render it: server data plus any in-session edit.
   const currentVideo = { ...video, ...edits };
@@ -314,6 +346,9 @@ function VideoCardImpl({
   useEffect(() => {
     setShares(video.shares_count ?? 0);
   }, [video.id, video.shares_count]);
+  useEffect(() => {
+    setViews(video.views_count ?? 0);
+  }, [video.id, video.views_count]);
   useEffect(() => {
     setRepostCount(video.reposts ?? video.reposts_count ?? 0);
   }, [video.id, video.reposts, video.reposts_count]);
@@ -769,6 +804,27 @@ function VideoCardImpl({
             : near;
 
   const isCardActive = preloadMode ? preloadMode === "active" : active;
+
+  useEffect(() => {
+    if (!isCardActive || matureLocked || (isPaid && !paidOwned)) {
+      cancelPendingView();
+      return;
+    }
+    if (isImage || isTikTok) {
+      scheduleViewCount(video.id);
+    }
+    return () => cancelPendingView();
+  }, [
+    isCardActive,
+    matureLocked,
+    isPaid,
+    paidOwned,
+    isImage,
+    isTikTok,
+    video.id,
+    cancelPendingView,
+    scheduleViewCount,
+  ]);
 
   // Use 1-hour cached compressed thumbnails for image posts; tap loads full res.
   const cachedPhotoSrc = useCompressedThumbnail(
@@ -1357,23 +1413,15 @@ function VideoCardImpl({
                     setPlaying(true);
                     syncSound(true);
                     // Count a view once the video has actually played for two
-                    // seconds. The database dedupes per viewer, ignores
-                    // self-views, and only pays the creator fund for signed-in
-                    // viewers, so refreshing can't farm views.
-                    if (viewRecordedRef.current !== video.id) {
-                      const id = video.id;
-                      window.setTimeout(() => {
-                        if (viewRecordedRef.current === id) return;
-                        viewRecordedRef.current = id;
-                        void recordVideoView(id);
-                      }, 2000);
-                    }
+                    // seconds. The creator's own views are never counted.
+                    scheduleViewCount(video.id);
                     if (auth.user?.id) {
                       watchTrackerRef.current?.start();
                     }
                   }}
                   onPause={(e) => {
                     releaseActivePlayback(e.currentTarget);
+                    cancelPendingView();
                     setPlaying(false);
                     syncSound(false);
                     watchTrackerRef.current?.pause();
@@ -1705,6 +1753,15 @@ function VideoCardImpl({
                     <span className="truncate">@{reposter} reposted</span>
                   </Link>
                 )}
+                {/* TikTok-style Eye icon + views counter under the video */}
+                <div
+                  data-testid="video-card-views"
+                  aria-label={`${formatCount(views)} views`}
+                  className="mt-1 flex items-center gap-1 text-[12px] font-semibold leading-tight text-white/90 drop-shadow"
+                >
+                  <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  <span className="tabular-nums">{formatCount(views)}</span>
+                </div>
               </div>
             </div>
             {!isImage && (

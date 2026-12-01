@@ -447,9 +447,10 @@ function WatchPage() {
   const countView = useCallback(() => {
     if (!video || viewCounted.current) return;
     viewCounted.current = true;
+    if (auth.user?.id && video.user_id && auth.user.id === video.user_id) return;
     void incrementFullVideoViews(video.id);
     setVideo((v) => (v ? { ...v, views: Number(v.views) + 1 } : v));
-  }, [video]);
+  }, [auth.user?.id, video]);
 
   const react = async (next: Reaction) => {
     if (!auth.user) {

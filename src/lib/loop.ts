@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { untypedDb } from "./untypedDb";
 import { createQualityVersions, qualityColumns } from "./videoQuality";
 import { requestOfflineSync } from "./offlineEvents";
 import { paidColumns } from "./paidVideos";
@@ -7,12 +8,14 @@ import { filterVideosForPrivacy } from "./privateAccount";
 
 export type Video = {
   id: string;
+  user_id?: string | null;
   username: string;
   caption: string;
   video_url: string;
   likes_count: number;
   comments_count: number;
   shares_count: number;
+  views_count?: number | null;
   created_at: string;
   is_live?: boolean | null;
   /** True when the creator marked this video 18+ (mature). */
@@ -277,9 +280,12 @@ export async function fetchVideos(page = 0, pageSize = 20) {
   // cannot tell an ingested clip from a normal upload: it would try to play the
   // TikTok share URL as a media file and silently fail.
   const withSound =
-    "id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature, sounds!videos_sound_id_fkey(id, original_video_id, audio_url, title, creator_username, uses_count)";
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature, sounds!videos_sound_id_fkey(id, original_video_id, audio_url, title, creator_username, uses_count)";
   const withoutSound =
-    "id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature";
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature";
+  // Fallback when views_count migration hasn't been applied to the remote DB yet.
+  const withoutViews =
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature";
   // Used only when the TikTok columns are absent from the database. `is_mature`
   // is kept here on purpose: dropping it would silently un-gate every 18+
   // video, so the feed would play adult content with no lock.
@@ -290,14 +296,27 @@ export async function fetchVideos(page = 0, pageSize = 20) {
   const ANCIENT_COLUMNS =
     "id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id";
 
-  let { data, error } = await supabase.from("videos").select(withSound).in("id", ids);
+  type FetchedVideoRow = Omit<Video, "reposts" | "sound"> & {
+    sounds?: SoundSummary | SoundSummary[] | null;
+  };
+
+  const first = await untypedDb.from("videos").select(withSound).in("id", ids);
+  let rows = (first.data ?? []) as unknown as FetchedVideoRow[];
+  let error = first.error;
 
   // A broken/ambiguous embed must never blank the feed. Retry with the plain
   // columns; the sound is then resolved lazily by the card.
   if (error) {
-    const retry = await supabase.from("videos").select(withoutSound).in("id", ids);
-    data = retry.data as typeof data;
+    const retry = await untypedDb.from("videos").select(withoutSound).in("id", ids);
+    rows = (retry.data ?? []) as unknown as FetchedVideoRow[];
     error = retry.error;
+  }
+
+  // Graceful fallback if views_count column is not present yet.
+  if (error && /views_count/i.test(error.message ?? "")) {
+    const noViews = await untypedDb.from("videos").select(withoutViews).in("id", ids);
+    rows = (noViews.data ?? []) as unknown as FetchedVideoRow[];
+    error = noViews.error;
   }
 
   // Last resort: the TikTok migration has not been applied yet, so the
@@ -307,16 +326,16 @@ export async function fetchVideos(page = 0, pageSize = 20) {
     error &&
     /is_tiktok|tiktok_id|tiktok_author|is_paid|price_cents|is_mature/i.test(error.message ?? "")
   ) {
-    const legacy = await supabase.from("videos").select(LEGACY_COLUMNS).in("id", ids);
-    data = legacy.data as typeof data;
+    const legacy = await untypedDb.from("videos").select(LEGACY_COLUMNS).in("id", ids);
+    rows = (legacy.data ?? []) as unknown as FetchedVideoRow[];
     error = legacy.error;
   }
 
   // If `is_mature` itself is missing, no row can be 18+, so the ancient column
   // list is safe and still lets the feed load.
   if (error && /is_mature/i.test(error.message ?? "")) {
-    const ancient = await supabase.from("videos").select(ANCIENT_COLUMNS).in("id", ids);
-    data = ancient.data as typeof data;
+    const ancient = await untypedDb.from("videos").select(ANCIENT_COLUMNS).in("id", ids);
+    rows = (ancient.data ?? []) as unknown as FetchedVideoRow[];
     error = ancient.error;
   }
 
@@ -325,10 +344,10 @@ export async function fetchVideos(page = 0, pageSize = 20) {
   // `.in()` does not preserve order, so re-apply the shuffled queue order.
   // Skip rows with empty/null video_url (unless they are TikTok embeds) so a
   // broken database row never stalls the feed on a loading screen.
-  const byId = new Map((data ?? []).map((v) => [v.id as string, v]));
+  const byId = new Map(rows.map((v) => [v.id, v]));
   const mapped = ids
     .map((id) => byId.get(id))
-    .filter((v): v is NonNullable<typeof v> => {
+    .filter((v): v is FetchedVideoRow => {
       if (!v) return false;
       if (v.is_tiktok && v.tiktok_id) return true;
       return typeof v.video_url === "string" && v.video_url.trim().length > 0;
@@ -336,7 +355,7 @@ export async function fetchVideos(page = 0, pageSize = 20) {
     .map((v) => ({
       ...v,
       reposts: v.reposts_count ?? 0,
-      sound: ((v as { sounds?: SoundSummary | null }).sounds ?? null) as SoundSummary | null,
+      sound: Array.isArray(v.sounds) ? (v.sounds[0] ?? null) : (v.sounds ?? null),
     })) as Video[];
   return filterVideosForPrivacy(mapped);
 }
@@ -352,19 +371,42 @@ export async function fetchVideoCounts(ids: string[]) {
   const unique = [...new Set(ids)].filter(Boolean);
   const counts = new Map<
     string,
-    { likes_count: number; comments_count: number; shares_count: number; reposts_count: number }
+    {
+      likes_count: number;
+      comments_count: number;
+      shares_count: number;
+      reposts_count: number;
+      views_count: number;
+    }
   >();
   if (unique.length === 0) return counts;
-  const { data } = await supabase
+  type VideoCountRow = {
+    id: string;
+    likes_count: number | null;
+    comments_count: number | null;
+    shares_count: number | null;
+    reposts_count: number | null;
+    views_count?: number | null;
+  };
+  const primary = await untypedDb
     .from("videos")
-    .select("id, likes_count, comments_count, shares_count, reposts_count")
+    .select("id, likes_count, comments_count, shares_count, reposts_count, views_count")
     .in("id", unique);
-  for (const row of data ?? []) {
+  let rows = (primary.data ?? []) as unknown as VideoCountRow[];
+  if (primary.error) {
+    const retry = await untypedDb
+      .from("videos")
+      .select("id, likes_count, comments_count, shares_count, reposts_count")
+      .in("id", unique);
+    rows = (retry.data ?? []) as unknown as VideoCountRow[];
+  }
+  for (const row of rows) {
     counts.set(row.id, {
       likes_count: row.likes_count ?? 0,
       comments_count: row.comments_count ?? 0,
       shares_count: row.shares_count ?? 0,
       reposts_count: row.reposts_count ?? 0,
+      views_count: row.views_count ?? 0,
     });
   }
   return counts;
@@ -590,10 +632,12 @@ async function ensureOriginalSound(videoId: string) {
   }
 }
 
+/** TikTok-style compact counter: 999, 1.2K, 45K, 1.1M. */
 export function formatCount(n: number) {
-  if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + "M";
-  if (n >= 1000) return (n / 1000).toFixed(1) + "K";
-  return String(n);
+  const safe = Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+  if (safe >= 1_000_000) return `${(safe / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  if (safe >= 1_000) return `${(safe / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
+  return String(safe);
 }
 
 export async function setVideoSaved(videoId: string, on: boolean) {

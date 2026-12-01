@@ -13,11 +13,11 @@ describe("SSR hydration safety", () => {
     vi.useRealTimers();
   });
 
-  it("renders no snowflake nodes during SSR or on client mount while Christmas theme is off", () => {
+  it("renders no random snowflake nodes during SSR, then mounts 50 flakes on the client", () => {
     const ssrHtml = renderToString(<SnowEffect />);
     expect(ssrHtml).toBe("");
 
     const { container } = render(<SnowEffect />);
-    expect(container.querySelectorAll(".christmas-flake")).toHaveLength(0);
+    expect(container.querySelectorAll(".christmas-flake")).toHaveLength(50);
   });
 });

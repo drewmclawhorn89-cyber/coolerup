@@ -13,24 +13,45 @@
  * Keep this file free of React APIs at module scope so it can be imported from
  * anywhere (components, tests, scripts). The hook lives at the bottom.
  */
-/** First moment the update was live. */
+import { useEffect, useState } from "react";
+
+import { CHRISTMAS_TEST_EVENT, isChristmasTestMode } from "@/lib/christmas-test";
+
+/** First moment the update is live. */
 export const CHRISTMAS_START_ISO = "2026-11-15T00:00:00";
-/** Last moment the update was live. */
+/** Last moment the update is live. */
 export const CHRISTMAS_END_ISO = "2027-01-01T23:59:59";
 
 export const CHRISTMAS_START = new Date(CHRISTMAS_START_ISO);
 export const CHRISTMAS_END = new Date(CHRISTMAS_END_ISO);
 
 /**
- * Seasonal Christmas theme has been turned off.
+ * The single source of truth for the Christmas update.
+ *
+ * Dates are intentionally local-time `new Date("YYYY-MM-DDTHH:mm:ss")` strings
+ * (not UTC) so the update flips at midnight where the user actually is.
  */
+/** Pure date-window check (safe across SSR/client without reading localStorage). */
+function isChristmasDateActive(): boolean {
+  const now = new Date();
+  const start = new Date("2026-11-15T00:00:00");
+  const end = new Date("2027-01-01T23:59:59");
+  return now >= start && now <= end;
+}
+
 export const isChristmasMode = () => {
-  return false;
+  // The owner can force the update on from Settings to preview it off-season.
+  if (isChristmasTestMode()) return true;
+  return isChristmasDateActive();
 };
 
-/** Pre-launch countdown stays hidden. */
-export function isChristmasCountdownVisible(_now: Date = new Date()): boolean {
-  return false;
+/**
+ * True while the pre-launch countdown banner should be visible: any time before
+ * the update opens, and never after Jan 1 2027. The countdown itself hides on
+ * Nov 15, so this is really just "are we still waiting?".
+ */
+export function isChristmasCountdownVisible(now: Date = new Date()): boolean {
+  return now < CHRISTMAS_START && now <= new Date("2027-01-01T23:59:59");
 }
 
 /** Whole days until the update starts (0 once it's live). Handy for banners. */
@@ -40,9 +61,46 @@ export function daysUntilChristmas(from: Date = new Date()): number {
   return Math.ceil(ms / 86_400_000);
 }
 
-/** React binding for `isChristmasMode()` (always off). */
+/**
+ * React binding for `isChristmasMode()`.
+ *
+ * Re-checks at most once a minute and immediately when the tab becomes visible
+ * again, so an app left open overnight flips on Nov 15 and off on Jan 1 without
+ * a reload.
+ */
 export function useChristmasMode(): boolean {
-  return false;
+  const [on, setOn] = useState<boolean>(() => isChristmasDateActive());
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancelled = false;
+
+    const tick = () => {
+      if (cancelled) return;
+      setOn(isChristmasMode());
+      timer = setTimeout(tick, 60_000);
+    };
+
+    setOn(isChristmasMode());
+    timer = setTimeout(tick, 60_000);
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") setOn(isChristmasMode());
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    // The owner's test switch flips the update instantly, without waiting for
+    // the next minute tick.
+    window.addEventListener(CHRISTMAS_TEST_EVENT, onVisible);
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener(CHRISTMAS_TEST_EVENT, onVisible);
+    };
+  }, []);
+
+  return on;
 }
 
 /** Virtual gifts for the 🎁 button next to Share. Free to send, just for fun. */

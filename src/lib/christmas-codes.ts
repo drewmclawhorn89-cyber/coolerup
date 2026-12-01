@@ -15,6 +15,10 @@
  * Keep this file free of React APIs at module scope so it can be imported from
  * anywhere. The hook lives at the bottom.
  */
+import { useEffect, useState } from "react";
+
+import { CHRISTMAS_TEST_EVENT, isChristmasTestMode } from "@/lib/christmas-test";
+
 /** Month is 0-indexed, matching `Date#getMonth()`. Nov = 10. */
 export const SEASON_START_MONTH = 10;
 export const SEASON_START_DAY = 15;
@@ -22,9 +26,28 @@ export const SEASON_START_DAY = 15;
 export const SEASON_END_MONTH = 0;
 export const SEASON_END_DAY = 1;
 
-/** Christmas codes seasonal tab has been turned off. */
-export function isChristmasCodesSeason(_now: Date = new Date()): boolean {
+/**
+ * True while the Christmas codes tab should be shown.
+ *
+ * The season wraps the new year, so "between Nov 15 and Jan 1" is two separate
+ * comparisons rather than a single range: from Nov 15 to Dec 31, *or* on Jan 1.
+ */
+function isChristmasCodesDateSeason(now: Date = new Date()): boolean {
+  const month = now.getMonth();
+  const day = now.getDate();
+
+  // Nov 15 -> Dec 31
+  if (month === SEASON_START_MONTH) return day >= SEASON_START_DAY;
+  if (month === 11) return true;
+  // Jan 1 only
+  if (month === SEASON_END_MONTH) return day <= SEASON_END_DAY;
   return false;
+}
+
+export function isChristmasCodesSeason(now: Date = new Date()): boolean {
+  // The owner can force the seasonal tab on from Settings to preview it.
+  if (isChristmasTestMode()) return true;
+  return isChristmasCodesDateSeason(now);
 }
 
 /**
@@ -52,10 +75,44 @@ export function christmasCodesSeasonLabel(now: Date = new Date()): string {
 }
 
 /**
- * React binding for `isChristmasCodesSeason()` (always off).
+ * React binding for `isChristmasCodesSeason()`.
+ *
+ * Re-checks once a minute and immediately when the tab regains visibility, so
+ * an app left open across midnight on Nov 15 (or Jan 2) flips without a reload.
  */
 export function useChristmasCodesSeason(): boolean {
-  return false;
+  const [on, setOn] = useState<boolean>(() => isChristmasCodesDateSeason());
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancelled = false;
+
+    const tick = () => {
+      if (cancelled) return;
+      setOn(isChristmasCodesSeason());
+      timer = setTimeout(tick, 60_000);
+    };
+
+    setOn(isChristmasCodesSeason());
+    timer = setTimeout(tick, 60_000);
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") setOn(isChristmasCodesSeason());
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    // The owner's test switch flips the tab instantly, without waiting for the
+    // next minute tick.
+    window.addEventListener(CHRISTMAS_TEST_EVENT, onVisible);
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener(CHRISTMAS_TEST_EVENT, onVisible);
+    };
+  }, []);
+
+  return on;
 }
 
 /* -------------------------------------------------------------------------- */

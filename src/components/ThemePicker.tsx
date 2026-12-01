@@ -15,6 +15,7 @@ export function ThemePicker({
     { id: "green", label: "Green", color: "#16A34A", text: "#ffffff" },
     { id: "purple", label: "Purple", color: "#9333EA", text: "#ffffff" },
     { id: "orange", label: "Orange", color: "#EA580C", text: "#ffffff" },
+    { id: "christmas", label: "Christmas", color: "#16A34A", text: "#ffffff" },
   ];
 
   return (

@@ -60,6 +60,7 @@ const THEMES: Record<string, ThemePalette> = {
   green: { bg: "#16A34A" },
   purple: { bg: "#9333EA" },
   orange: { bg: "#EA580C" },
+  christmas: { bg: "#16A34A" },
 };
 
 const THEME_VARS = [

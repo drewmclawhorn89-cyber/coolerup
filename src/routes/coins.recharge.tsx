@@ -1,29 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import {
-  ArrowLeft,
-  Check,
-  Coins,
-  CreditCard,
-  Loader2,
-  Lock,
-  Sparkles,
-  Wallet,
-  X,
-} from "lucide-react";
+import { ArrowLeft, Check, Coins, CreditCard, Loader2, Lock, Sparkles, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CoinVenmoSheet } from "@/components/CoinVenmoSheet";
 import { VenmoFreeCoins } from "@/components/VenmoFreeCoins";
-import { CardCheckoutForm } from "@/components/CardCheckoutForm";
 import { useAuth } from "@/hooks/useAuth";
-import { COIN_PACKS, notifyCoinsChanged, usdFromCents, useCoins, type CoinPack } from "@/lib/coins";
+import { COIN_PACKS, notifyCoinsChanged, usdFromCents, useCoins } from "@/lib/coins";
 import {
   coinPaymentStatus,
-  confirmCoinPaymentIntent,
   confirmCoinPurchase,
   createCoinCheckout,
-  createCoinPaymentIntent,
   createCoinVenmoOrder,
   myCoinVenmoOrders,
   type CoinPaymentStatus,
@@ -82,21 +69,20 @@ const TONE_CLASS: Record<string, string> = {
 /**
  * Coin purchases.
  *
- * Buyers can choose Venmo or a credit/debit card (inline Stripe Card Element +
- * Stripe Checkout fallback when configured).
+ * Venmo is the primary rail: the buyer gets an order code, sends money to the
+ * Coolerup Venmo account with that code in the note, and an admin approves the
+ * order. Card checkout stays available when STRIPE_SECRET_KEY is configured.
  */
 function RechargePage() {
   const auth = useAuth();
   const navigate = useNavigate();
   const wallet = useCoins(auth.user?.id);
   const [payStatus, setPayStatus] = useState<CoinPaymentStatus | null>(null);
-  const [payMethod, setPayMethod] = useState<"venmo" | "card">("venmo");
   const [buying, setBuying] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [orders, setOrders] = useState<VenmoOrderRow[]>([]);
   const [activeOrder, setActiveOrder] = useState<ReadyOrder | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [selectedCardPack, setSelectedCardPack] = useState<CoinPack | null>(null);
   const seenPaid = useRef<Set<string>>(new Set());
 
   const params = useMemo(
@@ -118,11 +104,7 @@ function RechargePage() {
     let alive = true;
     coinPaymentStatus()
       .then((status) => {
-        if (!alive) return;
-        setPayStatus(status);
-        if (!(status.venmoConfigured && status.venmoRecipient) && status.stripeConfigured) {
-          setPayMethod("card");
-        }
+        if (alive) setPayStatus(status);
       })
       .catch(() => {
         if (alive) setPayStatus(null);
@@ -235,9 +217,21 @@ function RechargePage() {
     }
   }
 
-  function startCardPurchase(pack: CoinPack) {
+  async function buyWithCard(packId: string) {
     if (!requireSignIn()) return;
-    setSelectedCardPack(pack);
+    setBuying(packId);
+    try {
+      const result = await createCoinCheckout({ data: { packId } });
+      if (result.ok) {
+        window.location.assign(result.url);
+        return;
+      }
+      toast.error(result.message);
+    } catch {
+      toast.error("Couldn't start checkout");
+    } finally {
+      setBuying(null);
+    }
   }
 
   function resumeOrder(row: VenmoOrderRow) {
@@ -247,7 +241,6 @@ function RechargePage() {
   }
 
   const visibleOrders = orders.filter((o) => o.status !== "canceled").slice(0, 5);
-  const lastCoinsCreditRef = useRef<{ coins: number; balance: number } | null>(null);
 
   return (
     <div className="mx-auto min-h-dvh w-full max-w-lg bg-background pb-24">
@@ -293,39 +286,10 @@ function RechargePage() {
         {payStatus && !venmoReady && !cardReady && (
           <div className="rounded-2xl border border-yellow-500/40 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-900 dark:text-yellow-200">
             Payments aren&apos;t configured on this deployment yet. Add{" "}
-            <code className="font-mono text-xs">STRIPE_SECRET_KEY</code> /{" "}
-            <code className="font-mono text-xs">VITE_STRIPE_PUBLISHABLE_KEY</code> or{" "}
-            <code className="font-mono text-xs">VENMO_RECIPIENT</code> to turn on coin purchases.
+            <code className="font-mono text-xs">VENMO_RECIPIENT</code> (the Coolerup Venmo username)
+            to turn on coin purchases.
           </div>
         )}
-
-        {/* Payment method toggle */}
-        <div className="grid grid-cols-2 gap-2 rounded-2xl bg-secondary p-1">
-          <button
-            type="button"
-            onClick={() => setPayMethod("venmo")}
-            className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-bold transition ${
-              payMethod === "venmo"
-                ? "bg-background text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <Wallet className="h-4 w-4 text-[#3d95ce]" />
-            Venmo
-          </button>
-          <button
-            type="button"
-            onClick={() => setPayMethod("card")}
-            className={`flex items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-bold transition ${
-              payMethod === "card"
-                ? "bg-background text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <CreditCard className="h-4 w-4 text-[#fe2c55]" />
-            Card
-          </button>
-        </div>
 
         <section className="space-y-3">
           {COIN_PACKS.map((pack) => (
@@ -333,13 +297,7 @@ function RechargePage() {
               key={pack.id}
               type="button"
               disabled={buying !== null}
-              onClick={() =>
-                void (payMethod === "card"
-                  ? startCardPurchase(pack)
-                  : venmoReady
-                    ? startVenmo(pack.id)
-                    : startCardPurchase(pack))
-              }
+              onClick={() => void (venmoReady ? startVenmo(pack.id) : buyWithCard(pack.id))}
               className="flex w-full items-center gap-4 rounded-2xl border bg-card p-4 text-left transition hover:border-[#fe2c55]/60 hover:bg-secondary disabled:opacity-60"
             >
               <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-yellow-400/15 text-yellow-500">
@@ -362,25 +320,42 @@ function RechargePage() {
                 <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
               ) : (
                 <span className="rounded-full bg-[#fe2c55] px-4 py-2 text-xs font-extrabold text-white">
-                  {payMethod === "card" ? "Pay by card" : "Buy"}
+                  Buy
                 </span>
               )}
             </button>
           ))}
         </section>
 
-        {payMethod === "venmo" && venmoReady && recipient && (
+        {venmoReady && recipient && (
           <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
             <Wallet className="h-3.5 w-3.5 text-[#3d95ce]" /> Paid with Venmo to{" "}
             <span className="font-bold text-foreground">@{recipient}</span>
           </p>
         )}
 
-        {payMethod === "card" && (
-          <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
-            <CreditCard className="h-3.5 w-3.5 text-[#fe2c55]" /> Instant delivery with Visa,
-            Mastercard, Amex, or debit card
-          </p>
+        {cardReady && (
+          <section className="rounded-2xl border border-dashed p-4">
+            <p className="flex items-center gap-2 text-sm font-bold">
+              <CreditCard className="h-4 w-4" /> Prefer a card?
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Card checkout is live on this deployment.
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {COIN_PACKS.map((pack) => (
+                <Button
+                  key={pack.id}
+                  size="sm"
+                  variant="secondary"
+                  disabled={buying !== null}
+                  onClick={() => void buyWithCard(pack.id)}
+                >
+                  {pack.coins.toLocaleString()} · {usdFromCents(pack.cents)}
+                </Button>
+              ))}
+            </div>
+          </section>
         )}
 
         {visibleOrders.length > 0 && (
@@ -436,12 +411,12 @@ function RechargePage() {
           </p>
           <ul className="space-y-1.5">
             <li className="flex gap-2">
-              <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-500" /> Card payments add coins
-              to your balance immediately after verification.
+              <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-500" /> Pay with Venmo — you send
+              the exact amount and an order code, so nothing is guessed.
             </li>
             <li className="flex gap-2">
-              <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-500" /> Or pay with Venmo — send
-              the exact amount and order code, and coins land once matched.
+              <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-500" /> Coins are added once the
+              payment is matched, usually within a few hours.
             </li>
             <li className="flex gap-2">
               <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-500" /> You must be 13+ to buy
@@ -467,87 +442,6 @@ function RechargePage() {
         onOpenChange={setSheetOpen}
         onSubmitted={() => void refreshOrders()}
       />
-
-      {selectedCardPack && (
-        <div
-          className="fixed inset-0 z-[70] flex items-end justify-center bg-black/60 p-3 sm:items-center"
-          onClick={() => setSelectedCardPack(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Buy ${selectedCardPack.label} with card`}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border bg-card p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] text-card-foreground shadow-xl"
-          >
-            <div className="mb-3 flex items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wide text-[#fe2c55]">
-                  Coin pack checkout
-                </p>
-                <h2 className="text-lg font-extrabold">{selectedCardPack.label}</h2>
-              </div>
-              <button
-                type="button"
-                aria-label="Close card checkout"
-                onClick={() => setSelectedCardPack(null)}
-                className="rounded-full p-1 text-muted-foreground hover:bg-secondary"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <CardCheckoutForm
-              title={selectedCardPack.label}
-              amountCents={selectedCardPack.cents}
-              theme="light"
-              publishableKeyHint={payStatus?.publishableKey}
-              submitLabel={`Pay ${usdFromCents(selectedCardPack.cents)}`}
-              onCreateIntent={async () => {
-                const res = await createCoinPaymentIntent({
-                  data: { packId: selectedCardPack.id },
-                });
-                if (!res.ok) return { ok: false, configured: res.configured, message: res.message };
-                return {
-                  ok: true,
-                  clientSecret: res.clientSecret,
-                  publishableKey: res.publishableKey,
-                  meta: { purchaseId: res.purchaseId },
-                };
-              }}
-              onConfirmPayment={async (paymentIntentId, meta) => {
-                const purchaseId = String(meta?.["purchaseId"] ?? "");
-                const res = await confirmCoinPaymentIntent({
-                  data: { purchaseId, paymentIntentId },
-                });
-                if (!res.ok) return { ok: false, message: res.message };
-                lastCoinsCreditRef.current = { coins: res.coins, balance: res.balance };
-                return { ok: true };
-              }}
-              onHostedCheckout={async () => {
-                const res = await createCoinCheckout({ data: { packId: selectedCardPack.id } });
-                if (!res.ok) return { ok: false, message: res.message };
-                return { ok: true, url: res.url };
-              }}
-              onSuccess={() => {
-                const credited = lastCoinsCreditRef.current;
-                if (credited) {
-                  setWalletBalance(credited.balance);
-                  notifyCoinsChanged();
-                  toast.success(`+${credited.coins.toLocaleString()} coins added`);
-                } else {
-                  notifyCoinsChanged();
-                  void wallet.refresh();
-                  toast.success("Coins added!");
-                }
-                lastCoinsCreditRef.current = null;
-                setSelectedCardPack(null);
-              }}
-              onCancel={() => setSelectedCardPack(null)}
-            />
-          </div>
-        </div>
-      )}
     </div>
   );
 }

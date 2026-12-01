@@ -64,7 +64,6 @@ import {
 import { syncOfflineLibrary, type OfflineSyncProgress } from "@/lib/offlineAutoDownload";
 import { setOfflineModeOn, useOfflineMode } from "@/lib/offlineMode";
 import { ThemePicker } from "@/components/ThemePicker";
-import { ConnectedAccounts } from "@/components/ConnectedAccounts";
 import { TikTokLinkedAccounts } from "@/components/TikTokLinkedAccounts";
 import { QUALITY_OPTIONS, useVideoQuality } from "@/lib/videoQuality";
 import {
@@ -77,7 +76,7 @@ import {
   announcePushPref,
   disablePushSubscription,
   ensurePushSubscription,
-  pushConfiguredAsync,
+  pushConfigured,
   pushDiagnostics,
   pushPermission,
   pushStatus,
@@ -531,7 +530,7 @@ function Settings() {
         announcePushPref(true);
         return;
       }
-      if (!(await pushConfiguredAsync())) {
+      if (!pushConfigured()) {
         toast.error(
           "Out-of-app push isn't configured yet (missing VAPID key). In-app alerts only.",
         );
@@ -697,9 +696,6 @@ function Settings() {
             </Button>
           </div>
         </div>
-
-        {/* Connected Accounts — sits directly under Account / Profile, above Themes */}
-        <ConnectedAccounts />
 
         {auth.isAdmin && (
           <Link

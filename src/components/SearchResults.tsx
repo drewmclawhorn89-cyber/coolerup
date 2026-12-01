@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Heart, Music2, Pause, Play, Radio, SearchX, Hash } from "lucide-react";
+import { ProfileBannerBackdrop } from "@/components/ProfileCover";
 import { SearchAvatar } from "@/components/SearchAvatar";
-import { ProfileBanner } from "@/components/ProfileBanner";
 import { formatCount, isImageUrl, parseCaption, resolveVideoUrl, type Video } from "@/lib/loop";
 import { soundAudioUrl, type Sound } from "@/lib/sounds";
 import type { LiveHost } from "@/lib/liveDirectory";
@@ -144,18 +144,20 @@ function UserRow({
   isSignedIn: boolean;
 }) {
   return (
-    <div className="relative my-1 overflow-hidden rounded-xl">
-      {/* Always-public banner behind the name, exactly like the profile top. */}
-      <div aria-hidden="true" className="absolute inset-0">
-        <ProfileBanner
+    <div
+      data-testid={`search-user-card-${user.handle}`}
+      className="relative my-1.5 overflow-hidden rounded-xl border border-white/10"
+    >
+      <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+        <ProfileBannerBackdrop
           coverUrl={user.cover_url}
           coverHidden={user.cover_hidden}
-          alt={`${user.display_name || user.handle} banner`}
-          testId="search-user-banner"
+          displayName={user.display_name || user.handle}
+          compact
         />
-        <div className="absolute inset-0 bg-black/45" />
+        <div className="absolute inset-0 bg-gradient-to-r from-black/75 via-black/55 to-black/75" />
       </div>
-      <div className="relative flex items-center gap-3 px-2 py-2">
+      <div className="relative z-10 flex items-center gap-3 px-3 py-3">
         <button
           type="button"
           onClick={() => onOpen(user)}
@@ -163,10 +165,10 @@ function UserRow({
         >
           <SearchAvatar name={user.handle} avatarUrl={user.avatar_url} size={48} />
           <span className="min-w-0">
-            <span className="block truncate text-[14px] font-bold text-white drop-shadow">
+            <span className="block truncate text-[14px] font-bold text-white drop-shadow-sm">
               @{user.handle}
             </span>
-            <span className="block truncate text-[12px] text-white/70 drop-shadow">
+            <span className="block truncate text-[12px] text-white/75 drop-shadow-sm">
               {user.display_name || "Coolerup creator"}
             </span>
           </span>

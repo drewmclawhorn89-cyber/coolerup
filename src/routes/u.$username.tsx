@@ -649,14 +649,22 @@ function Profile() {
     let alive = true;
     const loadProfile = async () => {
       try {
+        const cols =
+          "id, handle, username, display_name, bio, avatar_url, cover_url, cover_hidden, cover_deleted_at, links, created_at, onboarding_complete, show_liked, is_admin, is_private, allow_messages_from_everyone";
         const initial = await supabase
           .from("profiles")
-          .select(
-            "id, handle, username, display_name, bio, avatar_url, cover_url, cover_hidden, cover_deleted_at, links, created_at, onboarding_complete, show_liked, is_admin, is_private, allow_messages_from_everyone",
-          )
+          .select(cols)
           .eq("handle", username)
           .maybeSingle();
         let data = initial.data;
+        if (!initial.error && !data) {
+          const ci = await supabase
+            .from("profiles")
+            .select(cols)
+            .ilike("handle", username)
+            .maybeSingle();
+          data = ci.data;
+        }
         if (initial.error) {
           // Graceful fallback if the remote DB hasn't applied the latest columns yet.
           const legacy = await supabase
@@ -700,33 +708,26 @@ function Profile() {
     auth.profile?.is_private,
   ]);
 
-  // Live banner sync: when the owner changes their cover anywhere, every open
-  // profile view updates instantly from the database (no refresh, no device
-  // cache). The banner is account data, so it is always loaded from the owner.
+  // Keep cover banner & profile header synced immediately for visitors when owner updates it.
   useEffect(() => {
     const profileId = profile?.id;
-    if (!profileId) return;
-    const channel = supabase
-      .channel(`profile-cover-${profileId}`)
+    if (!profileId || typeof supabase.channel !== "function") return;
+    const ch = supabase
+      .channel(`profile-banner:${profileId}`)
       .on(
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "profiles", filter: `id=eq.${profileId}` },
         (payload) => {
-          const next = payload.new as {
-            cover_url?: string | null;
-            cover_hidden?: boolean | null;
-          };
-          if (!("cover_url" in next) && !("cover_hidden" in next)) return;
+          const next = payload.new as Partial<ProfileRow> | undefined;
+          if (!next) return;
           setProfile((prev) =>
             prev
               ? {
                   ...prev,
-                  cover_url:
-                    "cover_url" in next ? (next.cover_url ?? null) : (prev.cover_url ?? null),
-                  cover_hidden:
-                    "cover_hidden" in next
-                      ? Boolean(next.cover_hidden)
-                      : Boolean(prev.cover_hidden),
+                  ...(next.cover_url !== undefined ? { cover_url: next.cover_url } : {}),
+                  ...(next.cover_hidden !== undefined ? { cover_hidden: next.cover_hidden } : {}),
+                  ...(next.display_name !== undefined ? { display_name: next.display_name } : {}),
+                  ...(next.bio !== undefined ? { bio: next.bio } : {}),
                 }
               : prev,
           );
@@ -734,7 +735,7 @@ function Profile() {
       )
       .subscribe();
     return () => {
-      void supabase.removeChannel(channel);
+      void supabase.removeChannel(ch);
     };
   }, [profile?.id]);
 

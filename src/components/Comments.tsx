@@ -1,6 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Link } from "@tanstack/react-router";
 import { CornerDownRight, Heart, Lock, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -432,6 +431,7 @@ export function Comments({
                           inputRef.current?.focus();
                         }}
                         onLike={likeComment}
+                        onOpenProfile={onClose}
                         highlighted={c.id === highlightedId}
                       />
                     </div>
@@ -449,6 +449,7 @@ export function Comments({
                             inputRef.current?.focus();
                           }}
                           onLike={likeComment}
+                          onOpenProfile={onClose}
                           highlighted={r.id === highlightedId}
                         />
                       </div>
@@ -585,17 +586,32 @@ function CommentRow({
   videoId,
   onReply,
   onLike,
+  onOpenProfile,
   highlighted = false,
 }: {
   c: Comment;
   videoId: string;
   onReply: (c: Comment) => void;
   onLike: (c: Comment) => void;
+  onOpenProfile?: () => void;
   highlighted?: boolean;
 }) {
   // `username` is NOT NULL in the database, but a trimmed empty string would
   // still make `c.username[0]` render nothing; fall back to "?".
-  const initial = (c.username ?? "").trim().charAt(0).toUpperCase() || "?";
+  const cleanUser = (c.username ?? "").trim().replace(/^@+/, "");
+  const initial = cleanUser.charAt(0).toUpperCase() || "?";
+  const profilePath = cleanUser ? `/u/${encodeURIComponent(cleanUser)}` : null;
+
+  const handleOpenProfile = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!profilePath) return;
+    e.preventDefault();
+    onOpenProfile?.();
+    if (typeof window !== "undefined") {
+      window.history.pushState(null, "", profilePath);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    }
+  };
+
   return (
     <div
       data-highlighted={highlighted ? "true" : undefined}
@@ -603,22 +619,32 @@ function CommentRow({
         highlighted ? "-mx-2.5 rounded-xl bg-white/15 px-2.5 py-2 ring-1 ring-white/60" : ""
       }`}
     >
-      <Link
-        to="/u/$username"
-        params={{ username: c.username }}
-        aria-label={`View @${c.username} profile`}
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/15 text-xs font-bold uppercase text-white"
-      >
-        {initial}
-      </Link>
-      <div className="min-w-0 flex-1 break-words">
-        <Link
-          to="/u/$username"
-          params={{ username: c.username }}
-          className="text-xs font-bold text-white/80"
+      {profilePath ? (
+        <a
+          href={profilePath}
+          onClick={handleOpenProfile}
+          aria-label={`View @${cleanUser} profile`}
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/15 text-xs font-bold uppercase text-white"
         >
-          @{c.username}
-        </Link>
+          {initial}
+        </a>
+      ) : (
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/15 text-xs font-bold uppercase text-white">
+          {initial}
+        </div>
+      )}
+      <div className="min-w-0 flex-1 break-words">
+        {profilePath ? (
+          <a
+            href={profilePath}
+            onClick={handleOpenProfile}
+            className="inline-block text-xs font-bold text-white/80 hover:underline"
+          >
+            @{cleanUser}
+          </a>
+        ) : (
+          <p className="text-xs font-bold text-white/80">@{c.username}</p>
+        )}
         {c.body && <p className="mt-0.5 text-sm leading-snug text-white">{c.body}</p>}
         {c.gif_url && (
           <>

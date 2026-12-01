@@ -16,7 +16,6 @@ import {
   type GalleryPhotoItem,
 } from "@/lib/profileCover";
 import { refreshProfile } from "@/hooks/useAuth";
-import { DefaultBannerArt } from "@/components/ProfileBanner";
 
 type Props = {
   userId?: string | null | undefined;
@@ -36,6 +35,116 @@ type CropDraft = {
   revokeOnClose: boolean;
 };
 
+export function DefaultBannerArtwork({
+  compact = false,
+  testId,
+}: {
+  compact?: boolean;
+  testId?: string;
+}) {
+  return (
+    <div data-testid={testId} className="relative h-full w-full bg-background">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            "linear-gradient(135deg, rgba(63, 63, 70, 0.45) 0%, rgba(0, 0, 0, 0.72) 100%)",
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 flex select-none items-center justify-center gap-2 opacity-15"
+      >
+        <img
+          src="/icon-192-coolerup.png"
+          alt=""
+          className={
+            compact
+              ? "h-5 w-5 rounded object-contain grayscale"
+              : "h-9 w-9 rounded-lg object-contain grayscale"
+          }
+        />
+        <span
+          className={
+            compact
+              ? "font-display text-xs tracking-wider text-white"
+              : "font-display text-lg tracking-wider text-white"
+          }
+        >
+          Coolerup
+        </span>
+      </div>
+    </div>
+  );
+}
+
+export function ProfileBannerBackdrop({
+  coverUrl,
+  coverHidden,
+  displayName,
+  compact = false,
+  className = "",
+}: {
+  coverUrl?: string | null | undefined;
+  coverHidden?: boolean | null | undefined;
+  displayName: string;
+  compact?: boolean;
+  className?: string;
+}) {
+  const effectiveHidden = Boolean(coverHidden);
+  const rawCover = effectiveHidden ? null : (coverUrl ?? null);
+  const directCover = rawCover && /^https?:\/\//i.test(rawCover.trim()) ? rawCover.trim() : null;
+  const [resolvedUrl, setResolvedUrl] = useState<string | null>(directCover);
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setImgError(false);
+    if (!rawCover) {
+      setResolvedUrl(null);
+      return;
+    }
+    if (directCover) {
+      setResolvedUrl(directCover);
+      return;
+    }
+    void resolveProfileCoverUrl(rawCover)
+      .then((u) => {
+        if (alive) setResolvedUrl(u);
+      })
+      .catch(() => {
+        if (alive) setResolvedUrl(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [rawCover, directCover]);
+
+  const activeUrl = effectiveHidden || imgError ? null : (resolvedUrl ?? directCover);
+
+  return (
+    <div
+      data-testid="profile-banner-backdrop"
+      className={`relative h-full w-full overflow-hidden bg-background ${className}`}
+    >
+      {activeUrl ? (
+        <img
+          src={activeUrl}
+          alt={`${displayName} cover`}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => setImgError(true)}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <DefaultBannerArtwork compact={compact} />
+      )}
+    </div>
+  );
+}
+
 export function ProfileCover({
   userId,
   username,
@@ -46,7 +155,7 @@ export function ProfileCover({
   onCoverChanged,
 }: Props) {
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(null);
-  const [imageFailed, setImageFailed] = useState(false);
+  const [imgError, setImgError] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [galleryLoading, setGalleryLoading] = useState(false);
@@ -73,6 +182,7 @@ export function ProfileCover({
 
   useEffect(() => {
     let alive = true;
+    setImgError(false);
     if (!rawCover) {
       setResolvedUrl(null);
       return;
@@ -107,12 +217,8 @@ export function ProfileCover({
     };
   }, [cropDraft]);
 
-  const activeCoverUrl = effectiveHidden ? null : (resolvedUrl ?? directCover);
-  const hasCover = Boolean(activeCoverUrl) && !imageFailed;
-
-  useEffect(() => {
-    setImageFailed(false);
-  }, [activeCoverUrl]);
+  const activeCoverUrl = effectiveHidden || imgError ? null : (resolvedUrl ?? directCover);
+  const hasCover = Boolean(activeCoverUrl);
 
   const startCropWithFile = (file: File | null) => {
     if (!file || !isOwn) return;
@@ -248,7 +354,8 @@ export function ProfileCover({
             <img
               src={activeCoverUrl}
               alt={`${displayName} cover`}
-              onError={() => setImageFailed(true)}
+              referrerPolicy="no-referrer"
+              onError={() => setImgError(true)}
               className="h-full w-full object-cover"
             />
             <div
@@ -257,7 +364,7 @@ export function ProfileCover({
             />
           </>
         ) : (
-          <DefaultBannerArt />
+          <DefaultBannerArtwork testId="profile-default-cover" />
         )}
 
         <Link

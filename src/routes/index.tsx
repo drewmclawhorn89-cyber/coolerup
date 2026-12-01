@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ProfileBannerBackdrop } from "@/components/ProfileCover";
 import { VideoCard } from "@/components/VideoCard";
 import { SantaHat } from "@/components/SantaHat";
 import { ChristmasLights } from "@/components/ChristmasLights";
@@ -52,6 +53,9 @@ const Marketplace = lazy(() =>
 );
 const GroupsPanel = lazy(() =>
   import("@/components/GroupsPanel").then((m) => ({ default: m.GroupsPanel })),
+);
+const DatingPanel = lazy(() =>
+  import("@/components/DatingPanel").then((m) => ({ default: m.DatingPanel })),
 );
 const ChristmasCodesPanel = lazy(() =>
   import("@/components/ChristmasCodesPanel").then((m) => ({ default: m.ChristmasCodesPanel })),
@@ -92,7 +96,6 @@ import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { InboxNotificationCard } from "@/components/InboxNotificationCard";
-import { ProfileBanner } from "@/components/ProfileBanner";
 import {
   hydrateNotificationActors,
   hydrateNotificationVideos,
@@ -149,7 +152,15 @@ export const Route = createFileRoute("/")({
 type Tab =
   "foryou" | "explore" | "following" | "liked" | "saved" | "inbox" | "shop" | "subscriptions";
 type FeedTab =
-  "home" | "following" | "foryou" | "explore" | "marketplace" | "groups" | "live" | "codes";
+  | "home"
+  | "following"
+  | "foryou"
+  | "explore"
+  | "marketplace"
+  | "groups"
+  | "dating"
+  | "live"
+  | "codes";
 type NotificationFilter = "all" | "unread";
 
 // One entry in the home-menu "top tabs" strip.
@@ -435,6 +446,7 @@ function Index() {
       wantedFeed === "explore" ||
       wantedFeed === "marketplace" ||
       wantedFeed === "groups" ||
+      wantedFeed === "dating" ||
       wantedFeed === "live"
     ) {
       setFeedTab(wantedFeed);
@@ -1280,6 +1292,13 @@ function Index() {
       active: topTab === "groups",
     },
     {
+      key: "dating",
+      label: "Dating",
+      icon: <Heart className="size-3.5" />,
+      onClick: () => pickFeedTab("dating"),
+      active: topTab === "dating",
+    },
+    {
       key: "live",
       label: "LIVE",
       icon: <Radio className="size-3.5" />,
@@ -1345,7 +1364,10 @@ function Index() {
   const isFeedView =
     !onLiveTab &&
     feedTab !== "codes" &&
-    !(activeTab === "foryou" && (feedTab === "marketplace" || feedTab === "groups")) &&
+    !(
+      activeTab === "foryou" &&
+      (feedTab === "marketplace" || feedTab === "groups" || feedTab === "dating")
+    ) &&
     activeTab !== "shop" &&
     activeTab !== "subscriptions" &&
     activeTab !== "inbox";
@@ -1618,6 +1640,13 @@ function Index() {
               </Suspense>
             </div>
           </div>
+        ) : activeTab === "foryou" && feedTab === "dating" && !offlineMode ? (
+          <div className="relative flex min-h-0 flex-1 flex-col bg-background">
+            <TopTabs className={topTabsClass} ctx={topTabsCtx} />
+            <Suspense fallback={<PanelSkeleton />}>
+              <DatingPanel />
+            </Suspense>
+          </div>
         ) : activeTab === "inbox" ? (
           <div className="flex min-h-0 flex-1 flex-col bg-background text-white">
             <TopTabs className={topTabsStaticClass} ctx={topTabsCtx} />
@@ -1680,25 +1709,24 @@ function Index() {
                       {followRequests.map((req) => (
                         <div
                           key={req.id}
-                          data-testid="follow-request-card"
-                          className="overflow-hidden rounded-xl border border-white/15 bg-black/40"
+                          data-testid={`follow-request-card-${req.requester_username}`}
+                          className="overflow-hidden rounded-xl border border-white/15 bg-background/60"
                         >
-                          {/* Requester's always-public banner — visible before approval. */}
-                          <div className="relative h-20 w-full">
-                            <ProfileBanner
+                          <div className="h-20 w-full overflow-hidden">
+                            <ProfileBannerBackdrop
                               coverUrl={req.cover_url}
                               coverHidden={req.cover_hidden}
-                              alt={`@${req.requester_username} banner`}
-                              testId="follow-request-banner"
+                              displayName={req.display_name || req.requester_username}
+                              compact
                             />
                           </div>
-                          <div className="flex items-center justify-between gap-3 px-3 py-2.5">
+                          <div className="flex items-center justify-between gap-3 px-3 pb-3 pt-2">
                             <Link
                               to="/u/$username"
                               params={{ username: req.requester_username }}
                               className="flex min-w-0 flex-1 items-center gap-3"
                             >
-                              <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-white bg-primary text-sm font-bold uppercase text-primary-foreground">
+                              <div className="-mt-7 flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-white bg-primary text-sm font-bold uppercase text-primary-foreground shadow-md">
                                 {req.avatar_url ? (
                                   <img
                                     src={req.avatar_url}

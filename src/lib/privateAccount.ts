@@ -19,7 +19,6 @@ export type FollowRequestRow = {
   updated_at: string;
   display_name?: string | null;
   avatar_url?: string | null;
-  /** Always-public banner so the requester is recognizable before approval. */
   cover_url?: string | null;
   cover_hidden?: boolean | null;
 };
@@ -418,19 +417,17 @@ export async function fetchPendingFollowRequests(
     if (rows.length === 0) return [];
 
     const requesterIds = [...new Set(rows.map((r) => r.requester_id).filter(Boolean))];
-    const { data: profiles, error: profilesError } = await supabase
+    const profRes = await supabase
       .from("profiles")
       .select("id, handle, display_name, avatar_url, cover_url, cover_hidden")
       .in("id", requesterIds);
-
-    let profileRows = profiles;
-    if (profilesError) {
-      // Graceful fallback if the banner columns haven't been migrated yet.
+    let profiles = profRes.data;
+    if (profRes.error) {
       const legacy = await supabase
         .from("profiles")
         .select("id, handle, display_name, avatar_url")
         .in("id", requesterIds);
-      profileRows = legacy.data as typeof profiles;
+      profiles = legacy.data as typeof profiles;
     }
 
     const byId = new Map<
@@ -443,7 +440,7 @@ export async function fetchPendingFollowRequests(
       }
     >();
     await Promise.all(
-      (profileRows ?? []).map(async (p) => {
+      (profiles ?? []).map(async (p) => {
         const row = p as {
           id: string;
           display_name: string | null;
@@ -455,7 +452,7 @@ export async function fetchPendingFollowRequests(
         byId.set(row.id, {
           display_name: row.display_name,
           avatar_url: resolved,
-          cover_url: row.cover_url ?? null,
+          cover_url: row.cover_hidden ? null : (row.cover_url ?? null),
           cover_hidden: Boolean(row.cover_hidden),
         });
       }),

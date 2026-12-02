@@ -10,7 +10,9 @@ import { SoundPickerDialog } from "@/components/SoundPickerDialog";
 import type { Sound } from "@/lib/sounds";
 import { PaidVideoFields, paidSelectionInvalid } from "@/components/PaidVideoFields";
 import { MatureVideoFields } from "@/components/MatureVideoFields";
+import { KidsVideoFields } from "@/components/KidsVideoFields";
 import { TikTokPostFields } from "@/components/TikTokPostFields";
+import { isKidsTextSafe, type VideoKidAgeGroup } from "@/lib/kidsMode";
 import { publishVideoToTikTok, useTikTokAccount } from "@/lib/tiktokLink";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -52,6 +54,9 @@ export function UploadDialog({
   // 18+ Mature: OFF by default, so posting behaves exactly as it always has
   // until the creator deliberately marks this video as mature.
   const [isMature, setIsMature] = useState(false);
+  // Coolerup Kids: OFF by default, so creators pick explicitly when a video goes to Kids Mode.
+  const [kidSafe, setKidSafe] = useState(false);
+  const [kidAgeGroup, setKidAgeGroup] = useState<VideoKidAgeGroup>("all");
   const [alsoPostToTikTok, setAlsoPostToTikTok] = useState(false);
   const tiktok = useTikTokAccount(!!auth.user);
 
@@ -158,8 +163,13 @@ export function UploadDialog({
     // Paid only applies to video posts, never to a photo.
     const paidForPost = !isPhoto && isPaid;
     const matureForPost = !isPhoto && isMature;
+    const kidsForPost = !isPhoto && kidSafe && !paidForPost && !matureForPost;
     if (paidForPost && paidSelectionInvalid(true, priceCents)) {
       toast.error("Pick a price between $0.50 and $1,000 for your paid video.");
+      return;
+    }
+    if (kidsForPost && !isKidsTextSafe(cap, name)) {
+      toast.error("Remove adult words or links from your caption before sending to Coolerup Kids.");
       return;
     }
     const batch = files;
@@ -173,15 +183,17 @@ export function UploadDialog({
       (async () => {
         const postedIds: string[] = [];
         for (const f of batch) {
+          const isVid = f.type.startsWith("video/");
           const newId = await uploadVideo(
             f,
             name,
             cap,
             f.type.startsWith("image/") ? chosenSong : null,
             full,
-            f.type.startsWith("video/") ? (chosenSound?.id ?? null) : null,
+            isVid ? (chosenSound?.id ?? null) : null,
             paidForPost ? { isPaid: true, priceCents } : null,
             matureForPost,
+            kidsForPost && isVid ? { kidSafe: true, kidAgeGroup } : null,
           );
           if (newId) postedIds.push(newId);
         }
@@ -369,7 +381,35 @@ export function UploadDialog({
               </div>
             )}
             {!isPhoto && (
-              <MatureVideoFields enabled={isMature} onEnabledChange={setIsMature} />
+              <KidsVideoFields
+                enabled={kidSafe}
+                onEnabledChange={(next) => {
+                  setKidSafe(next);
+                  if (next) {
+                    setIsMature(false);
+                    setIsPaid(false);
+                    setPriceCents(null);
+                  }
+                }}
+                ageGroup={kidAgeGroup}
+                onAgeGroupChange={setKidAgeGroup}
+                caption={caption}
+                username={username}
+                blockedReason={
+                  isMature || isPaid
+                    ? "Off while 18+ or Paid is on (turning on switches those off)."
+                    : null
+                }
+              />
+            )}
+            {!isPhoto && (
+              <MatureVideoFields
+                enabled={isMature}
+                onEnabledChange={(next) => {
+                  setIsMature(next);
+                  if (next) setKidSafe(false);
+                }}
+              />
             )}
             {!isPhoto && (
               <TikTokPostFields
@@ -382,7 +422,10 @@ export function UploadDialog({
             {!isPhoto && (
               <PaidVideoFields
                 enabled={isPaid}
-                onEnabledChange={setIsPaid}
+                onEnabledChange={(next) => {
+                  setIsPaid(next);
+                  if (next) setKidSafe(false);
+                }}
                 priceCents={priceCents}
                 onPriceCentsChange={setPriceCents}
               />

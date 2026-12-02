@@ -1009,6 +1009,11 @@ end $$;
 -- SECTION 7 · ADMIN: LIST, RESTORE, KEEP
 -- ============================================================================
 
+-- Postgres will not let CREATE OR REPLACE change a function's return type, and
+-- an older Auto Ban script shipped this function with fewer columns. Drop it
+-- first so this runs on a database that already has the old version.
+drop function if exists public.admin_hidden_content(integer);
+
 create or replace function public.admin_hidden_content(_limit integer default 500)
 returns table (
   content_type text,
@@ -1025,7 +1030,14 @@ returns table (
   report_reason text,
   likes integer,
   views integer,
-  created_at timestamptz
+  created_at timestamptz,
+  -- Declared here even though they are only populated by the later migration.
+  -- Postgres refuses to change a function's return type with CREATE OR
+  -- REPLACE, so if these three columns are added later the script can never be
+  -- re-run. Declaring them from the start keeps every step idempotent.
+  status text,
+  thumbnail_blurred boolean,
+  body text
 )
 language plpgsql
 stable
@@ -1130,7 +1142,10 @@ begin
     null::text as report_reason,
     i.likes,
     i.views,
-    i.created_at
+    i.created_at,
+    'hidden'::text as status,
+    false as thumbnail_blurred,
+    null::text as body
   from items i
   order by i.hidden_at desc nulls last
   limit coalesce(_limit, 500);

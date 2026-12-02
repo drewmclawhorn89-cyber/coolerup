@@ -204,6 +204,14 @@ begin
       if coalesce(_v->>'gif_url', '') <> '' then
         media_kind := 'gif'; media_url := _v->>'gif_url'; return next;
       end if;
+      -- Older DM rows have no media_url column: the app embeds the picture or
+      -- clip URL inside the message text. Pull it out so it still gets scanned.
+      if coalesce(_v->>'message', '') ~* 'https?://[^[:space:]]+\.(jpg|jpeg|png|gif|webp|heic|mp4|mov|webm)' then
+        media_url := substring(_v->>'message'
+                               from 'https?://[^[:space:]]+\.(?:jpg|jpeg|png|gif|webp|heic|mp4|mov|webm)[^[:space:]]*');
+        media_kind := case when media_url ~* '\.(mp4|mov|webm)' then 'dm_video' else 'dm_image' end;
+        return next;
+      end if;
 
     when 'story' then
       if coalesce(_v->>'media_url', '') <> '' then

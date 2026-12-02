@@ -9,8 +9,13 @@
  */
 import type { Video } from "./loop";
 
-const KEY = "feed-cache:v1";
-const DEFAULT_MAX_AGE = 1000 * 60 * 60 * 24; // 24 hours
+// Bumped from v1: v1 entries could contain videos that were taken down after
+// they were cached, and they lived for a full day. Old keys are removed on read.
+const KEY = "feed-cache:v2";
+const LEGACY_KEYS = ["feed-cache:v1"];
+// Short enough that a takedown cannot linger in the cache for long, long enough
+// that it still helps the first paint on a slow connection.
+const DEFAULT_MAX_AGE = 1000 * 60 * 30; // 30 minutes
 const MAX_ITEMS = 60;
 
 type CacheShape = { at: number; videos: Video[] };
@@ -18,12 +23,16 @@ type CacheShape = { at: number; videos: Video[] };
 export function readFeedCache(maxAge = DEFAULT_MAX_AGE): Video[] | null {
   if (typeof localStorage === "undefined") return null;
   try {
+    for (const legacy of LEGACY_KEYS) localStorage.removeItem(legacy);
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as CacheShape;
     if (!parsed || !Array.isArray(parsed.videos) || parsed.videos.length === 0) return null;
     if (typeof parsed.at !== "number" || Date.now() - parsed.at > maxAge) return null;
-    return parsed.videos;
+    // Defence in depth: never serve a row that was hidden after it was cached.
+    const visible = parsed.videos.filter((v) => !v || (v as { hidden?: boolean | null }).hidden !== true);
+    if (visible.length === 0) return null;
+    return visible;
   } catch {
     return null;
   }

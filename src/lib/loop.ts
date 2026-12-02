@@ -49,6 +49,8 @@ export type Video = {
    * The feed renders it big at the bottom-left over the video.
    */
   poster_username?: string | null;
+  /** True when the safety bot (or an admin) has taken this row down. */
+  hidden?: boolean | null;
   /** True for rows pulled in by the 24/7 TikTok sync. */
   is_tiktok?: boolean;
   /** Numeric TikTok post id; playback goes through TikTok's embed player. */

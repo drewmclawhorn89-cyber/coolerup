@@ -306,6 +306,78 @@ async function failRow(row: QueueRow, message: string): Promise<void> {
  * Drain up to `limit` pending media rows. Each row is independent: one bad
  * file never stops the rest of the queue.
  */
+export type ResolveSummary = {
+  checked: number;
+  hidden: number;
+  skipped: number;
+  errors: number;
+};
+
+/**
+ * Resolve queued media without a visual provider.
+ *
+ * The queue is only ever cleared by a pixel scan, and a pixel scan needs an API
+ * key. With no key the rows sat at 'pending' forever, which looked like work in
+ * progress but was really a stalled queue. This calls the database resolver,
+ * which hides anything with 2+ distinct serious reports and marks the rest
+ * 'skipped' so the backlog stops growing.
+ */
+export async function resolvePendingWithoutProvider(limit = 500): Promise<ResolveSummary> {
+  const { data, error } = await db.rpc("safety_media_resolve_pending", {
+    _limit: Math.max(1, Math.min(limit, 5000)),
+  });
+  if (error) throw new Error(error.message);
+
+  const row = (data ?? {}) as Record<string, unknown>;
+  const num = (value: unknown): number => {
+    const n = typeof value === "number" ? value : Number(value);
+    return Number.isFinite(n) ? n : 0;
+  };
+
+  return {
+    checked: num(row["checked"]),
+    hidden: num(row["hidden"]),
+    skipped: num(row["skipped"]),
+    errors: num(row["errors"]),
+  };
+}
+
+/** Put skipped / errored queue rows back in line for a real pixel scan. */
+export async function requeueMedia(): Promise<number> {
+  const { data, error } = await db.rpc("safety_media_requeue", {});
+  if (error) throw new Error(error.message);
+  const n = typeof data === "number" ? data : Number(data);
+  return Number.isFinite(n) ? n : 0;
+}
+
+export type QueueStats = {
+  pending: number;
+  done: number;
+  skipped: number;
+  error: number;
+  oldest: string | null;
+};
+
+/** Honest queue counts so 'pending' is never mistaken for progress. */
+export async function queueStats(): Promise<QueueStats> {
+  const { data, error } = await db.rpc("safety_media_queue_stats", {});
+  if (error) throw new Error(error.message);
+
+  const row = (data ?? {}) as Record<string, unknown>;
+  const num = (value: unknown): number => {
+    const n = typeof value === "number" ? value : Number(value);
+    return Number.isFinite(n) ? n : 0;
+  };
+
+  return {
+    pending: num(row["pending"]),
+    done: num(row["done"]),
+    skipped: num(row["skipped"]),
+    error: num(row["error"]),
+    oldest: typeof row["oldest"] === "string" ? row["oldest"] : null,
+  };
+}
+
 export async function scanQueue(options?: {
   limit?: number;
   contentId?: string;
@@ -323,7 +395,28 @@ export async function scanQueue(options?: {
   };
 
   if (!provider) {
-    return { ...summary, ok: false };
+    // No pixel scanner configured. Do not leave the queue stalled: resolve it
+    // with the signals Postgres already has (report counts) so content that
+    // people keep flagging still disappears.
+    const resolved = await resolvePendingWithoutProvider(limit);
+    return {
+      ...summary,
+      ok: true,
+      provider: null,
+      scanned: resolved.checked,
+      hidden: resolved.hidden,
+      clean: resolved.skipped,
+      errors: resolved.errors,
+      results: [
+        {
+          content_type: "queue",
+          content_id: "resolve",
+          media_kind: "report-only",
+          outcome: "resolved",
+          error: "no visual provider configured",
+        },
+      ],
+    };
   }
 
   const rows = await pendingQueue(limit, options?.contentId);

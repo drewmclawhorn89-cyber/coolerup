@@ -4,12 +4,15 @@ import { resolveSupabaseUrl } from "@/integrations/supabase/project";
 import {
   pendingMediaCount,
   providerName,
+  queueStats,
+  requeueMedia,
+  resolvePendingWithoutProvider,
   scanQueue,
   sweepExistingContent,
 } from "@/lib/safetyScan.server";
 
 type ScanBody = {
-  action?: "queue" | "sweep" | "status";
+  action?: "queue" | "sweep" | "status" | "resolve" | "requeue";
   limit?: number;
   contentId?: string;
 };
@@ -74,7 +77,19 @@ export const Route = createFileRoute("/api/moderation/scan")({
               ok: true,
               provider: providerName(),
               pending: await pendingMediaCount(),
+              queue: await queueStats(),
             });
+          }
+
+          if (action === "resolve") {
+            if (!caller.isAdmin) return json(403, { ok: false, error: "Admins only" });
+            const result = await resolvePendingWithoutProvider(body.limit ?? 500);
+            return json(200, { ok: true, provider: providerName(), ...result });
+          }
+
+          if (action === "requeue") {
+            if (!caller.isAdmin) return json(403, { ok: false, error: "Admins only" });
+            return json(200, { ok: true, requeued: await requeueMedia() });
           }
 
           if (action === "sweep") {

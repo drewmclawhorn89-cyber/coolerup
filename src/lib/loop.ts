@@ -49,7 +49,7 @@ export type Video = {
    * The feed renders it big at the bottom-left over the video.
    */
   poster_username?: string | null;
-  /** True when the safety bot (or an admin) has taken this row down. */
+  /** True when the row is hidden (for example, the author is banned). */
   hidden?: boolean | null;
   /** True for rows pulled in by the 24/7 TikTok sync. */
   is_tiktok?: boolean;
@@ -228,9 +228,7 @@ const ID_PAGE_SIZE = 1000;
 async function loadVideoIds(): Promise<string[]> {
   const ids: string[] = [];
   for (let from = 0; ; from += ID_PAGE_SIZE) {
-    // `hidden` is excluded here as well as by RLS. Belt and braces: if the
-    // restrictive policy is ever dropped, a moderated video still cannot enter
-    // the shuffle and reappear in someone's feed.
+    // Only feed videos that are not hidden (banned authors' rows are hidden).
     const { data, error } = await supabase
       .from("videos")
       .select("id")

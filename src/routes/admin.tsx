@@ -20,6 +20,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { supabase } from "@/integrations/supabase/client";
 import { FreeCoinClaimsPanel } from "@/components/FreeCoinClaimsPanel";
 import { TikTokSyncPanel } from "@/components/TikTokSyncPanel";
 import { AgeVerificationAdminPanel } from "@/components/AgeVerificationAdminPanel";
@@ -128,6 +129,132 @@ const banLength = (b: AdminBan) => {
   const hours = Math.round(ms / 3_600_000);
   return hours >= 48 ? `${Math.round(hours / 24)}d left` : `${hours}h left`;
 };
+
+/**
+ * Auto Ban · visual scan controls.
+ *
+ * Text is classified inside Postgres. Pictures and video frames need an
+ * external model, and the queue that holds them used to have no consumer at
+ * all — so explicit footage with a clean caption stayed up forever. These
+ * buttons drain that queue on demand and show whether a provider is set up.
+ */
+function SafetyScanPanel({ onDone }: { onDone: () => void }) {
+  const [pending, setPending] = useState<number | null>(null);
+  const [provider, setProvider] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"queue" | "sweep" | "status" | null>(null);
+  const [last, setLast] = useState<string | null>(null);
+
+  const call = useCallback(
+    async (action: "queue" | "sweep" | "status") => {
+      setBusy(action);
+      try {
+        const { data } = await supabase.auth.getSession();
+        const token = data.session?.access_token;
+        if (!token) throw new Error("Sign in again to run a scan");
+
+        const res = await fetch("/api/moderation/scan", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            action,
+            limit: action === "sweep" ? 5000 : 25,
+          }),
+        });
+        const body = (await res.json()) as Record<string, unknown>;
+        if (!res.ok) throw new Error(String(body["error"] ?? "Scan failed"));
+
+        setProvider((body["provider"] as string | null) ?? null);
+        if (action === "status") {
+          setPending(Number(body["pending"] ?? 0));
+        } else if (action === "queue") {
+          setLast(
+            `Scanned ${body["scanned"] ?? 0} · hidden ${body["hidden"] ?? 0} · clean ${
+              body["clean"] ?? 0
+            } · errors ${body["errors"] ?? 0}`,
+          );
+          onDone();
+        } else {
+          const text = (body["text"] as Record<string, unknown> | undefined) ?? {};
+          const media = (body["media"] as Record<string, unknown> | undefined) ?? {};
+          setLast(
+            `Existing content: hidden ${text["hidden"] ?? 0} by text · scanned ${
+              media["scanned"] ?? 0
+            } media · hidden ${media["hidden"] ?? 0}`,
+          );
+          onDone();
+        }
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "Scan failed");
+      } finally {
+        setBusy(null);
+      }
+    },
+    [onDone],
+  );
+
+  useEffect(() => {
+    void call("status");
+  }, [call]);
+
+  return (
+    <div className="rounded-xl border border-border bg-card p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="flex items-center gap-2 text-sm font-semibold">
+            <ShieldCheck className="h-4 w-4 text-primary" /> Safety scan
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {pending === null
+              ? "Checking queue…"
+              : `${pending} media file(s) waiting to be scanned`}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="secondary"
+            className="gap-1.5"
+            disabled={busy !== null}
+            onClick={() => void call("queue")}
+          >
+            {busy === "queue" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="h-3.5 w-3.5" />
+            )}
+            Scan new uploads
+          </Button>
+          <Button
+            size="sm"
+            className="gap-1.5"
+            disabled={busy !== null}
+            onClick={() => void call("sweep")}
+          >
+            {busy === "sweep" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <ShieldCheck className="h-3.5 w-3.5" />
+            )}
+            Scan all existing content
+          </Button>
+        </div>
+      </div>
+
+      {provider === null && (
+        <p className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          Visual scanning is <strong>OFF</strong>. Add <code>SIGHTENGINE_API_USER</code> and{" "}
+          <code>SIGHTENGINE_API_SECRET</code> in Lovable → Settings → Environment (or Supabase
+          secrets) to hide nudity in pictures and video frames. Text captions are already being
+          checked.
+        </p>
+      )}
+      {last && <p className="mt-2 text-xs text-muted-foreground">{last}</p>}
+    </div>
+  );
+}
 
 function AdminPage() {
   const { tab: initialTab } = Route.useSearch();
@@ -469,6 +596,7 @@ function AdminPage() {
       {tab === "hidden" && (
         <section className="space-y-3">
           <h2 className="text-sm font-semibold">Hidden / Taken Down</h2>
+          <SafetyScanPanel onDone={() => void refresh()} />
           {hiddenItems.length === 0 && <Empty text="Nothing is hidden. Nice." />}
           {hiddenItems.map((h) => (
             <article

@@ -44,7 +44,29 @@ const SIGHTENGINE_SECRET = Deno.env.get("SIGHTENGINE_API_SECRET") ?? "";
 const HIVE_KEY = Deno.env.get("HIVE_API_KEY") ?? "";
 
 const SIGHTENGINE_MODELS = "nudity-2.1,gore-2.0,violence,offensive-2.0";
-const VIDEO_KINDS = new Set(["frame", "dm_video", "story_video", "group_video"]);
+const VIDEO_KINDS = new Set(["frame", "dm_video", "story_video", "group_video", "live"]);
+const VIDEO_EXT = /\.(mp4|mov|webm|m3u8|m4v)(\?|#|$)/i;
+
+const STORAGE_PREFIX = "storage:";
+const SIGNED_URL_TTL_SECONDS = 900;
+
+/**
+ * Uploads in this app are stored in PRIVATE buckets and the queue holds a
+ * `storage:<path>` reference, not a URL. Sightengine cannot fetch that, so
+ * every scan used to fail before it started. These are the buckets a queued
+ * media reference can point at, tried in order.
+ */
+const STORAGE_BUCKETS = [
+  "videos",
+  "dm-media",
+  "direct-messages",
+  "dating-photos",
+  "profile-covers",
+  "avatars",
+  "gifs",
+  "sounds",
+  "age-verification",
+];
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -67,6 +89,81 @@ async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T | nu
     throw new Error(`${fn} ${res.status}: ${(await res.text()).slice(0, 300)}`);
   }
   return (await res.json()) as T;
+}
+
+function num(value: unknown): number {
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) ? n : 0;
+}
+
+/** Highest nudity / gore / violence score in a verdict (0-1). */
+function verdictScore(verdict: Verdict): number {
+  const nudity = (verdict["nudity"] as Record<string, unknown> | undefined) ?? {};
+  const gore = (verdict["gore"] as Record<string, unknown> | undefined) ?? {};
+  const violence = (verdict["violence"] as Record<string, unknown> | undefined) ?? {};
+  return Math.max(
+    num(nudity["sexual_activity"]),
+    num(nudity["sexual_display"]),
+    num(nudity["erotic"]),
+    num(nudity["very_suggestive"]) * 0.8,
+    num(gore["prob"]),
+    num(violence["prob"]),
+  );
+}
+
+/**
+ * Sightengine's video endpoint returns one verdict per sampled frame in
+ * `frames[]`. The old code only looked at the top-level keys, so a video could
+ * never score above zero no matter what was in it. Collapse to the worst frame.
+ */
+function worstFrame(verdict: Verdict): Verdict {
+  const frames = Array.isArray(verdict["frames"]) ? (verdict["frames"] as Verdict[]) : [];
+  if (frames.length === 0) return verdict;
+
+  let worst: Verdict = {};
+  let worstScore = -1;
+  for (const frame of frames) {
+    const score = verdictScore(frame);
+    if (score > worstScore) {
+      worstScore = score;
+      worst = frame;
+    }
+  }
+  return { ...worst, provider: verdict["provider"] ?? worst["provider"] };
+}
+
+/** Exchange a `storage:<path>` reference for a short-lived signed URL. */
+async function toFetchableUrl(mediaUrl: string): Promise<string | null> {
+  if (typeof mediaUrl !== "string" || !mediaUrl.startsWith(STORAGE_PREFIX)) {
+    return mediaUrl || null;
+  }
+  const path = mediaUrl.slice(STORAGE_PREFIX.length).trim();
+  if (!path) return null;
+
+  for (const bucket of STORAGE_BUCKETS) {
+    const res = await fetch(
+      `${SUPABASE_URL}/storage/v1/object/sign/${bucket}/${path
+        .split("/")
+        .map(encodeURIComponent)
+        .join("/")}`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          apikey: SERVICE_KEY,
+          authorization: `Bearer ${SERVICE_KEY}`,
+        },
+        body: JSON.stringify({ expiresIn: SIGNED_URL_TTL_SECONDS }),
+      },
+    );
+    if (!res.ok) continue;
+    const data = (await res.json()) as { signedURL?: string; signedUrl?: string };
+    const signed = data.signedURL ?? data.signedUrl;
+    if (signed) {
+      return signed.startsWith("http") ? signed : `${SUPABASE_URL}/storage/v1${signed}`;
+    }
+  }
+  return null;
 }
 
 /** Sightengine image check. Returns the provider's raw JSON. */
@@ -144,7 +241,7 @@ async function hiveImage(url: string): Promise<Verdict> {
 }
 
 async function classify(url: string, mediaKind: string): Promise<Verdict> {
-  const isVideo = VIDEO_KINDS.has(mediaKind) || /\.(mp4|mov|webm|m3u8)(\?|$)/i.test(url);
+  const isVideo = VIDEO_KINDS.has(mediaKind) || VIDEO_EXT.test(url);
 
   if (SIGHTENGINE_USER && SIGHTENGINE_SECRET) {
     return isVideo ? await sightengineVideo(url) : await sightengineImage(url);
@@ -179,11 +276,14 @@ Deno.serve(async (req: Request) => {
 
   for (const row of queue) {
     try {
-      const verdict = await classify(row.media_url, row.media_kind);
+      const fetchable = await toFetchableUrl(row.media_url);
+      if (!fetchable) throw new Error("media file could not be resolved to a signed URL");
+
+      const verdict = await classify(fetchable, row.media_kind);
       const outcome = await rpc<string>("safety_apply_media_verdict", {
         _content_type: row.content_type,
         _content_id: row.content_id,
-        _verdict: verdict,
+        _verdict: worstFrame(verdict),
         _media_url: row.media_url,
         _media_kind: row.media_kind,
       });

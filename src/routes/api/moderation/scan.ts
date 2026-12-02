@@ -1,0 +1,104 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { createClient } from "@supabase/supabase-js";
+import { resolveSupabaseUrl } from "@/integrations/supabase/project";
+import {
+  pendingMediaCount,
+  providerName,
+  scanQueue,
+  sweepExistingContent,
+} from "@/lib/safetyScan.server";
+
+type ScanBody = {
+  action?: "queue" | "sweep" | "status";
+  limit?: number;
+  contentId?: string;
+};
+
+function json(status: number, body: Record<string, unknown>) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+async function callerFromToken(
+  authHeader: string | null,
+): Promise<{ userId: string; isAdmin: boolean } | null> {
+  if (!authHeader?.startsWith("Bearer ")) return null;
+  const token = authHeader.slice(7).trim();
+  if (!token || token.split(".").length !== 3) return null;
+
+  const url = resolveSupabaseUrl(process.env["SUPABASE_URL"]);
+  const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
+  if (!url || !key) return null;
+
+  const client = createClient(url, key, {
+    auth: { storage: undefined, persistSession: false, autoRefreshToken: false },
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+
+  const { data, error } = await client.auth.getUser(token);
+  if (error || !data?.user?.id) return null;
+
+  let isAdmin = false;
+  try {
+    const { data: admin } = await client.rpc("am_i_admin");
+    isAdmin = admin === true;
+  } catch {
+    isAdmin = false;
+  }
+
+  return { userId: data.user.id, isAdmin };
+}
+
+export const Route = createFileRoute("/api/moderation/scan")({
+  server: {
+    handlers: {
+      POST: async ({ request }) => {
+        const caller = await callerFromToken(request.headers.get("authorization"));
+        if (!caller) return json(401, { ok: false, error: "Sign in to run a scan" });
+
+        let body: ScanBody = {};
+        try {
+          body = (await request.json()) as ScanBody;
+        } catch {
+          body = {};
+        }
+
+        const action = body.action ?? "queue";
+
+        try {
+          if (action === "status") {
+            if (!caller.isAdmin) return json(403, { ok: false, error: "Admins only" });
+            return json(200, {
+              ok: true,
+              provider: providerName(),
+              pending: await pendingMediaCount(),
+            });
+          }
+
+          if (action === "sweep") {
+            if (!caller.isAdmin) return json(403, { ok: false, error: "Admins only" });
+            const result = await sweepExistingContent(body.limit ?? 5000);
+            return json(200, { ok: true, provider: providerName(), ...result });
+          }
+
+          // Any signed-in user may kick a small drain, but only for their own
+          // fresh upload. This is what makes a new video get scanned within
+          // seconds without a cron job.
+          const limit = Math.max(1, Math.min(body.limit ?? 5, 10));
+          const result = await scanQueue({
+            limit,
+            ...(body.contentId ? { contentId: body.contentId } : {}),
+          });
+          return json(200, result);
+        } catch (e) {
+          return json(500, {
+            ok: false,
+            error: e instanceof Error ? e.message : "Scan failed",
+          });
+        }
+      },
+    },
+  },
+});

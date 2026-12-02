@@ -220,7 +220,7 @@ function SafetyScanPanel({ onDone }: { onDone: () => void }) {
             {pending === null
               ? "Checking queue…"
               : provider === null
-                ? `${pending} item(s) cannot be pixel-scanned — they clear by report count`
+                ? `${pending} item(s) cannot be pixel-scanned — they clear on the first report`
                 : `${pending} media file(s) waiting to be scanned`}
             {queue && (
               <span className="ml-1 text-muted-foreground/70">
@@ -277,10 +277,11 @@ function SafetyScanPanel({ onDone }: { onDone: () => void }) {
 
       {provider === null && (
         <p className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-          Visual scanning is <strong>OFF</strong>. Queued media is resolved by report count instead
-          (2+ serious reports hides it), so nothing stalls. Add <code>SIGHTENGINE_API_USER</code>{" "}
-          and <code>SIGHTENGINE_API_SECRET</code> in Lovable → Settings → Environment (or Supabase
-          secrets) to also catch nudity in brand-new pictures and video frames with no reports.
+          Visual scanning is <strong>OFF</strong>. A single credible report now hides a video
+          (account at least 24h old, not the owner, not a mass-reporter), so nothing stalls. Add{" "}
+          <code>SIGHTENGINE_API_USER</code> and <code>SIGHTENGINE_API_SECRET</code> in Lovable →
+          Settings → Environment (or Supabase secrets) to catch nudity in brand-new uploads that
+          nobody has reported yet.
         </p>
       )}
       {last && <p className="mt-2 text-xs text-muted-foreground">{last}</p>}

@@ -22,6 +22,7 @@ import { PhoneAuthDialog } from "../components/PhoneAuthDialog";
 import { OnboardingRequiredDialog } from "../components/OnboardingBanner";
 import { Toaster } from "sonner";
 import { WellbeingWatcher } from "../components/WellbeingWatcher";
+import { WarningNotice } from "../components/WarningNotice";
 import { OnlineStatusWatcher } from "../lib/onlineStatus";
 import { PushRegistrar } from "../components/PushRegistrar";
 import { OfflineAutoDownloadWatcher } from "../components/OfflineAutoDownloadWatcher";
@@ -341,6 +342,8 @@ function AppShellWithKidsLock() {
           </BanGate>
         </UpdateGate>
         <CallOverlay />
+        {/* Level 2 Auto Moderation: "This might break rules. Edit it?" */}
+        <WarningNotice />
         <WellbeingWatcher />
         <OnlineStatusWatcher />
         <OfflineAutoDownloadWatcher />

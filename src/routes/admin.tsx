@@ -98,6 +98,7 @@ const hiddenTypeLabel = (kind: string | null | undefined) => {
   if (kind === "comment") return "Comment";
   if (kind === "profile") return "Profile";
   if (kind === "message") return "Message";
+  if (kind === "full_video") return "Full video";
   return "Video";
 };
 

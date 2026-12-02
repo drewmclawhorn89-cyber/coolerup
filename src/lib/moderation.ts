@@ -78,6 +78,7 @@ export type ModerationResult = {
   duplicate?: boolean | undefined;
   report_count?: number | undefined;
   emailSent?: boolean | undefined;
+  message?: string | undefined;
   error?: string | undefined;
 };
 
@@ -493,4 +494,65 @@ export async function adminRestoreHidden(
   if (error) return { ok: false, error: error.message };
   const row = (data ?? {}) as Record<string, unknown>;
   return { ok: Boolean(row["ok"]), error: row["error"] as string | undefined };
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Auto Moderation > Review Queue and Warnings                               */
+/* -------------------------------------------------------------------------- */
+
+export type ReviewQueueItem = {
+  id: string;
+  content_type: string;
+  content_id: string;
+  username: string | null;
+  reason: string | null;
+  created_at: string;
+  status: string;
+  payload: Record<string, unknown> | null;
+  level: number;
+};
+
+/** Borderline content waiting for a human. Level 3 of Auto Moderation. */
+export async function adminReviewQueue(limit = 200): Promise<ReviewQueueItem[]> {
+  const { data, error } = await supabase.rpc("admin_review_queue", { _limit: limit });
+  if (error) throw error;
+  return (data ?? []) as ReviewQueueItem[];
+}
+
+/** Approve keeps it up. Hide moves it into Hidden / Taken Down. */
+export async function adminReviewDecide(
+  id: string,
+  action: "approve" | "hide",
+): Promise<ModerationResult> {
+  const { data, error } = await supabase.rpc("admin_review_decide", {
+    _id: id,
+    _action: action,
+  });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true, message: String(data ?? "") };
+}
+
+export type WarningRow = {
+  id: string;
+  user_id: string | null;
+  username: string | null;
+  reason: string | null;
+  content_id: string | null;
+  content_type: string | null;
+  created_at: string;
+  consumed: boolean | null;
+};
+
+/** Every warning handed out, newest first, with a per-user tally. */
+export async function adminWarnings(limit = 500): Promise<WarningRow[]> {
+  const { data, error } = await supabase.rpc("admin_warnings", { _limit: limit });
+  if (error) throw error;
+  return (data ?? []) as WarningRow[];
+}
+
+/** How many live warnings the signed-in user is carrying. */
+export async function myWarningCount(): Promise<number> {
+  const { data, error } = await supabase.rpc("my_warning_count");
+  if (error) return 0;
+  return typeof data === "number" ? data : 0;
 }

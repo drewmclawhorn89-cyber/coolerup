@@ -3118,6 +3118,38 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      admin_review_decide: {
+        Args: { _action: string; _id: string }
+        Returns: string
+      }
+      admin_review_queue: {
+        Args: { _limit?: number }
+        Returns: {
+          id: string
+          content_type: string
+          content_id: string
+          username: string | null
+          reason: string | null
+          created_at: string
+          status: string
+          payload: Json | null
+          level: number
+        }[]
+      }
+      admin_warnings: {
+        Args: { _limit?: number }
+        Returns: {
+          id: string
+          user_id: string | null
+          username: string | null
+          reason: string | null
+          content_id: string | null
+          content_type: string | null
+          created_at: string
+          consumed: boolean | null
+        }[]
+      }
+      my_warning_count: { Args: Record<string, never>; Returns: number }
       _record_paid_video_purchase: {
         Args: {
           p_buyer: string

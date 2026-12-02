@@ -41,6 +41,9 @@ import {
   adminDismissReport,
   adminHiddenContent,
   adminRestoreHidden,
+  adminReviewDecide,
+  adminReviewQueue,
+  adminWarnings,
   adminModerationLog,
   adminReports,
   adminUnban,
@@ -50,6 +53,8 @@ import {
   type AdminHiddenItem,
   type AdminReport,
   type ModerationLogRow,
+  type ReviewQueueItem,
+  type WarningRow,
 } from "@/lib/moderation";
 import { appBuildId } from "@/lib/appBuild";
 import {
@@ -94,6 +99,8 @@ export const Route = createFileRoute("/admin")({
 type Tab =
   | "reports"
   | "hidden"
+  | "review"
+  | "warnings"
   | "bans"
   | "log"
   | "coins"
@@ -112,6 +119,41 @@ const targetTypeLabel = (kind: string | null | undefined) => {
   if (kind === "profile") return "Profile";
   return "Video";
 };
+
+function previewOf(payload: Record<string, unknown> | null): string {
+  if (!payload) return "";
+  for (const key of [
+    "caption",
+    "title",
+    "description",
+    "body",
+    "message",
+    "text",
+    "content",
+    "bio",
+    "display_name",
+    "username",
+  ]) {
+    const value = payload[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return "";
+}
+
+type WarningTally = { username: string; total: number; live: number; rows: WarningRow[] };
+
+function warningTally(rows: WarningRow[]): WarningTally[] {
+  const map = new Map<string, WarningTally>();
+  for (const row of rows) {
+    const key = row.username || row.user_id || "unknown";
+    const entry = map.get(key) ?? { username: row.username || "", total: 0, live: 0, rows: [] };
+    entry.total += 1;
+    if (!row.consumed) entry.live += 1;
+    entry.rows.push(row);
+    map.set(key, entry);
+  }
+  return [...map.values()].sort((a, b) => b.live - a.live || b.total - a.total);
+}
 
 const when = (iso: string) =>
   new Date(iso).toLocaleString(undefined, {
@@ -296,6 +338,8 @@ function AdminPage() {
   const [reports, setReports] = useState<AdminReport[]>([]);
   const [bans, setBans] = useState<AdminBan[]>([]);
   const [hiddenItems, setHiddenItems] = useState<AdminHiddenItem[]>([]);
+  const [reviewItems, setReviewItems] = useState<ReviewQueueItem[]>([]);
+  const [warningRows, setWarningRows] = useState<WarningRow[]>([]);
   const [log, setLog] = useState<ModerationLogRow[]>([]);
   const [coinOrders, setCoinOrders] = useState<AdminVenmoOrder[]>([]);
   const [loading, setLoading] = useState(false);
@@ -307,16 +351,20 @@ function AdminPage() {
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      const [r, b, l, h] = await Promise.all([
+      const [r, b, l, h, rq, wn] = await Promise.all([
         adminReports(200),
         adminBans(),
         adminModerationLog(200),
         adminHiddenContent(500).catch(() => [] as AdminHiddenItem[]),
+        adminReviewQueue(200).catch(() => [] as ReviewQueueItem[]),
+        adminWarnings(500).catch(() => [] as WarningRow[]),
       ]);
       setReports(r);
       setBans(b);
       setLog(l);
       setHiddenItems(h);
+      setReviewItems(rq);
+      setWarningRows(wn);
       try {
         setCoinOrders(await adminCoinVenmoOrders());
       } catch {
@@ -461,6 +509,8 @@ function AdminPage() {
           [
             ["reports", `Reports (${pending.length})`],
             ["hidden", `Hidden / Taken Down (${hiddenItems.length})`],
+            ["review", `Review Queue (${reviewItems.length})`],
+            ["warnings", `Warnings (${warningRows.length})`],
             ["bans", `Bans (${activeBans.length + activeMutes.length})`],
             ["log", "Log"],
             ["coins", `Coins (${pendingCoins})`],
@@ -697,6 +747,147 @@ function AdminPage() {
                 >
                   <Undo2 className="h-3.5 w-3.5" /> Restore
                 </Button>
+              </div>
+            </article>
+          ))}
+        </section>
+      )}
+
+      {tab === "review" && (
+        <section className="space-y-3">
+          <h2 className="text-sm font-semibold">Review Queue</h2>
+          <p className="text-xs text-muted-foreground">
+            Borderline content Auto Moderation was not sure about. It is still up right now.
+            Approve keeps it up. Hide moves it to Hidden / Taken Down. Aim to clear these within
+            24 hours.
+          </p>
+          {reviewItems.length === 0 && <Empty text="Nothing needs review. Nice." />}
+          {reviewItems.map((r) => (
+            <article
+              key={r.id}
+              className="rounded-xl border border-border bg-card p-3"
+            >
+              <div className="flex items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                    <Clock className="h-4 w-4 text-amber-500" />
+                    {r.reason || "Might break rules"}
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                      {(r.content_type || "content").replaceAll("_", " ")}
+                    </span>
+                    <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-600">
+                      Level {r.level || 3}
+                    </span>
+                  </p>
+                  <p className="mt-1 text-sm">
+                    {r.username ? (
+                      <Link
+                        to="/u/$username"
+                        params={{ username: r.username }}
+                        className="font-semibold underline-offset-2 hover:underline"
+                      >
+                        @{r.username}
+                      </Link>
+                    ) : (
+                      <span className="text-muted-foreground">Unknown author</span>
+                    )}
+                    <span className="text-muted-foreground"> · {when(r.created_at)}</span>
+                  </p>
+                  {previewOf(r.payload) && (
+                    <p className="mt-2 line-clamp-3 rounded-lg bg-muted px-3 py-2 text-sm">
+                      {previewOf(r.payload)}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="gap-1.5"
+                  disabled={busy === `review-approve-${r.id}`}
+                  onClick={() =>
+                    void run(
+                      `review-approve-${r.id}`,
+                      () => adminReviewDecide(r.id, "approve"),
+                      "Approved — it stays up",
+                    )
+                  }
+                >
+                  <Check className="h-3.5 w-3.5" /> Approve
+                </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  className="gap-1.5"
+                  disabled={busy === `review-hide-${r.id}`}
+                  onClick={() =>
+                    void run(
+                      `review-hide-${r.id}`,
+                      () => adminReviewDecide(r.id, "hide"),
+                      "Hidden — moved to Hidden / Taken Down",
+                    )
+                  }
+                >
+                  <EyeOff className="h-3.5 w-3.5" /> Hide
+                </Button>
+              </div>
+            </article>
+          ))}
+        </section>
+      )}
+
+      {tab === "warnings" && (
+        <section className="space-y-3">
+          <h2 className="text-sm font-semibold">Warnings</h2>
+          <p className="text-xs text-muted-foreground">
+            Level 2 warnings. The post stays up, the poster gets told to edit it. Three live
+            warnings and the next one auto-hides.
+          </p>
+          {warningRows.length === 0 && <Empty text="No warnings handed out yet." />}
+          {warningTally(warningRows).map((t) => (
+            <article
+              key={t.username}
+              className="rounded-xl border border-border bg-card p-3"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                    <ShieldCheck className="h-4 w-4 text-amber-500" />
+                    {t.username ? (
+                      <Link
+                        to="/u/$username"
+                        params={{ username: t.username }}
+                        className="underline-offset-2 hover:underline"
+                      >
+                        @{t.username}
+                      </Link>
+                    ) : (
+                      "Unknown user"
+                    )}
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                        t.live >= 3
+                          ? "bg-destructive/15 text-destructive"
+                          : "bg-muted text-muted-foreground"
+                      }`}
+                    >
+                      {t.live} live / {t.total} total
+                    </span>
+                  </p>
+                  <ul className="mt-2 space-y-1">
+                    {t.rows.map((w) => (
+                      <li key={w.id} className="text-xs text-muted-foreground">
+                        <span className="font-medium text-foreground">
+                          {w.reason || "Might break rules"}
+                        </span>
+                        {w.content_type ? ` · ${w.content_type.replaceAll("_", " ")}` : ""}
+                        {` · ${when(w.created_at)}`}
+                        {w.consumed ? " · used up" : ""}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               </div>
             </article>
           ))}

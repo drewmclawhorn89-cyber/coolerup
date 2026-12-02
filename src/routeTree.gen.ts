@@ -22,6 +22,7 @@ import { Route as MessagesRouteImport } from './routes/messages'
 import { Route as MusicRouteImport } from './routes/music'
 import { Route as OfflineRouteImport } from './routes/offline'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
+import { Route as ParentsRouteImport } from './routes/parents'
 import { Route as PaywallRouteImport } from './routes/paywall'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as RedeemRouteImport } from './routes/redeem'
@@ -48,6 +49,7 @@ import { Route as WatchIndexRouteImport } from './routes/watch.index'
 import { Route as WatchIdRouteImport } from './routes/watch.$id'
 import { Route as ApiBrowserProxyRouteImport } from './routes/api/browser/proxy'
 import { Route as ApiFacebookResolveRouteImport } from './routes/api/facebook/resolve'
+import { Route as ApiModerationScanRouteImport } from './routes/api/moderation/scan'
 import { Route as ApiPexelsHeartbeatRouteImport } from './routes/api/pexels/heartbeat'
 import { Route as ApiPexelsSyncRouteImport } from './routes/api/pexels/sync'
 import { Route as ApiReportsNotifyRouteImport } from './routes/api/reports/notify'
@@ -127,6 +129,11 @@ const OfflineRoute = OfflineRouteImport.update({
 const OnboardingRoute = OnboardingRouteImport.update({
   id: '/onboarding',
   path: '/onboarding',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ParentsRoute = ParentsRouteImport.update({
+  id: '/parents',
+  path: '/parents',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PaywallRoute = PaywallRouteImport.update({
@@ -259,6 +266,11 @@ const ApiFacebookResolveRoute = ApiFacebookResolveRouteImport.update({
   path: '/api/facebook/resolve',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiModerationScanRoute = ApiModerationScanRouteImport.update({
+  id: '/api/moderation/scan',
+  path: '/api/moderation/scan',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPexelsHeartbeatRoute = ApiPexelsHeartbeatRouteImport.update({
   id: '/api/pexels/heartbeat',
   path: '/api/pexels/heartbeat',
@@ -349,6 +361,7 @@ export interface FileRoutesByFullPath {
   '/music': typeof MusicRoute
   '/offline': typeof OfflineRoute
   '/onboarding': typeof OnboardingRoute
+  '/parents': typeof ParentsRoute
   '/paywall': typeof PaywallRoute
   '/privacy': typeof PrivacyRoute
   '/redeem': typeof RedeemRoute
@@ -375,6 +388,7 @@ export interface FileRoutesByFullPath {
   '/watch/': typeof WatchIndexRoute
   '/api/browser/proxy': typeof ApiBrowserProxyRoute
   '/api/facebook/resolve': typeof ApiFacebookResolveRoute
+  '/api/moderation/scan': typeof ApiModerationScanRoute
   '/api/pexels/heartbeat': typeof ApiPexelsHeartbeatRoute
   '/api/pexels/sync': typeof ApiPexelsSyncRoute
   '/api/reports/notify': typeof ApiReportsNotifyRoute
@@ -403,6 +417,7 @@ export interface FileRoutesByTo {
   '/music': typeof MusicRoute
   '/offline': typeof OfflineRoute
   '/onboarding': typeof OnboardingRoute
+  '/parents': typeof ParentsRoute
   '/paywall': typeof PaywallRoute
   '/privacy': typeof PrivacyRoute
   '/redeem': typeof RedeemRoute
@@ -429,6 +444,7 @@ export interface FileRoutesByTo {
   '/watch': typeof WatchIndexRoute
   '/api/browser/proxy': typeof ApiBrowserProxyRoute
   '/api/facebook/resolve': typeof ApiFacebookResolveRoute
+  '/api/moderation/scan': typeof ApiModerationScanRoute
   '/api/pexels/heartbeat': typeof ApiPexelsHeartbeatRoute
   '/api/pexels/sync': typeof ApiPexelsSyncRoute
   '/api/reports/notify': typeof ApiReportsNotifyRoute
@@ -460,6 +476,7 @@ export interface FileRoutesById {
   '/music': typeof MusicRoute
   '/offline': typeof OfflineRoute
   '/onboarding': typeof OnboardingRoute
+  '/parents': typeof ParentsRoute
   '/paywall': typeof PaywallRoute
   '/privacy': typeof PrivacyRoute
   '/redeem': typeof RedeemRoute
@@ -486,6 +503,7 @@ export interface FileRoutesById {
   '/watch/': typeof WatchIndexRoute
   '/api/browser/proxy': typeof ApiBrowserProxyRoute
   '/api/facebook/resolve': typeof ApiFacebookResolveRoute
+  '/api/moderation/scan': typeof ApiModerationScanRoute
   '/api/pexels/heartbeat': typeof ApiPexelsHeartbeatRoute
   '/api/pexels/sync': typeof ApiPexelsSyncRoute
   '/api/reports/notify': typeof ApiReportsNotifyRoute
@@ -518,6 +536,7 @@ export interface FileRouteTypes {
     | '/music'
     | '/offline'
     | '/onboarding'
+    | '/parents'
     | '/paywall'
     | '/privacy'
     | '/redeem'
@@ -544,6 +563,7 @@ export interface FileRouteTypes {
     | '/watch/'
     | '/api/browser/proxy'
     | '/api/facebook/resolve'
+    | '/api/moderation/scan'
     | '/api/pexels/heartbeat'
     | '/api/pexels/sync'
     | '/api/reports/notify'
@@ -572,6 +592,7 @@ export interface FileRouteTypes {
     | '/music'
     | '/offline'
     | '/onboarding'
+    | '/parents'
     | '/paywall'
     | '/privacy'
     | '/redeem'
@@ -598,6 +619,7 @@ export interface FileRouteTypes {
     | '/watch'
     | '/api/browser/proxy'
     | '/api/facebook/resolve'
+    | '/api/moderation/scan'
     | '/api/pexels/heartbeat'
     | '/api/pexels/sync'
     | '/api/reports/notify'
@@ -628,6 +650,7 @@ export interface FileRouteTypes {
     | '/music'
     | '/offline'
     | '/onboarding'
+    | '/parents'
     | '/paywall'
     | '/privacy'
     | '/redeem'
@@ -654,6 +677,7 @@ export interface FileRouteTypes {
     | '/watch/'
     | '/api/browser/proxy'
     | '/api/facebook/resolve'
+    | '/api/moderation/scan'
     | '/api/pexels/heartbeat'
     | '/api/pexels/sync'
     | '/api/reports/notify'
@@ -685,6 +709,7 @@ export interface RootRouteChildren {
   MusicRoute: typeof MusicRoute
   OfflineRoute: typeof OfflineRoute
   OnboardingRoute: typeof OnboardingRoute
+  ParentsRoute: typeof ParentsRoute
   PaywallRoute: typeof PaywallRoute
   PrivacyRoute: typeof PrivacyRoute
   RedeemRoute: typeof RedeemRoute
@@ -705,6 +730,7 @@ export interface RootRouteChildren {
   WatchIndexRoute: typeof WatchIndexRoute
   ApiBrowserProxyRoute: typeof ApiBrowserProxyRoute
   ApiFacebookResolveRoute: typeof ApiFacebookResolveRoute
+  ApiModerationScanRoute: typeof ApiModerationScanRoute
   ApiPexelsHeartbeatRoute: typeof ApiPexelsHeartbeatRoute
   ApiPexelsSyncRoute: typeof ApiPexelsSyncRoute
   ApiReportsNotifyRoute: typeof ApiReportsNotifyRoute
@@ -813,6 +839,13 @@ declare module '@tanstack/react-router' {
       path: '/onboarding'
       fullPath: '/onboarding'
       preLoaderRoute: typeof OnboardingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/parents': {
+      id: '/parents'
+      path: '/parents'
+      fullPath: '/parents'
+      preLoaderRoute: typeof ParentsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/paywall': {
@@ -997,6 +1030,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiFacebookResolveRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/moderation/scan': {
+      id: '/api/moderation/scan'
+      path: '/api/moderation/scan'
+      fullPath: '/api/moderation/scan'
+      preLoaderRoute: typeof ApiModerationScanRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/pexels/heartbeat': {
       id: '/api/pexels/heartbeat'
       path: '/api/pexels/heartbeat'
@@ -1157,6 +1197,7 @@ const rootRouteChildren: RootRouteChildren = {
   MusicRoute: MusicRoute,
   OfflineRoute: OfflineRoute,
   OnboardingRoute: OnboardingRoute,
+  ParentsRoute: ParentsRoute,
   PaywallRoute: PaywallRoute,
   PrivacyRoute: PrivacyRoute,
   RedeemRoute: RedeemRoute,
@@ -1177,6 +1218,7 @@ const rootRouteChildren: RootRouteChildren = {
   WatchIndexRoute: WatchIndexRoute,
   ApiBrowserProxyRoute: ApiBrowserProxyRoute,
   ApiFacebookResolveRoute: ApiFacebookResolveRoute,
+  ApiModerationScanRoute: ApiModerationScanRoute,
   ApiPexelsHeartbeatRoute: ApiPexelsHeartbeatRoute,
   ApiPexelsSyncRoute: ApiPexelsSyncRoute,
   ApiReportsNotifyRoute: ApiReportsNotifyRoute,

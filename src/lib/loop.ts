@@ -6,6 +6,7 @@ import { requestOfflineSync } from "./offlineEvents";
 import { paidColumns } from "./paidVideos";
 import { detectExternalWatermark } from "./smartWatermark";
 import { filterVideosForPrivacy } from "./privateAccount";
+import { kickMediaScan } from "./safetyScan";
 
 export type Video = {
   id: string;
@@ -621,6 +622,7 @@ export async function uploadVideo(
   }
   const id = savedRow?.id ?? null;
   if (id && isVideo) await ensureOriginalSound(id);
+  if (id) void kickMediaScan(id);
   return id;
 }
 
@@ -683,6 +685,7 @@ export async function uploadRecording(
   }
   const id = savedRow?.id ?? null;
   if (id) await ensureOriginalSound(id);
+  if (id) void kickMediaScan(id);
   return id;
 }
 

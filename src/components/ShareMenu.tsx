@@ -43,6 +43,8 @@ export function ShareMenu({
         sound_id?: string | null;
         is_paid?: boolean;
         price_cents?: number | null;
+        kid_safe?: boolean;
+        kid_age_group?: string;
         video_url?: string;
       }) => void)
     | undefined;

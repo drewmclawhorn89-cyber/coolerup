@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { isMockSupabaseClient } from "@/integrations/supabase/mock";
 import { untypedDb } from "./untypedDb";
 import { parseCaption, type Video } from "./loop";
 import { isBannedAuthor, normaliseHandle } from "./safety";
@@ -702,8 +703,8 @@ export function isKidSafeVideo(
   // 2. Hidden / banned authors stay hidden identically to main app.
   if (video.hidden) return false;
   if (bannedHandles && isBannedAuthor(bannedHandles, video.username)) return false;
-  // 3. Mature, paid, external links/embeds, and external-watermarked clips are forbidden in Kids Mode.
-  if (video.is_mature || video.is_paid || video.has_external_watermark) return false;
+  // 3. Mature, paid, and external links/embeds are forbidden in Kids Mode.
+  if (video.is_mature || video.is_paid) return false;
   if (isExternalVideoRow(video)) return false;
   // 4. Parent-blocked videos & creators.
   if (controls.blockedVideoIds.includes(video.id)) return false;
@@ -761,6 +762,15 @@ async function queryKidSafeRows(searchClean?: string): Promise<{
   schemaMissing: boolean;
   error: string | null;
 }> {
+  if (isMockSupabaseClient(supabase)) {
+    return {
+      rows: [],
+      schemaMissing: false,
+      error:
+        "This preview isn't connected to Supabase yet. Open your published Coolerup app or set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.",
+    };
+  }
+
   let lastError: { message?: string; details?: string; code?: string } | null = null;
 
   for (const columns of KID_VIDEO_SELECT_TIERS) {
@@ -826,7 +836,7 @@ export async function fetchKidSafeFeedDetails(
       if (v.kid_safe !== true) return false;
       if (v.hidden) return false;
       if (bannedHandles && isBannedAuthor(bannedHandles, v.username)) return false;
-      if (v.is_mature || v.is_paid || v.has_external_watermark) return false;
+      if (v.is_mature || v.is_paid) return false;
       if (isExternalVideoRow(v)) return false;
       return isKidsTextSafe(v.caption, v.username);
     });
@@ -888,6 +898,14 @@ export async function adminListVideosForKids(
   filter: "all" | "kid_safe" | "pending" = "all",
   search = "",
 ): Promise<{ ok: boolean; rows: KidsAdminVideoRow[]; error?: string }> {
+  if (isMockSupabaseClient(supabase)) {
+    return {
+      ok: false,
+      rows: [],
+      error:
+        "This preview isn't connected to Supabase yet. Open your published Coolerup app or set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.",
+    };
+  }
   try {
     const { data, error } = await supabase.rpc("admin_list_videos_for_kids", {
       _limit: 120,
@@ -987,6 +1005,12 @@ export async function adminSetVideoKidSafe(
   kidSafe: boolean,
   ageGroup: VideoKidAgeGroup = "all",
 ): Promise<{ ok: boolean; error?: string }> {
+  if (isMockSupabaseClient(supabase)) {
+    return {
+      ok: false,
+      error: "This preview isn't connected to Supabase yet.",
+    };
+  }
   try {
     const { data, error } = await supabase.rpc("admin_set_video_kid_safe", {
       _video_id: videoId,
@@ -1000,12 +1024,33 @@ export async function adminSetVideoKidSafe(
         : { ok: true };
     }
 
+    if (/admin access required/i.test(error.message ?? "")) {
+      return { ok: false, error: error.message };
+    }
+
     const fallback = await untypedDb
       .from("videos")
       .update({ kid_safe: kidSafe, kid_age_group: ageGroup })
-      .eq("id", videoId);
+      .eq("id", videoId)
+      .select("id, kid_safe")
+      .maybeSingle();
     if (fallback.error) {
       return { ok: false, error: fallback.error.message || error.message };
+    }
+    const savedRow = fallback.data as { id?: string; kid_safe?: boolean } | null;
+    if (!savedRow) {
+      return {
+        ok: false,
+        error:
+          error.message || "Permission denied updating video. Run the Kids SQL update in Supabase.",
+      };
+    }
+    if (kidSafe && savedRow.kid_safe !== true) {
+      return {
+        ok: false,
+        error:
+          "Blocked by Kids Mode safety rules (18+, paid, TikTok, link, or adult words in caption/handle).",
+      };
     }
     return { ok: true };
   } catch (err) {

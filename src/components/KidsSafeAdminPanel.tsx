@@ -32,14 +32,18 @@ export function KidsSafeAdminPanel() {
   const [search, setSearch] = useState("");
   const [rows, setRows] = useState<KidsAdminVideoRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [ageDrafts, setAgeDrafts] = useState<Record<string, VideoKidAgeGroup>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     const res = await adminListVideosForKids(filter, search);
     if (!res.ok) {
-      toast.error(res.error ?? "Could not load videos for Kids review");
+      const msg = res.error ?? "Could not load videos for Kids review";
+      setLoadError(msg);
+      toast.error(msg);
       setRows([]);
     } else {
       setRows(res.rows);
@@ -126,6 +130,13 @@ export function KidsSafeAdminPanel() {
         <div className="flex items-center justify-center py-10 text-sm text-muted-foreground">
           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
           Loading videos...
+        </div>
+      ) : loadError ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-destructive/40 bg-destructive/10 px-4 py-6 text-center text-sm text-destructive"
+        >
+          {loadError}
         </div>
       ) : rows.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">

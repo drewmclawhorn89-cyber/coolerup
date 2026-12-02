@@ -23,7 +23,8 @@ import {
   tickKidsWatchTime,
   updateParentControls,
 } from "@/lib/kidsMode";
-import type { Video } from "@/lib/loop";
+import { resolveVideoUrl, type Video } from "@/lib/loop";
+import { createMockSupabaseClient, isMockSupabaseClient } from "@/integrations/supabase/mock";
 
 const { mockRpc, mockVideoRows, mockBannedSet, mockUploadVideo, mockVideosSelect } = vi.hoisted(
   () => ({
@@ -538,5 +539,53 @@ describe("Coolerup Kids", () => {
     const details = await fetchKidSafeFeedDetails();
     expect(details.videos).toHaveLength(0);
     expect(details.schemaMissing).toBe(true);
+  });
+
+  it("Regression: CapCut/static corner overlay uploads, mock client detection, DB errors, and broken playback URLs are handled cleanly", async () => {
+    // 1. Mock client detector accurately distinguishes mock preview clients from real clients
+    const mockClient = createMockSupabaseClient();
+    expect(isMockSupabaseClient(mockClient)).toBe(true);
+    expect(isMockSupabaseClient({})).toBe(false);
+
+    // 2. Local CapCut/corner-overlay upload with has_external_watermark=true STILL shows in Kids Mode,
+    // while genuine external TikTok/YouTube clips remain strictly blocked.
+    const capcutLocalUpload = makeVideo({
+      id: "capcut-local-1",
+      caption: "Fun paper craft",
+      kid_safe: true,
+      has_external_watermark: true,
+    });
+    const externalYoutube = makeVideo({
+      id: "ext-yt-1",
+      caption: "Fun paper craft",
+      video_url: "https://youtube.com/watch?v=abc123",
+      kid_safe: true,
+      has_external_watermark: true,
+    });
+    expect(isKidSafeVideo(capcutLocalUpload)).toBe(true);
+    expect(isKidSafeVideo(externalYoutube)).toBe(false);
+
+    // 3. KidsModeHome surfaces DB/RLS errors visibly instead of pretending feed is empty
+    await setupParentPin("1234");
+    await enterKidsModeWithPin("1234");
+    mockVideosSelect.mockImplementationOnce(async () => ({
+      data: [],
+      error: { message: "permission denied for table videos", code: "42501" },
+    }));
+    const { unmount } = render(<KidsModeHome />);
+    expect(await screen.findByText(/permission denied for table videos/i)).toBeInTheDocument();
+    unmount();
+
+    // 4. KidsModeHome shows actionable retry/next screen when resolveVideoUrl returns empty string
+    vi.mocked(resolveVideoUrl).mockResolvedValueOnce("");
+    const brokenClip = makeVideo({
+      id: "broken-src-1",
+      caption: "ABC song",
+      video_url: "storage:u1/missing.mp4",
+      kid_safe: true,
+    });
+    render(<KidsModeHome initialVideos={[brokenClip]} />);
+    expect(await screen.findByText(/Couldn't play this video right now/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Try Again/i })).toBeInTheDocument();
   });
 });

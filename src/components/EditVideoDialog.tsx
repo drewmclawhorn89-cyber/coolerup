@@ -3,9 +3,12 @@ import { Loader2, Music, Scissors, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { PaidVideoFields, paidSelectionInvalid } from "@/components/PaidVideoFields";
+import { KidsVideoFields } from "@/components/KidsVideoFields";
 import { SoundPickerDialog } from "@/components/SoundPickerDialog";
 import { fetchTracks, type Track } from "@/components/MusicPlayer";
 import { getSound, type Sound } from "@/lib/sounds";
+import { isKidsTextSafe, type VideoKidAgeGroup } from "@/lib/kidsMode";
+import { untypedDb } from "@/lib/untypedDb";
 import {
   isImageUrl,
   parseCaption,
@@ -30,6 +33,8 @@ type Props = {
     sound_id?: string | null;
     is_paid?: boolean;
     price_cents?: number | null;
+    kid_safe?: boolean;
+    kid_age_group?: string;
     video_url?: string;
   }) => void;
 };
@@ -78,6 +83,8 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
   // Paid settings, seeded from the row so an existing paid video opens as ON.
   const [isPaid, setIsPaid] = useState(false);
   const [priceCents, setPriceCents] = useState<number | null>(null);
+  const [kidSafe, setKidSafe] = useState(false);
+  const [kidAgeGroup, setKidAgeGroup] = useState<VideoKidAgeGroup>("all");
 
   const [saving, setSaving] = useState(false);
   const [progress, setProgress] = useState<TrimProgress | null>(null);
@@ -95,12 +102,59 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
     setEnd(0);
     setIsPaid(Boolean(video.is_paid));
     setPriceCents(video.price_cents ?? null);
+    setKidSafe(Boolean(video.kid_safe));
+    setKidAgeGroup(
+      video.kid_age_group === "younger" ||
+        video.kid_age_group === "older" ||
+        video.kid_age_group === "tween"
+        ? video.kid_age_group
+        : "all",
+    );
     setQ("");
     setResults([]);
     setSaving(false);
     setProgress(null);
     setError(null);
-  }, [open, video.id, video.caption, video.username, video.is_paid, video.price_cents]);
+  }, [
+    open,
+    video.id,
+    video.caption,
+    video.username,
+    video.is_paid,
+    video.price_cents,
+    video.kid_safe,
+    video.kid_age_group,
+  ]);
+
+  // Fetch current kid_safe state when feed rows omitted the Kids columns.
+  useEffect(() => {
+    if (!open || isImage || isTikTok || video.kid_safe !== undefined) return;
+    let alive = true;
+    void untypedDb
+      .from("videos")
+      .select("kid_safe, kid_age_group")
+      .eq("id", video.id)
+      .maybeSingle()
+      .then(
+        ({ data }) => {
+          if (!alive || !data) return;
+          const row = data as { kid_safe?: boolean | null; kid_age_group?: string | null };
+          setKidSafe(Boolean(row.kid_safe));
+          if (
+            row.kid_age_group === "all" ||
+            row.kid_age_group === "younger" ||
+            row.kid_age_group === "older" ||
+            row.kid_age_group === "tween"
+          ) {
+            setKidAgeGroup(row.kid_age_group);
+          }
+        },
+        () => {},
+      );
+    return () => {
+      alive = false;
+    };
+  }, [open, isImage, isTikTok, video.id, video.kid_safe]);
 
   // Resolve the current sound so the picker shows "Original sound" vs a title.
   useEffect(() => {
@@ -209,6 +263,14 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
       return;
     }
 
+    const kidsRequested = !isImage && !isTikTok && !isPaid && !video.is_mature && kidSafe;
+    if (kidsRequested && !isKidsTextSafe(caption, cleanUsername)) {
+      setError(
+        "Remove adult words or links from your caption or username before sending to Coolerup Kids.",
+      );
+      return;
+    }
+
     // Photos carry their song in the caption tag; videos use the sound_id column.
     const nextCaption = isImage
       ? rebuildCaption(caption, video.caption, { song })
@@ -217,6 +279,10 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
     const paidPatch = isImage
       ? { is_paid: false, price_cents: null }
       : { is_paid: isPaid, price_cents: isPaid ? priceCents : null };
+    const kidsPatch =
+      isImage || isTikTok
+        ? {}
+        : { kid_safe: kidsRequested, kid_age_group: kidsRequested ? kidAgeGroup : "all" };
 
     setSaving(true);
     try {
@@ -233,12 +299,14 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
           username: cleanUsername,
           sound_id: nextSoundId,
           ...paidPatch,
+          ...kidsPatch,
         });
         onSaved({
           caption: nextCaption,
           username: cleanUsername,
           sound_id: nextSoundId,
           ...paidPatch,
+          ...kidsPatch,
           video_url: next.video_url,
         });
         toast.success("Video updated");
@@ -248,12 +316,14 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
           username: cleanUsername,
           sound_id: nextSoundId,
           ...paidPatch,
+          ...kidsPatch,
         });
         onSaved({
           caption: nextCaption,
           username: cleanUsername,
           sound_id: nextSoundId,
           ...paidPatch,
+          ...kidsPatch,
         });
         toast.success("Video updated");
       }
@@ -517,9 +587,36 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
               {!isImage && (
                 <PaidVideoFields
                   enabled={isPaid}
-                  onEnabledChange={setIsPaid}
+                  onEnabledChange={(next) => {
+                    setIsPaid(next);
+                    if (next) setKidSafe(false);
+                  }}
                   priceCents={priceCents}
                   onPriceCentsChange={setPriceCents}
+                />
+              )}
+
+              {!isImage && !isTikTok && (
+                <KidsVideoFields
+                  enabled={kidSafe}
+                  onEnabledChange={(next) => {
+                    setKidSafe(next);
+                    if (next) {
+                      setIsPaid(false);
+                      setPriceCents(null);
+                    }
+                  }}
+                  ageGroup={kidAgeGroup}
+                  onAgeGroupChange={setKidAgeGroup}
+                  caption={caption}
+                  username={username}
+                  blockedReason={
+                    video.is_mature
+                      ? "Unavailable because this video is marked 18+ Mature."
+                      : isPaid
+                        ? "Turn off Paid Video to send to Coolerup Kids."
+                        : null
+                  }
                 />
               )}
 

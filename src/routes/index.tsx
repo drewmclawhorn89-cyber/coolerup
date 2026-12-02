@@ -2065,10 +2065,10 @@ function Index() {
         </Suspense>
       )}
 
-      {uploading && auth.handle && (
+      {uploading && auth.user && (
         <Suspense fallback={null}>
           <UploadDialog
-            defaultUsername={auth.handle}
+            defaultUsername={auth.handle ?? auth.onboarding.username ?? "user"}
             full={uploadFull}
             onClose={() => setUploading(false)}
             onDone={() => {

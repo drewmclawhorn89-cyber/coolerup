@@ -1,5 +1,5 @@
 /* Coolerup service worker: offline app shell + incoming-call push alerts. */
-const CACHE = "coolerup-shell-v20";
+const CACHE = "coolerup-shell-v21";
 const SHELL = [
   "/",
   "/manifest.json",
@@ -23,7 +23,9 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      .then((keys) =>
+        Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))),
+      )
       .then(() => self.clients.claim()),
   );
 });
@@ -52,7 +54,10 @@ const isCode = (url) => /\.(?:js|mjs|css)$/i.test(url.pathname);
 const remember = (req, res) => {
   if (!res || !res.ok) return;
   const copy = res.clone();
-  caches.open(CACHE).then((cache) => cache.put(req, copy)).catch(() => undefined);
+  caches
+    .open(CACHE)
+    .then((cache) => cache.put(req, copy))
+    .catch(() => undefined);
 };
 
 self.addEventListener("fetch", (event) => {
@@ -149,8 +154,7 @@ self.addEventListener("push", (event) => {
 
   const title = data.title || (isCall ? `Incoming call from @${from}` : "Coolerup");
   const body = data.body || (isCall ? "Tap to answer" : "");
-  const url =
-    data.url || (isCall ? `/messages?user=${encodeURIComponent(from)}` : "/");
+  const url = data.url || (isCall ? `/messages?user=${encodeURIComponent(from)}` : "/");
 
   event.waitUntil(
     (async () => {

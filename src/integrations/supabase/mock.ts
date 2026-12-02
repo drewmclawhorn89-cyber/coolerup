@@ -147,5 +147,12 @@ export function createMockSupabaseClient(): SupabaseClient<Database> {
     },
   };
 
+  Object.defineProperty(mock, "__isMock", { value: true, enumerable: false });
   return mock as unknown as SupabaseClient<Database>;
+}
+
+export function isMockSupabaseClient(client: unknown): boolean {
+  return Boolean(
+    client && typeof client === "object" && (client as { __isMock?: boolean }).__isMock === true,
+  );
 }

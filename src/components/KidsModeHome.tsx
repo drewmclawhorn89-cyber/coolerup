@@ -53,10 +53,14 @@ export function KidsModeHome({ initialVideos }: KidsModeHomeProps) {
   const [loading, setLoading] = useState<boolean>(() => !initialVideos);
   const [totalApprovedCount, setTotalApprovedCount] = useState(0);
   const [schemaMissing, setSchemaMissing] = useState(false);
+  const [feedError, setFeedError] = useState<string | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [muted, setMuted] = useState(true);
   const [resolvedSrc, setResolvedSrc] = useState("");
+  const [resolvingSrc, setResolvingSrc] = useState(false);
+  const [videoError, setVideoError] = useState(false);
+  const [srcAttempt, setSrcAttempt] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [searching, setSearching] = useState(false);
@@ -99,6 +103,7 @@ export function KidsModeHome({ initialVideos }: KidsModeHomeProps) {
       setVideos(filterAndShuffleKidSafeVideos(initialVideos, filterControls, stableBannedHandles));
       setTotalApprovedCount(initialVideos.filter((v) => v.kid_safe === true).length);
       setSchemaMissing(false);
+      setFeedError(null);
       setLoading(false);
       return;
     }
@@ -108,6 +113,7 @@ export function KidsModeHome({ initialVideos }: KidsModeHomeProps) {
       setVideos(details.videos);
       setTotalApprovedCount(details.totalApprovedCount);
       setSchemaMissing(details.schemaMissing);
+      setFeedError(details.error);
       setCurrentIndex(0);
     } finally {
       setLoading(false);
@@ -126,17 +132,30 @@ export function KidsModeHome({ initialVideos }: KidsModeHomeProps) {
   // Resolve Coolerup storage paths safely (never open external links).
   useEffect(() => {
     let alive = true;
+    setVideoError(false);
     if (!activeVideo) {
       setResolvedSrc("");
+      setResolvingSrc(false);
       return;
     }
-    void resolveVideoUrl(activeVideo.video_url).then((url) => {
-      if (alive) setResolvedSrc(url);
-    });
+    setResolvingSrc(true);
+    void resolveVideoUrl(activeVideo.video_url)
+      .then((url) => {
+        if (!alive) return;
+        setResolvedSrc(url);
+        setVideoError(!url);
+        setResolvingSrc(false);
+      })
+      .catch(() => {
+        if (!alive) return;
+        setResolvedSrc("");
+        setVideoError(true);
+        setResolvingSrc(false);
+      });
     return () => {
       alive = false;
     };
-  }, [activeVideo]);
+  }, [activeVideo, srcAttempt]);
 
   // Record Kids Mode Watch History (isolated from adult watch history).
   useEffect(() => {
@@ -336,16 +355,22 @@ export function KidsModeHome({ initialVideos }: KidsModeHomeProps) {
               <ShieldCheck className="h-9 w-9" />
             </div>
             <h2 className="font-display text-2xl font-extrabold text-slate-900">
-              {activeSearchResults !== null ? "No kid-safe videos found" : "No kid-safe videos yet"}
+              {activeSearchResults !== null
+                ? "No kid-safe videos found"
+                : feedError && !schemaMissing
+                  ? "Couldn't load kid-safe videos"
+                  : "No kid-safe videos yet"}
             </h2>
             <p className="mt-2 text-sm font-medium text-slate-600">
               {activeSearchResults !== null
                 ? "Try another safe search word, or clear search to watch all approved videos."
                 : schemaMissing
                   ? "An admin needs to run the Coolerup Kids SQL update in Supabase before Kids videos can load."
-                  : totalApprovedCount > 0
-                    ? `${totalApprovedCount} approved kid-safe video${totalApprovedCount === 1 ? " exists" : "s exist"}, but none match ${ageLabel} or your blocked list in Parent Controls.`
-                    : "Videos show here once someone turns on Send to Coolerup Kids when posting, or an Admin marks a video as Kid Safe."}
+                  : feedError
+                    ? feedError
+                    : totalApprovedCount > 0
+                      ? `${totalApprovedCount} approved kid-safe video${totalApprovedCount === 1 ? " exists" : "s exist"}, but none match ${ageLabel} or your blocked list in Parent Controls.`
+                      : "Videos show here once someone turns on Send to Coolerup Kids when posting, or an Admin marks a video as Kid Safe."}
             </p>
             {activeSearchResults !== null ? (
               <button
@@ -371,28 +396,55 @@ export function KidsModeHome({ initialVideos }: KidsModeHomeProps) {
             {/* Primary Kid-Safe Player Card */}
             <section className="flex flex-col gap-4 rounded-3xl border-4 border-sky-300 bg-white p-4 shadow-xl">
               <div className="relative aspect-[9/14] max-h-[62dvh] w-full overflow-hidden rounded-2xl bg-slate-950">
-                {isPhoto ? (
+                {resolvingSrc ? (
+                  <div className="flex h-full items-center justify-center text-sm font-semibold text-white">
+                    Loading video...
+                  </div>
+                ) : videoError || !resolvedSrc ? (
+                  <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-white">
+                    <p className="text-sm font-bold">Couldn&apos;t play this video right now.</p>
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSrcAttempt((n) => n + 1)}
+                        className="rounded-2xl bg-sky-500 px-4 py-2 text-xs font-extrabold text-white"
+                      >
+                        Try Again
+                      </button>
+                      {safeIndex < displayedVideos.length - 1 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCurrentIndex((i) => Math.min(displayedVideos.length - 1, i + 1));
+                            setPlaying(true);
+                          }}
+                          className="rounded-2xl bg-emerald-500 px-4 py-2 text-xs font-extrabold text-white"
+                        >
+                          Next Video
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : isPhoto ? (
                   <img
                     src={resolvedSrc}
                     alt={safeCaption}
+                    onError={() => setVideoError(true)}
                     className="h-full w-full object-contain"
                   />
-                ) : resolvedSrc ? (
+                ) : (
                   <video
                     ref={videoRef}
-                    key={activeVideo.id}
+                    key={`${activeVideo.id}-${resolvedSrc}`}
                     src={resolvedSrc}
                     autoPlay
                     loop
                     playsInline
                     muted={muted}
+                    onError={() => setVideoError(true)}
                     onClick={() => setPlaying((p) => !p)}
                     className="h-full w-full cursor-pointer object-contain"
                   />
-                ) : (
-                  <div className="flex h-full items-center justify-center text-sm font-semibold text-white">
-                    Loading video...
-                  </div>
                 )}
               </div>
 

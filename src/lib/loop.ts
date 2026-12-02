@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { untypedDb } from "./untypedDb";
 import { createQualityVersions, qualityColumns } from "./videoQuality";
@@ -541,12 +542,7 @@ export async function uploadVideo(
 
   const { isKidsTextSafe } = await import("./kidsMode");
   const allowKidSafe = Boolean(
-    isVideo &&
-    kids?.kidSafe &&
-    !mature &&
-    !paid?.isPaid &&
-    !externalWatermark.detected &&
-    isKidsTextSafe(caption, username),
+    isVideo && kids?.kidSafe && !mature && !paid?.isPaid && isKidsTextSafe(caption, username),
   );
   const kidAgeGroup = kids?.kidAgeGroup ?? "all";
 
@@ -559,7 +555,8 @@ export async function uploadVideo(
     ...(externalWatermark.detected ? { has_external_watermark: true } : {}),
     ...(allowKidSafe ? { kid_safe: true, kid_age_group: kidAgeGroup } : {}),
   };
-  const insertVideo = (extra: Record<string, unknown>) =>
+  let kidsColumnsDropped = false;
+  const insertVideo = (extra: Record<string, unknown>, includeKidsSelect: boolean) =>
     supabase
       .from("videos")
       .insert({
@@ -576,20 +573,21 @@ export async function uploadVideo(
         ...(renditions ? qualityColumns(renditions) : {}),
         ...extra,
       })
-      .select("id")
+      .select(includeKidsSelect ? "id, kid_safe" : "id")
       .single();
 
   const currentExtra = { ...extraRow };
-  let { data, error } = await insertVideo(currentExtra);
+  let { data, error } = await insertVideo(currentExtra, allowKidSafe);
   for (let attempt = 0; attempt < 4 && error; attempt += 1) {
     const errText = `${error.message ?? ""} ${error.details ?? ""}`;
     let changed = false;
     if (
       /kid_safe|kid_age_group/i.test(errText) &&
-      ("kid_safe" in currentExtra || "kid_age_group" in currentExtra)
+      ("kid_safe" in currentExtra || "kid_age_group" in currentExtra || !kidsColumnsDropped)
     ) {
       delete currentExtra["kid_safe"];
       delete currentExtra["kid_age_group"];
+      kidsColumnsDropped = true;
       changed = true;
     }
     if (/has_external_watermark/i.test(errText) && "has_external_watermark" in currentExtra) {
@@ -609,10 +607,16 @@ export async function uploadVideo(
       changed = true;
     }
     if (!changed) break;
-    ({ data, error } = await insertVideo(currentExtra));
+    ({ data, error } = await insertVideo(currentExtra, allowKidSafe && !kidsColumnsDropped));
   }
   if (error) throw error;
-  const id = (data as { id?: string } | null)?.id ?? null;
+  const savedRow = data as { id?: string; kid_safe?: boolean | null } | null;
+  if (allowKidSafe && (kidsColumnsDropped || savedRow?.kid_safe === false)) {
+    toast.error(
+      "Posted to main feed, but could not add to Coolerup Kids (run the Kids SQL update or check safety rules).",
+    );
+  }
+  const id = savedRow?.id ?? null;
   if (id && isVideo) await ensureOriginalSound(id);
   return id;
 }
@@ -650,23 +654,31 @@ export async function uploadRecording(
     ...qualityColumns(await createQualityVersions(STORAGE_PREFIX + path)),
   };
 
+  let kidsColumnsDropped = false;
   let { data, error } = await supabase
     .from("videos")
     .insert({
       ...baseRow,
       ...(allowKidSafe ? { kid_safe: true, kid_age_group: kidAgeGroup } : {}),
     })
-    .select("id")
+    .select(allowKidSafe ? "id, kid_safe" : "id")
     .single();
   if (
     error &&
     allowKidSafe &&
     /kid_safe|kid_age_group/i.test(`${error.message ?? ""} ${error.details ?? ""}`)
   ) {
+    kidsColumnsDropped = true;
     ({ data, error } = await supabase.from("videos").insert(baseRow).select("id").single());
   }
   if (error) throw error;
-  const id = (data as { id?: string } | null)?.id ?? null;
+  const savedRow = data as { id?: string; kid_safe?: boolean | null } | null;
+  if (allowKidSafe && (kidsColumnsDropped || savedRow?.kid_safe === false)) {
+    toast.error(
+      "Posted to main feed, but could not add to Coolerup Kids (run the Kids SQL update or check safety rules).",
+    );
+  }
+  const id = savedRow?.id ?? null;
   if (id) await ensureOriginalSound(id);
   return id;
 }
@@ -856,9 +868,12 @@ export type VideoEditPatch = {
   sound_id?: string | null;
   is_paid?: boolean;
   price_cents?: number | null;
+  kid_safe?: boolean;
+  kid_age_group?: string;
 };
 
 type PaidEditColumns = { is_paid?: boolean; price_cents?: number | null };
+type KidsEditColumns = { kid_safe?: boolean; kid_age_group?: string };
 
 /** Only the columns that actually exist in this database get sent. */
 function paidEditColumns(patch: VideoEditPatch): PaidEditColumns {
@@ -868,13 +883,19 @@ function paidEditColumns(patch: VideoEditPatch): PaidEditColumns {
   return cols;
 }
 
+function kidsEditColumns(patch: VideoEditPatch): KidsEditColumns {
+  const cols: KidsEditColumns = {};
+  if (patch.kid_safe !== undefined) cols.kid_safe = patch.kid_safe;
+  if (patch.kid_age_group !== undefined) cols.kid_age_group = patch.kid_age_group;
+  return cols;
+}
+
 /**
  * Apply an edit to a video the signed-in user owns.
  *
  * Mirrors `uploadVideo`: the same columns the post form writes are the ones the
- * editor can change. If this database predates the paid-videos migration the
- * paid columns are dropped and the rest of the edit still lands, so an edit
- * never fails because of a missing optional column.
+ * editor can change. If this database predates optional migrations, missing
+ * optional columns are dropped cleanly so edits still land.
  */
 export async function updateVideoDetails(videoId: string, patch: VideoEditPatch): Promise<void> {
   const {
@@ -887,19 +908,62 @@ export async function updateVideoDetails(videoId: string, patch: VideoEditPatch)
   if (patch.username !== undefined) base.username = patch.username;
   if (patch.sound_id !== undefined) base.sound_id = patch.sound_id;
 
-  const write = (extra: PaidEditColumns) =>
+  const currentExtra: Record<string, unknown> = {
+    ...paidEditColumns(patch),
+    ...kidsEditColumns(patch),
+  };
+  let kidsColumnsDropped = false;
+
+  const write = (extra: Record<string, unknown>, includeKidsSelect: boolean) =>
     supabase
       .from("videos")
       .update({ ...base, ...extra })
       .eq("id", videoId)
-      .eq("user_id", user.id);
+      .eq("user_id", user.id)
+      .select(includeKidsSelect ? "id, kid_safe" : "id")
+      .maybeSingle();
 
-  const paid = paidEditColumns(patch);
-  let { error } = await write(paid);
-  if (error && /is_paid|price_cents/i.test(`${error.message ?? ""} ${error.details ?? ""}`)) {
-    ({ error } = await write({}));
+  let { data, error } = await write(currentExtra, patch.kid_safe !== undefined);
+  for (let attempt = 0; attempt < 3 && error; attempt += 1) {
+    const errText = `${error.message ?? ""} ${error.details ?? ""}`;
+    let changed = false;
+    if (
+      /kid_safe|kid_age_group/i.test(errText) &&
+      ("kid_safe" in currentExtra || "kid_age_group" in currentExtra || !kidsColumnsDropped)
+    ) {
+      delete currentExtra["kid_safe"];
+      delete currentExtra["kid_age_group"];
+      kidsColumnsDropped = true;
+      changed = true;
+    }
+    if (
+      /is_paid|price_cents/i.test(errText) &&
+      ("is_paid" in currentExtra || "price_cents" in currentExtra)
+    ) {
+      delete currentExtra["is_paid"];
+      delete currentExtra["price_cents"];
+      changed = true;
+    }
+    if (!changed) break;
+    ({ data, error } = await write(
+      currentExtra,
+      patch.kid_safe !== undefined && !kidsColumnsDropped,
+    ));
   }
   if (error) throw error;
+  const savedRow = data as { id?: string; kid_safe?: boolean | null } | null;
+  if (patch.kid_safe === true) {
+    if (kidsColumnsDropped) {
+      throw new Error(
+        "Saved your other edits, but run the Kids SQL update first to send videos to Coolerup Kids.",
+      );
+    }
+    if (savedRow?.kid_safe === false) {
+      throw new Error(
+        "Saved your other edits, but Kids Mode safety rules blocked sending this video to Coolerup Kids.",
+      );
+    }
+  }
 }
 
 /**
@@ -949,25 +1013,52 @@ export async function replaceVideoFile(
     filename: file.name,
   }).catch(() => ({ detected: false }));
 
-  const write = (extra: Record<string, unknown>) =>
+  const currentExtra: Record<string, unknown> = {
+    ...paidEditColumns(patch),
+    ...kidsEditColumns(patch),
+    has_external_watermark: externalWatermark.detected,
+  };
+  let kidsColumnsDropped = false;
+
+  const write = (extra: Record<string, unknown>, includeKidsSelect: boolean) =>
     supabase
       .from("videos")
       .update({ ...base, ...extra })
       .eq("id", video.id)
-      .eq("user_id", user.id);
+      .eq("user_id", user.id)
+      .select(includeKidsSelect ? "id, kid_safe" : "id")
+      .maybeSingle();
 
-  const paid: Record<string, unknown> = {
-    ...paidEditColumns(patch),
-    has_external_watermark: externalWatermark.detected,
-  };
-  let { error } = await write(paid);
-  if (error && /has_external_watermark/i.test(`${error.message ?? ""} ${error.details ?? ""}`)) {
-    const rest = { ...paid };
-    delete rest["has_external_watermark"];
-    ({ error } = await write(rest));
-  }
-  if (error && /is_paid|price_cents/i.test(`${error.message ?? ""} ${error.details ?? ""}`)) {
-    ({ error } = await write({}));
+  let { data, error } = await write(currentExtra, patch.kid_safe !== undefined);
+  for (let attempt = 0; attempt < 4 && error; attempt += 1) {
+    const errText = `${error.message ?? ""} ${error.details ?? ""}`;
+    let changed = false;
+    if (/has_external_watermark/i.test(errText) && "has_external_watermark" in currentExtra) {
+      delete currentExtra["has_external_watermark"];
+      changed = true;
+    }
+    if (
+      /kid_safe|kid_age_group/i.test(errText) &&
+      ("kid_safe" in currentExtra || "kid_age_group" in currentExtra || !kidsColumnsDropped)
+    ) {
+      delete currentExtra["kid_safe"];
+      delete currentExtra["kid_age_group"];
+      kidsColumnsDropped = true;
+      changed = true;
+    }
+    if (
+      /is_paid|price_cents/i.test(errText) &&
+      ("is_paid" in currentExtra || "price_cents" in currentExtra)
+    ) {
+      delete currentExtra["is_paid"];
+      delete currentExtra["price_cents"];
+      changed = true;
+    }
+    if (!changed) break;
+    ({ data, error } = await write(
+      currentExtra,
+      patch.kid_safe !== undefined && !kidsColumnsDropped,
+    ));
   }
   if (error) {
     // Don't leave an orphan behind if the row update is rejected.
@@ -986,6 +1077,13 @@ export async function replaceVideoFile(
         .remove([oldPath])
         .catch(() => {});
     }
+  }
+
+  const savedRow = data as { id?: string; kid_safe?: boolean | null } | null;
+  if (patch.kid_safe === true && (kidsColumnsDropped || savedRow?.kid_safe === false)) {
+    toast.error(
+      "Saved trimmed video, but could not add to Coolerup Kids (run the Kids SQL update or check safety rules).",
+    );
   }
 
   return { video_url: nextUrl };

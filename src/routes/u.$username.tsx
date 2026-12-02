@@ -93,7 +93,7 @@ export const Route = createFileRoute("/u/$username")({
   component: Profile,
 });
 
-function Thumb({ url, caption }: { url: string; caption: string }) {
+function Thumb({ url, caption, mature }: { url: string; caption: string; mature?: boolean }) {
   const [src, setSrc] = useState("");
   const boxRef = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
@@ -130,13 +130,16 @@ function Thumb({ url, caption }: { url: string; caption: string }) {
     };
   }, [url, near]);
   if (!src) return <div ref={boxRef} className="h-full w-full bg-zinc-900" />;
+  // A grid tile is just a preview, so an 18+ post is blurred here and the lock
+  // badge is drawn over it. Nothing full-size is ever shown from the grid.
+  const blurClass = mature ? "scale-110 blur-xl" : "";
   return isImage ? (
     <img
       src={compressed ?? src}
       alt={caption}
       loading="lazy"
       decoding="async"
-      className="h-full w-full object-cover"
+      className={`h-full w-full object-cover ${blurClass}`}
     />
   ) : (
     <video
@@ -144,7 +147,7 @@ function Thumb({ url, caption }: { url: string; caption: string }) {
       muted
       playsInline
       preload="metadata"
-      className="h-full w-full object-cover"
+      className={`h-full w-full object-cover ${blurClass}`}
     />
   );
 }
@@ -1290,7 +1293,19 @@ function Profile() {
                 className="group relative aspect-[3/4] overflow-hidden bg-secondary"
                 aria-label={`Open video by @${v.username}`}
               >
-                <Thumb url={v.video_url} caption={parseCaption(v.caption || "").text} />
+                <Thumb
+                  url={v.video_url}
+                  caption={parseCaption(v.caption || "").text}
+                  mature={Boolean(v.is_mature)}
+                />
+                {v.is_mature && (
+                  <span
+                    className="pointer-events-none absolute left-1 top-1 z-10 flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold text-white"
+                    style={{ backgroundColor: "rgba(0,0,0,0.75)" }}
+                  >
+                    <span aria-hidden>🔒</span>18+
+                  </span>
+                )}
                 <div
                   data-testid={`profile-grid-views-${v.id}`}
                   aria-label={`${formatCount(v.views_count ?? 0)} views`}

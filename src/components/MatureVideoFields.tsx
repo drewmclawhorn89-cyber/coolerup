@@ -4,20 +4,27 @@ import { Lock } from "lucide-react";
 export const MATURE_RED = "#FE2C55";
 
 /**
- * The "Mark as 18+ — Mature" switch shown while posting a video.
+ * The "Mark as 18+ — Mature" switch shown while posting.
  *
- * Shared by the short-form UploadDialog and the long-form upload page so both
- * flows look and behave the same. It is OFF by default: a video is safe for
- * everyone unless the creator deliberately turns this on. The switch only
- * appears for videos, never for photos.
+ * Shared by the short-form UploadDialog, the long-form upload page and photo
+ * posts so every flow looks and behaves the same. It is OFF by default: a post
+ * is safe for everyone unless the creator deliberately turns this on.
+ *
+ * `mediaKind` only changes the wording. A photo gets exactly the same
+ * protection as a video: blurred in the feed, and locked behind the 18+ ID
+ * check before it can be seen at full size.
  */
 export function MatureVideoFields({
   enabled,
   onEnabledChange,
+  mediaKind = "video",
 }: {
   enabled: boolean;
   onEnabledChange: (next: boolean) => void;
+  mediaKind?: "video" | "photo";
 }) {
+  const noun = mediaKind === "photo" ? "photo" : "video";
+
   return (
     <div
       className="rounded-xl border p-3"
@@ -32,8 +39,8 @@ export function MatureVideoFields({
             </p>
             <p className="text-xs" style={{ color: "rgba(255,255,255,0.6)" }}>
               {enabled
-                ? "Blurred in the feed. Only viewers 18+ can watch."
-                : "Off — anyone can watch."}
+                ? `Blurred in the feed. Only viewers 18+ can open this ${noun}.`
+                : `Off — anyone can see this ${noun}.`}
             </p>
           </div>
         </div>

@@ -166,7 +166,9 @@ export function UploadDialog({
     const cap = caption.trim().slice(0, 500);
     // Paid only applies to video posts, never to a photo.
     const paidForPost = !isPhoto && isPaid;
-    const matureForPost = !isPhoto && isMature;
+    // 18+ applies to photos as well as videos: a still image can be just as
+    // explicit as a clip, so the creator gets the same switch either way.
+    const matureForPost = isMature;
     const kidsForPost = !isPhoto && kidSafe && !paidForPost && !matureForPost;
     if (paidForPost && paidSelectionInvalid(true, priceCents)) {
       toast.error("Pick a price between $0.50 and $1,000 for your paid video.");
@@ -406,15 +408,14 @@ export function UploadDialog({
                 }
               />
             )}
-            {!isPhoto && (
-              <MatureVideoFields
-                enabled={isMature}
-                onEnabledChange={(next) => {
-                  setIsMature(next);
-                  if (next) setKidSafe(false);
-                }}
-              />
-            )}
+            <MatureVideoFields
+              enabled={isMature}
+              mediaKind={isPhoto ? "photo" : "video"}
+              onEnabledChange={(next) => {
+                setIsMature(next);
+                if (next) setKidSafe(false);
+              }}
+            />
             {!isPhoto && (
               <TikTokPostFields
                 enabled={alsoPostToTikTok}

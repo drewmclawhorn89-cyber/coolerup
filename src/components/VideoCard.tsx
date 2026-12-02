@@ -1337,12 +1337,15 @@ function VideoCardImpl({
                 decoding="async"
                 alt={captionText || `Photo by @${video.username}`}
                 onClick={() => {
-                  if (!fullImageLoaded) setFullImageLoaded(true);
+                  // A locked 18+ photo must not swap to full resolution on tap.
+                  if (!fullImageLoaded && !matureLocked) setFullImageLoaded(true);
                 }}
                 onLoad={() => setLoadState("ready")}
                 onError={() => setLoadState("error")}
                 onDoubleClick={() => !liked && toggleLike()}
-                className="absolute inset-0 h-full w-full cursor-pointer object-cover"
+                className={`absolute inset-0 h-full w-full cursor-pointer object-cover ${
+                  matureLocked ? "scale-110 blur-2xl" : ""
+                }`}
               />
             )}
             {song && isImage && (

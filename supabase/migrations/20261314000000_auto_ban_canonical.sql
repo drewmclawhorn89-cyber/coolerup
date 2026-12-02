@@ -1506,15 +1506,18 @@ begin
     execute format('drop policy if exists %I on public.%I',
                    spec.tbl || '_visibility_guard', spec.tbl);
 
+    -- NOBODY reads a hidden row through a normal table query — not the author,
+    -- not an admin, not the owner. This is deliberate:
+    --   * The author seeing their own taken-down post is what makes the owner
+    --     think "it is still not working" while testing on their own account.
+    --   * Admins do not need it: Admin > Hidden / Taken Down reads the
+    --     hidden_content table through admin_hidden_content(), which is
+    --     SECURITY DEFINER and returns the preview, thumbnail and reason.
+    --   * The owner's own content is never hidden anyway (status='review').
     execute format(
       'create policy %I on public.%I as restrictive for select to anon, authenticated
-         using (
-           (hidden_at is null and coalesce(hidden, false) = false)
-           or %I = auth.uid()
-           or public.is_admin_uid(auth.uid())
-           or public.is_owner_uid(auth.uid())
-         )',
-      spec.tbl || '_visibility_guard', spec.tbl, spec.owner_col
+         using (hidden_at is null and coalesce(hidden, false) = false)',
+      spec.tbl || '_visibility_guard', spec.tbl
     );
   end loop;
 end $$;
@@ -2034,6 +2037,27 @@ begin
      and policyname like '%_visibility_guard';
 
   raise notice 'Auto Ban canonical installed: % enforce trigger(s), % visibility guard(s).', v_triggers, v_guards;
+end $$;
+
+-- ============================================================================
+-- SECTION 14.1 · SCAN WHAT IS ALREADY THERE
+-- ----------------------------------------------------------------------------
+-- Triggers only see NEW rows. Everything posted before this script ran has
+-- never been checked, which is why old violations stayed visible. Sweep the
+-- whole library once, right now, as part of the install.
+-- ============================================================================
+
+do $$
+declare
+  v_result jsonb;
+begin
+  begin
+    v_result := public.safety_sweep(20000);
+    raise notice 'Auto Ban swept existing content: % item(s) taken down. %',
+      coalesce((v_result->>'hidden')::int, 0), coalesce(v_result->>'by_type', '{}');
+  exception when others then
+    raise warning 'Auto Ban sweep skipped: % (%)', sqlerrm, sqlstate;
+  end;
 end $$;
 
 notify pgrst, 'reload schema';

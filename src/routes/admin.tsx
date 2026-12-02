@@ -140,12 +140,13 @@ const banLength = (b: AdminBan) => {
  */
 function SafetyScanPanel({ onDone }: { onDone: () => void }) {
   const [pending, setPending] = useState<number | null>(null);
+  const [queue, setQueue] = useState<Record<string, unknown> | null>(null);
   const [provider, setProvider] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"queue" | "sweep" | "status" | null>(null);
+  const [busy, setBusy] = useState<"queue" | "sweep" | "status" | "resolve" | null>(null);
   const [last, setLast] = useState<string | null>(null);
 
   const call = useCallback(
-    async (action: "queue" | "sweep" | "status") => {
+    async (action: "queue" | "sweep" | "status" | "resolve") => {
       setBusy(action);
       try {
         const { data } = await supabase.auth.getSession();
@@ -160,7 +161,7 @@ function SafetyScanPanel({ onDone }: { onDone: () => void }) {
           },
           body: JSON.stringify({
             action,
-            limit: action === "sweep" ? 5000 : 25,
+            limit: action === "sweep" || action === "resolve" ? 5000 : 25,
           }),
         });
         const body = (await res.json()) as Record<string, unknown>;
@@ -169,6 +170,15 @@ function SafetyScanPanel({ onDone }: { onDone: () => void }) {
         setProvider((body["provider"] as string | null) ?? null);
         if (action === "status") {
           setPending(Number(body["pending"] ?? 0));
+          setQueue((body["queue"] as Record<string, unknown> | undefined) ?? null);
+        } else if (action === "resolve") {
+          setLast(
+            `Cleared queue: ${body["checked"] ?? 0} checked · hidden ${
+              body["hidden"] ?? 0
+            } · skipped ${body["skipped"] ?? 0} · errors ${body["errors"] ?? 0}`,
+          );
+          onDone();
+          void call("status");
         } else if (action === "queue") {
           setLast(
             `Scanned ${body["scanned"] ?? 0} · hidden ${body["hidden"] ?? 0} · clean ${
@@ -209,7 +219,15 @@ function SafetyScanPanel({ onDone }: { onDone: () => void }) {
           <p className="mt-1 text-xs text-muted-foreground">
             {pending === null
               ? "Checking queue…"
-              : `${pending} media file(s) waiting to be scanned`}
+              : provider === null
+                ? `${pending} item(s) cannot be pixel-scanned — they clear by report count`
+                : `${pending} media file(s) waiting to be scanned`}
+            {queue && (
+              <span className="ml-1 text-muted-foreground/70">
+                (done {String(queue["done"] ?? 0)} · skipped {String(queue["skipped"] ?? 0)} · error{" "}
+                {String(queue["error"] ?? 0)})
+              </span>
+            )}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -240,15 +258,29 @@ function SafetyScanPanel({ onDone }: { onDone: () => void }) {
             )}
             Scan all existing content
           </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="gap-1.5"
+            disabled={busy !== null}
+            onClick={() => void call("resolve")}
+          >
+            {busy === "resolve" ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <ShieldCheck className="h-3.5 w-3.5" />
+            )}
+            Clear queue without a key
+          </Button>
         </div>
       </div>
 
       {provider === null && (
         <p className="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-          Visual scanning is <strong>OFF</strong>. Add <code>SIGHTENGINE_API_USER</code> and{" "}
-          <code>SIGHTENGINE_API_SECRET</code> in Lovable → Settings → Environment (or Supabase
-          secrets) to hide nudity in pictures and video frames. Text captions are already being
-          checked.
+          Visual scanning is <strong>OFF</strong>. Queued media is resolved by report count instead
+          (2+ serious reports hides it), so nothing stalls. Add <code>SIGHTENGINE_API_USER</code>{" "}
+          and <code>SIGHTENGINE_API_SECRET</code> in Lovable → Settings → Environment (or Supabase
+          secrets) to also catch nudity in brand-new pictures and video frames with no reports.
         </p>
       )}
       {last && <p className="mt-2 text-xs text-muted-foreground">{last}</p>}

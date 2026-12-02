@@ -138,10 +138,7 @@ export function Comments({
       return;
     }
 
-    // Auto Ban sets hidden = true AND hidden_at = now() in the same
-    // transaction. RLS already refuses to return those rows to anyone but the
-    // author/admin, but we filter here too so a moderated comment can never
-    // render even if the restrictive policy is ever dropped.
+    // Only show comments that have not been hidden.
     const ordered = supabase
       .from("comments")
       .select(COLS)
@@ -246,9 +243,8 @@ export function Comments({
 
     let { data, error } = await supabase.from("comments").insert(payload).select(COLS).single();
 
-    // If a flagged comment was hidden by the trigger and the returning row is
-    // therefore not readable, post it anyway without asking for the row back.
-    // The comment must never be blocked by moderation.
+    // If the returning row is not readable, post it anyway without asking for
+    // the row back. Posting must never fail because of a read policy.
     if (error && /row-level security|permission denied/i.test(error.message ?? "")) {
       const retry = await supabase.from("comments").insert(payload);
       if (retry.error) {

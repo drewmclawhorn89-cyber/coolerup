@@ -6,7 +6,6 @@ import {
   Clock,
   Coins,
   Crown,
-  EyeOff,
   Flag,
   Gift,
   Loader2,
@@ -37,18 +36,12 @@ import {
   adminBanReportedUser,
   adminBans,
   adminDismissReport,
-  adminHiddenContent,
-  adminHideContent,
-  adminKeepHidden,
   adminModerationLog,
   adminReports,
-  adminRestoreAllAutoBanned,
-  adminRestoreHidden,
   adminUnban,
   amIAdmin,
   reasonDisplayLabel,
   type AdminBan,
-  type AdminHiddenItem,
   type AdminReport,
   type ModerationLogRow,
 } from "@/lib/moderation";
@@ -75,7 +68,6 @@ export const Route = createFileRoute("/admin")({
 
 type Tab =
   | "reports"
-  | "hidden"
   | "bans"
   | "log"
   | "coins"
@@ -92,45 +84,6 @@ const targetTypeLabel = (kind: string | null | undefined) => {
   if (kind === "comment") return "Comment";
   if (kind === "profile") return "Profile";
   return "Video";
-};
-
-const hiddenTypeLabel = (kind: string | null | undefined) => {
-  switch (kind) {
-    case "comment":
-      return "Comment";
-    case "full_video_comment":
-      return "Full video comment";
-    case "group_comment":
-      return "Group comment";
-    case "profile":
-      return "Profile";
-    case "dating_profile":
-      return "Dating profile";
-    case "message":
-      return "Message";
-    case "dm":
-      return "DM";
-    case "dating_message":
-      return "Dating DM";
-    case "full_video":
-      return "Full video";
-    case "live":
-      return "Live stream";
-    case "live_chat":
-      return "Live chat";
-    case "story":
-      return "Story";
-    case "group_post":
-      return "Group post";
-    case "gif":
-      return "GIF";
-    case "marketplace":
-      return "Marketplace listing";
-    case "sound":
-      return "Sound";
-    default:
-      return "Video";
-  }
 };
 
 const when = (iso: string) =>
@@ -154,7 +107,6 @@ function AdminPage() {
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
   const [tab, setTab] = useState<Tab>("reports");
   const [reports, setReports] = useState<AdminReport[]>([]);
-  const [hiddenItems, setHiddenItems] = useState<AdminHiddenItem[]>([]);
   const [bans, setBans] = useState<AdminBan[]>([]);
   const [log, setLog] = useState<ModerationLogRow[]>([]);
   const [coinOrders, setCoinOrders] = useState<AdminVenmoOrder[]>([]);
@@ -175,12 +127,6 @@ function AdminPage() {
       setReports(r);
       setBans(b);
       setLog(l);
-      try {
-        setHiddenItems(await adminHiddenContent(500));
-      } catch {
-        // Hidden list is optional; a failure here shouldn't blank moderation.
-        setHiddenItems([]);
-      }
       try {
         setCoinOrders(await adminCoinVenmoOrders());
       } catch {
@@ -324,7 +270,6 @@ function AdminPage() {
         {(
           [
             ["reports", `Reports (${pending.length})`],
-            ["hidden", `Hidden (${hiddenItems.length})`],
             ["bans", `Bans (${activeBans.length + activeMutes.length})`],
             ["log", "Log"],
             ["coins", `Coins (${pendingCoins})`],
@@ -355,8 +300,6 @@ function AdminPage() {
             // else is a video. We never hard-delete from this page.
             const reportedCommentId =
               r.comment_id || r.details?.match(/\[comment:([0-9a-f-]{36})\]/i)?.[1] || null;
-            const hideType = reportedCommentId ? "comment" : "video";
-            const hideId = reportedCommentId || r.video_id || null;
             const targetLink =
               r.target_url ||
               (r.target_type === "full_video" && r.video_id
@@ -450,38 +393,6 @@ function AdminPage() {
                 <div className="mt-3 flex flex-wrap gap-2">
                   <Button
                     size="sm"
-                    variant="secondary"
-                    className="gap-1.5 border border-white/15 bg-white/10 text-white hover:bg-white/20"
-                    disabled={!hideId || busy === `hide-${r.id}`}
-                    onClick={() =>
-                      hideId &&
-                      void run(
-                        `hide-${r.id}`,
-                        () => adminHideContent(hideType, hideId, reasonLabel(r.reason)),
-                        "Content hidden (still in the database)",
-                      )
-                    }
-                  >
-                    <EyeOff className="h-3.5 w-3.5" /> Hide
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    className="gap-1.5 border border-white/15 bg-white/10 text-white hover:bg-white/20"
-                    disabled={!hideId || busy === `restore-${r.id}`}
-                    onClick={() =>
-                      hideId &&
-                      void run(
-                        `restore-${r.id}`,
-                        () => adminRestoreHidden(hideType, hideId),
-                        "Content restored to the feed",
-                      )
-                    }
-                  >
-                    <Undo2 className="h-3.5 w-3.5" /> Restore
-                  </Button>
-                  <Button
-                    size="sm"
                     variant="destructive"
                     className="gap-1.5 bg-[#FE2C55] text-white hover:bg-[#e9274d]"
                     disabled={busy === `ban-${r.id}`}
@@ -515,157 +426,6 @@ function AdminPage() {
                     }
                   >
                     <X className="h-3.5 w-3.5" /> Dismiss Report
-                  </Button>
-                </div>
-              </article>
-            );
-          })}
-        </section>
-      )}
-
-      {tab === "hidden" && (
-        <section className="space-y-3 rounded-2xl bg-black p-1 text-white">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/15 bg-black p-3">
-            <div className="min-w-0">
-              <h2 className="text-sm font-bold text-white">Hidden / Taken Down</h2>
-              <p className="text-xs text-white/60">
-                Nothing here is deleted. Restoring puts it straight back with the same likes and
-                views.
-              </p>
-            </div>
-            <Button
-              size="sm"
-              variant="secondary"
-              className="gap-1.5 border border-white/15 bg-white/10 text-white hover:bg-white/20"
-              disabled={hiddenItems.length === 0 || busy === "restore-all"}
-              onClick={() =>
-                void run(
-                  "restore-all",
-                  () => adminRestoreAllAutoBanned(),
-                  "Everything Auto Ban took down was restored",
-                )
-              }
-            >
-              <Undo2 className="h-4 w-4" /> Restore All
-            </Button>
-          </div>
-
-          {hiddenItems.length === 0 && <Empty text="Nothing is hidden right now." />}
-
-          {hiddenItems.map((item) => {
-            const key = `${item.content_type}-${item.content_id}`;
-            return (
-              <article
-                key={key}
-                className="rounded-xl border border-white/15 bg-black p-4 text-white"
-              >
-                <div className="flex items-start gap-3">
-                  {item.thumbnail_url ? (
-                    <div className="relative h-20 w-20 shrink-0">
-                      <img
-                        src={item.thumbnail_url}
-                        alt={`${hiddenTypeLabel(item.content_type)} thumbnail`}
-                        className={
-                          item.thumbnail_blurred
-                            ? "h-20 w-20 rounded-lg border border-white/15 object-cover blur-xl"
-                            : "h-20 w-20 rounded-lg border border-white/15 object-cover"
-                        }
-                      />
-                      {item.thumbnail_blurred && (
-                        <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/40 text-[10px] font-semibold uppercase tracking-wide text-white">
-                          Blurred
-                        </span>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04]">
-                      <EyeOff className="h-6 w-6 text-white/40" />
-                    </div>
-                  )}
-
-                  <div className="min-w-0 flex-1">
-                    <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-white">
-                      {item.username ? (
-                        <Link
-                          to="/u/$username"
-                          params={{ username: item.username }}
-                          className="underline-offset-2 hover:text-[#FE2C55] hover:underline"
-                        >
-                          @{item.username}
-                        </Link>
-                      ) : (
-                        <span>Unknown user</span>
-                      )}
-                      <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-white/80">
-                        {hiddenTypeLabel(item.content_type)}
-                      </span>
-                      {item.status === "review" && (
-                        <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-300">
-                          Owner · review only
-                        </span>
-                      )}
-                      {item.status === "hidden" && (
-                        <span className="rounded-full bg-[#FE2C55]/20 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[#FE2C55]">
-                          Hidden
-                        </span>
-                      )}
-                    </p>
-
-                    <p className="mt-1.5 line-clamp-2 text-sm text-white/90">
-                      <span className="text-white/55">What it was:</span>{" "}
-                      {item.preview?.trim() || item.media_url || "No preview text"}
-                    </p>
-
-                    <p className="mt-1.5 text-sm text-white">
-                      <span className="text-white/55">Why:</span>{" "}
-                      {item.reason || "No reason recorded"}
-                    </p>
-
-                    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-white/55">
-                      <span>Taken down {item.hidden_at ? when(item.hidden_at) : "unknown"}</span>
-                      <span>
-                        Reported by {item.reported_by ? `@${item.reported_by}` : "Auto Ban"}
-                        {item.report_reason ? ` (${reasonLabel(item.report_reason)})` : ""}
-                      </span>
-                      {item.content_type === "video" && (
-                        <span>
-                          {item.likes ?? 0} likes · {item.views ?? 0} views
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-3 flex items-stretch gap-2">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    className="flex-1 gap-1.5 border border-white/15 bg-white/10 text-white hover:bg-white/20"
-                    disabled={busy === `restore-${key}`}
-                    onClick={() =>
-                      void run(
-                        `restore-${key}`,
-                        () => adminRestoreHidden(item.content_type, item.content_id),
-                        "Restored — back on the feed",
-                      )
-                    }
-                  >
-                    <Undo2 className="h-3.5 w-3.5" /> Restore
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    className="flex-1 gap-1.5 border border-white/15 bg-white/10 text-white hover:bg-white/20"
-                    disabled={busy === `keep-${key}`}
-                    onClick={() =>
-                      void run(
-                        `keep-${key}`,
-                        () => adminKeepHidden(item.content_type, item.content_id),
-                        "Kept hidden",
-                      )
-                    }
-                  >
-                    <EyeOff className="h-3.5 w-3.5" /> Keep Hidden
                   </Button>
                 </div>
               </article>

@@ -503,8 +503,6 @@ export async function uploadVideo(
   paid?: { isPaid: boolean; priceCents: number | null } | null,
   /** Creator-marked 18+ video. OFF by default. */
   mature = false,
-  /** Creator-marked Coolerup Kids video. OFF by default. */
-  kids?: { kidSafe: boolean; kidAgeGroup?: "all" | "younger" | "older" | "tween" } | null,
 ): Promise<string | null> {
   // Fail before the bytes leave the device. The `videos` bucket caps objects at
   // 1 GiB (see 20261122000000_videos_bucket_size_limit.sql); without this guard
@@ -537,25 +535,13 @@ export async function uploadVideo(
     filename: file.name,
   }).catch(() => ({ detected: false }));
 
-  const { isKidsTextSafe } = await import("./kidsMode");
-  const allowKidSafe = Boolean(
-    isVideo &&
-    kids?.kidSafe &&
-    !mature &&
-    !paid?.isPaid &&
-    !externalWatermark.detected &&
-    isKidsTextSafe(caption, username),
-  );
-  const kidAgeGroup = kids?.kidAgeGroup ?? "all";
-
-  // Paid videos / mature / smart watermark / kids flags add optional columns. If this
+  // Paid videos / mature / smart watermark flags add optional columns. If this
   // database hasn't run a migration yet, drop missing optional columns rather
   // than failing the upload.
   const paidRow: Record<string, unknown> = {
     ...paidColumns(paid?.isPaid ?? false, paid?.priceCents ?? null),
     ...(mature ? { is_mature: true } : {}),
     ...(externalWatermark.detected ? { has_external_watermark: true } : {}),
-    ...(allowKidSafe ? { kid_safe: true, kid_age_group: kidAgeGroup } : {}),
   };
   const insertVideo = (extra: Record<string, unknown>) =>
     supabase
@@ -580,23 +566,11 @@ export async function uploadVideo(
   let { data, error } = await insertVideo(paidRow);
   if (
     error &&
-    /kid_safe|kid_age_group/i.test(`${error.message ?? ""} ${error.details ?? ""}`) &&
-    ("kid_safe" in paidRow || "kid_age_group" in paidRow)
-  ) {
-    const rest = { ...paidRow };
-    delete rest["kid_safe"];
-    delete rest["kid_age_group"];
-    ({ data, error } = await insertVideo(rest));
-  }
-  if (
-    error &&
     /has_external_watermark/i.test(`${error.message ?? ""} ${error.details ?? ""}`) &&
     "has_external_watermark" in paidRow
   ) {
     const rest = { ...paidRow };
     delete rest["has_external_watermark"];
-    delete rest["kid_safe"];
-    delete rest["kid_age_group"];
     ({ data, error } = await insertVideo(rest));
   }
   if (
@@ -622,7 +596,6 @@ export async function uploadRecording(
   caption: string,
   soundId?: string | null,
   soundBaked = false,
-  kids?: { kidSafe: boolean; kidAgeGroup?: "all" | "younger" | "older" | "tween" } | null,
 ): Promise<string | null> {
   const contentType = blob.type || "video/webm";
   const ext = contentType.includes("mp4") ? "mp4" : "webm";
@@ -635,35 +608,19 @@ export async function uploadRecording(
     .from("videos")
     .upload(path, blob, { contentType });
   if (upErr) throw upErr;
-
-  const { isKidsTextSafe } = await import("./kidsMode");
-  const allowKidSafe = Boolean(kids?.kidSafe && isKidsTextSafe(caption, username));
-  const kidAgeGroup = kids?.kidAgeGroup ?? "all";
-  const baseRow = {
-    // Same as uploadVideo: the row needs an owner or it is unreadable.
-    user_id: recorder.id,
-    username,
-    caption: `${caption}${soundBaked ? "[[baked]]" : ""}`,
-    video_url: STORAGE_PREFIX + path,
-    sound_id: soundId ?? null,
-    ...qualityColumns(await createQualityVersions(STORAGE_PREFIX + path)),
-  };
-
-  let { data, error } = await supabase
+  const { data, error } = await supabase
     .from("videos")
     .insert({
-      ...baseRow,
-      ...(allowKidSafe ? { kid_safe: true, kid_age_group: kidAgeGroup } : {}),
+      // Same as uploadVideo: the row needs an owner or it is unreadable.
+      user_id: recorder.id,
+      username,
+      caption: `${caption}${soundBaked ? "[[baked]]" : ""}`,
+      video_url: STORAGE_PREFIX + path,
+      sound_id: soundId ?? null,
+      ...qualityColumns(await createQualityVersions(STORAGE_PREFIX + path)),
     })
     .select("id")
     .single();
-  if (
-    error &&
-    allowKidSafe &&
-    /kid_safe|kid_age_group/i.test(`${error.message ?? ""} ${error.details ?? ""}`)
-  ) {
-    ({ data, error } = await supabase.from("videos").insert(baseRow).select("id").single());
-  }
   if (error) throw error;
   const id = (data as { id?: string } | null)?.id ?? null;
   if (id) await ensureOriginalSound(id);

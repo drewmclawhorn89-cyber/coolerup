@@ -18,8 +18,6 @@ import { uploadRecording } from "@/lib/loop";
 import { FilterBar } from "@/components/FilterBar";
 import { AnimalOverlay } from "@/components/AnimalOverlay";
 import { ChristmasOverlay } from "@/components/ChristmasOverlay";
-import { KidsVideoFields } from "@/components/KidsVideoFields";
-import { isKidsTextSafe, type VideoKidAgeGroup } from "@/lib/kidsMode";
 import { getAnimal, drawAnimal } from "@/lib/animals";
 import { useFaceTracker } from "@/lib/face";
 import { canBakeFilters, filterById } from "@/lib/filters";
@@ -104,8 +102,6 @@ export function RecordDialog({
   );
   const [previewUrl, setPreviewUrl] = useState("");
   const [caption, setCaption] = useState("");
-  const [kidSafe, setKidSafe] = useState(false);
-  const [kidAgeGroup, setKidAgeGroup] = useState<VideoKidAgeGroup>("all");
   const [posting, setPosting] = useState(false);
   const [chosenSound, setChosenSound] = useState<Sound | null>(sound ?? null);
   const [soundPickerOpen, setSoundPickerOpen] = useState(false);
@@ -342,8 +338,6 @@ export function RecordDialog({
     setRecordedBlob(null);
     setElapsed(0);
     setCaption("");
-    setKidSafe(false);
-    setKidAgeGroup("all");
     setPosting(false);
     setFilterId("none");
     setAnimalId("");
@@ -374,13 +368,9 @@ export function RecordDialog({
       toast.error("Finish setting up your profile before posting");
       return;
     }
-    const finalCaption = caption.trim().slice(0, 500);
-    if (kidSafe && !isKidsTextSafe(finalCaption, username)) {
-      toast.error("Remove adult words or links from your caption before sending to Coolerup Kids.");
-      return;
-    }
     setPosting(true);
     try {
+      const finalCaption = caption.trim().slice(0, 500);
       await withUploadRetry(() =>
         uploadRecording(
           recordedBlob,
@@ -388,7 +378,6 @@ export function RecordDialog({
           finalCaption,
           chosenSound?.id ?? null,
           bakedRef.current,
-          kidSafe ? { kidSafe: true, kidAgeGroup } : null,
         ),
       );
       toast.success("Your video is posted!");
@@ -698,15 +687,6 @@ export function RecordDialog({
                     </span>
                     <span className="shrink-0 text-white/60">· Change</span>
                   </button>
-                  <KidsVideoFields
-                    variant="overlay"
-                    enabled={kidSafe}
-                    onEnabledChange={setKidSafe}
-                    ageGroup={kidAgeGroup}
-                    onAgeGroupChange={setKidAgeGroup}
-                    caption={caption}
-                    username={username}
-                  />
                   <label className="sr-only" htmlFor="record-caption">
                     Caption
                   </label>

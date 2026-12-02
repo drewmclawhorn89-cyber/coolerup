@@ -492,6 +492,83 @@ export async function fetchLikedCount(userId: string): Promise<number> {
   return count ?? 0;
 }
 
+/** Bytes read from each end of a file when fingerprinting it. */
+const FINGERPRINT_SLICE_BYTES = 512 * 1024;
+
+/** Fast 32-bit FNV-1a. Used only when Web Crypto is unavailable. */
+function fnv32(bytes: Uint8Array, seed: number): string {
+  let hash = seed >>> 0;
+  for (let i = 0; i < bytes.length; i += 1) {
+    hash ^= bytes[i]!;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
+/** Read a blob slice as bytes, across browsers and older WebViews. */
+async function readSlice(blob: Blob): Promise<Uint8Array> {
+  if (typeof blob.arrayBuffer === "function") {
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+  if (typeof FileReader !== "undefined") {
+    return await new Promise<Uint8Array>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+      reader.onerror = () => reject(reader.error ?? new Error("read failed"));
+      reader.readAsArrayBuffer(blob);
+    });
+  }
+  return new Uint8Array(await new Response(blob).arrayBuffer());
+}
+
+/**
+ * A stable fingerprint of a media file.
+ *
+ * Auto Ban uses this to kill re-uploads: once a file has been removed for any
+ * reason, the database hides any new upload with the same fingerprint, with no
+ * scan and no API key. Hashing the whole file would stall a 1 GB upload in the
+ * browser, so this hashes the first and last 512 KB plus the exact byte length.
+ * A re-upload or a remux keeps all three; an unrelated video never collides.
+ *
+ * SHA-256 is used whenever Web Crypto is available (every HTTPS browser). The
+ * pure-JS fallback keeps the feature working in non-secure contexts and test
+ * runners, where `crypto.subtle` is undefined.
+ */
+export async function fileFingerprint(file: Blob): Promise<string | null> {
+  try {
+    if (!file.size) return null;
+
+    const headLength = Math.min(FINGERPRINT_SLICE_BYTES, file.size);
+    const tailLength = Math.min(FINGERPRINT_SLICE_BYTES, file.size);
+    const head = await readSlice(file.slice(0, headLength));
+    const tail = await readSlice(file.slice(Math.max(0, file.size - tailLength)));
+
+    // The size goes into the digest too, so two files that only share a header
+    // and a footer cannot collide.
+    const buffer = new Uint8Array(head.length + tail.length + 8);
+    buffer.set(head, 0);
+    buffer.set(tail, head.length);
+    new DataView(buffer.buffer).setFloat64(head.length + tail.length, file.size);
+
+    if (globalThis.crypto?.subtle) {
+      const digest = await globalThis.crypto.subtle.digest("SHA-256", buffer);
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+    }
+
+    // 4 independent 32-bit lanes = a 128-bit fingerprint.
+    return [
+      fnv32(buffer, 0x811c9dc5),
+      fnv32(buffer, 0x01000193),
+      fnv32(buffer, 0x7fffffff),
+      fnv32(buffer, 0x9e3779b9),
+    ].join("");
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Persist an uploaded video/photo. Returns the new video id.
  *
@@ -544,6 +621,10 @@ export async function uploadVideo(
     filename: file.name,
   }).catch(() => ({ detected: false }));
 
+  // Fingerprint before the row is written: the database uses it to hide a
+  // re-upload of a file that was already removed.
+  const fingerprint = await fileFingerprint(file);
+
   const { isKidsTextSafe } = await import("./kidsMode");
   const allowKidSafe = Boolean(
     isVideo && kids?.kidSafe && !mature && !paid?.isPaid && isKidsTextSafe(caption, username),
@@ -558,6 +639,7 @@ export async function uploadVideo(
     ...(mature ? { is_mature: true } : {}),
     ...(externalWatermark.detected ? { has_external_watermark: true } : {}),
     ...(allowKidSafe ? { kid_safe: true, kid_age_group: kidAgeGroup } : {}),
+    ...(fingerprint ? { content_hash: fingerprint } : {}),
   };
   let kidsColumnsDropped = false;
   const insertVideo = (extra: Record<string, unknown>, includeKidsSelect: boolean) =>
@@ -610,6 +692,10 @@ export async function uploadVideo(
       delete currentExtra["is_mature"];
       changed = true;
     }
+    if (/content_hash/i.test(errText) && "content_hash" in currentExtra) {
+      delete currentExtra["content_hash"];
+      changed = true;
+    }
     if (!changed) break;
     ({ data, error } = await insertVideo(currentExtra, allowKidSafe && !kidsColumnsDropped));
   }
@@ -649,6 +735,7 @@ export async function uploadRecording(
   const { isKidsTextSafe } = await import("./kidsMode");
   const allowKidSafe = Boolean(kids?.kidSafe && isKidsTextSafe(caption, username));
   const kidAgeGroup = kids?.kidAgeGroup ?? "all";
+  const fingerprint = await fileFingerprint(blob);
   const baseRow = {
     // Same as uploadVideo: the row needs an owner or it is unreadable.
     user_id: recorder.id,
@@ -660,21 +747,38 @@ export async function uploadRecording(
   };
 
   let kidsColumnsDropped = false;
+  const extra: Record<string, unknown> = {
+    ...(allowKidSafe ? { kid_safe: true, kid_age_group: kidAgeGroup } : {}),
+    ...(fingerprint ? { content_hash: fingerprint } : {}),
+  };
   let { data, error } = await supabase
     .from("videos")
-    .insert({
-      ...baseRow,
-      ...(allowKidSafe ? { kid_safe: true, kid_age_group: kidAgeGroup } : {}),
-    })
+    .insert({ ...baseRow, ...extra })
     .select(allowKidSafe ? "id, kid_safe" : "id")
     .single();
-  if (
-    error &&
-    allowKidSafe &&
-    /kid_safe|kid_age_group/i.test(`${error.message ?? ""} ${error.details ?? ""}`)
-  ) {
-    kidsColumnsDropped = true;
-    ({ data, error } = await supabase.from("videos").insert(baseRow).select("id").single());
+  for (let attempt = 0; attempt < 3 && error; attempt += 1) {
+    const errText = `${error.message ?? ""} ${error.details ?? ""}`;
+    let changed = false;
+    if (
+      /kid_safe|kid_age_group/i.test(errText) &&
+      (allowKidSafe || !kidsColumnsDropped) &&
+      "kid_safe" in extra
+    ) {
+      delete extra["kid_safe"];
+      delete extra["kid_age_group"];
+      kidsColumnsDropped = true;
+      changed = true;
+    }
+    if (/content_hash/i.test(errText) && "content_hash" in extra) {
+      delete extra["content_hash"];
+      changed = true;
+    }
+    if (!changed) break;
+    ({ data, error } = await supabase
+      .from("videos")
+      .insert({ ...baseRow, ...extra })
+      .select(!kidsColumnsDropped && allowKidSafe ? "id, kid_safe" : "id")
+      .single());
   }
   if (error) throw error;
   const savedRow = data as { id?: string; kid_safe?: boolean | null } | null;
@@ -950,6 +1054,10 @@ export async function updateVideoDetails(videoId: string, patch: VideoEditPatch)
       delete currentExtra["price_cents"];
       changed = true;
     }
+    if (/content_hash/i.test(errText) && "content_hash" in currentExtra) {
+      delete currentExtra["content_hash"];
+      changed = true;
+    }
     if (!changed) break;
     ({ data, error } = await write(
       currentExtra,
@@ -1019,10 +1127,14 @@ export async function replaceVideoFile(
     filename: file.name,
   }).catch(() => ({ detected: false }));
 
+  // A replaced file needs a fresh fingerprint so the known-bad check applies.
+  const replacementFingerprint = await fileFingerprint(file);
+
   const currentExtra: Record<string, unknown> = {
     ...paidEditColumns(patch),
     ...kidsEditColumns(patch),
     has_external_watermark: externalWatermark.detected,
+    ...(replacementFingerprint ? { content_hash: replacementFingerprint } : {}),
   };
   let kidsColumnsDropped = false;
 
@@ -1058,6 +1170,10 @@ export async function replaceVideoFile(
     ) {
       delete currentExtra["is_paid"];
       delete currentExtra["price_cents"];
+      changed = true;
+    }
+    if (/content_hash/i.test(errText) && "content_hash" in currentExtra) {
+      delete currentExtra["content_hash"];
       changed = true;
     }
     if (!changed) break;

@@ -138,10 +138,15 @@ export function Comments({
       return;
     }
 
+    // Auto Ban sets hidden = true AND hidden_at = now() in the same
+    // transaction. RLS already refuses to return those rows to anyone but the
+    // author/admin, but we filter here too so a moderated comment can never
+    // render even if the restrictive policy is ever dropped.
     const ordered = supabase
       .from("comments")
       .select(COLS)
       .eq("video_id", videoId)
+      .eq("hidden", false)
       .order("created_at", { ascending: false });
     const hasRange = typeof (ordered as unknown as { range?: unknown }).range === "function";
     const { data, error } = hasRange

@@ -450,12 +450,29 @@ export async function adminBanReportedUser(
 /*  Soft-delete: Hidden / Taken Down                                          */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Every surface Auto Ban checks. The database is the source of truth; this
+ * union only has to cover what `admin_hidden_content` can return so the admin
+ * page can label and restore each row.
+ */
 export type HiddenContentType =
   | "video"
+  | "live"
   | "full_video"
   | "comment"
+  | "full_video_comment"
+  | "group_comment"
+  | "dm"
+  | "message"
   | "profile"
-  | "message";
+  | "story"
+  | "group_post"
+  | "gif"
+  | "marketplace"
+  | "sound"
+  | "live_chat"
+  | "dating_profile"
+  | "dating_message";
 
 export type AdminHiddenItem = {
   content_type: HiddenContentType;
@@ -473,6 +490,11 @@ export type AdminHiddenItem = {
   likes: number;
   views: number;
   created_at: string;
+  /** `hidden` = taken down by Auto Ban. `review` = owner content, left live. */
+  status: "hidden" | "review" | "restored" | null;
+  /** True when the thumbnail is a nude / gory frame and must be blurred. */
+  thumbnail_blurred: boolean | null;
+  body: string | null;
 };
 
 /** Everything Auto Ban / an admin has soft-deleted, newest first. */

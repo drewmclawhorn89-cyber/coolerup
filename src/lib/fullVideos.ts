@@ -23,6 +23,15 @@ const db = untypedDb;
  * Drop anything by a banned author. RLS already refuses these rows; this is the
  * belt-and-braces pass for lists that were fetched before the ban landed.
  */
+/**
+ * Drop rows Auto Ban has taken down. The database already blocks these for
+ * everyone except the author, so this only matters when the author is browsing
+ * their own feed — a hidden video must never be recommended or auto-played.
+ */
+function withoutHidden(rows: FullVideo[]): FullVideo[] {
+  return rows.filter((row) => row.hidden !== true);
+}
+
 async function withoutBannedAuthors(rows: FullVideo[]): Promise<FullVideo[]> {
   if (rows.length === 0) return rows;
   let banned: Set<string>;
@@ -87,6 +96,12 @@ export type FullVideo = {
   source_provider?: string | null;
   /** True when the uploaded file already carried a social media watermark. */
   has_external_watermark?: boolean | null;
+  /**
+   * Set by Auto Ban when the title/description tripped the safety classifier.
+   * RLS already hides these rows from everyone but the author, but the author's
+   * own feed still needs to skip them so a taken-down video never plays.
+   */
+  hidden?: boolean | null;
 };
 
 export type FullVideoComment = {
@@ -260,14 +275,14 @@ export async function listFullVideos(opts: ListOptions = {}): Promise<FullVideo[
   if (missingStatusColumn(error)) ({ data, error } = await build(false));
 
   if (error) throw error;
-  const visible = await withoutBannedAuthors((data ?? []) as FullVideo[]);
+  const visible = await withoutBannedAuthors(withoutHidden((data ?? []) as FullVideo[]));
   return filterVideosForPrivacy(visible);
 }
 
 export async function getFullVideo(id: string): Promise<FullVideo | null> {
   const { data, error } = await db.from("full_videos").select("*").eq("id", id).maybeSingle();
   if (error) throw error;
-  const [video] = await withoutBannedAuthors(data ? [data as FullVideo] : []);
+  const [video] = await withoutBannedAuthors(data ? withoutHidden([data as FullVideo]) : []);
   return video ?? null;
 }
 
@@ -281,7 +296,7 @@ export async function listFullVideosByIds(ids: string[]): Promise<FullVideo[]> {
   if (unique.length === 0) return [];
   const { data, error } = await db.from("full_videos").select("*").in("id", unique);
   if (error) throw error;
-  return withoutBannedAuthors((data ?? []) as FullVideo[]);
+  return withoutBannedAuthors(withoutHidden((data ?? []) as FullVideo[]));
 }
 
 /** Related videos for the "Up Next" rail: same category first, then recent. */
@@ -302,7 +317,7 @@ export async function listRelatedVideos(video: FullVideo, limit = 10): Promise<F
   if (missingStatusColumn(error)) ({ data, error } = await build(false));
   if (error) throw error;
 
-  const bannedFiltered = await withoutBannedAuthors((data ?? []) as FullVideo[]);
+  const bannedFiltered = await withoutBannedAuthors(withoutHidden((data ?? []) as FullVideo[]));
   const rows = await filterVideosForPrivacy(bannedFiltered);
   // Same-category matches float to the top, keeping recency within each group.
   return [...rows]

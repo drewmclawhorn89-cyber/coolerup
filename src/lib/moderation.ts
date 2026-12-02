@@ -450,7 +450,12 @@ export async function adminBanReportedUser(
 /*  Soft-delete: Hidden / Taken Down                                          */
 /* -------------------------------------------------------------------------- */
 
-export type HiddenContentType = "video" | "comment" | "profile" | "message";
+export type HiddenContentType =
+  | "video"
+  | "full_video"
+  | "comment"
+  | "profile"
+  | "message";
 
 export type AdminHiddenItem = {
   content_type: HiddenContentType;

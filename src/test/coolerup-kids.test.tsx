@@ -5,6 +5,8 @@ import { PhoneAuthDialog } from "@/components/PhoneAuthDialog";
 import { KidsModeHome } from "@/components/KidsModeHome";
 import { ParentDashboard } from "@/components/ParentDashboard";
 import { KidsSafeAdminPanel } from "@/components/KidsSafeAdminPanel";
+import { KidsVideoFields } from "@/components/KidsVideoFields";
+import { UploadDialog } from "@/components/UploadDialog";
 import {
   clearKidWatchHistory,
   enterKidsModeWithPin,
@@ -20,10 +22,11 @@ import {
 } from "@/lib/kidsMode";
 import type { Video } from "@/lib/loop";
 
-const { mockRpc, mockVideoRows, mockBannedSet } = vi.hoisted(() => ({
+const { mockRpc, mockVideoRows, mockBannedSet, mockUploadVideo } = vi.hoisted(() => ({
   mockRpc: vi.fn(),
   mockVideoRows: [] as Array<Record<string, unknown>>,
   mockBannedSet: new Set<string>(["banned_creator"]),
+  mockUploadVideo: vi.fn(async (..._args: unknown[]) => "uploaded-vid-1"),
 }));
 
 vi.mock("@tanstack/react-router", () => ({
@@ -55,8 +58,14 @@ vi.mock("@/lib/loop", async (importOriginal) => {
   return {
     ...actual,
     resolveVideoUrl: vi.fn(async (url: string) => url),
+    uploadVideo: (...args: unknown[]) => mockUploadVideo(...args),
   };
 });
+
+vi.mock("@/lib/tiktokLink", () => ({
+  useTikTokAccount: () => ({ account: null, loading: false, checked: true }),
+  publishVideoToTikTok: vi.fn(),
+}));
 
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
@@ -91,6 +100,7 @@ vi.mock("sonner", () => ({
     error: vi.fn(),
     success: vi.fn(),
     message: vi.fn(),
+    promise: vi.fn((p: Promise<unknown>) => p),
   },
 }));
 
@@ -361,5 +371,83 @@ describe("Coolerup Kids", () => {
     expect(isKidsTextSafe("Fun origami crane")).toBe(true);
     expect(isKidsTextSafe("This has fuck profanity")).toBe(false);
     expect(isKidsTextSafe("Scary horror jumpscare demon")).toBe(false);
+  });
+
+  it("Posting options: Creators can pick Send to Coolerup Kids and age group in UploadDialog, blocked when 18+ or unsafe", async () => {
+    mockUploadVideo.mockClear();
+    if (!URL.createObjectURL) {
+      Object.defineProperty(URL, "createObjectURL", {
+        writable: true,
+        value: vi.fn(() => "blob:mock-preview"),
+      });
+    }
+    if (!URL.revokeObjectURL) {
+      Object.defineProperty(URL, "revokeObjectURL", {
+        writable: true,
+        value: vi.fn(),
+      });
+    }
+
+    // 1. Standalone KidsVideoFields disables toggle when caption has unsafe words/links
+    const onToggle = vi.fn();
+    const { unmount } = render(
+      <KidsVideoFields
+        enabled={false}
+        onEnabledChange={onToggle}
+        ageGroup="all"
+        onAgeGroupChange={vi.fn()}
+        caption="Check https://example.com"
+        username="creator"
+      />,
+    );
+    const unsafeSwitch = screen.getByRole("switch", { name: /Send to Coolerup Kids/i });
+    expect(unsafeSwitch).toBeDisabled();
+    unmount();
+
+    // 2. UploadDialog shows Send to Coolerup Kids, toggles off if 18+ Mature enabled, and forwards choice to uploadVideo
+    const onClose = vi.fn();
+    const onDone = vi.fn();
+    render(<UploadDialog onClose={onClose} onDone={onDone} defaultUsername="sunny_creator" />);
+
+    const kidsSwitch = screen.getByRole("switch", { name: /Send to Coolerup Kids/i });
+    expect(kidsSwitch).toHaveAttribute("aria-checked", "false");
+
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const videoFile = new File(["video-bytes"], "lego.mp4", { type: "video/mp4" });
+    fireEvent.change(fileInput, { target: { files: [videoFile] } });
+
+    // UploadDialog auto-opens SoundPickerDialog once after a video is picked; keep original sound to continue.
+    fireEvent.click(await screen.findByText(/Keep original sound/i));
+
+    fireEvent.change(screen.getByPlaceholderText(/Say something real/i), {
+      target: { value: "Building a giant LEGO castle" },
+    });
+
+    // Enable 18+ Mature, then turn on Send to Coolerup Kids -> turns 18+ off automatically
+    const matureSwitch = screen.getByRole("switch", { name: /Mark as 18\+ — Mature/i });
+    fireEvent.click(matureSwitch);
+    expect(matureSwitch).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.click(kidsSwitch);
+    expect(kidsSwitch).toHaveAttribute("aria-checked", "true");
+    expect(matureSwitch).toHaveAttribute("aria-checked", "false");
+
+    fireEvent.click(screen.getByRole("button", { name: /Younger \(3–5\)/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Post$/i }));
+
+    await waitFor(() => {
+      expect(mockUploadVideo).toHaveBeenCalledTimes(1);
+    });
+    expect(mockUploadVideo).toHaveBeenCalledWith(
+      videoFile,
+      "sunny_creator",
+      "Building a giant LEGO castle",
+      null,
+      false,
+      null,
+      null,
+      false,
+      { kidSafe: true, kidAgeGroup: "younger" },
+    );
   });
 });

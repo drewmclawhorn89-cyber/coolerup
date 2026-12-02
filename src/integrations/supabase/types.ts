@@ -1310,6 +1310,33 @@ export type Database = {
         }
         Relationships: []
       }
+      kid_watch_history: {
+        Row: {
+          caption: string
+          creator_username: string
+          id: string
+          parent_user_id: string
+          video_id: string
+          watched_at: string
+        }
+        Insert: {
+          caption?: string
+          creator_username?: string
+          id?: string
+          parent_user_id: string
+          video_id: string
+          watched_at?: string
+        }
+        Update: {
+          caption?: string
+          creator_username?: string
+          id?: string
+          parent_user_id?: string
+          video_id?: string
+          watched_at?: string
+        }
+        Relationships: []
+      }
       likes: {
         Row: {
           created_at: string
@@ -1725,6 +1752,36 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      parent_controls: {
+        Row: {
+          age_group: string
+          blocked_creators: string[]
+          blocked_video_ids: string[]
+          pin_hash: string | null
+          time_limit_minutes: number | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          age_group?: string
+          blocked_creators?: string[]
+          blocked_video_ids?: string[]
+          pin_hash?: string | null
+          time_limit_minutes?: number | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          age_group?: string
+          blocked_creators?: string[]
+          blocked_video_ids?: string[]
+          pin_hash?: string | null
+          time_limit_minutes?: number | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       payouts: {
         Row: {
@@ -2850,6 +2907,8 @@ export type Database = {
           is_mature: boolean
           is_paid: boolean
           is_tiktok: boolean
+          kid_age_group: string
+          kid_safe: boolean
           likes_count: number
           price_cents: number | null
           quality: string
@@ -2883,6 +2942,8 @@ export type Database = {
           is_mature?: boolean
           is_paid?: boolean
           is_tiktok?: boolean
+          kid_age_group?: string
+          kid_safe?: boolean
           likes_count?: number
           price_cents?: number | null
           quality?: string
@@ -2916,6 +2977,8 @@ export type Database = {
           is_mature?: boolean
           is_paid?: boolean
           is_tiktok?: boolean
+          kid_age_group?: string
+          kid_safe?: boolean
           likes_count?: number
           price_cents?: number | null
           quality?: string
@@ -3198,6 +3261,22 @@ export type Database = {
       }
       admin_list_lifetime: { Args: never; Returns: Json }
       admin_list_subscription_codes: { Args: never; Returns: Json }
+      admin_list_videos_for_kids: {
+        Args: { _filter?: string; _limit?: number; _search?: string }
+        Returns: {
+          caption: string
+          created_at: string
+          hidden: boolean
+          id: string
+          is_mature: boolean
+          is_paid: boolean
+          is_tiktok: boolean
+          kid_age_group: string
+          kid_safe: boolean
+          username: string
+          video_url: string
+        }[]
+      }
       admin_mark_creator_payout_paid: {
         Args: { p_note?: string; p_payout_id: string }
         Returns: Json
@@ -3287,6 +3366,10 @@ export type Database = {
       admin_search_users: { Args: { _q: string }; Returns: Json }
       admin_set_subscription_code_active: {
         Args: { _active: boolean; _code: string }
+        Returns: Json
+      }
+      admin_set_video_kid_safe: {
+        Args: { _age_group?: string; _kid_safe: boolean; _video_id: string }
         Returns: Json
       }
       admin_unban: { Args: { _username: string }; Returns: Json }

@@ -1,0 +1,972 @@
+import { useCallback, useEffect, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { untypedDb } from "./untypedDb";
+import { parseCaption, type Video } from "./loop";
+import { isBannedAuthor, normaliseHandle } from "./safety";
+
+export type KidAgeGroup = "younger" | "older" | "tween";
+export type VideoKidAgeGroup = "all" | KidAgeGroup;
+
+export const KID_AGE_GROUPS: {
+  id: KidAgeGroup;
+  label: string;
+  ages: string;
+  description: string;
+}[] = [
+  {
+    id: "younger",
+    label: "Younger",
+    ages: "Ages 3–5",
+    description: "Gentle stories, songs, animals, and early learning clips.",
+  },
+  {
+    id: "older",
+    label: "Older",
+    ages: "Ages 6–9",
+    description: "Crafts, science experiments, sports, cartoons, and music.",
+  },
+  {
+    id: "tween",
+    label: "Tween",
+    ages: "Ages 10–12",
+    description: "Gaming highlights, skate tricks, DIY projects, and comedy.",
+  },
+];
+
+export const KID_TIME_LIMIT_OPTIONS: { minutes: number | null; label: string }[] = [
+  { minutes: null, label: "No limit" },
+  { minutes: 15, label: "15 min" },
+  { minutes: 30, label: "30 min" },
+  { minutes: 45, label: "45 min" },
+  { minutes: 60, label: "60 min" },
+];
+
+export type ParentControlsState = {
+  pinHash: string | null;
+  ageGroup: KidAgeGroup;
+  timeLimitMinutes: number | null;
+  blockedVideoIds: string[];
+  blockedCreators: string[];
+  updatedAt: number;
+};
+
+export type KidWatchHistoryEntry = {
+  id: string;
+  videoId: string;
+  creatorUsername: string;
+  caption: string;
+  watchedAt: number;
+};
+
+export type KidsAdminVideoRow = {
+  id: string;
+  username: string;
+  caption: string;
+  video_url: string;
+  created_at: string;
+  kid_safe: boolean;
+  kid_age_group: VideoKidAgeGroup;
+  is_mature: boolean;
+  is_paid: boolean;
+  is_tiktok: boolean;
+  hidden: boolean;
+};
+
+const KIDS_ACTIVE_KEY = "coolerup:kids:active:v1";
+const PARENT_CONTROLS_KEY = "coolerup:kids:controls:v1";
+const KIDS_HISTORY_KEY = "coolerup:kids:watch-history:v1";
+const KIDS_ELAPSED_KEY = "coolerup:kids:elapsed-seconds:v1";
+export const KIDS_STATE_EVENT = "coolerup:kids-state-changed";
+
+const DEFAULT_CONTROLS: ParentControlsState = {
+  pinHash: null,
+  ageGroup: "older",
+  timeLimitMinutes: null,
+  blockedVideoIds: [],
+  blockedCreators: [],
+  updatedAt: 0,
+};
+
+function emitKidsStateChanged(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(KIDS_STATE_EVENT));
+  }
+}
+
+export function isValidPinFormat(pin: string): boolean {
+  return /^\d{4}$/.test(pin.trim());
+}
+
+/**
+ * Pure JS SHA-256 fallback used only when Web Crypto `crypto.subtle` is absent
+ * (for example in non-HTTPS test runners). Returns lowercase hex.
+ */
+function sha256HexFallback(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  const k = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ];
+  const hash = [
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+  ];
+  const bitLen = bytes.length * 8;
+  const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
+  const padded = new Uint8Array(paddedLen);
+  padded.set(bytes);
+  padded[bytes.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+  view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+
+  const w = new Uint32Array(64);
+  const rotr = (v: number, n: number) => (v >>> n) | (v << (32 - n));
+
+  for (let offset = 0; offset < paddedLen; offset += 64) {
+    for (let i = 0; i < 16; i += 1) {
+      w[i] = view.getUint32(offset + i * 4, false);
+    }
+    for (let i = 16; i < 64; i += 1) {
+      const s0 = rotr(w[i - 15]!, 7) ^ rotr(w[i - 15]!, 18) ^ (w[i - 15]! >>> 3);
+      const s1 = rotr(w[i - 2]!, 17) ^ rotr(w[i - 2]!, 19) ^ (w[i - 2]! >>> 10);
+      w[i] = (w[i - 16]! + s0 + w[i - 7]! + s1) >>> 0;
+    }
+
+    let [a, b, c, d, e, f, g, h] = hash as [
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+    ];
+    for (let i = 0; i < 64; i += 1) {
+      const s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + s1 + ch + k[i]! + w[i]!) >>> 0;
+      const s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (s0 + maj) >>> 0;
+      h = g;
+      g = f;
+      f = e;
+      e = (d + temp1) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (temp1 + temp2) >>> 0;
+    }
+
+    hash[0] = (hash[0]! + a) >>> 0;
+    hash[1] = (hash[1]! + b) >>> 0;
+    hash[2] = (hash[2]! + c) >>> 0;
+    hash[3] = (hash[3]! + d) >>> 0;
+    hash[4] = (hash[4]! + e) >>> 0;
+    hash[5] = (hash[5]! + f) >>> 0;
+    hash[6] = (hash[6]! + g) >>> 0;
+    hash[7] = (hash[7]! + h) >>> 0;
+  }
+
+  return hash.map((word) => word.toString(16).padStart(8, "0")).join("");
+}
+
+async function sha256Hex(input: string): Promise<string> {
+  if (typeof globalThis !== "undefined" && globalThis.crypto?.subtle) {
+    try {
+      const data = new TextEncoder().encode(input);
+      const digest = await globalThis.crypto.subtle.digest("SHA-256", data);
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+    } catch {
+      // Fallback below when subtle crypto throws in restricted contexts.
+    }
+  }
+  return sha256HexFallback(input);
+}
+
+function randomSaltHex(): string {
+  const buf = new Uint8Array(12);
+  if (typeof globalThis !== "undefined" && globalThis.crypto?.getRandomValues) {
+    globalThis.crypto.getRandomValues(buf);
+  } else {
+    for (let i = 0; i < buf.length; i += 1) {
+      buf[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(buf)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+export async function hashParentPin(pin: string, existingSalt?: string): Promise<string> {
+  const clean = pin.trim();
+  const salt = existingSalt || randomSaltHex();
+  const digest = await sha256Hex(`coolerup-kids-pin:${salt}:${clean}`);
+  return `v1:${salt}:${digest}`;
+}
+
+export async function verifyParentPin(
+  pin: string,
+  storedHash: string | null | undefined,
+): Promise<boolean> {
+  if (!storedHash || !isValidPinFormat(pin)) return false;
+  const parts = storedHash.split(":");
+  if (parts.length !== 3 || parts[0] !== "v1" || !parts[1] || !parts[2]) return false;
+  const candidate = await hashParentPin(pin, parts[1]);
+  if (candidate.length !== storedHash.length) return false;
+  let diff = 0;
+  for (let i = 0; i < candidate.length; i += 1) {
+    diff |= candidate.charCodeAt(i) ^ storedHash.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+export function readParentControls(): ParentControlsState {
+  if (typeof window === "undefined") return { ...DEFAULT_CONTROLS };
+  try {
+    const raw = window.localStorage.getItem(PARENT_CONTROLS_KEY);
+    if (!raw) return { ...DEFAULT_CONTROLS };
+    const parsed = JSON.parse(raw) as Partial<ParentControlsState> | null;
+    if (!parsed || typeof parsed !== "object") return { ...DEFAULT_CONTROLS };
+    const ageGroup: KidAgeGroup =
+      parsed.ageGroup === "younger" || parsed.ageGroup === "older" || parsed.ageGroup === "tween"
+        ? parsed.ageGroup
+        : "older";
+    const timeLimit =
+      typeof parsed.timeLimitMinutes === "number" &&
+      Number.isFinite(parsed.timeLimitMinutes) &&
+      parsed.timeLimitMinutes >= 5
+        ? Math.min(240, Math.round(parsed.timeLimitMinutes))
+        : null;
+    return {
+      pinHash: typeof parsed.pinHash === "string" && parsed.pinHash ? parsed.pinHash : null,
+      ageGroup,
+      timeLimitMinutes: timeLimit,
+      blockedVideoIds: Array.isArray(parsed.blockedVideoIds)
+        ? parsed.blockedVideoIds.filter(
+            (id): id is string => typeof id === "string" && id.length > 0,
+          )
+        : [],
+      blockedCreators: Array.isArray(parsed.blockedCreators)
+        ? parsed.blockedCreators
+            .map((h) => normaliseHandle(typeof h === "string" ? h : ""))
+            .filter(Boolean)
+        : [],
+      updatedAt: typeof parsed.updatedAt === "number" ? parsed.updatedAt : 0,
+    };
+  } catch {
+    return { ...DEFAULT_CONTROLS };
+  }
+}
+
+function writeParentControlsLocal(next: ParentControlsState): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(PARENT_CONTROLS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore private mode storage errors.
+  }
+  emitKidsStateChanged();
+}
+
+async function syncParentControlsToSupabase(
+  controls: ParentControlsState,
+  userId?: string | null,
+): Promise<void> {
+  try {
+    const uid = userId || (await supabase.auth.getSession()).data.session?.user?.id || null;
+    if (!uid) return;
+    await untypedDb.from("parent_controls").upsert(
+      {
+        user_id: uid,
+        pin_hash: controls.pinHash,
+        age_group: controls.ageGroup,
+        time_limit_minutes: controls.timeLimitMinutes,
+        blocked_video_ids: controls.blockedVideoIds,
+        blocked_creators: controls.blockedCreators,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id" },
+    );
+  } catch {
+    // Offline or migration not yet run: local controls remain intact.
+  }
+}
+
+export async function hydrateParentControls(userId?: string | null): Promise<ParentControlsState> {
+  const local = readParentControls();
+  if (!userId) return local;
+  try {
+    const { data, error } = await untypedDb
+      .from("parent_controls")
+      .select(
+        "pin_hash, age_group, time_limit_minutes, blocked_video_ids, blocked_creators, updated_at",
+      )
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (error || !data) return local;
+    const remote = data as {
+      pin_hash?: string | null;
+      age_group?: string | null;
+      time_limit_minutes?: number | null;
+      blocked_video_ids?: string[] | null;
+      blocked_creators?: string[] | null;
+      updated_at?: string | null;
+    };
+    const remoteUpdated = remote.updated_at ? Date.parse(remote.updated_at) : 0;
+    if (local.updatedAt > remoteUpdated && local.pinHash) {
+      await syncParentControlsToSupabase(local, userId);
+      return local;
+    }
+    const merged: ParentControlsState = {
+      pinHash: remote.pin_hash ?? local.pinHash,
+      ageGroup:
+        remote.age_group === "younger" ||
+        remote.age_group === "older" ||
+        remote.age_group === "tween"
+          ? remote.age_group
+          : local.ageGroup,
+      timeLimitMinutes:
+        remote.time_limit_minutes !== undefined
+          ? remote.time_limit_minutes
+          : local.timeLimitMinutes,
+      blockedVideoIds: Array.isArray(remote.blocked_video_ids)
+        ? remote.blocked_video_ids
+        : local.blockedVideoIds,
+      blockedCreators: Array.isArray(remote.blocked_creators)
+        ? remote.blocked_creators.map((c) => normaliseHandle(c)).filter(Boolean)
+        : local.blockedCreators,
+      updatedAt: Math.max(remoteUpdated || 0, local.updatedAt),
+    };
+    writeParentControlsLocal(merged);
+    return merged;
+  } catch {
+    return local;
+  }
+}
+
+export async function updateParentControls(
+  patch: Partial<Omit<ParentControlsState, "updatedAt">>,
+  userId?: string | null,
+): Promise<ParentControlsState> {
+  const current = readParentControls();
+  const next: ParentControlsState = {
+    ...current,
+    ...patch,
+    blockedCreators: (patch.blockedCreators ?? current.blockedCreators)
+      .map((c) => normaliseHandle(c))
+      .filter(Boolean),
+    blockedVideoIds: Array.from(
+      new Set((patch.blockedVideoIds ?? current.blockedVideoIds).filter(Boolean)),
+    ),
+    updatedAt: Date.now(),
+  };
+  writeParentControlsLocal(next);
+  await syncParentControlsToSupabase(next, userId);
+  return next;
+}
+
+export function hasParentPin(): boolean {
+  return Boolean(readParentControls().pinHash);
+}
+
+export async function setupParentPin(
+  pin: string,
+  userId?: string | null,
+): Promise<{ ok: boolean; error?: string }> {
+  const clean = pin.trim();
+  if (!isValidPinFormat(clean)) {
+    return { ok: false, error: "Enter a 4-digit Parent PIN (numbers 0–9 only)." };
+  }
+  const hash = await hashParentPin(clean);
+  await updateParentControls({ pinHash: hash }, userId);
+  return { ok: true };
+}
+
+export async function checkParentPin(pin: string): Promise<boolean> {
+  const controls = readParentControls();
+  return verifyParentPin(pin, controls.pinHash);
+}
+
+export async function changeParentPin(
+  currentPin: string,
+  nextPin: string,
+  userId?: string | null,
+): Promise<{ ok: boolean; error?: string }> {
+  const validCurrent = await checkParentPin(currentPin);
+  if (!validCurrent) {
+    return { ok: false, error: "Current Parent PIN is incorrect." };
+  }
+  return setupParentPin(nextPin, userId);
+}
+
+export function isKidsModeActive(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(KIDS_ACTIVE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function readKidsElapsedSeconds(): number {
+  if (typeof window === "undefined") return 0;
+  try {
+    const raw = Number(window.localStorage.getItem(KIDS_ELAPSED_KEY) || "0");
+    return Number.isFinite(raw) && raw >= 0 ? raw : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeKidsElapsedSeconds(seconds: number): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(KIDS_ELAPSED_KEY, String(Math.max(0, Math.floor(seconds))));
+  } catch {
+    // ignore
+  }
+}
+
+export function resetKidsSessionTimer(): void {
+  writeKidsElapsedSeconds(0);
+  emitKidsStateChanged();
+}
+
+export function tickKidsWatchTime(deltaSeconds: number): number {
+  if (!isKidsModeActive() || !Number.isFinite(deltaSeconds) || deltaSeconds <= 0) {
+    return readKidsElapsedSeconds();
+  }
+  const next = readKidsElapsedSeconds() + Math.floor(deltaSeconds);
+  writeKidsElapsedSeconds(next);
+  emitKidsStateChanged();
+  return next;
+}
+
+export function isKidsTimeLimitExpired(
+  controls: ParentControlsState = readParentControls(),
+  elapsedSeconds: number = readKidsElapsedSeconds(),
+): boolean {
+  if (!controls.timeLimitMinutes) return false;
+  return elapsedSeconds >= controls.timeLimitMinutes * 60;
+}
+
+export async function enterKidsModeWithPin(pin: string): Promise<{ ok: boolean; error?: string }> {
+  const controls = readParentControls();
+  if (!controls.pinHash) {
+    return { ok: false, error: "Set a 4-digit Parent PIN first." };
+  }
+  const valid = await verifyParentPin(pin, controls.pinHash);
+  if (!valid) {
+    return { ok: false, error: "Wrong Parent PIN. Cannot enter Kids Mode." };
+  }
+  try {
+    window.localStorage.setItem(KIDS_ACTIVE_KEY, "1");
+  } catch {
+    return { ok: false, error: "Could not save Kids Mode state." };
+  }
+  emitKidsStateChanged();
+  return { ok: true };
+}
+
+export async function exitKidsModeWithPin(pin: string): Promise<{ ok: boolean; error?: string }> {
+  const controls = readParentControls();
+  if (!controls.pinHash) {
+    return { ok: false, error: "Parent PIN is required to exit Kids Mode." };
+  }
+  const valid = await verifyParentPin(pin, controls.pinHash);
+  if (!valid) {
+    return { ok: false, error: "Wrong Parent PIN. Coolerup Kids stays locked." };
+  }
+  try {
+    window.localStorage.removeItem(KIDS_ACTIVE_KEY);
+  } catch {
+    // ignore
+  }
+  emitKidsStateChanged();
+  return { ok: true };
+}
+
+export async function extendKidsTimeWithPin(pin: string): Promise<{ ok: boolean; error?: string }> {
+  const valid = await checkParentPin(pin);
+  if (!valid) {
+    return { ok: false, error: "Wrong Parent PIN." };
+  }
+  resetKidsSessionTimer();
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
+// Kids Watch History (strictly isolated from adult watch history)
+// ---------------------------------------------------------------------------
+
+export function readKidWatchHistory(): KidWatchHistoryEntry[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(KIDS_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((row): row is KidWatchHistoryEntry => {
+        return Boolean(
+          row &&
+          typeof row === "object" &&
+          typeof (row as KidWatchHistoryEntry).videoId === "string",
+        );
+      })
+      .sort((a, b) => b.watchedAt - a.watchedAt);
+  } catch {
+    return [];
+  }
+}
+
+function writeKidWatchHistoryLocal(items: KidWatchHistoryEntry[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(KIDS_HISTORY_KEY, JSON.stringify(items.slice(0, 200)));
+  } catch {
+    // ignore
+  }
+  emitKidsStateChanged();
+}
+
+export async function recordKidWatchHistory(
+  video: Pick<Video, "id" | "username" | "caption">,
+  parentUserId?: string | null,
+): Promise<KidWatchHistoryEntry> {
+  const cleanCaption = stripLinksForKids(parseCaption(video.caption).text) || "Kid-safe video";
+  const entry: KidWatchHistoryEntry = {
+    id: `kid_${video.id}`,
+    videoId: video.id,
+    creatorUsername: normaliseHandle(video.username) || "creator",
+    caption: cleanCaption,
+    watchedAt: Date.now(),
+  };
+
+  const existing = readKidWatchHistory().filter((item) => item.videoId !== video.id);
+  writeKidWatchHistoryLocal([entry, ...existing]);
+
+  if (parentUserId) {
+    try {
+      await untypedDb.from("kid_watch_history").upsert(
+        {
+          parent_user_id: parentUserId,
+          video_id: video.id,
+          creator_username: entry.creatorUsername,
+          caption: entry.caption,
+          watched_at: new Date(entry.watchedAt).toISOString(),
+        },
+        { onConflict: "parent_user_id,video_id" },
+      );
+    } catch {
+      // Offline / migration pending: local history still works.
+    }
+  }
+
+  return entry;
+}
+
+export async function clearKidWatchHistory(parentUserId?: string | null): Promise<void> {
+  writeKidWatchHistoryLocal([]);
+  if (parentUserId) {
+    try {
+      await untypedDb.from("kid_watch_history").delete().eq("parent_user_id", parentUserId);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export async function hydrateKidWatchHistory(
+  parentUserId?: string | null,
+): Promise<KidWatchHistoryEntry[]> {
+  const local = readKidWatchHistory();
+  if (!parentUserId) return local;
+  try {
+    const { data, error } = await untypedDb
+      .from("kid_watch_history")
+      .select("id, video_id, creator_username, caption, watched_at")
+      .eq("parent_user_id", parentUserId)
+      .order("watched_at", { ascending: false })
+      .limit(200);
+    if (error || !Array.isArray(data)) return local;
+    const merged = new Map<string, KidWatchHistoryEntry>();
+    for (const item of local) merged.set(item.videoId, item);
+    for (const row of data as Array<{
+      id: string;
+      video_id: string;
+      creator_username?: string | null;
+      caption?: string | null;
+      watched_at?: string | null;
+    }>) {
+      const watchedAt = row.watched_at ? Date.parse(row.watched_at) : 0;
+      const prev = merged.get(row.video_id);
+      if (!prev || watchedAt > prev.watchedAt) {
+        merged.set(row.video_id, {
+          id: row.id || `kid_${row.video_id}`,
+          videoId: row.video_id,
+          creatorUsername: row.creator_username || "creator",
+          caption: row.caption || "Kid-safe video",
+          watchedAt: Number.isFinite(watchedAt) ? watchedAt : Date.now(),
+        });
+      }
+    }
+    const sorted = Array.from(merged.values()).sort((a, b) => b.watchedAt - a.watchedAt);
+    writeKidWatchHistoryLocal(sorted);
+    return sorted;
+  } catch {
+    return local;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Strict Kids Safety Filter (defense-in-depth on top of `kid_safe = true`)
+// ---------------------------------------------------------------------------
+
+const KIDS_BLOCKED_PATTERNS: RegExp[] = [
+  // Profanity / cursing
+  /\b(fuck\w*|shit\w*|bitch\w*|asshole\w*|bastard\w*|cunt\w*|dick\w*|cock(?!atoo)\w*|pussy|whore\w*|slut\w*|motherfucker\w*|stfu|wtf|bullshit|jackass|dumbass)\b/i,
+  // Sexual talk / nudes / NSFW / 18+
+  /\b(nude|nudes|naked|nsfw|18\+|onlyfans|porn\w*|sex\w*|lingerie|stripper|stripping|thirst\s?trap|horny|erotic\w*|fetish\w*|kink\w*|boobs|tits|booty|hooker|escort)\b/i,
+  // Violence / weapons / gore
+  /\b(murder\w*|shoot(?:ing|er)?|gunshot|stab(?:bing|bed)?|gore|gory|decapitat\w*|behead\w*|tortur\w*|bloodbath|homicide|massacre|knife\s*fight|kill\s+(?:him|her|them|you|everyone))\b/i,
+  // Scary / horror
+  /\b(jumpscare\w*|horror|nightmare\w*|demon(?:ic)?|satan(?:ic)?|creepypasta|slenderman|possessed|haunted\s+doll|bloody\s+mary)\b/i,
+  // Dating / adult romance
+  /\b(dating|tinder|hinge|bumble|hook\s*up|hookup|one\s+night\s+stand|make\s+out|sugar\s+(?:daddy|mama|baby)|hot\s+singles)\b/i,
+  // Alcohol / drugs / smoking / vaping
+  /\b(alcohol|beer|wine|vodka|tequila|whiskey|bourbon|drunk|wasted|hangover|weed|marijuana|cannabis|420|cocaine|meth|heroin|fentanyl|vape|vaping|nicotine|cigarette|blunt|bong)\b/i,
+  // Self-harm
+  /\b(suicid\w*|self[\s-]?harm|kill\s+myself|cut\s+myself|end\s+my\s+life|overdose|anorexi\w*|bulimi\w*)\b/i,
+  // Spam / scams / external links / financial asks
+  /(https?:\/\/|www\.|link\s+in\s+bio|cash\s?app|venmo|paypal|only\s*fans|telegram|t\.me\/|discord\.gg|crypto\s*giveaway|free\s+money|dm\s+me\s+for)/i,
+];
+
+export function stripLinksForKids(text: string): string {
+  return text
+    .replace(/https?:\/\/\S+/gi, "")
+    .replace(/\bwww\.\S+/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function isKidsTextSafe(
+  caption: string | null | undefined,
+  username?: string | null,
+): boolean {
+  const parsed = parseCaption(caption ?? "").text;
+  const combined = `${parsed} ${caption ?? ""} ${username ?? ""}`;
+  return !KIDS_BLOCKED_PATTERNS.some((pattern) => pattern.test(combined));
+}
+
+export function isVideoAllowedForAgeGroup(
+  videoAgeGroup: string | null | undefined,
+  selectedAgeGroup: KidAgeGroup,
+): boolean {
+  const tier = (videoAgeGroup ?? "all").toLowerCase();
+  if (tier === "all" || tier === "") return true;
+  if (selectedAgeGroup === "younger") return tier === "younger";
+  if (selectedAgeGroup === "older") return tier === "younger" || tier === "older";
+  return tier === "younger" || tier === "older" || tier === "tween";
+}
+
+export function isExternalVideoRow(video: Partial<Video>): boolean {
+  if (video.is_tiktok || video.tiktok_id || video.source_url || video.source_provider) return true;
+  const url = (video.video_url ?? "").trim();
+  if (!url) return true;
+  if (/tiktok\.com|youtube\.com|youtu\.be|instagram\.com|vimeo\.com/i.test(url)) return true;
+  return false;
+}
+
+export function isKidSafeVideo(
+  video: Video,
+  controls: ParentControlsState = readParentControls(),
+  bannedHandles?: Set<string>,
+): boolean {
+  // 1. Strict whitelist: ONLY videos explicitly marked kid_safe === true by Admin.
+  if (video.kid_safe !== true) return false;
+  // 2. Hidden / banned authors stay hidden identically to main app.
+  if (video.hidden) return false;
+  if (bannedHandles && isBannedAuthor(bannedHandles, video.username)) return false;
+  // 3. Mature, paid, and external links/embeds are strictly forbidden in Kids Mode.
+  if (video.is_mature || video.is_paid) return false;
+  if (isExternalVideoRow(video)) return false;
+  // 4. Parent-blocked videos & creators.
+  if (controls.blockedVideoIds.includes(video.id)) return false;
+  const creator = normaliseHandle(video.username);
+  if (creator && controls.blockedCreators.includes(creator)) return false;
+  // 5. Age group tier filter.
+  if (!isVideoAllowedForAgeGroup(video.kid_age_group, controls.ageGroup)) return false;
+  // 6. Stricter borderline text filter.
+  if (!isKidsTextSafe(video.caption, video.username)) return false;
+  return true;
+}
+
+export function filterAndShuffleKidSafeVideos(
+  videos: Video[],
+  controls: ParentControlsState = readParentControls(),
+  bannedHandles?: Set<string>,
+): Video[] {
+  const filtered = videos.filter((v) => isKidSafeVideo(v, controls, bannedHandles));
+  for (let i = filtered.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = filtered[i]!;
+    filtered[i] = filtered[j]!;
+    filtered[j] = tmp;
+  }
+  return filtered;
+}
+
+const KID_VIDEO_COLUMNS =
+  "id, user_id, username, caption, video_url, created_at, kid_safe, kid_age_group, is_mature, is_paid, is_tiktok, tiktok_id, source_url, source_provider, hidden";
+
+export async function fetchKidSafeVideos(
+  controls: ParentControlsState = readParentControls(),
+  bannedHandles?: Set<string>,
+): Promise<Video[]> {
+  try {
+    const { data, error } = await untypedDb
+      .from("videos")
+      .select(KID_VIDEO_COLUMNS)
+      .eq("kid_safe", true)
+      .eq("hidden", false)
+      .eq("is_mature", false)
+      .eq("is_paid", false)
+      .eq("is_tiktok", false)
+      .order("created_at", { ascending: false })
+      .limit(120);
+
+    // Fail-closed: if the column doesn't exist yet or query fails, return [] so
+    // unapproved adult videos can NEVER leak into Kids Mode.
+    if (error || !Array.isArray(data)) return [];
+    return filterAndShuffleKidSafeVideos(data as unknown as Video[], controls, bannedHandles);
+  } catch {
+    return [];
+  }
+}
+
+export async function searchKidSafeVideos(
+  query: string,
+  controls: ParentControlsState = readParentControls(),
+  bannedHandles?: Set<string>,
+): Promise<Video[]> {
+  const clean = query.trim().replace(/[%_(),]/g, "");
+  if (!clean) return [];
+  // Block searching directly for unsafe words inside Kids Mode.
+  if (!isKidsTextSafe(clean)) return [];
+
+  try {
+    // Searches ONLY kid_safe = true videos by caption — NEVER searches users or hashtags.
+    const { data, error } = await untypedDb
+      .from("videos")
+      .select(KID_VIDEO_COLUMNS)
+      .eq("kid_safe", true)
+      .eq("hidden", false)
+      .eq("is_mature", false)
+      .eq("is_paid", false)
+      .eq("is_tiktok", false)
+      .ilike("caption", `%${clean}%`)
+      .order("created_at", { ascending: false })
+      .limit(60);
+
+    if (error || !Array.isArray(data)) return [];
+    const rows = (data as unknown as Video[]).filter((v) =>
+      isKidSafeVideo(v, controls, bannedHandles),
+    );
+    return rows;
+  } catch {
+    return [];
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Admin Approval Helpers
+// ---------------------------------------------------------------------------
+
+export async function adminListVideosForKids(
+  filter: "all" | "kid_safe" | "pending" = "all",
+  search = "",
+): Promise<{ ok: boolean; rows: KidsAdminVideoRow[]; error?: string }> {
+  try {
+    const { data, error } = await supabase.rpc("admin_list_videos_for_kids", {
+      _limit: 120,
+      _filter: filter,
+      _search: search.trim(),
+    });
+    if (!error && Array.isArray(data)) {
+      return {
+        ok: true,
+        rows: data.map((r) => ({
+          id: r.id,
+          username: r.username,
+          caption: r.caption,
+          video_url: r.video_url,
+          created_at: r.created_at,
+          kid_safe: Boolean(r.kid_safe),
+          kid_age_group:
+            r.kid_age_group === "younger" ||
+            r.kid_age_group === "older" ||
+            r.kid_age_group === "tween"
+              ? r.kid_age_group
+              : "all",
+          is_mature: Boolean(r.is_mature),
+          is_paid: Boolean(r.is_paid),
+          is_tiktok: Boolean(r.is_tiktok),
+          hidden: Boolean(r.hidden),
+        })),
+      };
+    }
+
+    // Fallback query if RPC is not deployed yet
+    let q = untypedDb
+      .from("videos")
+      .select(
+        "id, username, caption, video_url, created_at, kid_safe, kid_age_group, is_mature, is_paid, is_tiktok, hidden",
+      )
+      .eq("hidden", false)
+      .order("created_at", { ascending: false })
+      .limit(120);
+    if (filter === "kid_safe") q = q.eq("kid_safe", true);
+    if (filter === "pending") q = q.eq("kid_safe", false);
+    if (search.trim()) {
+      const s = search.trim().replace(/[%_(),]/g, "");
+      q = q.or(`caption.ilike.%${s}%,username.ilike.%${s}%`);
+    }
+    const fallback = await q;
+    if (fallback.error) {
+      return { ok: false, rows: [], error: fallback.error.message };
+    }
+    return {
+      ok: true,
+      rows: ((fallback.data ?? []) as Array<Partial<KidsAdminVideoRow>>).map((r) => ({
+        id: String(r.id ?? ""),
+        username: String(r.username ?? ""),
+        caption: String(r.caption ?? ""),
+        video_url: String(r.video_url ?? ""),
+        created_at: String(r.created_at ?? ""),
+        kid_safe: r.kid_safe === true,
+        kid_age_group:
+          r.kid_age_group === "younger" ||
+          r.kid_age_group === "older" ||
+          r.kid_age_group === "tween"
+            ? r.kid_age_group
+            : "all",
+        is_mature: Boolean(r.is_mature),
+        is_paid: Boolean(r.is_paid),
+        is_tiktok: Boolean(r.is_tiktok),
+        hidden: Boolean(r.hidden),
+      })),
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      rows: [],
+      error: err instanceof Error ? err.message : "Could not load videos",
+    };
+  }
+}
+
+export async function adminSetVideoKidSafe(
+  videoId: string,
+  kidSafe: boolean,
+  ageGroup: VideoKidAgeGroup = "all",
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { data, error } = await supabase.rpc("admin_set_video_kid_safe", {
+      _video_id: videoId,
+      _kid_safe: kidSafe,
+      _age_group: ageGroup,
+    });
+    if (!error) {
+      const res = (data ?? {}) as { ok?: boolean; error?: string };
+      return res.ok === false
+        ? { ok: false, error: res.error || "Could not update video" }
+        : { ok: true };
+    }
+
+    const fallback = await untypedDb
+      .from("videos")
+      .update({ kid_safe: kidSafe, kid_age_group: ageGroup })
+      .eq("id", videoId);
+    if (fallback.error) {
+      return { ok: false, error: fallback.error.message };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "Could not update video" };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// React hook subscribing to Kids Mode & Parent Controls changes
+// ---------------------------------------------------------------------------
+
+export function useKidsModeState() {
+  const [active, setActive] = useState<boolean>(() => isKidsModeActive());
+  const [controls, setControls] = useState<ParentControlsState>(() => readParentControls());
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(() => readKidsElapsedSeconds());
+  const [watchHistory, setWatchHistory] = useState<KidWatchHistoryEntry[]>(() =>
+    readKidWatchHistory(),
+  );
+
+  const reload = useCallback(() => {
+    setActive(isKidsModeActive());
+    const nextControls = readParentControls();
+    setControls((prev) =>
+      JSON.stringify(prev) === JSON.stringify(nextControls) ? prev : nextControls,
+    );
+    setElapsedSeconds(readKidsElapsedSeconds());
+    const nextHistory = readKidWatchHistory();
+    setWatchHistory((prev) =>
+      JSON.stringify(prev) === JSON.stringify(nextHistory) ? prev : nextHistory,
+    );
+  }, []);
+
+  useEffect(() => {
+    reload();
+    const onStorage = (e: StorageEvent) => {
+      if (
+        !e.key ||
+        e.key === KIDS_ACTIVE_KEY ||
+        e.key === PARENT_CONTROLS_KEY ||
+        e.key === KIDS_HISTORY_KEY ||
+        e.key === KIDS_ELAPSED_KEY
+      ) {
+        reload();
+      }
+    };
+    window.addEventListener(KIDS_STATE_EVENT, reload);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener(KIDS_STATE_EVENT, reload);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [reload]);
+
+  const timeLimitExpired = isKidsTimeLimitExpired(controls, elapsedSeconds);
+  const timeLimitRemainingSeconds =
+    controls.timeLimitMinutes === null
+      ? null
+      : Math.max(0, controls.timeLimitMinutes * 60 - elapsedSeconds);
+
+  return {
+    active,
+    controls,
+    hasPin: Boolean(controls.pinHash),
+    elapsedSeconds,
+    timeLimitRemainingSeconds,
+    timeLimitExpired,
+    watchHistory,
+    reload,
+  };
+}

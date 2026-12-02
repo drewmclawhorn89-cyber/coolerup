@@ -3,10 +3,11 @@
 // Apple / Google / Email auth continue working via their existing providers.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { ConfirmationResult } from "firebase/auth";
-import { Loader2 } from "lucide-react";
+import { Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { lovable } from "@/integrations/lovable/index";
 import { OPEN_AUTH_EVENT } from "@/hooks/useAuth";
+import { KidsPinModal } from "@/components/KidsPinModal";
 import {
   clearFirebaseRecaptcha,
   confirmFirebasePhoneCode,
@@ -308,6 +309,7 @@ function MicrosoftLogo({ className }: { className?: string }) {
 
 export function PhoneAuthDialog() {
   const [open, setOpen] = useState(false);
+  const [kidsPinOpen, setKidsPinOpen] = useState(false);
   const [tab, setTab] = useState("phone");
   const [oauth, setOauth] = useState<"apple" | "google" | "microsoft" | null>(null);
 
@@ -351,87 +353,119 @@ export function PhoneAuthDialog() {
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent
-        className="max-w-sm border-border bg-card"
-        onInteractOutside={(e) => {
-          const target = e.target as HTMLElement | null;
-          if (target?.closest?.('iframe[src*="recaptcha"], .g-recaptcha')) {
-            e.preventDefault();
-          }
+    <>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent
+          className="max-w-sm border-border bg-card"
+          onInteractOutside={(e) => {
+            const target = e.target as HTMLElement | null;
+            if (target?.closest?.('iframe[src*="recaptcha"], .g-recaptcha')) {
+              e.preventDefault();
+            }
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Sign in to coolerup</DialogTitle>
+            <DialogDescription>
+              Use your phone number, email, Apple, Google or Microsoft to continue.
+            </DialogDescription>
+          </DialogHeader>
+
+          <Tabs value={tab} onValueChange={setTab}>
+            <TabsList className="grid w-full grid-cols-2">
+              <TabsTrigger value="phone">Phone</TabsTrigger>
+              <TabsTrigger value="email">Email</TabsTrigger>
+            </TabsList>
+            <TabsContent value="phone" className="pt-2">
+              <PhoneAuthForm onSuccess={handleSuccess} />
+            </TabsContent>
+            <TabsContent value="email" className="pt-2">
+              <EmailAuthForm onSuccess={handleSuccess} />
+            </TabsContent>
+          </Tabs>
+
+          <div className="flex items-center gap-3 text-xs uppercase text-muted-foreground">
+            <span className="h-px flex-1 bg-border" />
+            or
+            <span className="h-px flex-1 bg-border" />
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <Button
+              variant="outline"
+              className="w-full rounded-full"
+              onClick={() => void signInWithOAuth("apple")}
+              disabled={oauth !== null}
+              aria-label="Continue with Apple"
+            >
+              {oauth === "apple" ? (
+                <Loader2 className="animate-spin" />
+              ) : (
+                <AppleLogo className="h-4 w-4" />
+              )}
+              Continue with Apple
+            </Button>
+            <Button
+              variant="outline"
+              className="w-full rounded-full"
+              onClick={() => void signInWithOAuth("google")}
+              disabled={oauth !== null}
+              aria-label="Continue with Google"
+            >
+              {oauth === "google" ? (
+                <Loader2 className="animate-spin" />
+              ) : (
+                <GoogleLogo className="h-4 w-4" />
+              )}
+              Continue with Google
+            </Button>
+            <Button
+              variant="outline"
+              className="w-full rounded-full"
+              onClick={() => void signInWithOAuth("microsoft")}
+              disabled={oauth !== null}
+              aria-label="Continue with Microsoft"
+            >
+              {oauth === "microsoft" ? (
+                <Loader2 className="animate-spin" />
+              ) : (
+                <MicrosoftLogo className="h-4 w-4" />
+              )}
+              Continue with Microsoft
+            </Button>
+          </div>
+
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                setKidsPinOpen(true);
+              }}
+              className="flex min-h-[54px] w-full items-center justify-center gap-3 rounded-2xl bg-gradient-to-r from-sky-400 via-cyan-300 to-emerald-400 px-4 py-3 text-slate-950 shadow-lg transition hover:brightness-105 active:scale-[0.98]"
+            >
+              <Sparkles className="h-6 w-6 shrink-0 text-slate-950" />
+              <span className="text-left">
+                <span className="block text-base font-extrabold leading-tight">Coolerup Kids</span>
+                <span className="block text-[11px] font-bold text-slate-800">
+                  Kid-safe videos · Parent PIN protected
+                </span>
+              </span>
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <KidsPinModal
+        open={kidsPinOpen}
+        onOpenChange={setKidsPinOpen}
+        mode="enter"
+        onSuccess={() => {
+          setKidsPinOpen(false);
+          setOpen(false);
+          toast.success("Entered Coolerup Kids");
         }}
-      >
-        <DialogHeader>
-          <DialogTitle>Sign in to coolerup</DialogTitle>
-          <DialogDescription>
-            Use your phone number, email, Apple, Google or Microsoft to continue.
-          </DialogDescription>
-        </DialogHeader>
-
-        <Tabs value={tab} onValueChange={setTab}>
-          <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="phone">Phone</TabsTrigger>
-            <TabsTrigger value="email">Email</TabsTrigger>
-          </TabsList>
-          <TabsContent value="phone" className="pt-2">
-            <PhoneAuthForm onSuccess={handleSuccess} />
-          </TabsContent>
-          <TabsContent value="email" className="pt-2">
-            <EmailAuthForm onSuccess={handleSuccess} />
-          </TabsContent>
-        </Tabs>
-
-        <div className="flex items-center gap-3 text-xs uppercase text-muted-foreground">
-          <span className="h-px flex-1 bg-border" />
-          or
-          <span className="h-px flex-1 bg-border" />
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <Button
-            variant="outline"
-            className="w-full rounded-full"
-            onClick={() => void signInWithOAuth("apple")}
-            disabled={oauth !== null}
-            aria-label="Continue with Apple"
-          >
-            {oauth === "apple" ? (
-              <Loader2 className="animate-spin" />
-            ) : (
-              <AppleLogo className="h-4 w-4" />
-            )}
-            Continue with Apple
-          </Button>
-          <Button
-            variant="outline"
-            className="w-full rounded-full"
-            onClick={() => void signInWithOAuth("google")}
-            disabled={oauth !== null}
-            aria-label="Continue with Google"
-          >
-            {oauth === "google" ? (
-              <Loader2 className="animate-spin" />
-            ) : (
-              <GoogleLogo className="h-4 w-4" />
-            )}
-            Continue with Google
-          </Button>
-          <Button
-            variant="outline"
-            className="w-full rounded-full"
-            onClick={() => void signInWithOAuth("microsoft")}
-            disabled={oauth !== null}
-            aria-label="Continue with Microsoft"
-          >
-            {oauth === "microsoft" ? (
-              <Loader2 className="animate-spin" />
-            ) : (
-              <MicrosoftLogo className="h-4 w-4" />
-            )}
-            Continue with Microsoft
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+      />
+    </>
   );
 }

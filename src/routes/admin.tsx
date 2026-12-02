@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { FreeCoinClaimsPanel } from "@/components/FreeCoinClaimsPanel";
 import { TikTokSyncPanel } from "@/components/TikTokSyncPanel";
 import { AgeVerificationAdminPanel } from "@/components/AgeVerificationAdminPanel";
+import { KidsSafeAdminPanel } from "@/components/KidsSafeAdminPanel";
 import {
   adminCoinVenmoOrders,
   adminReviewCoinVenmoOrder,
@@ -54,6 +55,24 @@ import {
 } from "@/lib/maintenance";
 
 export const Route = createFileRoute("/admin")({
+  validateSearch: (search: Record<string, unknown>): { tab?: Tab } => {
+    const raw = search["tab"];
+    if (
+      raw === "reports" ||
+      raw === "bans" ||
+      raw === "log" ||
+      raw === "coins" ||
+      raw === "free" ||
+      raw === "payouts" ||
+      raw === "tiktok" ||
+      raw === "ageverify" ||
+      raw === "kids" ||
+      raw === "update"
+    ) {
+      return { tab: raw };
+    }
+    return {};
+  },
   head: () => ({
     meta: [
       { title: "Moderation — Coolerup" },
@@ -75,6 +94,7 @@ type Tab =
   | "payouts"
   | "tiktok"
   | "ageverify"
+  | "kids"
   | "update";
 
 const reasonLabel = (id: string) => reasonDisplayLabel(id);
@@ -104,8 +124,9 @@ const banLength = (b: AdminBan) => {
 };
 
 function AdminPage() {
+  const { tab: initialTab } = Route.useSearch();
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
-  const [tab, setTab] = useState<Tab>("reports");
+  const [tab, setTab] = useState<Tab>(initialTab ?? "reports");
   const [reports, setReports] = useState<AdminReport[]>([]);
   const [bans, setBans] = useState<AdminBan[]>([]);
   const [log, setLog] = useState<ModerationLogRow[]>([]);
@@ -277,6 +298,7 @@ function AdminPage() {
             ["payouts", "Payouts"],
             ["tiktok", "TikTok"],
             ["ageverify", "ID Checks"],
+            ["kids", "Kids Safe"],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -604,6 +626,8 @@ function AdminPage() {
       )}
 
       {tab === "ageverify" && <AgeVerificationAdminPanel />}
+
+      {tab === "kids" && <KidsSafeAdminPanel />}
 
       {tab === "update" && (
         <section className="space-y-4">

@@ -63,6 +63,10 @@ export type Video = {
   source_url?: string | null;
   /** True when the uploaded file already carried a social media watermark. */
   has_external_watermark?: boolean | null;
+  /** True only when an admin explicitly approved this video for Coolerup Kids. */
+  kid_safe?: boolean | null;
+  /** Kid age tier ('all' | 'younger' | 'older' | 'tween'). */
+  kid_age_group?: string | null;
 };
 
 /** Minimal sound shape embedded in feed rows. */

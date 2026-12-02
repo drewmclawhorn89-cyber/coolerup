@@ -11,10 +11,12 @@ import {
   Pencil,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   UserRound,
 } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { KidsPinModal } from "@/components/KidsPinModal";
 import { EditProfileDialog } from "@/components/EditProfileDialog";
 import { refreshProfile, useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
@@ -135,6 +137,7 @@ function Settings() {
   const offlinePrice = offlinePlan().price;
   const offlineMode = useOfflineMode();
   const [editing, setEditing] = useState(false);
+  const [kidsPinOpen, setKidsPinOpen] = useState(false);
   // Subscriptions used to be its own top tab; it now opens from inside Settings.
   const { subscriptions: openSubscriptions } = Route.useSearch();
   const [showSubscriptions, setShowSubscriptions] = useState(Boolean(openSubscriptions));
@@ -1591,6 +1594,34 @@ function Settings() {
           </div>
         </div>
 
+        {/* Coolerup Kids & Parent Controls */}
+        <div className="rounded-2xl border border-sky-500/40 bg-card p-4">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-sky-400" />
+            <h2 className="font-semibold text-white">Coolerup Kids &amp; Parent Controls</h2>
+          </div>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Manage age groups, screen time limits, blocked creators, Kids watch history, or launch
+            Coolerup Kids with your 4-digit Parent PIN.
+          </p>
+          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <Link
+              to="/parents"
+              className="flex min-h-[44px] items-center justify-center rounded-xl border border-white/25 bg-white/10 px-4 py-2 text-sm font-semibold text-white hover:bg-white/15"
+            >
+              Open Parent Dashboard
+            </Link>
+            <button
+              type="button"
+              onClick={() => setKidsPinOpen(true)}
+              className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-sky-400 px-4 py-2 text-sm font-bold text-slate-950 hover:bg-sky-300"
+            >
+              <Sparkles className="h-4 w-4" />
+              Enter Coolerup Kids
+            </button>
+          </div>
+        </div>
+
         {/* Appearance */}
         <div className="rounded-2xl border bg-card p-4">
           <h2 className="font-semibold">Appearance</h2>
@@ -1605,6 +1636,16 @@ function Settings() {
         </Suspense>
 
         {auth.user && <EditProfileDialog open={editing} onOpenChange={setEditing} />}
+        <KidsPinModal
+          open={kidsPinOpen}
+          onOpenChange={setKidsPinOpen}
+          mode="enter"
+          userId={auth.user?.id}
+          onSuccess={() => {
+            setKidsPinOpen(false);
+            toast.success("Entered Coolerup Kids");
+          }}
+        />
         <OfflinePaywallDialog
           open={showOfflinePaywall}
           onClose={() => setShowOfflinePaywall(false)}

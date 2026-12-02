@@ -37,6 +37,8 @@ import { LovableBadgeGuard } from "../components/LovableBadgeGuard";
 import { SubscriptionSync } from "../components/SubscriptionSync";
 import { ThemeSync } from "../components/ThemeSync";
 import { MiniPlayer } from "../components/MiniPlayer";
+import { KidsModeHome } from "../components/KidsModeHome";
+import { hydrateParentControls, useKidsModeState } from "../lib/kidsMode";
 import { USE_SOUND_EVENT, type PlayerTrack } from "../lib/songPlayer";
 import type { Sound } from "../lib/sounds";
 
@@ -295,6 +297,74 @@ function OnboardingGate() {
   return null;
 }
 
+function AppShellWithKidsLock() {
+  const auth = useAuth();
+  const { active: kidsActive } = useKidsModeState();
+
+  useEffect(() => {
+    if (auth.user?.id) {
+      void hydrateParentControls(auth.user.id);
+    }
+  }, [auth.user?.id]);
+
+  // Restore main dark theme whenever leaving Kids Mode.
+  useEffect(() => {
+    if (!kidsActive) {
+      applyPrefs();
+    }
+  }, [kidsActive]);
+
+  if (kidsActive) {
+    return (
+      <>
+        <UpdateGate>
+          <BanGate>
+            <KidsModeHome />
+          </BanGate>
+        </UpdateGate>
+        <Toaster theme="light" position="top-center" />
+        <LovableBadgeGuard />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <CallProvider>
+        <OnboardingGate />
+        {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
+        {/* UpdateGate sits outermost: when a deploy is in progress, or a newer
+            build has shipped, it unmounts the entire app — BanGate included. */}
+        <UpdateGate>
+          <BanGate>
+            <Outlet />
+          </BanGate>
+        </UpdateGate>
+        <CallOverlay />
+        <WellbeingWatcher />
+        <OnlineStatusWatcher />
+        <OfflineAutoDownloadWatcher />
+        <PushRegistrar />
+        {/* Creator fund: celebrates the $1 first-follower reward exactly once. */}
+        <FollowerRewardWatcher />
+        <EarningsWatcher />
+      </CallProvider>
+      <PhoneAuthDialog />
+      <OnboardingRequiredDialog />
+      <Toaster theme="dark" position="top-center" />
+      {/* 50 falling white dots, Nov 15 2026 -> Jan 1 2027 only. */}
+      <SnowEffect />
+      {/* Music tab: the mini player lives at the root so the song keeps
+          playing when you switch top tabs, lock the phone, or leave the app. */}
+      <MiniPlayer />
+      <UseSoundHandler />
+      <SubscriptionSync />
+      <ThemeSync />
+      <LovableBadgeGuard />
+    </>
+  );
+}
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
@@ -330,37 +400,7 @@ function RootComponent() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <CallProvider>
-          <OnboardingGate />
-          {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-          {/* UpdateGate sits outermost: when a deploy is in progress, or a newer
-              build has shipped, it unmounts the entire app — BanGate included. */}
-          <UpdateGate>
-            <BanGate>
-              <Outlet />
-            </BanGate>
-          </UpdateGate>
-          <CallOverlay />
-          <WellbeingWatcher />
-          <OnlineStatusWatcher />
-          <OfflineAutoDownloadWatcher />
-          <PushRegistrar />
-          {/* Creator fund: celebrates the $1 first-follower reward exactly once. */}
-          <FollowerRewardWatcher />
-          <EarningsWatcher />
-        </CallProvider>
-        <PhoneAuthDialog />
-        <OnboardingRequiredDialog />
-        <Toaster theme="dark" position="top-center" />
-        {/* 50 falling white dots, Nov 15 2026 -> Jan 1 2027 only. */}
-        <SnowEffect />
-        {/* Music tab: the mini player lives at the root so the song keeps
-            playing when you switch top tabs, lock the phone, or leave the app. */}
-        <MiniPlayer />
-        <UseSoundHandler />
-        <SubscriptionSync />
-        <ThemeSync />
-        <LovableBadgeGuard />
+        <AppShellWithKidsLock />
       </AuthProvider>
     </QueryClientProvider>
   );

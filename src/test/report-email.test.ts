@@ -186,10 +186,11 @@ describe("Admin > Reports page and SQL migrations", () => {
     expect(admin).toContain("Dismiss Report");
   });
 
-  it("has no Auto Ban UI left", () => {
+  it("has the single Hidden / Taken Down list with restore", () => {
     const admin = read("src/routes/admin.tsx");
-    expect(admin).not.toContain("Hidden / Taken Down");
-    expect(admin).not.toContain("adminRestoreHidden");
+    expect(admin).toContain("Hidden / Taken Down");
+    expect(admin).toContain("adminRestoreHidden");
+    // Restore is the only moderation action; nothing is ever hard-deleted.
     expect(admin).not.toContain("adminKeepHidden");
     expect(admin).not.toContain("adminRestoreAllAutoBanned");
   });

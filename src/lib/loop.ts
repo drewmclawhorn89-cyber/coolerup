@@ -52,6 +52,8 @@ export type Video = {
   poster_username?: string | null;
   /** True when the row is hidden (for example, the author is banned). */
   hidden?: boolean | null;
+  /** Set by Auto Ban. Any non-null value means normal users must not see it. */
+  hidden_at?: string | null;
   /** True for rows pulled in by the 24/7 TikTok sync. */
   is_tiktok?: boolean;
   /** Numeric TikTok post id; playback goes through TikTok's embed player. */
@@ -238,6 +240,7 @@ async function loadVideoIds(): Promise<string[]> {
       .from("videos")
       .select("id")
       .eq("hidden", false)
+      .is("hidden_at", null)
       .order("id", { ascending: true })
       .range(from, from + ID_PAGE_SIZE - 1);
     if (error) throw error;

@@ -144,6 +144,7 @@ export function Comments({
       .select(COLS)
       .eq("video_id", videoId)
       .eq("hidden", false)
+      .is("hidden_at", null)
       .order("created_at", { ascending: false });
     const hasRange = typeof (ordered as unknown as { range?: unknown }).range === "function";
     const { data, error } = hasRange
@@ -180,6 +181,7 @@ export function Comments({
         .select(COLS)
         .eq("video_id", videoId)
         .eq("hidden", false)
+        .is("hidden_at", null)
         .order("created_at", { ascending: false });
       const hasRange = typeof (ordered as unknown as { range?: unknown }).range === "function";
       const { data, error } = hasRange

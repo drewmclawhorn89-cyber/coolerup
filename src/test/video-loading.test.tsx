@@ -126,6 +126,11 @@ describe("video URL resolution & broken URL handling", () => {
             if (cols.trim() === "id") {
               return {
                 eq: () => ({
+                  is: () => ({
+                    order: () => ({
+                      range: async () => ({ data: idRows, error: null }),
+                    }),
+                  }),
                   order: () => ({
                     range: async () => ({ data: idRows, error: null }),
                   }),

@@ -30,7 +30,11 @@ export function readFeedCache(maxAge = DEFAULT_MAX_AGE): Video[] | null {
     if (!parsed || !Array.isArray(parsed.videos) || parsed.videos.length === 0) return null;
     if (typeof parsed.at !== "number" || Date.now() - parsed.at > maxAge) return null;
     // Defence in depth: never serve a row that was hidden after it was cached.
-    const visible = parsed.videos.filter((v) => !v || (v as { hidden?: boolean | null }).hidden !== true);
+    const visible = parsed.videos.filter((v) => {
+      if (!v) return false;
+      const row = v as { hidden?: boolean | null; hidden_at?: string | null };
+      return row.hidden !== true && !row.hidden_at;
+    });
     if (visible.length === 0) return null;
     return visible;
   } catch {

@@ -140,6 +140,7 @@ export async function fetchProfileVideosPage(
   query = profileId
     ? query.or(videoOwnerFilter(profileId, username))
     : query.eq("username", username);
+  query = query.eq("hidden", false).is("hidden_at", null);
   const { data, error } = await query
     .order("created_at", { ascending: false })
     .order("id", { ascending: true })

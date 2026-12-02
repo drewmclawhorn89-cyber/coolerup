@@ -95,11 +95,42 @@ const targetTypeLabel = (kind: string | null | undefined) => {
 };
 
 const hiddenTypeLabel = (kind: string | null | undefined) => {
-  if (kind === "comment") return "Comment";
-  if (kind === "profile") return "Profile";
-  if (kind === "message") return "Message";
-  if (kind === "full_video") return "Full video";
-  return "Video";
+  switch (kind) {
+    case "comment":
+      return "Comment";
+    case "full_video_comment":
+      return "Full video comment";
+    case "group_comment":
+      return "Group comment";
+    case "profile":
+      return "Profile";
+    case "dating_profile":
+      return "Dating profile";
+    case "message":
+      return "Message";
+    case "dm":
+      return "DM";
+    case "dating_message":
+      return "Dating DM";
+    case "full_video":
+      return "Full video";
+    case "live":
+      return "Live stream";
+    case "live_chat":
+      return "Live chat";
+    case "story":
+      return "Story";
+    case "group_post":
+      return "Group post";
+    case "gif":
+      return "GIF";
+    case "marketplace":
+      return "Marketplace listing";
+    case "sound":
+      return "Sound";
+    default:
+      return "Video";
+  }
 };
 
 const when = (iso: string) =>
@@ -530,11 +561,22 @@ function AdminPage() {
               >
                 <div className="flex items-start gap-3">
                   {item.thumbnail_url ? (
-                    <img
-                      src={item.thumbnail_url}
-                      alt={`${hiddenTypeLabel(item.content_type)} thumbnail`}
-                      className="h-20 w-20 shrink-0 rounded-lg border border-white/15 object-cover"
-                    />
+                    <div className="relative h-20 w-20 shrink-0">
+                      <img
+                        src={item.thumbnail_url}
+                        alt={`${hiddenTypeLabel(item.content_type)} thumbnail`}
+                        className={
+                          item.thumbnail_blurred
+                            ? "h-20 w-20 rounded-lg border border-white/15 object-cover blur-xl"
+                            : "h-20 w-20 rounded-lg border border-white/15 object-cover"
+                        }
+                      />
+                      {item.thumbnail_blurred && (
+                        <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/40 text-[10px] font-semibold uppercase tracking-wide text-white">
+                          Blurred
+                        </span>
+                      )}
+                    </div>
                   ) : (
                     <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04]">
                       <EyeOff className="h-6 w-6 text-white/40" />
@@ -557,6 +599,16 @@ function AdminPage() {
                       <span className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-white/80">
                         {hiddenTypeLabel(item.content_type)}
                       </span>
+                      {item.status === "review" && (
+                        <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-300">
+                          Owner · review only
+                        </span>
+                      )}
+                      {item.status === "hidden" && (
+                        <span className="rounded-full bg-[#FE2C55]/20 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[#FE2C55]">
+                          Hidden
+                        </span>
+                      )}
                     </p>
 
                     <p className="mt-1.5 line-clamp-2 text-sm text-white/90">

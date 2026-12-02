@@ -93,7 +93,13 @@ create index if not exists full_videos_hidden_at_idx   on public.full_videos (hi
 -- SECTION 2 · ROW LEVEL SECURITY MUST ACTUALLY BE ON
 -- If RLS is disabled on a table, every policy on it is ignored and every row
 -- is readable by everyone — which is exactly how a "hidden" comment stayed
--- visible. Enable it, and FORCE it so even the table owner obeys the policies.
+-- visible. Enable it here.
+--
+-- Do NOT force it. FORCE RLS makes the table owner (postgres) obey the
+-- policies too, and every takedown runs as postgres inside a SECURITY DEFINER
+-- function. With FORCE on there is no UPDATE policy for postgres, so the
+-- takedown's UPDATE matched zero rows and raised no error: the audit row
+-- landed, the original stayed visible. See 20261313000000_auto_ban_rls_owner_fix.sql.
 -- ============================================================================
 
 do $$
@@ -108,7 +114,8 @@ begin
     end if;
 
     execute format('alter table public.%I enable row level security', t);
-    execute format('alter table public.%I force row level security', t);
+    -- Explicitly NOT forced. See the note above.
+    execute format('alter table public.%I no force row level security', t);
   end loop;
 end $$;
 

@@ -26,7 +26,17 @@
 -- Idempotent: safe to run as many times as you like.
 -- ============================================================================
 
-create extension if not exists pgcrypto;
+-- gen_random_uuid() is built into Postgres 13+, so this is only a courtesy.
+-- If the SQL editor's role is not allowed to create extensions, keep going
+-- instead of aborting the whole script.
+do $$
+begin
+  begin
+    create extension if not exists pgcrypto;
+  exception when others then
+    raise notice 'Auto Ban: could not create pgcrypto (%). Continuing; gen_random_uuid() is built in on Postgres 13+.', sqlerrm;
+  end;
+end $$;
 
 -- ============================================================================
 -- SECTION 0 · BOOTSTRAP

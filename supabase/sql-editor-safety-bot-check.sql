@@ -75,6 +75,41 @@ select 'trigger count',
        'anything under 6 means part 3 did not finish';
 
 -- ---------------------------------------------------------------------
+-- 2b. Is the visibility layer actually switched on?
+--
+-- This is the half that made "people can still see the stuff" happen.
+-- A RESTRICTIVE policy does nothing at all unless RLS is ENABLED on the
+-- table, and the app reads videos/comments with plain `select *` in several
+-- places (profile grid, sounds, inbox, paid shelf, long-form shelf), so the
+-- database has to be the thing that hides the row.
+-- ---------------------------------------------------------------------
+insert into _check
+select 'RLS enabled on ' || c.relname,
+       case when c.relrowsecurity then 'OK' else 'FAIL' end,
+       'without this, hidden rows are still returned to the app'
+  from pg_class c join pg_namespace n on n.oid = c.relnamespace
+ where n.nspname = 'public' and c.relname in ('videos','comments','full_videos');
+
+insert into _check
+select 'policy ' || p.polname,
+       case when p.polpermissive then 'FAIL' else 'OK' end,
+       'must be RESTRICTIVE so it is ANDed with every other read policy'
+  from pg_policy p join pg_class c on c.oid = p.polrelid
+  join pg_namespace n on n.oid = c.relnamespace
+ where n.nspname = 'public'
+   and p.polname in ('videos_visibility_guard','comments_visibility_guard',
+                     'full_videos_visibility_guard');
+
+insert into _check
+select 'visibility guards present',
+       (select count(*)::text from pg_policy p join pg_class c on c.oid = p.polrelid
+          join pg_namespace n on n.oid = c.relnamespace
+         where n.nspname='public' and not p.polpermissive
+           and p.polname in ('videos_visibility_guard','comments_visibility_guard',
+                             'full_videos_visibility_guard')) || ' of 3',
+       'videos, comments and long-form videos';
+
+-- ---------------------------------------------------------------------
 -- 3. Do the functions exist?
 -- ---------------------------------------------------------------------
 insert into _check

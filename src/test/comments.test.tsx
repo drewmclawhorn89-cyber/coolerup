@@ -57,7 +57,13 @@ vi.mock("@/integrations/supabase/client", () => ({
               order: (...orderArgs: unknown[]) => order(...orderArgs),
               eq: (...moreEq: unknown[]) => ({
                 order: (...orderArgs: unknown[]) => order(...orderArgs),
+                is: (..._isArgs: unknown[]) => ({
+                  order: (...orderArgs: unknown[]) => order(...orderArgs),
+                }),
                 ...moreEq,
+              }),
+              is: (..._isArgs: unknown[]) => ({
+                order: (...orderArgs: unknown[]) => order(...orderArgs),
               }),
             };
           },

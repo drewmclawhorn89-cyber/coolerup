@@ -29,6 +29,9 @@ export type DirectMessage = {
   view_once_opened_at: string | null;
   deleted_by_sender?: boolean;
   deleted_by_recipient?: boolean;
+  /** Set by Auto Ban. Non-null means the DM must not be shown. */
+  hidden_at?: string | null;
+  hidden?: boolean | null;
   created_at: string;
 };
 
@@ -288,6 +291,8 @@ export function normalizeDmRow(row: Record<string, unknown>): DirectMessage {
     view_once_opened_at: openedAt,
     deleted_by_sender: Boolean(row["deleted_by_sender"]),
     deleted_by_recipient: Boolean(row["deleted_by_recipient"]),
+    hidden_at: typeof row["hidden_at"] === "string" ? row["hidden_at"] : null,
+    hidden: row["hidden"] === true,
     created_at: String(row["created_at"] ?? ""),
   };
 }
@@ -571,7 +576,7 @@ export async function fetchDirectMessages(): Promise<DirectMessage[]> {
   if (data && data.length > 0) {
     extendedDmSchemaSupported = "deleted_by_recipient" in ((data[0] ?? {}) as object);
   }
-  return rows.filter((r) => !deletedLocal.has(r.id));
+  return rows.filter((r) => !deletedLocal.has(r.id) && !r.hidden_at && r.hidden !== true);
 }
 
 export function isImageMediaFile(file: File): boolean {

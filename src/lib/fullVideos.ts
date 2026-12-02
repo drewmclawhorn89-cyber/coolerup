@@ -29,7 +29,11 @@ const db = untypedDb;
  * their own feed — a hidden video must never be recommended or auto-played.
  */
 function withoutHidden(rows: FullVideo[]): FullVideo[] {
-  return rows.filter((row) => row.hidden !== true);
+  return rows.filter(
+    (row) =>
+      row.hidden !== true &&
+      !(row as FullVideo & { hidden_at?: string | null }).hidden_at,
+  );
 }
 
 async function withoutBannedAuthors(rows: FullVideo[]): Promise<FullVideo[]> {

@@ -34,6 +34,7 @@ vi.mock("@/integrations/supabase/client", () => {
         return api;
       },
       eq: () => api,
+      is: () => api,
       order: () => api,
       range: (from: number, to: number) =>
         Promise.resolve({

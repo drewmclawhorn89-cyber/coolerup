@@ -445,3 +445,52 @@ export async function adminBanReportedUser(
     return { ok: false, error: e instanceof Error ? e.message : error.message };
   }
 }
+
+/* -------------------------------------------------------------------------- */
+/*  Auto Ban > Hidden / Taken Down                                            */
+/* -------------------------------------------------------------------------- */
+
+export type AdminHiddenItem = {
+  content_type: string;
+  content_id: string;
+  username: string | null;
+  user_id: string | null;
+  thumbnail_url: string | null;
+  media_url: string | null;
+  preview: string | null;
+  reason: string | null;
+  hidden_at: string;
+  banned_by: string | null;
+  reported_by: string | null;
+  report_reason: string | null;
+  likes: number;
+  views: number;
+  created_at: string;
+  status: string | null;
+  thumbnail_blurred: boolean | null;
+  body: string | null;
+};
+
+/** Everything Auto Ban (and admins) have taken down, newest first. */
+export async function adminHiddenContent(limit = 500): Promise<AdminHiddenItem[]> {
+  const { data, error } = await supabase.rpc("admin_hidden_content", { _limit: limit });
+  if (error) throw error;
+  return (data ?? []) as AdminHiddenItem[];
+}
+
+/**
+ * Restore one item. The database function does BOTH reverse steps:
+ * hidden_content.restored_at/restored_by/status AND original.hidden_at = NULL.
+ */
+export async function adminRestoreHidden(
+  contentType: string,
+  contentId: string,
+): Promise<ModerationResult> {
+  const { data, error } = await supabase.rpc("admin_restore_hidden", {
+    _content_type: contentType,
+    _content_id: contentId,
+  });
+  if (error) return { ok: false, error: error.message };
+  const row = (data ?? {}) as Record<string, unknown>;
+  return { ok: Boolean(row["ok"]), error: row["error"] as string | undefined };
+}

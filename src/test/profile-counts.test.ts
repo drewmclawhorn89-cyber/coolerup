@@ -39,6 +39,9 @@ vi.mock("@/integrations/supabase/client", () => {
       eq() {
         return api;
       },
+      is() {
+        return api;
+      },
       or(filter: string) {
         state.orFilters.push({ table, filter });
         return api;

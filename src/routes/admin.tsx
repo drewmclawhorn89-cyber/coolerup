@@ -6,6 +6,7 @@ import {
   Clock,
   Coins,
   Crown,
+  EyeOff,
   Flag,
   Gift,
   Loader2,
@@ -37,12 +38,15 @@ import {
   adminBanReportedUser,
   adminBans,
   adminDismissReport,
+  adminHiddenContent,
+  adminRestoreHidden,
   adminModerationLog,
   adminReports,
   adminUnban,
   amIAdmin,
   reasonDisplayLabel,
   type AdminBan,
+  type AdminHiddenItem,
   type AdminReport,
   type ModerationLogRow,
 } from "@/lib/moderation";
@@ -59,6 +63,7 @@ export const Route = createFileRoute("/admin")({
     const raw = search["tab"];
     if (
       raw === "reports" ||
+      raw === "hidden" ||
       raw === "bans" ||
       raw === "log" ||
       raw === "coins" ||
@@ -87,6 +92,7 @@ export const Route = createFileRoute("/admin")({
 
 type Tab =
   | "reports"
+  | "hidden"
   | "bans"
   | "log"
   | "coins"
@@ -129,6 +135,7 @@ function AdminPage() {
   const [tab, setTab] = useState<Tab>(initialTab ?? "reports");
   const [reports, setReports] = useState<AdminReport[]>([]);
   const [bans, setBans] = useState<AdminBan[]>([]);
+  const [hiddenItems, setHiddenItems] = useState<AdminHiddenItem[]>([]);
   const [log, setLog] = useState<ModerationLogRow[]>([]);
   const [coinOrders, setCoinOrders] = useState<AdminVenmoOrder[]>([]);
   const [loading, setLoading] = useState(false);
@@ -140,14 +147,16 @@ function AdminPage() {
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      const [r, b, l] = await Promise.all([
+      const [r, b, l, h] = await Promise.all([
         adminReports(200),
         adminBans(),
         adminModerationLog(200),
+        adminHiddenContent(500).catch(() => [] as AdminHiddenItem[]),
       ]);
       setReports(r);
       setBans(b);
       setLog(l);
+      setHiddenItems(h);
       try {
         setCoinOrders(await adminCoinVenmoOrders());
       } catch {
@@ -291,6 +300,7 @@ function AdminPage() {
         {(
           [
             ["reports", `Reports (${pending.length})`],
+            ["hidden", `Hidden / Taken Down (${hiddenItems.length})`],
             ["bans", `Bans (${activeBans.length + activeMutes.length})`],
             ["log", "Log"],
             ["coins", `Coins (${pendingCoins})`],
@@ -453,6 +463,82 @@ function AdminPage() {
               </article>
             );
           })}
+        </section>
+      )}
+
+      {tab === "hidden" && (
+        <section className="space-y-3">
+          <h2 className="text-sm font-semibold">Hidden / Taken Down</h2>
+          {hiddenItems.length === 0 && <Empty text="Nothing is hidden. Nice." />}
+          {hiddenItems.map((h) => (
+            <article
+              key={`${h.content_type}-${h.content_id}`}
+              className="rounded-xl border border-border bg-card p-3"
+            >
+              <div className="flex items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                    <EyeOff className="h-4 w-4 text-destructive" />
+                    {h.reason || "Breaks Coolerup rules"}
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                      {h.content_type.replaceAll("_", " ")}
+                    </span>
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                      {h.status || "hidden"}
+                    </span>
+                  </p>
+                  <p className="mt-1 text-sm">
+                    {h.username ? (
+                      <Link
+                        to="/u/$username"
+                        params={{ username: h.username }}
+                        className="font-semibold underline-offset-2 hover:underline"
+                      >
+                        @{h.username}
+                      </Link>
+                    ) : (
+                      <span className="text-muted-foreground">Unknown author</span>
+                    )}
+                    <span className="text-muted-foreground"> · {when(h.hidden_at)}</span>
+                  </p>
+                  {(h.preview || h.body) && (
+                    <p className="mt-2 line-clamp-3 rounded-lg bg-muted px-3 py-2 text-sm">
+                      {h.preview || h.body}
+                    </p>
+                  )}
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {h.likes} likes · {h.views} views · hidden by {h.banned_by || "Auto Ban"}
+                  </p>
+                </div>
+                {h.thumbnail_url && (
+                  <img
+                    src={h.thumbnail_url}
+                    alt="Taken down thumbnail"
+                    className={`h-20 w-20 shrink-0 rounded-lg border border-border object-cover ${
+                      h.thumbnail_blurred ? "blur-md" : ""
+                    }`}
+                  />
+                )}
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="gap-1.5"
+                  disabled={busy === `restore-${h.content_type}-${h.content_id}`}
+                  onClick={() =>
+                    void run(
+                      `restore-${h.content_type}-${h.content_id}`,
+                      () => adminRestoreHidden(h.content_type, h.content_id),
+                      "Restored — it is back with the same likes and views",
+                    )
+                  }
+                >
+                  <Undo2 className="h-3.5 w-3.5" /> Restore
+                </Button>
+              </div>
+            </article>
+          ))}
         </section>
       )}
 

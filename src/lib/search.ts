@@ -173,6 +173,7 @@ export async function searchVideos(
     .from("videos")
     .select(VIDEO_COLUMNS)
     .eq("hidden", false)
+    .is("hidden_at", null)
     .or(`caption.ilike.%${term}%,username.ilike.%${term}%`)
     .order("likes_count", { ascending: false })
     .order("created_at", { ascending: false })

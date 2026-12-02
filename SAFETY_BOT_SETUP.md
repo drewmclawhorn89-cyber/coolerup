@@ -99,6 +99,29 @@ was posted before Step 2. **Delete hidden videos** then removes them for good.
 
 If the buttons are not there, Step 1 did not take — go back and re-run that prompt.
 
+If you would rather do it from the SQL editor, run
+`supabase/sql-editor-hide-everything-now.sql`. It does the same job in one paste and
+prints how many videos it hid, how many comments it deleted and how many bios it
+scrubbed. It never deletes a video (so it can be appealed or restored) and it never
+bans anyone retroactively — it only removes the content.
+
+### If content is *still* visible after all that
+
+Run `supabase/sql-editor-takedown-diagnose.sql`. It is read-only and changes nothing.
+It prints a table where every row is `OK`, `BROKEN` or `INFO`, and it checks the five
+things that can each independently make content stay up:
+
+1. Whether the classifier recognises bad text at all (if the word lists are missing,
+   the bot is blind and never hides anything).
+2. Whether the triggers are installed **and enabled** (a disabled trigger silently
+   never runs).
+3. Whether RLS is actually on and whether the RESTRICTIVE visibility guard exists.
+4. How many rows are visible right now that the bot *would* flag if it looked —
+   these are literally the posts people can still see.
+5. What a logged-out stranger gets back when they query the table.
+
+Whichever row says `BROKEN` is the answer.
+
 ---
 
 ## Step 5 — Test it for real

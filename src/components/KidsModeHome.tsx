@@ -6,6 +6,7 @@ import {
   Lock,
   Pause,
   Play,
+  RefreshCw,
   Search,
   ShieldCheck,
   Sparkles,
@@ -17,7 +18,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { isImageUrl, parseCaption, resolveVideoUrl, type Video } from "@/lib/loop";
 import { useBannedHandles } from "@/lib/safety";
 import {
-  fetchKidSafeVideos,
+  fetchKidSafeFeedDetails,
   filterAndShuffleKidSafeVideos,
   hydrateParentControls,
   KID_AGE_GROUPS,
@@ -50,6 +51,8 @@ export function KidsModeHome({ initialVideos }: KidsModeHomeProps) {
     initialVideos ? filterAndShuffleKidSafeVideos(initialVideos, controls, bannedHandles) : [],
   );
   const [loading, setLoading] = useState<boolean>(() => !initialVideos);
+  const [totalApprovedCount, setTotalApprovedCount] = useState(0);
+  const [schemaMissing, setSchemaMissing] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [muted, setMuted] = useState(true);
@@ -94,13 +97,17 @@ export function KidsModeHome({ initialVideos }: KidsModeHomeProps) {
   const loadFeed = useCallback(async () => {
     if (initialVideos) {
       setVideos(filterAndShuffleKidSafeVideos(initialVideos, filterControls, stableBannedHandles));
+      setTotalApprovedCount(initialVideos.filter((v) => v.kid_safe === true).length);
+      setSchemaMissing(false);
       setLoading(false);
       return;
     }
     setLoading(true);
     try {
-      const list = await fetchKidSafeVideos(filterControls, stableBannedHandles);
-      setVideos(list);
+      const details = await fetchKidSafeFeedDetails(filterControls, stableBannedHandles);
+      setVideos(details.videos);
+      setTotalApprovedCount(details.totalApprovedCount);
+      setSchemaMissing(details.schemaMissing);
       setCurrentIndex(0);
     } finally {
       setLoading(false);
@@ -334,15 +341,28 @@ export function KidsModeHome({ initialVideos }: KidsModeHomeProps) {
             <p className="mt-2 text-sm font-medium text-slate-600">
               {activeSearchResults !== null
                 ? "Try another safe search word, or clear search to watch all approved videos."
-                : "Only videos marked as Kid Safe by an Admin can play here."}
+                : schemaMissing
+                  ? "An admin needs to run the Coolerup Kids SQL update in Supabase before Kids videos can load."
+                  : totalApprovedCount > 0
+                    ? `${totalApprovedCount} approved kid-safe video${totalApprovedCount === 1 ? " exists" : "s exist"}, but none match ${ageLabel} or your blocked list in Parent Controls.`
+                    : "Videos show here once someone turns on Send to Coolerup Kids when posting, or an Admin marks a video as Kid Safe."}
             </p>
-            {activeSearchResults !== null && (
+            {activeSearchResults !== null ? (
               <button
                 type="button"
                 onClick={clearSearch}
                 className="mt-5 min-h-[48px] rounded-2xl bg-sky-500 px-6 py-3 text-sm font-extrabold text-white"
               >
                 Show All Kid-Safe Videos
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void loadFeed()}
+                className="mt-5 flex min-h-[48px] items-center gap-2 rounded-2xl bg-sky-500 px-6 py-3 text-sm font-extrabold text-white shadow-sm hover:bg-sky-600"
+              >
+                <RefreshCw className="h-4 w-4" />
+                Refresh Videos
               </button>
             )}
           </section>

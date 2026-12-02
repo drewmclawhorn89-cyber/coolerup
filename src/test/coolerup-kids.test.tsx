@@ -10,24 +10,33 @@ import { UploadDialog } from "@/components/UploadDialog";
 import {
   clearKidWatchHistory,
   enterKidsModeWithPin,
+  fetchKidSafeFeedDetails,
+  fetchKidSafeVideos,
   filterAndShuffleKidSafeVideos,
   isKidsModeActive,
   isKidsTextSafe,
   isKidSafeVideo,
   readKidWatchHistory,
   readParentControls,
+  searchKidSafeVideos,
   setupParentPin,
   tickKidsWatchTime,
   updateParentControls,
 } from "@/lib/kidsMode";
 import type { Video } from "@/lib/loop";
 
-const { mockRpc, mockVideoRows, mockBannedSet, mockUploadVideo } = vi.hoisted(() => ({
-  mockRpc: vi.fn(),
-  mockVideoRows: [] as Array<Record<string, unknown>>,
-  mockBannedSet: new Set<string>(["banned_creator"]),
-  mockUploadVideo: vi.fn(async (..._args: unknown[]) => "uploaded-vid-1"),
-}));
+const { mockRpc, mockVideoRows, mockBannedSet, mockUploadVideo, mockVideosSelect } = vi.hoisted(
+  () => ({
+    mockRpc: vi.fn(),
+    mockVideoRows: [] as Array<Record<string, unknown>>,
+    mockBannedSet: new Set<string>(["banned_creator"]),
+    mockUploadVideo: vi.fn(async (..._args: unknown[]) => "uploaded-vid-1"),
+    mockVideosSelect: vi.fn(async (_columns: string, _filters: Record<string, unknown>) => ({
+      data: [] as Array<Record<string, unknown>>,
+      error: null as { message?: string; code?: string } | null,
+    })),
+  }),
+);
 
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
@@ -78,15 +87,28 @@ vi.mock("@/integrations/supabase/client", () => ({
 
 vi.mock("@/lib/untypedDb", () => ({
   untypedDb: {
-    from: () => ({
-      select: () => ({
-        eq: () => ({
+    from: (table: string) => ({
+      select: (columns = "") => {
+        const filters: Record<string, unknown> = {};
+        const builder = {
+          eq(col: string, val: unknown) {
+            filters[col] = val;
+            return builder;
+          },
+          ilike(col: string, val: unknown) {
+            filters[`ilike:${col}`] = val;
+            return builder;
+          },
           maybeSingle: async () => ({ data: null, error: null }),
           order: () => ({
-            limit: async () => ({ data: [], error: null }),
+            limit: async () =>
+              table === "videos"
+                ? mockVideosSelect(columns, { ...filters })
+                : { data: [], error: null },
           }),
-        }),
-      }),
+        };
+        return builder;
+      },
       upsert: async () => ({ error: null }),
       delete: () => ({
         eq: async () => ({ error: null }),
@@ -132,6 +154,8 @@ describe("Coolerup Kids", () => {
   beforeEach(() => {
     localStorage.clear();
     mockVideoRows.length = 0;
+    mockVideosSelect.mockReset();
+    mockVideosSelect.mockImplementation(async () => ({ data: [], error: null }));
     mockRpc.mockReset();
     mockRpc.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
       if (fn === "admin_list_videos_for_kids") {
@@ -449,5 +473,70 @@ describe("Coolerup Kids", () => {
       false,
       { kidSafe: true, kidAgeGroup: "younger" },
     );
+  });
+
+  it("Visibility & schema fallback: fetchKidSafeVideos returns kid_safe rows even with NULL flags or missing optional columns, and fails closed if kid_safe is missing", async () => {
+    const nullFlagRow = {
+      id: "null-flags-1",
+      username: "crafts_hero",
+      caption: "Rainbow paper craft",
+      video_url: "storage:u1/rainbow.mp4",
+      created_at: "2026-12-01T10:00:00.000Z",
+      kid_safe: true,
+      kid_age_group: "all",
+      is_mature: null,
+      is_paid: null,
+      is_tiktok: null,
+      hidden: null,
+      source_provider: "coolerup",
+    };
+
+    // Simulate a database missing `source_url` / `source_provider` columns on tier 1
+    mockVideosSelect.mockImplementation(async (columns, filters) => {
+      expect(filters["kid_safe"]).toBe(true);
+      expect(filters).not.toHaveProperty("hidden");
+      expect(filters).not.toHaveProperty("is_mature");
+      expect(filters).not.toHaveProperty("is_paid");
+      expect(filters).not.toHaveProperty("is_tiktok");
+      if (columns.includes("source_url")) {
+        return {
+          data: [],
+          error: { message: "column videos.source_url does not exist", code: "42703" },
+        };
+      }
+      return {
+        data: [
+          nullFlagRow,
+          {
+            id: "mature-leak",
+            username: "adult_acct",
+            caption: "Not for kids",
+            video_url: "storage:u2/mature.mp4",
+            created_at: "2026-12-01T10:00:00.000Z",
+            kid_safe: true,
+            kid_age_group: "all",
+            is_mature: true,
+          },
+        ],
+        error: null,
+      };
+    });
+
+    const loaded = await fetchKidSafeVideos();
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0]?.id).toBe("null-flags-1");
+
+    const searched = await searchKidSafeVideos("Rainbow");
+    expect(searched).toHaveLength(1);
+    expect(searched[0]?.id).toBe("null-flags-1");
+
+    // If `kid_safe` column itself is missing from DB, MUST fail closed with empty array + schemaMissing
+    mockVideosSelect.mockImplementation(async () => ({
+      data: [],
+      error: { message: "column videos.kid_safe does not exist", code: "42703" },
+    }));
+    const details = await fetchKidSafeFeedDetails();
+    expect(details.videos).toHaveLength(0);
+    expect(details.schemaMissing).toBe(true);
   });
 });

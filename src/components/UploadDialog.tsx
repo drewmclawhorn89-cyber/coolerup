@@ -114,10 +114,14 @@ export function UploadDialog({
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
+  const isVideoFile = (f: File) =>
+    f.type.startsWith("video/") ||
+    (!f.type.startsWith("image/") && /\.(mp4|mov|m4v|webm|ogg|mkv|3gp)$/i.test(f.name));
+
   const pick = (list?: FileList | null) => {
     const valid: File[] = [];
     for (const f of Array.from(list ?? [])) {
-      if (!f.type.startsWith("video/") && (full || !f.type.startsWith("image/"))) continue;
+      if (!isVideoFile(f) && (full || !f.type.startsWith("image/"))) continue;
       valid.push(f);
     }
     if (list && list.length > 0 && valid.length === 0)
@@ -183,7 +187,7 @@ export function UploadDialog({
       (async () => {
         const postedIds: string[] = [];
         for (const f of batch) {
-          const isVid = f.type.startsWith("video/");
+          const isVid = isVideoFile(f);
           const newId = await uploadVideo(
             f,
             name,

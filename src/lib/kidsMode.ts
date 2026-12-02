@@ -680,8 +680,12 @@ export function isVideoAllowedForAgeGroup(
   return tier === "younger" || tier === "older" || tier === "tween";
 }
 
+const CLEAN_SOURCE_PROVIDERS = new Set(["coolerup", "internal", "local", "camera"]);
+
 export function isExternalVideoRow(video: Partial<Video>): boolean {
-  if (video.is_tiktok || video.tiktok_id || video.source_url || video.source_provider) return true;
+  if (video.is_tiktok || video.tiktok_id || video.source_url) return true;
+  const provider = (video.source_provider ?? "").trim().toLowerCase();
+  if (provider && !CLEAN_SOURCE_PROVIDERS.has(provider)) return true;
   const url = (video.video_url ?? "").trim();
   if (!url) return true;
   if (/tiktok\.com|youtube\.com|youtu\.be|instagram\.com|vimeo\.com/i.test(url)) return true;
@@ -693,13 +697,13 @@ export function isKidSafeVideo(
   controls: ParentControlsState = readParentControls(),
   bannedHandles?: Set<string>,
 ): boolean {
-  // 1. Strict whitelist: ONLY videos explicitly marked kid_safe === true by Admin.
+  // 1. Strict whitelist: ONLY videos explicitly marked kid_safe === true.
   if (video.kid_safe !== true) return false;
   // 2. Hidden / banned authors stay hidden identically to main app.
   if (video.hidden) return false;
   if (bannedHandles && isBannedAuthor(bannedHandles, video.username)) return false;
-  // 3. Mature, paid, and external links/embeds are strictly forbidden in Kids Mode.
-  if (video.is_mature || video.is_paid) return false;
+  // 3. Mature, paid, external links/embeds, and external-watermarked clips are forbidden in Kids Mode.
+  if (video.is_mature || video.is_paid || video.has_external_watermark) return false;
   if (isExternalVideoRow(video)) return false;
   // 4. Parent-blocked videos & creators.
   if (controls.blockedVideoIds.includes(video.id)) return false;
@@ -727,32 +731,127 @@ export function filterAndShuffleKidSafeVideos(
   return filtered;
 }
 
-const KID_VIDEO_COLUMNS =
-  "id, user_id, username, caption, video_url, created_at, kid_safe, kid_age_group, is_mature, is_paid, is_tiktok, tiktok_id, source_url, source_provider, hidden";
+// Ordered from richest schema to oldest schema, while ALWAYS keeping `kid_safe`
+// and `kid_age_group` so queries fail closed if the Kids migration has not run.
+const KID_VIDEO_SELECT_TIERS = [
+  "id, user_id, username, caption, video_url, created_at, kid_safe, kid_age_group, is_mature, is_paid, is_tiktok, tiktok_id, source_url, source_provider, hidden",
+  "id, user_id, username, caption, video_url, created_at, kid_safe, kid_age_group, is_mature, is_paid, is_tiktok, tiktok_id, hidden",
+  "id, user_id, username, caption, video_url, created_at, kid_safe, kid_age_group, is_mature, is_paid, hidden",
+  "id, username, caption, video_url, created_at, kid_safe, kid_age_group, is_mature, hidden",
+  "id, username, caption, video_url, created_at, kid_safe, kid_age_group",
+] as const;
+
+function isMissingColumnError(
+  err: { message?: string; details?: string; code?: string } | null,
+): boolean {
+  if (!err) return false;
+  if (err.code === "42703" || err.code === "PGRST204") return true;
+  return /column .* does not exist|could not find .* column|schema cache/i.test(
+    `${err.message ?? ""} ${err.details ?? ""}`,
+  );
+}
+
+function isKidSafeColumnError(err: { message?: string; details?: string } | null): boolean {
+  if (!err) return false;
+  return /\bkid_safe\b|\bkid_age_group\b/i.test(`${err.message ?? ""} ${err.details ?? ""}`);
+}
+
+async function queryKidSafeRows(searchClean?: string): Promise<{
+  rows: Video[];
+  schemaMissing: boolean;
+  error: string | null;
+}> {
+  let lastError: { message?: string; details?: string; code?: string } | null = null;
+
+  for (const columns of KID_VIDEO_SELECT_TIERS) {
+    let q = untypedDb.from("videos").select(columns).eq("kid_safe", true);
+
+    if (searchClean) {
+      q = q.ilike("caption", `%${searchClean}%`);
+    }
+
+    const { data, error } = await q
+      .order("created_at", { ascending: false })
+      .limit(searchClean ? 60 : 120);
+    if (!error && Array.isArray(data)) {
+      return {
+        rows: data as unknown as Video[],
+        schemaMissing: false,
+        error: null,
+      };
+    }
+
+    lastError = error as { message?: string; details?: string; code?: string } | null;
+    if (isKidSafeColumnError(lastError)) {
+      return {
+        rows: [],
+        schemaMissing: true,
+        error: lastError?.message ?? "Kids columns not found",
+      };
+    }
+    if (!isMissingColumnError(lastError)) {
+      break;
+    }
+  }
+
+  return {
+    rows: [],
+    schemaMissing: isKidSafeColumnError(lastError),
+    error: lastError?.message ?? null,
+  };
+}
+
+export type KidSafeFeedDetails = {
+  videos: Video[];
+  totalApprovedCount: number;
+  schemaMissing: boolean;
+  error: string | null;
+};
+
+export async function fetchKidSafeFeedDetails(
+  controls: ParentControlsState = readParentControls(),
+  bannedHandles?: Set<string>,
+): Promise<KidSafeFeedDetails> {
+  try {
+    const res = await queryKidSafeRows();
+    if (res.rows.length === 0) {
+      return {
+        videos: [],
+        totalApprovedCount: 0,
+        schemaMissing: res.schemaMissing,
+        error: res.error,
+      };
+    }
+    const eligibleBeforeParentPrefs = res.rows.filter((v) => {
+      if (v.kid_safe !== true) return false;
+      if (v.hidden) return false;
+      if (bannedHandles && isBannedAuthor(bannedHandles, v.username)) return false;
+      if (v.is_mature || v.is_paid || v.has_external_watermark) return false;
+      if (isExternalVideoRow(v)) return false;
+      return isKidsTextSafe(v.caption, v.username);
+    });
+    return {
+      videos: filterAndShuffleKidSafeVideos(res.rows, controls, bannedHandles),
+      totalApprovedCount: eligibleBeforeParentPrefs.length,
+      schemaMissing: false,
+      error: null,
+    };
+  } catch (err) {
+    return {
+      videos: [],
+      totalApprovedCount: 0,
+      schemaMissing: false,
+      error: err instanceof Error ? err.message : "Could not load kid-safe videos",
+    };
+  }
+}
 
 export async function fetchKidSafeVideos(
   controls: ParentControlsState = readParentControls(),
   bannedHandles?: Set<string>,
 ): Promise<Video[]> {
-  try {
-    const { data, error } = await untypedDb
-      .from("videos")
-      .select(KID_VIDEO_COLUMNS)
-      .eq("kid_safe", true)
-      .eq("hidden", false)
-      .eq("is_mature", false)
-      .eq("is_paid", false)
-      .eq("is_tiktok", false)
-      .order("created_at", { ascending: false })
-      .limit(120);
-
-    // Fail-closed: if the column doesn't exist yet or query fails, return [] so
-    // unapproved adult videos can NEVER leak into Kids Mode.
-    if (error || !Array.isArray(data)) return [];
-    return filterAndShuffleKidSafeVideos(data as unknown as Video[], controls, bannedHandles);
-  } catch {
-    return [];
-  }
+  const details = await fetchKidSafeFeedDetails(controls, bannedHandles);
+  return details.videos;
 }
 
 export async function searchKidSafeVideos(
@@ -767,23 +866,9 @@ export async function searchKidSafeVideos(
 
   try {
     // Searches ONLY kid_safe = true videos by caption — NEVER searches users or hashtags.
-    const { data, error } = await untypedDb
-      .from("videos")
-      .select(KID_VIDEO_COLUMNS)
-      .eq("kid_safe", true)
-      .eq("hidden", false)
-      .eq("is_mature", false)
-      .eq("is_paid", false)
-      .eq("is_tiktok", false)
-      .ilike("caption", `%${clean}%`)
-      .order("created_at", { ascending: false })
-      .limit(60);
-
-    if (error || !Array.isArray(data)) return [];
-    const rows = (data as unknown as Video[]).filter((v) =>
-      isKidSafeVideo(v, controls, bannedHandles),
-    );
-    return rows;
+    const res = await queryKidSafeRows(clean);
+    if (res.rows.length === 0) return [];
+    return res.rows.filter((v) => isKidSafeVideo(v, controls, bannedHandles));
   } catch {
     return [];
   }
@@ -792,6 +877,12 @@ export async function searchKidSafeVideos(
 // ---------------------------------------------------------------------------
 // Admin Approval Helpers
 // ---------------------------------------------------------------------------
+
+const ADMIN_KID_SELECT_TIERS = [
+  "id, username, caption, video_url, created_at, kid_safe, kid_age_group, is_mature, is_paid, is_tiktok, hidden",
+  "id, username, caption, video_url, created_at, kid_safe, kid_age_group, is_mature, hidden",
+  "id, username, caption, video_url, created_at, kid_safe, kid_age_group",
+] as const;
 
 export async function adminListVideosForKids(
   filter: "all" | "kid_safe" | "pending" = "all",
@@ -827,45 +918,60 @@ export async function adminListVideosForKids(
       };
     }
 
-    // Fallback query if RPC is not deployed yet
-    let q = untypedDb
-      .from("videos")
-      .select(
-        "id, username, caption, video_url, created_at, kid_safe, kid_age_group, is_mature, is_paid, is_tiktok, hidden",
-      )
-      .eq("hidden", false)
-      .order("created_at", { ascending: false })
-      .limit(120);
-    if (filter === "kid_safe") q = q.eq("kid_safe", true);
-    if (filter === "pending") q = q.eq("kid_safe", false);
-    if (search.trim()) {
-      const s = search.trim().replace(/[%_(),]/g, "");
-      q = q.or(`caption.ilike.%${s}%,username.ilike.%${s}%`);
+    if (error && /admin access required/i.test(error.message ?? "")) {
+      return { ok: false, rows: [], error: error.message };
     }
-    const fallback = await q;
-    if (fallback.error) {
-      return { ok: false, rows: [], error: fallback.error.message };
+
+    // Fallback query if RPC is not deployed yet or failed on optional schema columns
+    let lastFallbackErr: { message?: string; details?: string; code?: string } | null = null;
+    for (const columns of ADMIN_KID_SELECT_TIERS) {
+      let q = untypedDb
+        .from("videos")
+        .select(columns)
+        .order("created_at", { ascending: false })
+        .limit(120);
+      if (filter === "kid_safe") q = q.eq("kid_safe", true);
+      if (filter === "pending") q = q.or("kid_safe.eq.false,kid_safe.is.null");
+      if (search.trim()) {
+        const s = search.trim().replace(/[%_(),]/g, "");
+        q = q.or(`caption.ilike.%${s}%,username.ilike.%${s}%`);
+      }
+      const fallback = await q;
+      if (!fallback.error && Array.isArray(fallback.data)) {
+        const rows = (fallback.data as Array<Partial<KidsAdminVideoRow>>)
+          .filter((r) => !r.hidden)
+          .map((r) => ({
+            id: String(r.id ?? ""),
+            username: String(r.username ?? ""),
+            caption: String(r.caption ?? ""),
+            video_url: String(r.video_url ?? ""),
+            created_at: String(r.created_at ?? ""),
+            kid_safe: r.kid_safe === true,
+            kid_age_group:
+              r.kid_age_group === "younger" ||
+              r.kid_age_group === "older" ||
+              r.kid_age_group === "tween"
+                ? r.kid_age_group
+                : ("all" as const),
+            is_mature: Boolean(r.is_mature),
+            is_paid: Boolean(r.is_paid),
+            is_tiktok: Boolean(r.is_tiktok),
+            hidden: Boolean(r.hidden),
+          }));
+        return { ok: true, rows };
+      }
+      lastFallbackErr = fallback.error as {
+        message?: string;
+        details?: string;
+        code?: string;
+      } | null;
+      if (!isMissingColumnError(lastFallbackErr)) break;
     }
+
     return {
-      ok: true,
-      rows: ((fallback.data ?? []) as Array<Partial<KidsAdminVideoRow>>).map((r) => ({
-        id: String(r.id ?? ""),
-        username: String(r.username ?? ""),
-        caption: String(r.caption ?? ""),
-        video_url: String(r.video_url ?? ""),
-        created_at: String(r.created_at ?? ""),
-        kid_safe: r.kid_safe === true,
-        kid_age_group:
-          r.kid_age_group === "younger" ||
-          r.kid_age_group === "older" ||
-          r.kid_age_group === "tween"
-            ? r.kid_age_group
-            : "all",
-        is_mature: Boolean(r.is_mature),
-        is_paid: Boolean(r.is_paid),
-        is_tiktok: Boolean(r.is_tiktok),
-        hidden: Boolean(r.hidden),
-      })),
+      ok: false,
+      rows: [],
+      error: lastFallbackErr?.message ?? error?.message ?? "Could not load videos",
     };
   } catch (err) {
     return {
@@ -899,7 +1005,7 @@ export async function adminSetVideoKidSafe(
       .update({ kid_safe: kidSafe, kid_age_group: ageGroup })
       .eq("id", videoId);
     if (fallback.error) {
-      return { ok: false, error: fallback.error.message };
+      return { ok: false, error: fallback.error.message || error.message };
     }
     return { ok: true };
   } catch (err) {

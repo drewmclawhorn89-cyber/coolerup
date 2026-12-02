@@ -528,7 +528,9 @@ export async function uploadVideo(
     .from("videos")
     .upload(path, file, { contentType: file.type });
   if (upErr) throw upErr;
-  const isVideo = file.type.startsWith("video/");
+  const isVideo =
+    file.type.startsWith("video/") ||
+    (!file.type.startsWith("image/") && /\.(mp4|mov|m4v|webm|ogg|mkv|3gp)$/i.test(file.name));
   // The upload is the 1080p rendition. Lower qualities reuse it until the
   // transcode-video Edge Function exists, so the selector works today.
   const renditions = isVideo ? await createQualityVersions(STORAGE_PREFIX + path) : null;
@@ -549,9 +551,9 @@ export async function uploadVideo(
   const kidAgeGroup = kids?.kidAgeGroup ?? "all";
 
   // Paid videos / mature / smart watermark / kids flags add optional columns. If this
-  // database hasn't run a migration yet, drop missing optional columns rather
-  // than failing the upload.
-  const paidRow: Record<string, unknown> = {
+  // database hasn't run a migration yet, drop only the missing optional columns rather
+  // than stripping unrelated flags or failing the upload.
+  const extraRow: Record<string, unknown> = {
     ...paidColumns(paid?.isPaid ?? false, paid?.priceCents ?? null),
     ...(mature ? { is_mature: true } : {}),
     ...(externalWatermark.detected ? { has_external_watermark: true } : {}),
@@ -577,38 +579,37 @@ export async function uploadVideo(
       .select("id")
       .single();
 
-  let { data, error } = await insertVideo(paidRow);
-  if (
-    error &&
-    /kid_safe|kid_age_group/i.test(`${error.message ?? ""} ${error.details ?? ""}`) &&
-    ("kid_safe" in paidRow || "kid_age_group" in paidRow)
-  ) {
-    const rest = { ...paidRow };
-    delete rest["kid_safe"];
-    delete rest["kid_age_group"];
-    ({ data, error } = await insertVideo(rest));
-  }
-  if (
-    error &&
-    /has_external_watermark/i.test(`${error.message ?? ""} ${error.details ?? ""}`) &&
-    "has_external_watermark" in paidRow
-  ) {
-    const rest = { ...paidRow };
-    delete rest["has_external_watermark"];
-    delete rest["kid_safe"];
-    delete rest["kid_age_group"];
-    ({ data, error } = await insertVideo(rest));
-  }
-  if (
-    error &&
-    /is_paid|price_cents|is_mature/i.test(`${error.message ?? ""} ${error.details ?? ""}`)
-  ) {
-    ({ data, error } = await insertVideo(
-      externalWatermark.detected ? { has_external_watermark: true } : {},
-    ));
-    if (error && /has_external_watermark/i.test(`${error.message ?? ""} ${error.details ?? ""}`)) {
-      ({ data, error } = await insertVideo({}));
+  const currentExtra = { ...extraRow };
+  let { data, error } = await insertVideo(currentExtra);
+  for (let attempt = 0; attempt < 4 && error; attempt += 1) {
+    const errText = `${error.message ?? ""} ${error.details ?? ""}`;
+    let changed = false;
+    if (
+      /kid_safe|kid_age_group/i.test(errText) &&
+      ("kid_safe" in currentExtra || "kid_age_group" in currentExtra)
+    ) {
+      delete currentExtra["kid_safe"];
+      delete currentExtra["kid_age_group"];
+      changed = true;
     }
+    if (/has_external_watermark/i.test(errText) && "has_external_watermark" in currentExtra) {
+      delete currentExtra["has_external_watermark"];
+      changed = true;
+    }
+    if (
+      /is_paid|price_cents/i.test(errText) &&
+      ("is_paid" in currentExtra || "price_cents" in currentExtra)
+    ) {
+      delete currentExtra["is_paid"];
+      delete currentExtra["price_cents"];
+      changed = true;
+    }
+    if (/is_mature/i.test(errText) && "is_mature" in currentExtra) {
+      delete currentExtra["is_mature"];
+      changed = true;
+    }
+    if (!changed) break;
+    ({ data, error } = await insertVideo(currentExtra));
   }
   if (error) throw error;
   const id = (data as { id?: string } | null)?.id ?? null;

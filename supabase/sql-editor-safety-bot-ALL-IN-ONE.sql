@@ -2096,6 +2096,32 @@ begin
     v_videos := v_videos + 1;
   end loop;
 
+  -- Long-form videos: same rules, on title + description.
+  if to_regclass('public.full_videos') is not null then
+    for r in execute
+      'select id, username, user_id, title, description from public.full_videos
+        where coalesce(hidden, false) = false'
+    loop
+      if to_regprocedure('public.is_owner_uid(uuid)') is not null
+         and public.is_owner_uid(r.user_id) then
+        continue;
+      end if;
+      kind := public.safety_classify(
+        coalesce(r.title, '') || ' ' || coalesce(r.description, ''), 'caption');
+      if kind is null then
+        continue;
+      end if;
+      execute 'update public.full_videos
+                  set hidden = true, hidden_reason = $1, hidden_at = now(),
+                      hidden_by = ''Coolerup Safety Bot''
+                where id = $2'
+        using public.safety_reason(kind) || ' (sweep)', r.id;
+      perform public.safety_log(r.user_id, r.username, 'video_hidden', kind,
+                                'full_video', r.id, r.title);
+      v_videos := v_videos + 1;
+    end loop;
+  end if;
+
   -- Comments: delete outright, there is nothing worth keeping.
   for r in
     select c.id, c.username, c.body
@@ -2181,20 +2207,261 @@ revoke all on function public.purge_hidden_videos() from public;
 grant execute on function public.purge_hidden_videos() to authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
+-- 9b. Long-form videos (full_videos) get the same treatment
+--
+--      The short-form feed was covered; the long-form shelf was not. A bad
+--      title or description on a full video was never classified, and the
+--      table had no `hidden` columns at all on some projects, so those videos
+--      could never be taken down. This adds both.
+-- ---------------------------------------------------------------------------
+do $$
+begin
+  if to_regclass('public.full_videos') is not null then
+    execute 'alter table public.full_videos add column if not exists hidden boolean not null default false';
+    execute 'alter table public.full_videos add column if not exists hidden_at timestamptz';
+    execute 'alter table public.full_videos add column if not exists hidden_reason text';
+    execute 'alter table public.full_videos add column if not exists hidden_by text';
+    execute 'create index if not exists full_videos_hidden_idx on public.full_videos (hidden)';
+  end if;
+end $$;
+
+create or replace function public.safety_guard_full_video()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  kind text;
+  offending text;
+  owner_uid uuid := new.user_id;
+begin
+  if public.safety_account_state(coalesce(new.user_id, owner_uid)) = 'banned' then
+    new.hidden := true;
+    new.hidden_reason := 'Account permanently banned';
+    new.hidden_at := now();
+    new.hidden_by := 'Coolerup Safety Bot';
+    return new;
+  end if;
+
+  if to_regprocedure('public.is_owner_uid(uuid)') is not null
+     and public.is_owner_uid(owner_uid) then
+    return new;
+  end if;
+
+  offending := coalesce(new.title, '') || ' ' || coalesce(new.description, '');
+  kind := public.safety_classify(offending, 'caption');
+  if kind is null then
+    return new;
+  end if;
+
+  new.hidden := true;
+  new.hidden_reason := public.safety_reason(kind) || ' (auto)';
+  new.hidden_at := now();
+  new.hidden_by := 'Coolerup Safety Bot';
+
+  perform public.auto_moderate(
+    coalesce(owner_uid, new.user_id), new.username, kind,
+    public.safety_reason(kind), 'video', new.id, offending
+  );
+
+  return new;
+end
+$$;
+
+do $$
+begin
+  if to_regclass('public.full_videos') is not null then
+    execute 'drop trigger if exists full_videos_safety_guard on public.full_videos';
+    execute 'create trigger full_videos_safety_guard before insert on public.full_videos
+             for each row execute function public.safety_guard_full_video()';
+    execute 'drop trigger if exists full_videos_safety_guard_update on public.full_videos';
+    execute 'create trigger full_videos_safety_guard_update before update of title, description
+             on public.full_videos for each row execute function public.safety_guard_full_video()';
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------------------
 -- 10. Visibility: hidden rows must never be readable
+--
+--     THIS IS THE PART THAT WAS MISSING. A RESTRICTIVE policy is only applied
+--     when RLS is ENABLED on the table. On a project where `videos` was created
+--     from the SQL editor, RLS is off by default, so the policy below was inert
+--     and every read path that did not add `.eq("hidden", false)` by hand
+--     (profile grid, sound pages, inbox hydration, paid shelf, long-form shelf)
+--     kept serving taken-down content. RLS is now switched on explicitly, and
+--     the full policy set is installed so nothing legitimate breaks.
 -- ---------------------------------------------------------------------------
 
--- RESTRICTIVE, so it can only ever remove visibility, never grant it.
-drop policy if exists "hide moderated videos" on public.videos;
-create policy "hide moderated videos" on public.videos
-  as restrictive for select to anon, authenticated
-  using (not hidden);
+alter table public.videos enable row level security;
+alter table public.comments enable row level security;
+do $$
+begin
+  if to_regclass('public.full_videos') is not null then
+    execute 'alter table public.full_videos enable row level security';
+  end if;
+end $$;
 
--- Same idea for comments: nothing marked removed is readable.
+-- Any pre-existing policy that could block an INSERT is dropped first: the bot
+-- must hide content AFTER it lands, never refuse the write (a refused insert
+-- also breaks `INSERT ... RETURNING`, which supabase-js always uses).
+do $$
+declare
+  p record;
+begin
+  for p in
+    select schemaname, tablename, policyname
+      from pg_policies
+     where schemaname = 'public'
+       and tablename in ('comments', 'videos', 'full_videos')
+       and cmd in ('INSERT', 'ALL')
+  loop
+    execute format('drop policy if exists %I on %I.%I', p.policyname, p.schemaname, p.tablename);
+  end loop;
+end $$;
+
+-- The old, incomplete guards.
+drop policy if exists "hide moderated videos" on public.videos;
 drop policy if exists "hide removed comments" on public.comments;
-create policy "hide removed comments" on public.comments
+drop policy if exists "hide moderated full_videos" on public.full_videos;
+
+-- 10.1 VIDEOS ---------------------------------------------------------------
+drop policy if exists "videos_insert_anyone" on public.videos;
+drop policy if exists "videos_select_visible" on public.videos;
+drop policy if exists "videos_select_own" on public.videos;
+drop policy if exists "videos_select_admin" on public.videos;
+drop policy if exists "videos_update_own" on public.videos;
+drop policy if exists "videos_delete_own" on public.videos;
+drop policy if exists "videos_visibility_guard" on public.videos;
+
+create policy "videos_insert_anyone" on public.videos
+  as permissive for insert to anon, authenticated
+  with check (true);
+
+create policy "videos_select_visible" on public.videos
+  as permissive for select to anon, authenticated
+  using (hidden_at is null and coalesce(hidden, false) = false);
+
+-- The author can still read their own row, which is what makes RETURNING work
+-- when the trigger hid it in the same statement.
+create policy "videos_select_own" on public.videos
+  as permissive for select to authenticated
+  using (user_id = auth.uid());
+
+create policy "videos_select_admin" on public.videos
+  as permissive for select to authenticated
+  using (public.has_role(auth.uid(), 'admin')
+         or (to_regprocedure('public.is_owner_uid(uuid)') is not null
+             and public.is_owner_uid(auth.uid())));
+
+create policy "videos_update_own" on public.videos
+  as permissive for update to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+create policy "videos_delete_own" on public.videos
+  as permissive for delete to authenticated
+  using (user_id = auth.uid()
+         or public.has_role(auth.uid(), 'admin')
+         or (to_regprocedure('public.is_owner_uid(uuid)') is not null
+             and public.is_owner_uid(auth.uid())));
+
+-- RESTRICTIVE: ANDs with everything above, so even a broad `using (true)`
+-- policy added later cannot leak a taken-down row.
+create policy "videos_visibility_guard" on public.videos
   as restrictive for select to anon, authenticated
+  using (
+    (hidden_at is null and coalesce(hidden, false) = false)
+    or user_id = auth.uid()
+    or public.has_role(auth.uid(), 'admin')
+    or (to_regprocedure('public.is_owner_uid(uuid)') is not null
+        and public.is_owner_uid(auth.uid()))
+  );
+
+-- 10.2 COMMENTS -------------------------------------------------------------
+drop policy if exists "comments_insert_anyone" on public.comments;
+drop policy if exists "comments_select_visible" on public.comments;
+drop policy if exists "comments_select_own" on public.comments;
+drop policy if exists "comments_select_admin" on public.comments;
+drop policy if exists "comments_update_own" on public.comments;
+drop policy if exists "comments_delete_own" on public.comments;
+drop policy if exists "comments_visibility_guard" on public.comments;
+
+create policy "comments_insert_anyone" on public.comments
+  as permissive for insert to anon, authenticated
+  with check (true);
+
+create policy "comments_select_visible" on public.comments
+  as permissive for select to anon, authenticated
   using (coalesce(body, '') <> '[removed by Coolerup]');
+
+create policy "comments_select_own" on public.comments
+  as permissive for select to authenticated
+  using (user_id = auth.uid());
+
+create policy "comments_select_admin" on public.comments
+  as permissive for select to authenticated
+  using (public.has_role(auth.uid(), 'admin')
+         or (to_regprocedure('public.is_owner_uid(uuid)') is not null
+             and public.is_owner_uid(auth.uid())));
+
+create policy "comments_update_own" on public.comments
+  as permissive for update to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+create policy "comments_delete_own" on public.comments
+  as permissive for delete to authenticated
+  using (user_id = auth.uid()
+         or public.has_role(auth.uid(), 'admin')
+         or (to_regprocedure('public.is_owner_uid(uuid)') is not null
+             and public.is_owner_uid(auth.uid())));
+
+create policy "comments_visibility_guard" on public.comments
+  as restrictive for select to anon, authenticated
+  using (
+    coalesce(body, '') <> '[removed by Coolerup]'
+    or user_id = auth.uid()
+    or public.has_role(auth.uid(), 'admin')
+    or (to_regprocedure('public.is_owner_uid(uuid)') is not null
+        and public.is_owner_uid(auth.uid()))
+  );
+
+-- 10.3 FULL VIDEOS ----------------------------------------------------------
+do $$
+begin
+  if to_regclass('public.full_videos') is not null then
+    execute 'drop policy if exists "full_videos_insert_anyone" on public.full_videos';
+    execute 'drop policy if exists "full_videos_select_visible" on public.full_videos';
+    execute 'drop policy if exists "full_videos_select_own" on public.full_videos';
+    execute 'drop policy if exists "full_videos_select_admin" on public.full_videos';
+    execute 'drop policy if exists "full_videos_update_own" on public.full_videos';
+    execute 'drop policy if exists "full_videos_delete_own" on public.full_videos';
+    execute 'drop policy if exists "full_videos_visibility_guard" on public.full_videos';
+
+    execute 'create policy "full_videos_insert_anyone" on public.full_videos
+             as permissive for insert to anon, authenticated with check (true)';
+    execute 'create policy "full_videos_select_visible" on public.full_videos
+             as permissive for select to anon, authenticated
+             using (hidden_at is null and coalesce(hidden, false) = false)';
+    execute 'create policy "full_videos_select_own" on public.full_videos
+             as permissive for select to authenticated using (user_id = auth.uid())';
+    execute 'create policy "full_videos_select_admin" on public.full_videos
+             as permissive for select to authenticated
+             using (public.has_role(auth.uid(), ''admin''))';
+    execute 'create policy "full_videos_update_own" on public.full_videos
+             as permissive for update to authenticated
+             using (user_id = auth.uid()) with check (user_id = auth.uid())';
+    execute 'create policy "full_videos_delete_own" on public.full_videos
+             as permissive for delete to authenticated
+             using (user_id = auth.uid() or public.has_role(auth.uid(), ''admin''))';
+    execute 'create policy "full_videos_visibility_guard" on public.full_videos
+             as restrictive for select to anon, authenticated
+             using ((hidden_at is null and coalesce(hidden, false) = false)
+                    or user_id = auth.uid()
+                    or public.has_role(auth.uid(), ''admin''))';
+  end if;
+end $$;
 
 notify pgrst, 'reload schema';
 

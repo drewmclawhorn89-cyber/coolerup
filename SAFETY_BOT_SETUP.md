@@ -78,9 +78,16 @@ table of checks and one final verdict line:
 Then run `supabase/test-auto-ban-ladder.sql`. It creates two throwaway accounts and
 prints eight PASS/FAIL lines. All eight must say PASS — that is the proof the ladder
 actually warns, mutes and bans, rather than only hiding the post.
-- `PROBLEM FOUND` — the failing rows tell you exactly which piece is missing.
 
-This script is safe: it inserts two throwaway videos, checks them, and deletes them.
+Then run `supabase/test-auto-ban-visibility.sql`. It prints eleven PASS/FAIL lines and
+that is the proof nobody can see taken-down content any more: it posts a violating
+video, comment and long-form video, then reads them back **as a stranger** and expects
+zero rows, while the author and an admin still see them. If any of those say FAIL, the
+visibility layer did not apply — re-run Step 2.
+
+All three scripts are safe: they create throwaway accounts and rows, check them, and
+delete them at the end.
+- `PROBLEM FOUND` — the failing rows tell you exactly which piece is missing.
 
 ---
 
@@ -122,6 +129,32 @@ that, so **every** call to the ladder raised an error. On top of that, none of t
 triggers ever called `auto_moderate()` at all — they only hid the post. The result was
 exactly what you saw: bad content disappeared, but nobody was ever warned, muted or
 banned. Both are fixed and verified against a real Postgres 15 database.
+
+**Reason 3 — the hiding was never actually enforced.** This is the one behind "people can
+still see the stuff that should be taken down." The bot was setting `hidden = true` on
+the row, and there was a RESTRICTIVE policy called `hide moderated videos` that was
+supposed to filter it out — but **Row Level Security was never enabled on `videos`,
+`comments` or `full_videos`**. In Postgres a policy on a table without RLS is completely
+inert. It is a no-op. Nothing is filtered.
+
+That mattered because several screens in the app read with a plain `select *` and no
+`.eq("hidden", false)` filter at all — the profile video grid (`fetchProfileVideosPage`),
+sound pages, inbox hydration, the paid shelf and the long-form shelf. They were trusting
+the database to hide the row, and the database was doing nothing. So the takedown
+"succeeded," the row said `hidden = true`, and every one of those screens still rendered
+it.
+
+Now `RLS` is explicitly enabled on all three tables, the old inert policies are replaced
+with a full permissive policy set (insert / select-visible / select-own / select-admin /
+update-own / delete-own) plus a RESTRICTIVE `*_visibility_guard` on each. The guard is
+ANDed with every other read policy, so the only rows that escape it are: not hidden,
+your own, or admin/owner. `full_videos` also gained the `hidden` columns and its own
+safety trigger, since long-form videos were previously not moderated at all.
+
+Verified: a hidden video, a removed comment and a hidden long-form video all return
+**zero rows** to `anon` and to a logged-in stranger, while the author and admins still
+see them for appeals. Clean content is unaffected. Run
+`supabase/test-auto-ban-visibility.sql` to confirm it on your own database.
 
 Also fixed in the same pass:
 

@@ -84,8 +84,9 @@ select 'function ' || f,
     'safety_classify(text,text)','safety_normalize(text)','safety_reason(text)',
     'safety_guard_video()','safety_guard_comment()','safety_guard_message()',
     'safety_guard_profile()','safety_bot_sweep()','purge_hidden_videos()',
-    'auto_moderate(uuid,text,text,text,text,uuid)','bot_takedown(text,text,text,text,uuid)',
-    'safety_bot_uid()','is_owner_uid(uuid)','report_content(uuid,text,text,text)'
+    'auto_moderate(uuid,text,text,text,text,uuid,text)','bot_takedown(text,text,text,text,uuid)',
+    'safety_bot_uid()','is_owner_uid(uuid)','report_content(uuid,text,text,text)',
+    'safety_account_state(uuid)','my_ban_status()','ban_status_for_handle(text)'
   ]) as f;
 
 -- ---------------------------------------------------------------------

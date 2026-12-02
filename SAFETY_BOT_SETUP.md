@@ -74,6 +74,10 @@ Run `supabase/sql-editor-safety-bot-check.sql` in the same SQL editor. It prints
 table of checks and one final verdict line:
 
 - `ALL CHECKS PASSED` — everything is installed and the triggers actually fire.
+
+Then run `supabase/test-auto-ban-ladder.sql`. It creates two throwaway accounts and
+prints eight PASS/FAIL lines. All eight must say PASS — that is the proof the ladder
+actually warns, mutes and bans, rather than only hiding the post.
 - `PROBLEM FOUND` — the failing rows tell you exactly which piece is missing.
 
 This script is safe: it inserts two throwaway videos, checks them, and deletes them.
@@ -104,14 +108,51 @@ If step 4 works but step 2 does not, the database half (Step 2) is missing.
 
 ---
 
-## Why this kept looking broken
+## Why this kept looking broken (two separate reasons)
 
-Nothing I shipped was wrong — it was never *installed*. GitHub is where the code is
-stored; Lovable is where the app is built; Supabase is where the database lives. Three
-separate places. I can only reach GitHub from here. Steps 1 and 2 are the two hand-offs
-that only you can trigger, because they happen inside your Lovable and Supabase accounts.
+**Reason 1 — it was never installed.** GitHub is where the code is stored; Lovable is
+where the app is built; Supabase is where the database lives. Three separate places.
+Steps 1 and 2 are the two hand-offs that only you can trigger, because they happen
+inside your Lovable and Supabase accounts.
 
-Once both are done, the bot runs on its own: it watches every new video, comment,
-message, bio and profile picture, deletes and warns on the first offence, mutes on the
-second, and permanently bans plus blocks the device/email/phone on the third — and it
-never touches your owner account or reposts.
+**Reason 2 — the ladder function was broken SQL.** `auto_moderate()` (the thing that
+counts strikes and issues the ban) referenced `public.user_strikes.muted_until` inside
+an `INSERT ... ON CONFLICT DO UPDATE` where the table was aliased `us`. Postgres rejects
+that, so **every** call to the ladder raised an error. On top of that, none of the four
+triggers ever called `auto_moderate()` at all — they only hid the post. The result was
+exactly what you saw: bad content disappeared, but nobody was ever warned, muted or
+banned. Both are fixed and verified against a real Postgres 15 database.
+
+Also fixed in the same pass:
+
+- `my_ban_status()` and `ban_status_for_handle()` did not exist, so `BanGate.tsx` failed
+  silently and banned users kept seeing the normal app. Both now exist.
+- A permanently banned account could still publish. Video inserts from a banned account
+  are now hidden on write; comments and DMs are refused outright.
+- A muted account (strike 2) can no longer comment or DM for the 24 hours.
+- Bios are now checked for spam/scam text (they were skipped before).
+- The bot-account `auth.users` insert no longer aborts the whole paste. In the Supabase
+  SQL editor one failed statement rolls back *everything*, which is another way the
+  triggers never got created.
+- The final "SAFETY BOT INCOMPLETE" check no longer crashes on a malformed array literal.
+
+## What still needs your API key: pictures and video frames
+
+Text (captions, comments, DMs, bios, display names) is classified inside Postgres and
+works with no third party. **Visual** nudity/gore detection cannot run in Postgres — it
+needs the `moderate-media` edge function plus a Sightengine account:
+
+```
+supabase functions deploy moderate-media --no-verify-jwt
+supabase secrets set SIGHTENGINE_API_USER=... SIGHTENGINE_API_SECRET=...
+```
+
+Until those secrets are set, a video with a clean caption but explicit footage will not
+be auto-removed. That is the one part of TikTok's system that costs money to run.
+
+## What the bot does now
+
+It watches every new video, comment, message, bio and display name, hides or refuses the
+content, and walks the account up the ladder: **Warning 1/3 → 24h mute → permanent ban
+plus a block on the same email, phone and device**. It never touches your owner account,
+never touches admins, and never flags reposts of other people's videos.

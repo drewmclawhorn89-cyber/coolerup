@@ -328,7 +328,8 @@ create or replace function public.auto_moderate(
   p_kind text,                 -- sexual | bullying | threat | pii | fake | spam | other
   p_reason text,
   p_content_type text default null,   -- video | comment | profile_pic | profile | message | none
-  p_content_id uuid default null
+  p_content_id uuid default null,
+  p_excerpt text default null         -- the offending text, so the log shows it
 )
 returns jsonb
 language plpgsql
@@ -409,15 +410,23 @@ begin
     end if;
   end if;
 
-  -- Remove the offending content on every strike.
+  -- The row may not exist yet (BEFORE INSERT triggers), so fall back to the
+  -- text the trigger already captured.
+  if excerpt is null then
+    excerpt := left(coalesce(p_excerpt, ''), 280);
+  end if;
+
+  -- Remove the offending content on every strike. Soft delete only: the row
+  -- survives so the owner can review and restore it, but no feed, grid, search
+  -- or RLS policy will ever return it.
   if p_content_id is not null then
     if p_content_type = 'comment' then
       begin
-        delete from public.comments where id = p_content_id;
+        update public.comments set body = '[removed by Coolerup]' where id = p_content_id;
         deleted := true;
       exception when others then
         begin
-          update public.comments set body = '[removed by Coolerup]' where id = p_content_id;
+          delete from public.comments where id = p_content_id;
           deleted := true;
         exception when others then
           deleted := false;
@@ -425,11 +434,16 @@ begin
       end;
     elsif p_content_type = 'video' then
       begin
-        delete from public.videos where id = p_content_id;
+        update public.videos
+           set hidden = true,
+               hidden_reason = p_reason,
+               hidden_at = now(),
+               hidden_by = 'Coolerup Safety Bot'
+         where id = p_content_id;
         deleted := true;
       exception when others then
         begin
-          update public.videos set hidden = true, hidden_reason = p_reason where id = p_content_id;
+          delete from public.videos where id = p_content_id;
           deleted := true;
         exception when others then
           deleted := false;
@@ -467,9 +481,9 @@ begin
         last_kind = excluded.last_kind,
         last_content_type = excluded.last_content_type,
         last_content_id = excluded.last_content_id,
-        muted_until = coalesce(excluded.muted_until, public.user_strikes.muted_until),
-        banned_at = coalesce(excluded.banned_at, public.user_strikes.banned_at),
-        is_permanent = public.user_strikes.is_permanent or excluded.is_permanent,
+        muted_until = coalesce(excluded.muted_until, us.muted_until),
+        banned_at = coalesce(excluded.banned_at, us.banned_at),
+        is_permanent = us.is_permanent or excluded.is_permanent,
         updated_at = now();
 
   -- Audit trail (this is what the AI Bot Logs screen reads).
@@ -529,8 +543,8 @@ begin
 end;
 $$;
 
-revoke all on function public.auto_moderate(uuid, text, text, text, text, uuid) from public;
-grant execute on function public.auto_moderate(uuid, text, text, text, text, uuid) to authenticated, service_role;
+revoke all on function public.auto_moderate(uuid, text, text, text, text, uuid, text) from public;
+grant execute on function public.auto_moderate(uuid, text, text, text, text, uuid, text) to authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
 -- 5. Status for the signed-in user
@@ -913,10 +927,14 @@ begin
         '', '', '', ''
       );
     exception when others then
-      -- Do NOT swallow this. A silent failure here is why the bot never
-      -- appeared: the script finished "successfully" with no account.
-      raise exception
-        'SAFETY BOT SETUP FAILED at auth.users insert [%]: %', sqlstate, sqlerrm;
+      -- Do NOT abort the whole script here. In the Supabase SQL editor the
+      -- entire paste is one transaction, so one failed auth.users insert used
+      -- to roll back every trigger as well - which is exactly why "nothing
+      -- happened" after running it. Warn loudly and carry on; the profile,
+      -- role and triggers below still get installed.
+      raise warning
+        'SAFETY BOT: auth.users insert skipped [%]: % (profile + triggers still installed)',
+        sqlstate, sqlerrm;
     end;
   end if;
 
@@ -995,7 +1013,8 @@ create or replace function public.auto_moderate(
   p_kind text,                 -- sexual | bullying | threat | pii | fake | spam | other
   p_reason text,
   p_content_type text default null,   -- video | comment | profile_pic | profile | message | none
-  p_content_id uuid default null
+  p_content_id uuid default null,
+  p_excerpt text default null         -- the offending text, so the log shows it
 )
 returns jsonb
 language plpgsql
@@ -1079,15 +1098,23 @@ begin
     end if;
   end if;
 
-  -- Remove the offending content on every strike.
+  -- The row may not exist yet (BEFORE INSERT triggers), so fall back to the
+  -- text the trigger already captured.
+  if excerpt is null then
+    excerpt := left(coalesce(p_excerpt, ''), 280);
+  end if;
+
+  -- Remove the offending content on every strike. Soft delete only: the row
+  -- survives so the owner can review and restore it, but no feed, grid, search
+  -- or RLS policy will ever return it.
   if p_content_id is not null then
     if p_content_type = 'comment' then
       begin
-        delete from public.comments where id = p_content_id;
+        update public.comments set body = '[removed by Coolerup]' where id = p_content_id;
         deleted := true;
       exception when others then
         begin
-          update public.comments set body = '[removed by Coolerup]' where id = p_content_id;
+          delete from public.comments where id = p_content_id;
           deleted := true;
         exception when others then
           deleted := false;
@@ -1095,11 +1122,16 @@ begin
       end;
     elsif p_content_type = 'video' then
       begin
-        delete from public.videos where id = p_content_id;
+        update public.videos
+           set hidden = true,
+               hidden_reason = p_reason,
+               hidden_at = now(),
+               hidden_by = 'Coolerup Safety Bot'
+         where id = p_content_id;
         deleted := true;
       exception when others then
         begin
-          update public.videos set hidden = true, hidden_reason = p_reason where id = p_content_id;
+          delete from public.videos where id = p_content_id;
           deleted := true;
         exception when others then
           deleted := false;
@@ -1137,9 +1169,9 @@ begin
         last_kind = excluded.last_kind,
         last_content_type = excluded.last_content_type,
         last_content_id = excluded.last_content_id,
-        muted_until = coalesce(excluded.muted_until, public.user_strikes.muted_until),
-        banned_at = coalesce(excluded.banned_at, public.user_strikes.banned_at),
-        is_permanent = public.user_strikes.is_permanent or excluded.is_permanent,
+        muted_until = coalesce(excluded.muted_until, us.muted_until),
+        banned_at = coalesce(excluded.banned_at, us.banned_at),
+        is_permanent = us.is_permanent or excluded.is_permanent,
         updated_at = now();
 
   -- Audit trail (this is what the AI Bot Logs screen reads).
@@ -1200,8 +1232,8 @@ begin
 end;
 $$;
 
-revoke all on function public.auto_moderate(uuid, text, text, text, text, uuid) from public;
-grant execute on function public.auto_moderate(uuid, text, text, text, text, uuid) to authenticated, service_role;
+revoke all on function public.auto_moderate(uuid, text, text, text, text, uuid, text) from public;
+grant execute on function public.auto_moderate(uuid, text, text, text, text, uuid, text) to authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
 -- 5. The bot's own removal path
@@ -1519,8 +1551,9 @@ begin
     end if;
   end if;
 
-  -- Spam and scams.
-  if _scope <> 'profile' then
+  -- Spam and scams. Profiles are checked too: a bio full of "free followers"
+  -- or a scam link is exactly what a spam account looks like.
+  if true then
     if n ~ (' (follow for follow|f4f|l4l|follow back|follow4follow|free followers|'
          || 'free likes|free coins|free diamonds|cash app|cashapp|venmo me|'
          || 'paypal me|send money|dm me to earn|dm for promo|click the link|'
@@ -1624,6 +1657,146 @@ $$;
 grant execute on function public.safety_log(uuid, text, text, text, text, uuid, text)
   to anon, authenticated, service_role;
 
+
+-- ---------------------------------------------------------------------------
+-- 3b. Is this account currently blocked from posting?
+--     A permanent ban or an active 24h mute must stop new writes, not just
+--     hide the ones that break the rules. This is the part that makes a ban
+--     feel like a ban.
+-- ---------------------------------------------------------------------------
+create or replace function public.safety_account_state(_user_id uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select case
+    when _user_id is null then 'ok'
+    when exists (
+      select 1 from public.user_strikes s
+       where s.user_id = _user_id and s.is_permanent
+    ) then 'banned'
+    when exists (
+      select 1 from public.banned_users b
+       where b.user_id = _user_id
+         and (b.expires_at is null or b.expires_at > now())
+    ) then 'banned'
+    when exists (
+      select 1 from public.user_strikes s
+       where s.user_id = _user_id
+         and s.muted_until is not null
+         and s.muted_until > now()
+    ) then 'muted'
+    else 'ok'
+  end;
+$$;
+
+grant execute on function public.safety_account_state(uuid)
+  to anon, authenticated, service_role;
+
+
+-- ---------------------------------------------------------------------------
+-- 3c. What the app asks to decide whether to show the ban screen.
+--     BanGate.tsx calls my_ban_status() on load, on focus and every 60s.
+--     Without these two functions that call errored and the gate silently
+--     showed the normal app to banned accounts.
+-- ---------------------------------------------------------------------------
+create or replace function public.ban_status_for_handle(_handle text)
+returns table (is_banned boolean, reason text, is_permanent boolean, expires_at timestamptz)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  h text := lower(btrim(regexp_replace(coalesce(_handle, ''), '^@+', '')));
+  hit boolean := false;
+begin
+  if h = '' then
+    return query select false, null::text, false, null::timestamptz;
+    return;
+  end if;
+
+  return query
+    select true, b.reason, coalesce(b.is_permanent, true), b.expires_at
+      from public.banned_users b
+     where lower(btrim(regexp_replace(coalesce(b.username, ''), '^@+', ''))) = h
+       and (b.expires_at is null or b.expires_at > now())
+     order by b.created_at desc
+     limit 1;
+  hit := found;
+
+  if not hit then
+    return query
+      select true, s.last_reason, true, null::timestamptz
+        from public.user_strikes s
+       where s.user_id = (select p.id from public.profiles p
+                           where lower(btrim(p.handle)) = h limit 1)
+         and s.is_permanent;
+    hit := found;
+  end if;
+
+  if not hit then
+    return query select false, null::text, false, null::timestamptz;
+  end if;
+end
+$$;
+
+create or replace function public.my_ban_status()
+returns table (is_banned boolean, reason text, is_permanent boolean, expires_at timestamptz)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  uid uuid := auth.uid();
+  h text;
+  hit boolean := false;
+begin
+  if uid is null then
+    return query select false, null::text, false, null::timestamptz;
+    return;
+  end if;
+
+  -- 1. A permanent strike is a ban.
+  return query
+    select true, s.last_reason, true, null::timestamptz
+      from public.user_strikes s
+     where s.user_id = uid and s.is_permanent;
+  hit := found;
+
+  -- 2. A live row in banned_users (manual or automatic).
+  if not hit then
+    return query
+      select true, b.reason, coalesce(b.is_permanent, true), b.expires_at
+        from public.banned_users b
+       where b.user_id = uid
+         and (b.expires_at is null or b.expires_at > now())
+       order by b.created_at desc
+       limit 1;
+    hit := found;
+  end if;
+
+  -- 3. Fall back to the handle, which covers bans saved before user_id was set.
+  if not hit then
+    select p.handle into h from public.profiles p where p.id = uid limit 1;
+    if h is not null then
+      return query select * from public.ban_status_for_handle(h);
+      hit := found;
+    end if;
+  end if;
+
+  if not hit then
+    return query select false, null::text, false, null::timestamptz;
+  end if;
+end
+$$;
+
+grant execute on function public.ban_status_for_handle(text) to anon, authenticated, service_role;
+grant execute on function public.my_ban_status() to authenticated, service_role;
+
 -- ---------------------------------------------------------------------------
 -- 4. Videos: hide on write
 -- ---------------------------------------------------------------------------
@@ -1638,6 +1811,19 @@ declare
   kind text;
   owner_uid uuid := new.user_id;
 begin
+  -- A banned account cannot publish anything, clean caption or not.
+  if public.safety_account_state(coalesce(new.user_id, owner_uid)) = 'banned' then
+    new.hidden := true;
+    new.hidden_reason := 'Account permanently banned';
+    new.hidden_at := now();
+    new.hidden_by := 'Coolerup Safety Bot';
+    perform public.safety_log(
+      coalesce(new.user_id, owner_uid), new.username, 'blocked_banned', 'other',
+      'video', new.id, new.caption
+    );
+    return new;
+  end if;
+
   -- Reposts are other people's videos. They are never flagged.
   if new.source_id is not null
      or coalesce(new.source_url, '') <> ''
@@ -1670,8 +1856,12 @@ begin
   new.hidden_at := now();
   new.hidden_by := 'Coolerup Safety Bot';
 
-  perform public.safety_log(
-    owner_uid, new.username, 'video_hidden', kind, 'video', new.id, new.caption
+  -- Escalate: this is what actually bans the account. Without this call the
+  -- bot only hid the post and the strike ladder never advanced, which is why
+  -- repeat offenders were never banned.
+  perform public.auto_moderate(
+    coalesce(owner_uid, new.user_id), new.username, kind,
+    public.safety_reason(kind), 'video', new.id, new.caption
   );
 
   return new;
@@ -1706,6 +1896,14 @@ declare
   owner_uid uuid;
   video_owner uuid;
 begin
+  -- Banned accounts and muted accounts cannot comment at all.
+  if public.safety_account_state(coalesce(new.user_id,
+       (select p.id from public.profiles p
+         where lower(btrim(p.handle)) = lower(btrim(coalesce(new.username, ''))) limit 1))
+     ) in ('banned', 'muted') then
+    return null;
+  end if;
+
   kind := public.safety_classify(new.body, 'comment');
   if kind is null then
     return new;
@@ -1724,8 +1922,10 @@ begin
     return new;
   end if;
 
-  perform public.safety_log(
-    owner_uid, new.username, 'comment_removed', kind, 'comment', new.id, new.body
+  -- Escalate the strike ladder (warning -> 24h mute -> permanent ban).
+  perform public.auto_moderate(
+    coalesce(owner_uid, new.user_id), new.username, kind,
+    public.safety_reason(kind), 'comment', new.id, new.body
   );
 
   -- Returning null cancels the insert: the comment never exists, so it cannot
@@ -1752,6 +1952,11 @@ as $$
 declare
   kind text;
 begin
+  -- Banned and muted accounts cannot send messages.
+  if public.safety_account_state(new.sender_id) in ('banned', 'muted') then
+    return null;
+  end if;
+
   kind := public.safety_classify(new.message, 'any');
   if kind is null then
     return new;
@@ -1762,8 +1967,12 @@ begin
     return new;
   end if;
 
-  perform public.safety_log(
-    new.sender_id, null, 'message_blocked', kind, 'message', new.id, new.message
+  -- Escalate the strike ladder, and attribute the strike to the sender's
+  -- handle so the admin log names the account instead of "unknown".
+  perform public.auto_moderate(
+    new.sender_id,
+    (select p.handle from public.profiles p where p.id = new.sender_id limit 1),
+    kind, public.safety_reason(kind), 'message', new.id, new.message
   );
 
   return null;
@@ -1803,8 +2012,9 @@ begin
 
   -- Capture the offending text before it is blanked, or the log records
   -- nothing useful.
-  perform public.safety_log(
-    new.id, new.handle, 'profile_cleared', kind, 'profile', new.id, offending
+  -- Escalate the strike ladder before blanking the text.
+  perform public.auto_moderate(
+    new.id, new.handle, kind, public.safety_reason(kind), 'profile', new.id, offending
   );
 
   new.bio := '[removed by Coolerup]';
@@ -2066,16 +2276,16 @@ declare
   missing text[] := array[]::text[];
 begin
   if not exists (select 1 from auth.users where id = public.safety_bot_uid()) then
-    missing := missing || 'auth.users row for the bot';
+    missing := missing || 'auth.users row for the bot'::text;
   end if;
   if not exists (select 1 from public.profiles where id = public.safety_bot_uid()) then
-    missing := missing || 'public.profiles row for the bot';
+    missing := missing || 'public.profiles row for the bot'::text;
   end if;
   if not exists (
     select 1 from public.user_roles
      where user_id = public.safety_bot_uid() and role = 'moderator'::public.app_role
   ) then
-    missing := missing || 'moderator role for the bot';
+    missing := missing || 'moderator role for the bot'::text;
   end if;
 
   if array_length(missing, 1) is null then

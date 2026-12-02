@@ -304,7 +304,7 @@ create index if not exists hidden_content_live_idx
   on public.hidden_content (restored_at, hidden_at desc);
 
 -- ============================================================================
--- SECTION 2 · ROW LEVEL SECURITY, ENABLED AND FORCED
+-- SECTION 2 · ROW LEVEL SECURITY, ENABLED (NOT FORCED)
 -- ============================================================================
 
 do $$
@@ -323,7 +323,8 @@ begin
     end if;
     execute format('alter table public.%I enable row level security', t);
     begin
-      execute format('alter table public.%I force row level security', t);
+      -- NOT forced: FORCE RLS blocks the SECURITY DEFINER takedown.
+      execute format('alter table public.%I no force row level security', t);
     exception when others then
       null;
     end;

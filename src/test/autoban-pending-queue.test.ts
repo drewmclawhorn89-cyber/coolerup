@@ -123,7 +123,7 @@ describe("admin panel surfaces the stalled queue honestly", () => {
     expect(admin).toContain('String(queue["error"] ?? 0)');
   });
 
-  it("explains that items clear by report count when no key is set", () => {
-    expect(admin).toContain("they clear by report count");
+  it("explains that items clear on the first report when no key is set", () => {
+    expect(admin).toContain("they clear on the first report");
   });
 });

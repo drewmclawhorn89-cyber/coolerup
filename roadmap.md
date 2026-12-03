@@ -1,4 +1,5 @@
 # Roadmap
+- [ ] Finish test monthly checkout, paid membership access, and private members-only publishing; block live charges pending creator payouts.
 - [x] Show accurate totals on Full videos and GIFs/stickers profile tabs.
 - [x] Add account-saved creator subscription switch and monthly price in Settings, showing a Subscribe button only on enabled profiles; verify both states.
 - [ ] Monthly paid subscriptions to creators, with creator-chosen prices and exclusive posts (built-in test payments enabled; Settings and profile offer button implemented; checkout, exclusive-post access, and individual creator payouts remain unfinished; managed creator payout support is unverified).

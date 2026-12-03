@@ -182,6 +182,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       meta: [
         { charSet: "utf-8" },
         { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
+        { name: "google-site-verification", content: "J_3w6vyGOcsOQG9x7ajibFfeVElsQD8rh-oSn4lvZcY" },
         { title: "Coolerup — Short Videos, Full Songs & Browser by Drew McLawhorn" },
         {
           name: "description",

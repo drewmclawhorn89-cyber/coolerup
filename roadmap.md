@@ -1,8 +1,9 @@
 # Roadmap
-- [ ] Finish test monthly checkout, paid membership access, and private members-only publishing; block live charges pending creator payouts.
+- [x] Implement test monthly checkout, verified-invoice membership access, cancellation, and private members-only publishing; block live charges pending creator payouts.
+- [ ] Verify a completed test checkout and subscriber playback end to end (two browser payment attempts did not complete; manual test purchase needed).
 - [x] Show accurate totals on Full videos and GIFs/stickers profile tabs.
 - [x] Add account-saved creator subscription switch and monthly price in Settings, showing a Subscribe button only on enabled profiles; verify both states.
-- [ ] Monthly paid subscriptions to creators, with creator-chosen prices and exclusive posts (built-in test payments enabled; Settings and profile offer button implemented; checkout, exclusive-post access, and individual creator payouts remain unfinished; managed creator payout support is unverified).
+- [ ] Monthly paid subscriptions to creators, with creator-chosen prices and exclusive posts (built-in test payments enabled; test checkout, protected Members posts and cancellation implemented; completed payment remains unverified; live creator payouts and tax setup remain blocked).
 - [x] Add account-saved public/private choices for profile sections and test visitor visibility.
 - [x] Let people reply to stories and verify delivery.
 - [x] Show each person's full-length videos on their profile and verify playback links.

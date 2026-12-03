@@ -49,7 +49,7 @@ export function CreatorSubscriptionSettings() {
         </Button>
       </div>
       <p className="mt-3 text-sm text-muted-foreground">Subscriber benefit: exclusive posts.</p>
-      <p className="mt-2 text-xs text-muted-foreground">Payments aren't available yet. Subscriber-only posts and creator payouts are still being prepared.</p>
+      <p className="mt-2 text-xs text-muted-foreground">Test monthly payments are ready. Publish exclusive photos and videos in your profile’s Members tab. Real payments require creator payout setup.</p>
       {error && <p role="alert" className="mt-2 text-sm text-destructive">{error}</p>}
       {query.isError && <Button variant="ghost" className="mt-2" onClick={() => void query.refetch()}>Retry loading subscription settings</Button>}
     </section>

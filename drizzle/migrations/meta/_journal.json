@@ -155,6 +155,13 @@
       "when": 1796271676598,
       "tag": "0021_creator_subscription_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796272333987,
+      "tag": "0022_creator_memberships_and_exclusive_posts",
+      "breakpoints": true
     }
   ]
 }

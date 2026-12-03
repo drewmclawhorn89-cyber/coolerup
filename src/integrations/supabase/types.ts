@@ -637,6 +637,100 @@ export type Database = {
           },
         ]
       }
+      creator_member_posts: {
+        Row: {
+          caption: string
+          created_at: string
+          creator_id: string
+          environment: string
+          id: string
+          media_path: string
+          media_type: string
+        }
+        ComputedFields: never
+        Insert: {
+          caption?: string
+          created_at?: string
+          creator_id: string
+          environment: string
+          id?: string
+          media_path: string
+          media_type: string
+        }
+        Update: {
+          caption?: string
+          created_at?: string
+          creator_id?: string
+          environment?: string
+          id?: string
+          media_path?: string
+          media_type?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "creator_member_posts_creator_id_fkey"
+            columns: ["creator_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      creator_memberships: {
+        Row: {
+          cancel_at_period_end: boolean
+          creator_id: string
+          environment: string
+          id: string
+          paid_until: string | null
+          status: string
+          stripe_customer_id: string
+          stripe_subscription_id: string
+          subscriber_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          cancel_at_period_end?: boolean
+          creator_id: string
+          environment: string
+          id?: string
+          paid_until?: string | null
+          status: string
+          stripe_customer_id: string
+          stripe_subscription_id: string
+          subscriber_id: string
+          updated_at?: string
+        }
+        Update: {
+          cancel_at_period_end?: boolean
+          creator_id?: string
+          environment?: string
+          id?: string
+          paid_until?: string | null
+          status?: string
+          stripe_customer_id?: string
+          stripe_subscription_id?: string
+          subscriber_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "creator_memberships_creator_id_fkey"
+            columns: ["creator_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "creator_memberships_subscriber_id_fkey"
+            columns: ["subscriber_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       creator_subscription_settings: {
         Row: {
           creator_id: string
@@ -4486,6 +4580,10 @@ export type Database = {
         Returns: Json
       }
       handle_is_banned: { Args: { _username: string }; Returns: boolean }
+      has_creator_membership: {
+        Args: { _creator: string; _environment: string }
+        Returns: boolean
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]

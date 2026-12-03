@@ -53,6 +53,7 @@ import { ProfileCover } from "@/components/ProfileCover";
 import { ProfileStats } from "@/components/ProfileStats";
 import { ProfileFullVideos } from "@/components/ProfileFullVideos";
 import { ProfileGifs } from "@/components/ProfileGifs";
+import { MemberPosts } from "@/components/MemberPosts";
 import { CreatorSubscribeButton } from "@/components/CreatorSubscribeButton";
 import { useProfileMediaCounts } from "@/lib/profileMediaCounts";
 import { canSeeProfileSection } from "@/lib/profileVisibility";
@@ -190,13 +191,14 @@ type FollowingUser = {
   avatar: string | null;
 };
 
-type TabKey = "videos" | "full_videos" | "gifs" | "reposts" | "liked" | "saved";
+type TabKey = "videos" | "full_videos" | "gifs" | "members" | "reposts" | "liked" | "saved";
 
 /** Each media format has its own profile tab. */
 const TABS = [
   { key: "videos", label: "Videos", icon: Grid3x3 },
   { key: "full_videos", label: "Full videos", icon: Film },
   { key: "gifs", label: "GIFs & stickers", icon: Sticker },
+  { key: "members", label: "Members", icon: Lock },
   { key: "reposts", label: "Reposts", icon: Repeat2 },
   { key: "liked", label: "Liked videos", icon: Heart },
   { key: "saved", label: "Saved videos", icon: Bookmark },
@@ -366,6 +368,7 @@ function Profile() {
     videos: true,
     full_videos: false,
     gifs: false,
+    members: false,
     reposts: true,
     liked: true,
     saved: true,
@@ -894,7 +897,7 @@ function Profile() {
   // deletes are reflected).
   useEffect(() => {
     if (!username) return;
-    if (tab === "full_videos" || tab === "gifs") {
+    if (tab === "full_videos" || tab === "gifs" || tab === "members") {
       setOpen(null);
       setLoadingMore(false);
       return;
@@ -1261,7 +1264,7 @@ function Profile() {
                   ? repostsCount
                   : t.key === "liked"
                     ? likesGivenCount
-                    : t.key === "saved" ? savedCount : t.key === "full_videos" ? mediaCounts.full : mediaCounts.gifs;
+                    : t.key === "saved" ? savedCount : t.key === "full_videos" ? mediaCounts.full : t.key === "gifs" ? mediaCounts.gifs : null;
             return (
               <Button
                 variant="ghost"
@@ -1272,12 +1275,12 @@ function Profile() {
                 aria-selected={active}
                 role="tab"
                 title={t.label}
-                className={`h-14 min-w-16 flex-1 shrink-0 flex-col gap-1 rounded-none border-b-2 px-1 py-1 text-foreground ${
+                className={`h-14 min-w-14 flex-1 shrink-0 flex-col gap-1 rounded-none border-b-2 px-1 py-1 text-foreground ${
                   active ? "border-foreground font-bold" : "border-transparent"
                 }`}
               >
                 <Icon className={`h-5 w-5 ${active && t.key === "liked" ? "fill-current" : ""}`} />
-                <span className="text-xs font-bold tabular-nums">{t.key === "full_videos" || t.key === "gifs" ? n ?? "–" : counts === null ? "–" : n}</span>
+                <span className="text-xs font-bold tabular-nums">{t.key === "members" ? "Members" : t.key === "full_videos" || t.key === "gifs" ? n ?? "–" : counts === null ? "–" : n}</span>
               </Button>
             );
           })}
@@ -1296,6 +1299,8 @@ function Profile() {
             <Lock className="size-7" />
             <p>These posts are private on this profile.</p>
           </div>
+        ) : tab === "members" ? (
+          profile?.id && <MemberPosts creatorId={profile.id} isOwn={isOwn} />
         ) : tab === "full_videos" ? (
           profile?.id && <ProfileFullVideos key={profile.id} authorId={profile.id} viewerId={auth.user?.id ?? null} />
         ) : tab === "gifs" ? (

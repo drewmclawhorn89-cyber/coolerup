@@ -18,6 +18,8 @@ export type Profile = {
   links?: Record<string, string> | null;
   /** Whether the user's liked videos are visible on their profile. */
   show_liked?: boolean | null;
+  /** Visibility of individual sections on the profile, independent of feed visibility. */
+  profile_visibility?: unknown;
   /** Whether the account requires follow approval to see videos/lists. */
   is_private?: boolean | null;
   /** Whether anyone (even non-followers on private accounts) can DM this user. */

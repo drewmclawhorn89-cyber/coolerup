@@ -8,6 +8,7 @@ export async function listPublicGifPage(
   query: string,
   offset: number,
   limit = 20,
+  authorId?: string,
 ): Promise<GifRow[]> {
   let request = supabase
     .from("gifs")
@@ -15,6 +16,7 @@ export async function listPublicGifPage(
     .eq("is_public", true)
     .order("created_at", { ascending: false });
 
+  if (authorId) request = request.eq("user_id", authorId).eq("hidden", false);
   const term = query.trim().replace(/[%_]/g, "");
   if (term) request = request.ilike("title", `%${term}%`);
 

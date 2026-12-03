@@ -1,0 +1,3 @@
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS profile_visibility jsonb NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE public.profiles ADD CONSTRAINT profiles_profile_visibility_valid CHECK (jsonb_typeof(profile_visibility) = 'object' AND profile_visibility <@ '{"videos":"private","full_videos":"private","gifs":"private","reposts":"private"}'::jsonb OR jsonb_typeof(profile_visibility) = 'object' AND NOT jsonb_path_exists(profile_visibility, '$.* ? (@ != "public" && @ != "private")'));
+COMMENT ON COLUMN public.profiles.profile_visibility IS 'Profile-only section visibility; does not change visibility in feeds or watch pages. Missing keys are public.';

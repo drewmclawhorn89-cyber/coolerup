@@ -49,6 +49,9 @@ import {
 } from "@/lib/profile";
 import { ProfileCover } from "@/components/ProfileCover";
 import { ProfileStats } from "@/components/ProfileStats";
+import { ProfileFullVideos } from "@/components/ProfileFullVideos";
+import { ProfileGifs } from "@/components/ProfileGifs";
+import { canSeeProfileSection } from "@/lib/profileVisibility";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { TikTokProfileCard } from "@/components/TikTokProfileCard";
 import { VideoCard } from "@/components/VideoCard";
@@ -415,6 +418,8 @@ function Profile() {
     };
   }, [paidPreview]);
   const showLiked = profile?.show_liked !== false;
+  const canSeeShortVideos = canSeeProfileSection(profile?.profile_visibility, "videos", isOwn);
+  const canSeeReposts = canSeeProfileSection(profile?.profile_visibility, "reposts", isOwn);
   const isLockedPrivate = !canViewAccountContent({
     isPrivate: profile?.is_private,
     isOwn,
@@ -672,7 +677,7 @@ function Profile() {
     const loadProfile = async () => {
       try {
         const cols =
-          "id, handle, username, display_name, bio, avatar_url, cover_url, cover_hidden, cover_deleted_at, links, created_at, onboarding_complete, show_liked, is_admin, is_private, allow_messages_from_everyone";
+          "id, handle, username, display_name, bio, avatar_url, cover_url, cover_hidden, cover_deleted_at, links, created_at, onboarding_complete, show_liked, profile_visibility, is_admin, is_private, allow_messages_from_everyone";
         const initial = await supabase
           .from("profiles")
           .select(cols)
@@ -842,6 +847,7 @@ function Profile() {
   const loadPage = useCallback(
     async (key: TabKey, offset: number): Promise<{ rows: Video[]; hasMore: boolean }> => {
       if (!username || isLockedPrivate) return { rows: [], hasMore: false };
+      if ((key === "videos" && !canSeeShortVideos) || (key === "reposts" && !canSeeReposts)) return { rows: [], hasMore: false };
       if (key === "videos")
         return fetchProfileVideosPage(username, offset, PROFILE_PAGE_SIZE, profile?.id);
       if (!profile?.id) return { rows: [], hasMore: false };
@@ -856,7 +862,7 @@ function Profile() {
       }
       return fetchRepostedVideosPage(profile.id, offset, PROFILE_PAGE_SIZE);
     },
-    [username, profile?.id, canSeeLiked, isOwn, isLockedPrivate],
+    [username, profile?.id, canSeeLiked, isOwn, isLockedPrivate, canSeeShortVideos, canSeeReposts],
   );
 
   const applyRows = useCallback((key: TabKey, rows: Video[], replace: boolean) => {
@@ -942,11 +948,11 @@ function Profile() {
   // exact count-query values — never `array.length`, which is only one page and
   // used to freeze at 1000. Header formats compact, tabs stay exact, but the
   // underlying number is the same variable.
-  const videoCount = isLockedPrivate ? 0 : (counts?.videos ?? 0);
+  const videoCount = isLockedPrivate || !canSeeShortVideos ? 0 : (counts?.videos ?? 0);
   // Liked tab is private when the owner hides it — don't leak the number either.
   const likesGivenCount = isLockedPrivate ? 0 : canSeeLiked ? (counts?.likes ?? 0) : 0;
   const likesReceivedCount = isLockedPrivate ? 0 : (counts?.likesReceived ?? 0);
-  const repostsCount = isLockedPrivate ? 0 : (counts?.reposts ?? 0);
+  const repostsCount = isLockedPrivate || !canSeeReposts ? 0 : (counts?.reposts ?? 0);
   // Vault/Saved is private, like TikTok: owner sees their real total, everyone
   // else gets 0 and no tab at all.
   const savedCount = isOwn ? (counts?.saved ?? 0) : 0;
@@ -1256,6 +1262,13 @@ function Profile() {
           })}
         </div>
 
+        {tab === "videos" && !isLockedPrivate && profile?.id && (
+          <>
+            {canSeeProfileSection(profile.profile_visibility, "full_videos", isOwn) && <ProfileFullVideos key={profile.id} authorId={profile.id} viewerId={auth.user?.id ?? null} />}
+            {canSeeProfileSection(profile.profile_visibility, "gifs", isOwn) && <ProfileGifs key={`gifs-${profile.id}`} authorId={profile.id} />}
+          </>
+        )}
+
         {isLockedPrivate ? (
           <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
             <span className="flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
@@ -1263,6 +1276,11 @@ function Profile() {
             </span>
             <p className="text-base font-bold text-white">This account is private</p>
             <p className="max-w-xs text-sm text-white/70">Follow to see their videos</p>
+          </div>
+        ) : ((tab === "videos" && !canSeeShortVideos) || (tab === "reposts" && !canSeeReposts)) ? (
+          <div className="flex flex-col items-center gap-2 px-6 py-12 text-center text-muted-foreground">
+            <Lock className="size-7" />
+            <p>These posts are private on this profile.</p>
           </div>
         ) : tab === "liked" && !canSeeLiked ? (
           <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">

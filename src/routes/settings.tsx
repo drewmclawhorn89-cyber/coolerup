@@ -35,6 +35,7 @@ import { LoginMethods } from "@/components/LoginMethods";
 import { SwitchAccount } from "@/components/SwitchAccount";
 import { DownloadApp } from "@/components/DownloadApp";
 import { AccountVerification } from "@/components/AccountVerification";
+import { ProfileVisibilitySettings } from "@/components/ProfileVisibilitySettings";
 import { setAutoNextEnabled, useAutoNext } from "@/lib/autoNext";
 import { useCompressedThumbnail } from "@/lib/thumbnailCache";
 import {
@@ -785,6 +786,8 @@ function Settings() {
             </Button>
           </div>
         </div>
+
+        <ProfileVisibilitySettings />
 
         {/* Privacy / Private Account, Online status & Blocked users */}
         <div className="rounded-2xl border bg-card p-4">

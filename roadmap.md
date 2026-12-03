@@ -1,4 +1,9 @@
 # Roadmap
+- [ ] Monthly paid subscriptions to creators, with creator-chosen prices (awaiting payment enablement approval, subscriber benefits, and verified creator payout support).
+- [x] Add account-saved public/private choices for profile sections and test visitor visibility.
+- [x] Let people reply to stories and verify delivery.
+- [x] Show each person's full-length videos on their profile and verify playback links.
+- [x] Show each person's GIFs and stickers on their profile.
 - [ ] Share live accounts and content with the iPhone experience (isolated draft cannot switch databases; awaiting approval to apply iPhone improvements to the main app).
 - [ ] Submit Coolerup to Uptodown for free Android distribution (blocked by developer account access and verification of the signed Android app; not an iPhone store).
 - [ ] Submit Coolerup to Apple’s App Store (blocked by Apple Developer enrollment, supported signed iOS packaging, and Apple review).

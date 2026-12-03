@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Heart, Trash2, X } from "lucide-react";
+import { Heart, Loader2, Send, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   deleteStory,
@@ -10,6 +10,10 @@ import {
 } from "@/lib/stories";
 import { formatCount } from "@/lib/loop";
 import { haptic } from "@/lib/prefs";
+import { useAuth } from "@/hooks/useAuth";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { MAX_STORY_REPLY_LENGTH, sendStoryReply } from "@/lib/storyReplies";
 
 const IMAGE_MS = 5000;
 
@@ -28,6 +32,12 @@ export function StoryViewer({
   onLikeChange?: (storyId: string, liked: boolean, count: number) => void;
 }) {
   const [index, setIndex] = useState(0);
+  const auth = useAuth();
+  const [reply, setReply] = useState("");
+  const [replyFocused, setReplyFocused] = useState(false);
+  const [sending, setSending] = useState(false);
+  const paused = replyFocused || reply.length > 0 || sending;
+  const videoRef = useRef<HTMLVideoElement>(null);
   const [src, setSrc] = useState("");
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
   const [counts, setCounts] = useState<Record<string, number>>({});
@@ -68,10 +78,33 @@ export function StoryViewer({
   const prev = () => setIndex((i) => Math.max(0, i - 1));
 
   useEffect(() => {
-    if (!story || !src || story.media_type === "video") return;
+    if (!story || !src || story.media_type === "video" || paused) return;
     const t = setTimeout(next, IMAGE_MS);
     return () => clearTimeout(t);
-  }, [story?.id, src]);
+  }, [story?.id, src, paused]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (paused) video.pause();
+    else void video.play().catch(() => {});
+  }, [paused, src]);
+
+  useEffect(() => { setReply(""); setReplyFocused(false); }, [story?.id]);
+
+  async function submitReply() {
+    if (!story || sending) return;
+    if (!auth.user || !auth.handle) { auth.signIn(); return; }
+    setSending(true);
+    try {
+      const result = await sendStoryReply(story, { id: auth.user.id, handle: auth.handle }, reply);
+      if (!result.ok) { toast.error(result.error || "Couldn't send reply"); return; }
+      setReply("");
+      toast.success("Reply sent to their inbox");
+    } catch {
+      toast.error("Couldn't send reply. Try again.");
+    } finally { setSending(false); }
+  }
 
   useEffect(() => {
     if (!story) onClose();
@@ -126,9 +159,10 @@ export function StoryViewer({
   );
 
   async function remove() {
+    if (!story) return;
     try {
-      await deleteStory(story!.id);
-      onDeleted(story!.id);
+      await deleteStory(story.id);
+      onDeleted(story.id);
       setIndex((i) => Math.max(0, Math.min(i, stories.length - 2)));
     } catch {
       toast.error("Couldn't delete story");
@@ -179,11 +213,12 @@ export function StoryViewer({
       {src &&
         (story.media_type === "video" ? (
           <video
+            ref={videoRef}
             key={story.id}
             src={src}
             autoPlay
             playsInline
-            onEnded={next}
+            onEnded={() => { if (!paused) next(); }}
             onDoubleClick={() => void toggleLike(story)}
             className="max-h-dvh w-full object-contain"
           />
@@ -208,6 +243,24 @@ export function StoryViewer({
 
       <button aria-label="Previous" onClick={prev} className="absolute inset-y-16 left-0 w-1/3" />
       <button aria-label="Next" onClick={next} className="absolute inset-y-16 right-0 w-1/3" />
+
+      {!isOwn && (
+        <form onSubmit={(event) => { event.preventDefault(); void submitReply(); }}
+          className="absolute bottom-[calc(env(safe-area-inset-bottom)+24px)] left-3 right-20 z-30 flex min-w-0 items-center gap-2 rounded-md bg-background p-2">
+          {auth.user ? (
+            <>
+              <Input aria-label="Reply to story" placeholder="Reply to story…" value={reply}
+                maxLength={MAX_STORY_REPLY_LENGTH} disabled={sending}
+                onChange={(event) => setReply(event.target.value)}
+                onFocus={() => setReplyFocused(true)} onBlur={() => setReplyFocused(false)}
+                className="min-w-0 flex-1" />
+              <Button type="submit" variant="ghost" size="icon" aria-label="Send story reply" disabled={sending || !reply.trim()}>
+                {sending ? <Loader2 className="size-5 animate-spin" /> : <Send className="size-5" />}
+              </Button>
+            </>
+          ) : <Button type="button" variant="ghost" className="w-full" onClick={() => auth.signIn()}>Sign in to reply</Button>}
+        </form>
+      )}
 
       {/* Like control — above the tap zones so it never skips the story. */}
       <div

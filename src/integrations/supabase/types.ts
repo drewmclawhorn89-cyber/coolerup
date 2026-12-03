@@ -2646,6 +2646,7 @@ export type Database = {
           links: NonNullable<Json>
           mute_until: string | null
           onboarding_complete: boolean
+          profile_visibility: NonNullable<Json>
           show_liked: boolean
           username: string | null
           venmo_handle: string | null
@@ -2677,6 +2678,7 @@ export type Database = {
           links?: NonNullable<Json>
           mute_until?: string | null
           onboarding_complete?: boolean
+          profile_visibility?: NonNullable<Json>
           show_liked?: boolean
           username?: string | null
           venmo_handle?: string | null
@@ -2707,6 +2709,7 @@ export type Database = {
           links?: NonNullable<Json>
           mute_until?: string | null
           onboarding_complete?: boolean
+          profile_visibility?: NonNullable<Json>
           show_liked?: boolean
           username?: string | null
           venmo_handle?: string | null
@@ -4584,6 +4587,7 @@ export type Database = {
           links: NonNullable<Json>
           mute_until: string | null
           onboarding_complete: boolean
+          profile_visibility: NonNullable<Json>
           show_liked: boolean
           username: string | null
           venmo_handle: string | null

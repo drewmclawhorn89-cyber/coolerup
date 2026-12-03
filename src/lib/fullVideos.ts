@@ -208,6 +208,8 @@ export function timeAgo(iso: string): string {
 /* ------------------------------------------------------------------ */
 
 export type ListOptions = {
+  /** Limit a creator's profile shelf to their account, not an editable handle. */
+  authorId?: string;
   category?: string;
   search?: string;
   limit?: number;
@@ -249,7 +251,7 @@ function missingStatusColumn(error: { message?: string; details?: string } | nul
  * across title, username and description with a single ilike OR clause.
  */
 export async function listFullVideos(opts: ListOptions = {}): Promise<FullVideo[]> {
-  const { category, search, limit = 10, offset = 0, viewerId } = opts;
+  const { authorId, category, search, limit = 10, offset = 0, viewerId } = opts;
 
   const build = (hideInFlight: boolean) => {
     let query = db
@@ -259,6 +261,7 @@ export async function listFullVideos(opts: ListOptions = {}): Promise<FullVideo[
       // Paged: only the rows this screenful needs ever cross the wire.
       .range(offset, offset + limit - 1);
 
+    if (authorId) query = query.eq("user_id", authorId);
     if (hideInFlight) query = query.or(readyOrMine(viewerId));
     if (category && category !== "All") query = query.eq("category", category);
 

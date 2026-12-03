@@ -60,7 +60,7 @@ describe("PWA standalone layout, theme-only background & zero tap-flash buttons"
     expect(rootTsx).toContain('{ name: "theme-color", content: "#000000" }');
     expect(rootTsx).toContain('{ name: "apple-mobile-web-app-capable", content: "yes" }');
     expect(rootTsx).toContain(
-      '{ name: "apple-mobile-web-app-status-bar-style", content: "black-translucent" }',
+      '{ name: "apple-mobile-web-app-status-bar-style", content: "black" }',
     );
     expect(rootTsx).toContain("<ThemeSync />");
     expect(rootTsx).toContain('<body className="bg-background text-foreground">');

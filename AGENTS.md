@@ -26,8 +26,8 @@
 - Home-screen installation uses existing manifest metadata and a Settings guide available signed out; do not add offline caching or alter messaging workers for install-only requests.
 - Published phone and desktop experiences must share the same account and content backend; avoid separate user databases so accounts, videos, and messages remain consistent.
 - Every route sets staticData.sitemap; /sitemap.xml is a server route that lists public profiles and free, ready full videos via the publishable key, so Google sees new content without edits.
-- Profile full-length shelves reuse the filtered full-video query scoped by account UUID and the existing watch cards; this preserves takedowns, privacy, and playback gates.
-- Profile GIF/sticker shelves use public GIF rows scoped by account UUID behind the profile privacy gate; private creations stay out of public profiles.
+- Profile full-length videos have their own tab and reuse the filtered full-video query scoped by account UUID and existing watch cards; this preserves takedowns, privacy, and playback gates.
+- Profile GIFs/stickers have their own tab using public GIF rows scoped by account UUID behind the profile privacy gate; private creations stay out of public profiles.
 - Store profile-only section choices on the account profile, preserving independent whole-account privacy and liked-video visibility; section choices never grant feed access.
 - Story replies reuse sendDirectMessage for inbox delivery and existing privacy/moderation checks; pause story progression while composing.
 - Strike ladder lives in the hidden_content trigger (am_strike_ladder): strike = active Auto Ban takedown; 2 = 24h mute enforced by am_mute_guard insert triggers, 3 = ban + identity bans; owner/admins exempt.

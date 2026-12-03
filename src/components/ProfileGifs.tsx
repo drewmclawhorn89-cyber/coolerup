@@ -18,7 +18,7 @@ export function ProfileGifs({ authorId }: { authorId: string }) {
       lastPage.length === PAGE_SIZE ? lastOffset + PAGE_SIZE : undefined,
   });
   const gifs = query.data?.pages.flat() ?? [];
-  if (!query.isPending && !query.isError && gifs.length === 0) return null;
+  if (!query.isPending && !query.isError && gifs.length === 0) return <p className="py-10 text-center text-sm text-muted-foreground">No GIFs or stickers yet.</p>;
 
   return (
     <section aria-label="GIFs and stickers" className="my-5 border-b border-border pb-5">

@@ -11,6 +11,8 @@ import {
   Eye,
   EyeOff,
   Grid3x3,
+  Film,
+  Sticker,
   Heart,
   Lock,
   MessageCircle,
@@ -186,11 +188,13 @@ type FollowingUser = {
   avatar: string | null;
 };
 
-type TabKey = "videos" | "reposts" | "liked" | "saved";
+type TabKey = "videos" | "full_videos" | "gifs" | "reposts" | "liked" | "saved";
 
-/** Profile tabs, TikTok order: videos · reposts · liked · saved. */
+/** Each media format has its own profile tab. */
 const TABS = [
   { key: "videos", label: "Videos", icon: Grid3x3 },
+  { key: "full_videos", label: "Full videos", icon: Film },
+  { key: "gifs", label: "GIFs & stickers", icon: Sticker },
   { key: "reposts", label: "Reposts", icon: Repeat2 },
   { key: "liked", label: "Liked videos", icon: Heart },
   { key: "saved", label: "Saved videos", icon: Bookmark },
@@ -358,6 +362,8 @@ function Profile() {
   /** Whether another page exists per tab (drives infinite scroll). */
   const [hasMore, setHasMore] = useState<Record<TabKey, boolean>>({
     videos: true,
+    full_videos: false,
+    gifs: false,
     reposts: true,
     liked: true,
     saved: true,
@@ -881,6 +887,11 @@ function Profile() {
   // deletes are reflected).
   useEffect(() => {
     if (!username) return;
+    if (tab === "full_videos" || tab === "gifs") {
+      setOpen(null);
+      setLoadingMore(false);
+      return;
+    }
     let alive = true;
     setOpen(null);
     setLoadingMore(true);
@@ -1229,7 +1240,7 @@ function Profile() {
           {isOwn && <TikTokProfileCard username={username} />}
         </div>
 
-        <div className="mt-4 flex justify-around border-b border-border">
+        <div role="tablist" aria-label="Profile posts" className="mt-4 flex overflow-x-auto border-b border-border">
           {TABS.filter((t) => t.key !== "saved" || isOwn).map((t) => {
             const active = tab === t.key;
             const Icon = t.icon;
@@ -1242,32 +1253,31 @@ function Profile() {
                   ? repostsCount
                   : t.key === "liked"
                     ? likesGivenCount
-                    : savedCount;
+                    : t.key === "saved" ? savedCount : null;
             return (
-              <button
+              <Button
+                variant="ghost"
                 key={t.key}
                 type="button"
                 onClick={() => setTab(t.key)}
                 aria-label={t.label}
                 aria-selected={active}
                 role="tab"
-                className={`flex flex-1 items-center justify-center gap-1.5 border-b-2 pb-2 pt-1 text-white ${
-                  active ? "border-white font-bold" : "border-transparent"
+                title={t.label}
+                className={`h-14 min-w-16 flex-1 shrink-0 flex-col gap-1 rounded-none border-b-2 px-1 py-1 text-foreground ${
+                  active ? "border-foreground font-bold" : "border-transparent"
                 }`}
               >
                 <Icon className={`h-5 w-5 ${active && t.key === "liked" ? "fill-current" : ""}`} />
-                <span className="text-xs font-bold tabular-nums">{counts === null ? "–" : n}</span>
-              </button>
+                {n === null ? (
+                  <span className="text-[10px] leading-tight whitespace-nowrap">{t.key === "gifs" ? "GIFs/stickers" : "Full videos"}</span>
+                ) : (
+                  <span className="text-xs font-bold tabular-nums">{counts === null ? "–" : n}</span>
+                )}
+              </Button>
             );
           })}
         </div>
-
-        {tab === "videos" && !isLockedPrivate && profile?.id && (
-          <>
-            {canSeeProfileSection(profile.profile_visibility, "full_videos", isOwn) && <ProfileFullVideos key={profile.id} authorId={profile.id} viewerId={auth.user?.id ?? null} />}
-            {canSeeProfileSection(profile.profile_visibility, "gifs", isOwn) && <ProfileGifs key={`gifs-${profile.id}`} authorId={profile.id} />}
-          </>
-        )}
 
         {isLockedPrivate ? (
           <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
@@ -1277,11 +1287,15 @@ function Profile() {
             <p className="text-base font-bold text-white">This account is private</p>
             <p className="max-w-xs text-sm text-white/70">Follow to see their videos</p>
           </div>
-        ) : ((tab === "videos" && !canSeeShortVideos) || (tab === "reposts" && !canSeeReposts)) ? (
+        ) : ((tab === "videos" && !canSeeShortVideos) || (tab === "reposts" && !canSeeReposts) || (tab === "full_videos" && !canSeeProfileSection(profile?.profile_visibility, "full_videos", isOwn)) || (tab === "gifs" && !canSeeProfileSection(profile?.profile_visibility, "gifs", isOwn))) ? (
           <div className="flex flex-col items-center gap-2 px-6 py-12 text-center text-muted-foreground">
             <Lock className="size-7" />
             <p>These posts are private on this profile.</p>
           </div>
+        ) : tab === "full_videos" ? (
+          profile?.id && <ProfileFullVideos key={profile.id} authorId={profile.id} viewerId={auth.user?.id ?? null} />
+        ) : tab === "gifs" ? (
+          profile?.id && <ProfileGifs key={`gifs-${profile.id}`} authorId={profile.id} />
         ) : tab === "liked" && !canSeeLiked ? (
           <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
             <span className="flex h-16 w-16 items-center justify-center rounded-full bg-secondary">

@@ -17,7 +17,7 @@ export function ProfileFullVideos({ authorId, viewerId }: { authorId: string; vi
   });
   const videos = query.data?.pages.flat() ?? [];
 
-  if (!query.isPending && !query.isError && videos.length === 0) return null;
+  if (!query.isPending && !query.isError && videos.length === 0) return <p className="py-10 text-center text-sm text-muted-foreground">No full videos yet.</p>;
 
   return (
     <section aria-label="Full-length videos" className="my-5 border-b border-border pb-5">

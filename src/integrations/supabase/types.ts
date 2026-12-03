@@ -14,6 +14,75 @@ export type Database = {
   }
   public: {
     Tables: {
+      account_verification_badges: {
+        Row: {
+          user_id: string
+          verified_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          user_id: string
+          verified_at?: string
+        }
+        Update: {
+          user_id?: string
+          verified_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "account_verification_badges_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      account_verification_requests: {
+        Row: {
+          category: string
+          evidence_url: string
+          explanation: string
+          review_reason: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          status: string
+          submitted_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          category: string
+          evidence_url: string
+          explanation: string
+          review_reason?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+          submitted_at?: string
+          user_id: string
+        }
+        Update: {
+          category?: string
+          evidence_url?: string
+          explanation?: string
+          review_reason?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+          submitted_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "account_verification_requests_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       age_verifications: {
         Row: {
           country: string | null
@@ -4577,6 +4646,13 @@ export type Database = {
         Returns: Json
       }
       profile_public_counts: { Args: { _username: string }; Returns: Json }
+      public_verified_accounts: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          handle: string
+          user_id: string
+        }[]
+      }
       purchase_paid_video: {
         Args: { p_kind: string; p_paid_with?: string; p_video_id: string }
         Returns: Json
@@ -4619,6 +4695,10 @@ export type Database = {
       respond_join_request: {
         Args: { p_accept: boolean; p_request_id: string }
         Returns: string
+      }
+      review_account_verification: {
+        Args: { _approve: boolean; _reason?: string; _user_id: string }
+        Returns: undefined
       }
       safety_account_ban_sweep: {
         Args: Record<PropertyKey, never>
@@ -4774,6 +4854,10 @@ export type Database = {
       sound_title_for_video: {
         Args: { _caption: string; _username: string }
         Returns: string
+      }
+      submit_account_verification: {
+        Args: { _category: string; _evidence_url: string; _explanation: string }
+        Returns: undefined
       }
       submit_age_verification: {
         Args: {

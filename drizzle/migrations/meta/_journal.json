@@ -127,6 +127,13 @@
       "when": 1796259231258,
       "tag": "0017_fix_auto_ban_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796263771210,
+      "tag": "0018_account_verification_requests",
+      "breakpoints": true
     }
   ]
 }

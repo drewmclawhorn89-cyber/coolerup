@@ -173,24 +173,30 @@ function Settings() {
     }
   };
 
-  const savePhone = () => {
+  const savePhone = async () => {
     const trimmed = phone.trim();
     const normalized = trimmed ? normalizePhone(trimmed) : "";
     if (trimmed && !normalized) {
       toast.error("Enter a valid phone number with country code, e.g. +1 555 123 4567");
       return;
     }
-    try {
-      if (normalized) {
-        localStorage.setItem("settings:phone", normalized);
-        setPhone(normalized);
-      } else {
-        localStorage.removeItem("settings:phone");
-      }
-    } catch {
-      /* private mode / quota - the toast below still confirms the intent */
+    if (!auth.user) {
+      toast.error("Sign in to save your phone number");
+      return;
     }
-    toast.success(normalized ? "Phone number saved" : "Phone number cleared");
+    // Saved on the account (private sign-in details), so it follows you to every device.
+    const { error } = await supabase.auth.updateUser({ data: { contact_phone: normalized || null } });
+    if (error) {
+      toast.error("Couldn't save your phone number. Try again.");
+      return;
+    }
+    try {
+      localStorage.removeItem("settings:phone");
+    } catch {
+      /* ignore */
+    }
+    setPhone(normalized ?? "");
+    toast.success(normalized ? "Phone number saved to your account" : "Phone number cleared");
   };
   const saveLinks = () => {
     try {
@@ -291,7 +297,11 @@ function Settings() {
   }, [auth.user?.id]);
   useEffect(() => {
     try {
-      setPhone(localStorage.getItem("settings:phone") || auth.user?.phone || "");
+      {
+        const meta = auth.user?.user_metadata as Record<string, unknown> | undefined;
+        const saved = typeof meta?.["contact_phone"] === "string" ? (meta["contact_phone"] as string) : "";
+        setPhone(saved || auth.user?.phone || localStorage.getItem("settings:phone") || "");
+      }
       setTiktokLink(localStorage.getItem("settings:tiktok") || "");
       setInstagramLink(localStorage.getItem("settings:instagram") || "");
       setYoutubeLink(localStorage.getItem("settings:youtube") || "");
@@ -1174,7 +1184,7 @@ function Settings() {
               className="flex-1 rounded-md border bg-background p-2"
             />
             <button
-              onClick={savePhone}
+              onClick={() => void savePhone()}
               className="rounded-md bg-white px-4 py-2 font-medium text-black"
             >
               Save

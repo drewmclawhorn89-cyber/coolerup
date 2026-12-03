@@ -13,4 +13,4 @@
 - [x] Finish Google Search Console setup (verify site, submit sitemap)
 - [x] Switch account in Settings
 - [x] Add more login methods (Google, Apple, email) in Settings
-- [ ] Phone number saves to account, not device
+- [x] Phone number saves to account, not device

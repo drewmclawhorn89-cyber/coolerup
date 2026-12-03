@@ -167,11 +167,11 @@ describe("Auto Moderation app wiring", () => {
     expect(moderation).toContain("my_warning_count");
   });
 
-  it("shows the poster the Level 2 warning", () => {
+  it("shows the poster their strike as Warning n/3", () => {
     expect(root).toContain("<WarningNotice />");
     const notice = read("src/components/WarningNotice.tsx");
-    expect(notice).toContain("This might break rules. Edit it?");
-    expect(notice).toContain("myWarningCount");
+    expect(notice).toContain("my_strike_status");
+    expect(notice).toContain("Warning {count}/3");
   });
 
   it("filters feeds on hidden_at", () => {

@@ -9,3 +9,5 @@
 - [ ] Continuous cloud video/image AI review (needs a supported media-scanning service; upload-time visual AI already exists).
 - [ ] Edit your profile
 - [ ] Real calling from the Messages inbox
+- [x] Test the 3-strike auto-ban ladder end to end
+- [ ] Finish Google Search Console setup (verify site, submit sitemap)

@@ -1,99 +1,85 @@
 import { useEffect, useState } from "react";
-import { Link } from "@tanstack/react-router";
 import { AlertTriangle, X } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
-import { myWarningCount } from "@/lib/moderation";
+import { supabase } from "@/integrations/supabase/client";
 
-const DISMISS_KEY = "coolerup.warning.dismissed";
+const DISMISS_KEY = "coolerup.strike.dismissed";
+
+type StrikeStatus = {
+  strike_count: number;
+  muted: boolean;
+  muted_until?: string | null;
+  is_permanent: boolean;
+  last_reason?: string | null;
+};
 
 /**
- * Level 2 of Auto Moderation: a warning, not a takedown.
- *
- * The content stays up. The poster gets told, in their own words, that it
- * might break the rules and that they can edit it. Three live warnings and
- * the next one hides automatically, so the count is shown honestly rather
- * than hidden.
- *
- * Dismissal is per session on purpose: the warning is still live, so it comes
- * back on the next visit until it is used up (three warnings hide the post and
- * mark the warnings consumed).
+ * Shows the Safety Bot's strike ladder: Warning 1/3, 2/3 (+24h mute), 3/3 (ban).
+ * Strikes are counted in the database when the bot removes something; this only
+ * displays them. Dismissal is remembered per strike count, so a new strike shows again.
  */
 export function WarningNotice() {
   const auth = useAuth();
   const userId = auth.user?.id ?? null;
-  const handle = auth.onboarding.username ?? auth.handle ?? "";
-  const [count, setCount] = useState(0);
-  const [dismissed, setDismissed] = useState(false);
+  const [status, setStatus] = useState<StrikeStatus | null>(null);
+  const [dismissedAt, setDismissedAt] = useState<number>(0);
 
   useEffect(() => {
     if (!userId) {
-      setCount(0);
+      setStatus(null);
       return;
     }
     let alive = true;
-    void myWarningCount()
-      .then((n) => {
-        if (alive) setCount(n);
-      })
-      .catch(() => {
-        if (alive) setCount(0);
+    const load = () =>
+      void supabase.rpc("my_strike_status").then(({ data }) => {
+        if (alive && data) setStatus(data as unknown as StrikeStatus);
       });
+    load();
+    const t = window.setInterval(load, 60_000);
+    try {
+      setDismissedAt(Number(window.localStorage.getItem(`${DISMISS_KEY}.${userId}`) ?? 0));
+    } catch {
+      setDismissedAt(0);
+    }
     return () => {
       alive = false;
+      window.clearInterval(t);
     };
   }, [userId]);
 
-  useEffect(() => {
-    if (!userId) return;
-    try {
-      setDismissed(window.sessionStorage.getItem(`${DISMISS_KEY}.${userId}`) === "1");
-    } catch {
-      setDismissed(false);
-    }
-  }, [userId]);
-
-  if (!userId || count <= 0 || dismissed) return null;
+  const count = Math.min(3, status?.strike_count ?? 0);
+  if (!userId || count <= 0 || dismissedAt >= count) return null;
 
   const dismiss = () => {
-    setDismissed(true);
+    setDismissedAt(count);
     try {
-      window.sessionStorage.setItem(`${DISMISS_KEY}.${userId}`, "1");
+      window.localStorage.setItem(`${DISMISS_KEY}.${userId}`, String(count));
     } catch {
-      // Private mode: the notice simply reappears next visit.
+      // Private mode: shows again next visit.
     }
   };
 
-  const remaining = Math.max(0, 3 - count);
+  const reason = (status?.last_reason ?? "").replace(/^Auto Ban:\s*/, "") || "Breaking Coolerup rules";
+  const until = status?.muted_until ? new Date(status.muted_until).toLocaleString() : null;
+  const detail =
+    count >= 3 || status?.is_permanent
+      ? "Your account is permanently banned."
+      : count === 2
+        ? `Your post was removed and you can't post for 24 hours${until && status?.muted ? ` (until ${until})` : ""}. One more and your account is banned.`
+        : "Your post was removed. 2 more and your account is banned.";
 
   return (
-    <div className="fixed inset-x-0 top-0 z-50 px-3 pt-3">
-      <div className="mx-auto flex max-w-lg items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 py-2.5 text-sm shadow-lg backdrop-blur">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
-        <div className="min-w-0 flex-1">
-          <p className="font-semibold text-foreground">This might break rules. Edit it?</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {count === 1 ? "You have 1 warning." : `You have ${count} warnings.`}{" "}
-            {remaining > 0
-              ? `${remaining} more and the next post hides automatically.`
-              : "Your next post will be hidden automatically."}{" "}
-            {handle ? (
-              <Link
-                to="/u/$username"
-                params={{ username: handle }}
-                className="font-medium text-foreground underline underline-offset-2"
-              >
-                Review your posts
-              </Link>
-            ) : null}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={dismiss}
-          aria-label="Dismiss warning"
-          className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-black/10 hover:text-foreground"
-        >
-          <X className="h-4 w-4" />
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 px-4">
+      <div role="alertdialog" aria-label={`Warning ${count}/3`} className="relative w-full max-w-sm rounded-2xl border border-[#FE2C55]/50 bg-black p-5 text-white shadow-xl">
+        <button type="button" onClick={dismiss} aria-label="Close warning" className="absolute right-3 top-3 rounded-full p-1 text-white/60 hover:text-white">
+          <X className="h-5 w-5" />
+        </button>
+        <AlertTriangle className="h-8 w-8 text-[#FE2C55]" />
+        <p className="mt-3 text-xl font-bold text-[#FE2C55]">Warning {count}/3</p>
+        <p className="mt-1 font-semibold">{reason}</p>
+        <p className="mt-2 text-sm text-white/80">{detail}</p>
+        <button type="button" onClick={dismiss} className="mt-5 w-full rounded-full bg-[#FE2C55] py-3 font-bold text-white">
+          I understand
         </button>
       </div>
     </div>

@@ -1154,10 +1154,10 @@ export function LiveStreamDialog({
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="w-[calc(100vw-1.5rem)] max-w-md overflow-y-auto overflow-x-hidden overscroll-contain rounded-3xl border-white/10 bg-zinc-950 p-0 text-white max-h-[calc(100dvh-1.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))]">
-          <DialogTitle className="px-4 pt-6 font-display text-2xl sm:px-6">
+          <DialogTitle className="pl-4 pr-12 pt-6 font-display text-2xl leading-tight sm:pl-6">
             Create something
           </DialogTitle>
-          <DialogDescription className="px-4 text-sm text-zinc-400 sm:px-6">
+          <DialogDescription className="pl-4 pr-12 text-sm text-zinc-400 sm:pl-6">
             Share a moment with the Coolerup community.
           </DialogDescription>
           <div className="space-y-3 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6">
@@ -1177,7 +1177,7 @@ export function LiveStreamDialog({
                 void startHost();
               }}
               disabled={!userId}
-              className={`flex w-full items-center gap-4 rounded-2xl border p-4 text-left transition disabled:opacity-50 ${
+              className={`flex min-h-20 w-full items-center gap-3 rounded-2xl border p-3 text-left sm:gap-4 sm:p-4 transition disabled:opacity-50 ${
                 userId && !liveEligibility.loading && !liveEligibility.allowed
                   ? "border-white/15 bg-white/5 text-white/80 hover:bg-white/10"
                   : "border-primary/40 bg-primary/10 hover:bg-primary/20"
@@ -1198,7 +1198,7 @@ export function LiveStreamDialog({
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block font-bold">Go live</span>
-                <span className="text-sm text-zinc-400">
+                <span className="block text-sm leading-snug text-zinc-400">
                   {!userId
                     ? "Sign in to broadcast"
                     : liveEligibility.loading
@@ -1250,14 +1250,15 @@ export function LiveStreamDialog({
                 closeMenu();
                 onRecord();
               }}
-              className="flex w-full items-center gap-4 rounded-2xl border border-white/10 p-4 text-left hover:bg-white/5"
+              type="button"
+              className="flex min-h-20 w-full items-center gap-3 rounded-2xl border border-white/10 p-3 text-left hover:bg-white/5 sm:gap-4 sm:p-4"
             >
               <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/10">
                 <Camera />
               </span>
-              <span className="min-w-0">
+              <span className="min-w-0 flex-1">
                 <span className="block font-bold">Record a video</span>
-                <span className="text-sm text-zinc-400">Capture a short moment</span>
+                <span className="block text-sm leading-snug text-zinc-400">Capture a short moment</span>
               </span>
             </button>
             <button
@@ -1265,14 +1266,15 @@ export function LiveStreamDialog({
                 closeMenu();
                 onPhoto();
               }}
-              className="flex w-full items-center gap-4 rounded-2xl border border-white/10 p-4 text-left hover:bg-white/5"
+              type="button"
+              className="flex min-h-20 w-full items-center gap-3 rounded-2xl border border-white/10 p-3 text-left hover:bg-white/5 sm:gap-4 sm:p-4"
             >
               <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/10">
                 <Camera />
               </span>
-              <span className="min-w-0">
+              <span className="min-w-0 flex-1">
                 <span className="block font-bold">Take a photo</span>
-                <span className="text-sm text-zinc-400">Snap a pic with filters</span>
+                <span className="block text-sm leading-snug text-zinc-400">Snap a pic with filters</span>
               </span>
             </button>
             <button
@@ -1280,14 +1282,15 @@ export function LiveStreamDialog({
                 closeMenu();
                 onUpload();
               }}
-              className="flex w-full items-center gap-4 rounded-2xl border border-white/10 p-4 text-left hover:bg-white/5"
+              type="button"
+              className="flex min-h-20 w-full items-center gap-3 rounded-2xl border border-white/10 p-3 text-left hover:bg-white/5 sm:gap-4 sm:p-4"
             >
               <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/10">
                 <Video />
               </span>
-              <span className="min-w-0">
+              <span className="min-w-0 flex-1">
                 <span className="block font-bold">Upload a video</span>
-                <span className="text-sm text-zinc-400">Choose a video or photo</span>
+                <span className="block text-sm leading-snug text-zinc-400">Choose a video or photo</span>
               </span>
             </button>
           </div>

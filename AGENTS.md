@@ -24,5 +24,6 @@
 - Route all video download/share exports through Smart Watermark detection on the source bytes; preserve detected existing watermarks unchanged, otherwise require the moving Coolerup mark, so filenames and captions cannot bypass the rule.
 - Installed iPhone app uses an opaque black status bar (apple-mobile-web-app-status-bar-style "black"); translucent pushed page headers under the notch on pages without safe-area padding.
 - Home-screen installation uses existing manifest metadata and a Settings guide available signed out; do not add offline caching or alter messaging workers for install-only requests.
+- Published phone and desktop experiences must share the same account and content backend; avoid separate user databases so accounts, videos, and messages remain consistent.
 - Every route sets staticData.sitemap; /sitemap.xml is a server route that lists public profiles and free, ready full videos via the publishable key, so Google sees new content without edits.
 - Strike ladder lives in the hidden_content trigger (am_strike_ladder): strike = active Auto Ban takedown; 2 = 24h mute enforced by am_mute_guard insert triggers, 3 = ban + identity bans; owner/admins exempt.

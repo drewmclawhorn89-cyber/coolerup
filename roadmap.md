@@ -1,4 +1,5 @@
 # Roadmap
+- [ ] Submit Coolerup to Apple’s App Store (requires supported native iOS packaging, Apple Developer membership, and Apple review).
 - [x] Verified accounts: user requests, admin review, public badges, and permission/flow tests.
 - [x] Open the sign-in dialog automatically on app launch for signed-out users.
 - [ ] Smart video downloads: detect existing social watermarks, preserve marked originals, and verify mandatory moving Coolerup marks on clean videos.

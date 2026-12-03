@@ -33,6 +33,7 @@ import { PanelSkeleton } from "@/components/Skeletons";
 import { setLowDataMode, useLowDataMode } from "@/lib/network";
 import { LoginMethods } from "@/components/LoginMethods";
 import { SwitchAccount } from "@/components/SwitchAccount";
+import { DownloadApp } from "@/components/DownloadApp";
 import { AccountVerification } from "@/components/AccountVerification";
 import { setAutoNextEnabled, useAutoNext } from "@/lib/autoNext";
 import { useCompressedThumbnail } from "@/lib/thumbnailCache";
@@ -591,6 +592,7 @@ function Settings() {
           Sign in to manage your profile, username, and account preferences.
         </p>
         <Button onClick={auth.signIn}>Sign in</Button>
+        <div className="w-full max-w-sm"><DownloadApp /></div>
         <Link to="/" className="text-sm text-muted-foreground">
           Back to home
         </Link>
@@ -630,6 +632,8 @@ function Settings() {
           </Link>
           <h1 className="font-display text-2xl text-white">Settings</h1>
         </div>
+
+        <DownloadApp />
 
         <div className="rounded-2xl border bg-card p-4">
           <div className="flex items-center gap-4">

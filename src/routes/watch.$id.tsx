@@ -808,7 +808,7 @@ function WatchPage() {
                     <iframe
                       className="h-full w-full"
                       title={video.title}
-                      src={`https://www.tiktok.com/embed/v2/${encodeURIComponent(video.tiktok_id)}`}
+                      src={`https://www.tiktok.com/player/v1/${encodeURIComponent(video.tiktok_id)}?autoplay=1&loop=1&music_info=0&description=0&rel=0&native_context_menu=0`}
                       allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
                       referrerPolicy="strict-origin-when-cross-origin"
                       allowFullScreen

@@ -168,6 +168,8 @@ export type TikTokMetadata = {
   duration: number;
   /** Canonical share URL. */
   url: string;
+  /** Original posting time (ISO), when the Display API reports it. */
+  createdAt?: string | undefined;
 };
 
 /**
@@ -244,6 +246,7 @@ export function normalizeDisplayApiItem(json: unknown): TikTokMetadata | null {
     cover_image_url?: unknown;
     share_url?: unknown;
     duration?: unknown;
+    create_time?: unknown;
   };
 
   const id = typeof row.id === "string" ? row.id : "";
@@ -280,6 +283,10 @@ export function normalizeDisplayApiItem(json: unknown): TikTokMetadata | null {
     thumbnailUrl: cover,
     duration,
     url: shareUrl,
+    createdAt:
+      typeof row.create_time === "number" && row.create_time > 0
+        ? new Date(row.create_time * 1000).toISOString()
+        : undefined,
   };
 }
 

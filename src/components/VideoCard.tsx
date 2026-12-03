@@ -1321,7 +1321,7 @@ function VideoCardImpl({
               >
                 {shouldLoad && !matureLocked ? (
                   <iframe
-                    src={`https://www.tiktok.com/embed/v2/${encodeURIComponent(video.tiktok_id!)}`}
+                    src={`https://www.tiktok.com/player/v1/${encodeURIComponent(video.tiktok_id!)}?autoplay=1&loop=1&controls=0&progress_bar=0&play_button=0&volume_control=0&fullscreen_button=0&timestamp=0&music_info=0&description=0&rel=0&native_context_menu=0&closed_caption=0`}
                     title={captionText ? captionText.slice(0, 90) : `TikTok by @${video.username}`}
                     allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
                     allowFullScreen

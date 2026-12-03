@@ -312,6 +312,8 @@ export async function runTikTokSync(options: RunTikTokSyncOptions): Promise<TikT
           is_tiktok: true,
           tiktok_id: item.id,
           tiktok_author: item.author,
+          // Show the original posting date so imports read like native posts.
+          ...(item.createdAt ? { created_at: item.createdAt } : {}),
         });
 
         if (insertError) {

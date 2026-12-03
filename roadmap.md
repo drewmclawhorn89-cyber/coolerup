@@ -1,5 +1,5 @@
 # Roadmap
-- [ ] Monthly paid subscriptions to creators, with creator-chosen prices (awaiting payment enablement approval, subscriber benefits, and verified creator payout support).
+- [ ] Monthly paid subscriptions to creators, with creator-chosen prices and exclusive posts (test payments approved; enable Stripe tests and verify creator payout support).
 - [x] Add account-saved public/private choices for profile sections and test visitor visibility.
 - [x] Let people reply to stories and verify delivery.
 - [x] Show each person's full-length videos on their profile and verify playback links.

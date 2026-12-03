@@ -242,12 +242,11 @@ export const PROXY_SHIM = `<script>(function(){
   });
 
   // --- history -------------------------------------------------------------
-  // SPAs call pushState("/learn"). That would resolve against the base tag (the
-  // real site) and throw, so we keep the *path* but pin it to our own origin.
-  // The page still sees /learn, back/forward still work, and the Coolerup
-  // address bar is told the real target so it stays honest.
+  // Always keep the frame on /api/browser/proxy?url=.... Replacing it with the
+  // site's own path (for example /search?q=...) makes a refresh load Coolerup's
+  // route with that path instead of the website. Proxy URLs also make reload,
+  // back/forward and SPA navigation resolve to the correct upstream page.
   safe(function(){
-    var origReplace = history.replaceState;
     try {
       var locParsed = new URL(location.href);
       if (isProxyUrl(locParsed)) {
@@ -255,9 +254,6 @@ export const PROXY_SHIM = `<script>(function(){
         if (realInit) {
           var initUrl = new URL(realInit);
           BASE = initUrl.href;
-          if (origReplace) {
-            origReplace.call(history, history.state, "", location.origin + initUrl.pathname + initUrl.search + initUrl.hash);
-          }
           tell(initUrl.href);
         }
       }
@@ -271,8 +267,10 @@ export const PROXY_SHIM = `<script>(function(){
         try {
           if (url != null) {
             var t = new URL(real);
-            if (/^https?:/i.test(t.protocol)) BASE = t.href;
-            arguments[2] = location.origin + t.pathname + t.search + t.hash;
+            if (/^https?:/i.test(t.protocol)) {
+              BASE = t.href;
+              arguments[2] = location.origin + PROXY + "?url=" + encodeURIComponent(t.href);
+            }
           }
         } catch(e){}
         var out = orig.apply(this, arguments);
@@ -345,10 +343,16 @@ export const PROXY_SHIM = `<script>(function(){
         return;
       }
       try {
-        var t = prox(rawAction);
-        var params = new URLSearchParams(new FormData(form)).toString();
+        // Form fields belong inside the encoded upstream URL. Appending them
+        // after the proxy's own ?url=... sends them to Coolerup instead.
+        var actionUrl = new URL(target(rawAction), BASE);
+        var params = new URLSearchParams();
+        new FormData(form).forEach(function(value, key){
+          if (typeof value === "string") params.append(key, value);
+        });
+        actionUrl.search = params.toString();
         ev.preventDefault();
-        location.href = t + (t.indexOf("?") >= 0 ? "&" : "?") + params;
+        location.href = prox(actionUrl.href);
       } catch(e){}
     }, true);
   });
@@ -442,7 +446,7 @@ export function proxyErrorPage(message: string, target: string): string {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Coolerup Browser</title>
 <style>
-  html,body{margin:0;height:100%;background:#0b1220;color:#fff;
+  html,body{margin:0;height:100%;background:#000;color:#fff;
     font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   .wrap{height:100%;display:flex;flex-direction:column;align-items:center;
     justify-content:center;gap:12px;padding:24px;text-align:center}
@@ -450,7 +454,7 @@ export function proxyErrorPage(message: string, target: string): string {
   h1{font-size:15px;margin:0;font-weight:800}
   p{margin:0;max-width:340px;font-size:12px;line-height:1.6;color:rgba(255,255,255,.55)}
   code{font-size:11px;color:rgba(255,255,255,.4);word-break:break-all}
-  a{margin-top:6px;background:#2563EB;color:#fff;text-decoration:none;
+  a{margin-top:6px;background:#fff;color:#000;text-decoration:none;
     padding:8px 16px;border-radius:999px;font-size:12px;font-weight:700}
 </style></head><body><div class="wrap">
   <div class="badge">🌐</div>

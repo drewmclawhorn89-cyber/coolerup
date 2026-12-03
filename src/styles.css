@@ -159,6 +159,8 @@
   --sidebar: oklch(0.08 0 0);
   --overlay: oklch(0 0 0 / 55%);
   --video-caption-background: linear-gradient(to top, oklch(0 0 0 / 85%), transparent);
+  --create-blue: oklch(0.9 0.14 190);
+  --create-orange: oklch(0.75 0.18 45);
 }
 
 @theme inline {
@@ -261,6 +263,12 @@
   background-color: #ec4899;
   color: #ffffff;
   --tw-shadow-color: #ec4899;
+}
+
+@utility create-dual-accent {
+  box-shadow:
+    -2px 0 0 var(--create-blue),
+    2px 0 0 var(--create-orange);
 }
 
 .video-caption {

@@ -28,6 +28,7 @@ const DESKTOP_UA =
 const MOBILE_UA =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
 const TIMEOUT_MS = 20_000;
+const MAX_POST_BYTES = 2_000_000;
 const SID_COOKIE = "coolerup_proxy_sid";
 
 const errorResponse = (message: string, target: string, status = 502) =>
@@ -54,8 +55,21 @@ async function handle(request: Request): Promise<Response> {
   const targetUrl = new URL(target);
   const isFb = isFacebookFamilyHost(targetUrl.hostname);
   const method = request.method.toUpperCase();
-  if (method !== "GET" && method !== "HEAD" && !isFb) {
-    return errorResponse("Coolerup Browser can only open pages, not submit data.", target, 405);
+  if (method !== "GET" && method !== "HEAD" && method !== "POST") {
+    return errorResponse(
+      "Coolerup Browser only supports browsing and form submissions.",
+      target,
+      405,
+    );
+  }
+  if (method === "POST") {
+    // A cross-site caller must not be able to use a visitor's isolated proxy
+    // session to submit forms. Real frames send at least one of these headers.
+    const origin = request.headers.get("origin");
+    const fetchSite = request.headers.get("sec-fetch-site");
+    if (origin !== requestUrl.origin && fetchSite !== "same-origin") {
+      return errorResponse("This form submission could not be verified.", target, 403);
+    }
   }
 
   const existingSid = readRequestCookie(request.headers.get("cookie"), SID_COOKIE);
@@ -73,11 +87,13 @@ async function handle(request: Request): Promise<Response> {
   const range = request.headers.get("range");
   if (range) outbound.set("range", range);
 
-  if (isFb) {
+  if (method === "POST") {
     outbound.set("referer", `${targetUrl.origin}/`);
-    if (method !== "GET" && method !== "HEAD") {
-      outbound.set("origin", targetUrl.origin);
-    }
+    outbound.set("origin", targetUrl.origin);
+  }
+
+  if (isFb) {
+    if (method === "GET" || method === "HEAD") outbound.set("referer", `${targetUrl.origin}/`);
     for (const [key, value] of request.headers.entries()) {
       const lower = key.toLowerCase();
       if (lower.startsWith("x-fb-") || lower === "x-asbd-id" || lower === "x-requested-with") {
@@ -92,8 +108,11 @@ async function handle(request: Request): Promise<Response> {
   }
 
   let body: ArrayBuffer | null = null;
-  if (method !== "GET" && method !== "HEAD") {
+  if (method === "POST") {
     body = (await request.arrayBuffer().catch(() => null)) ?? null;
+    if (body && body.byteLength > MAX_POST_BYTES) {
+      return errorResponse("That form is too large to submit through Coolerup.", target, 413);
+    }
   }
 
   let upstream: Response;

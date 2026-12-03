@@ -209,7 +209,7 @@ export function CoolerupBrowser() {
   /** Open a real site in the viewport. */
   const openUrl = useCallback(
     (url: string) => {
-      if (isBlockedUrl(url)) {
+      if (!isProxyable(url) || isBlockedUrl(url)) {
         toast.error("That site is blocked in Coolerup Browser.");
         return;
       }
@@ -241,13 +241,27 @@ export function CoolerupBrowser() {
   const [trackedSiteUrl, setTrackedSiteUrl] = useState<string | null>(null);
   const handleFrameNavigate = useCallback(
     (url: string) => {
+      if (!isProxyable(url) || isBlockedUrl(url)) return;
       setAddress(url);
       setTrackedSiteUrl(url);
+
+      // Keep link taps and SPA route changes in Coolerup's tab history so the
+      // Back and Forward buttons work like they do in a normal browser.
+      setTabs((prev) =>
+        prev.map((tab) => {
+          if (tab.id !== activeId) return tab;
+          const current = tab.entries[tab.index];
+          if (current?.kind !== "site" || current.url === url) return tab;
+          const entries: Entry[] = [...tab.entries.slice(0, tab.index + 1), { kind: "site", url }];
+          return { ...tab, entries, index: entries.length - 1 };
+        }),
+      );
+
       if (lastFrameUrl.current === url) return;
       lastFrameUrl.current = url;
       void saveHistory({ url }).then(refreshPanels);
     },
-    [refreshPanels],
+    [activeId, refreshPanels],
   );
 
   useEffect(() => {
@@ -482,17 +496,17 @@ export function CoolerupBrowser() {
   } 0, black 22px, black calc(100% - 22px), ${stripEnds.atEnd ? "black" : "transparent"} 100%)`;
 
   const arrowClass =
-    "flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25 disabled:bg-white/5 disabled:text-white/30";
+    "flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-secondary text-secondary-foreground transition hover:bg-accent disabled:bg-muted disabled:text-muted-foreground";
 
   const controlClass =
-    "flex h-8 w-8 items-center justify-center rounded-full bg-[#2563EB] text-white shadow-sm ring-1 ring-white/10 transition hover:bg-[#1d4fc4] disabled:bg-white/10 disabled:text-white/25 disabled:ring-0";
+    "flex h-8 w-8 items-center justify-center rounded-full bg-secondary text-secondary-foreground shadow-sm ring-1 ring-border transition hover:bg-accent disabled:bg-muted disabled:text-muted-foreground disabled:ring-0";
 
   return (
-    <div className="min-h-dvh bg-[#0b1220] pb-32 text-white">
+    <div className="min-h-dvh bg-background pb-32 text-foreground">
       {/* ---------------------------------------------------------------- */}
       {/* Chrome                                                            */}
       {/* ---------------------------------------------------------------- */}
-      <div className="sticky top-0 z-30 border-b border-black/20 bg-[#2563EB] shadow-lg shadow-blue-950/30">
+      <div className="sticky top-0 z-30 border-b border-border bg-background shadow-lg">
         {/* Brand row */}
         <div className="mx-auto flex max-w-2xl items-center gap-2 px-3 pb-1.5 pt-[max(0.6rem,env(safe-area-inset-top))]">
           <button
@@ -504,7 +518,7 @@ export function CoolerupBrowser() {
             <ArrowLeft className="h-5 w-5" />
           </button>
           <span className="flex items-center gap-1.5 text-[15px] font-black tracking-tight">
-            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-white text-[#2563EB]">
+            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-foreground text-background">
               <Globe2 className="h-4 w-4" />
             </span>
             Coolerup Browser
@@ -533,7 +547,7 @@ export function CoolerupBrowser() {
               className="relative flex h-8 w-8 items-center justify-center rounded-full text-white/90 hover:bg-white/15"
             >
               <Layers className="h-4 w-4" />
-              <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-white px-1 text-[10px] font-black text-[#2563EB]">
+              <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-[10px] font-black text-background">
                 {tabs.length}
               </span>
             </button>
@@ -544,9 +558,9 @@ export function CoolerupBrowser() {
         <div className="mx-auto max-w-2xl px-3 pb-2">
           <form
             onSubmit={submit}
-            className="flex items-center gap-2 rounded-full bg-white px-3 shadow-sm ring-1 ring-black/5"
+            className="flex items-center gap-2 rounded-full bg-foreground px-3 shadow-sm ring-1 ring-border"
           >
-            <Search className="h-4 w-4 shrink-0 text-[#2563EB]" />
+            <Search className="h-4 w-4 shrink-0 text-background" />
             <input
               value={address}
               onChange={(event) => setAddress(event.target.value)}
@@ -555,7 +569,7 @@ export function CoolerupBrowser() {
               inputMode="search"
               autoComplete="off"
               spellCheck={false}
-              className="h-10 w-full min-w-0 bg-transparent text-base text-neutral-900 outline-none placeholder:text-neutral-500 sm:text-sm"
+              className="h-10 w-full min-w-0 bg-transparent text-base text-background outline-none placeholder:text-background/60 sm:text-sm"
             />
             {address && (
               <button
@@ -564,7 +578,7 @@ export function CoolerupBrowser() {
                 aria-label="Clear"
                 className="shrink-0"
               >
-                <X className="h-4 w-4 text-neutral-400" />
+                <X className="h-4 w-4 text-background/60" />
               </button>
             )}
           </form>
@@ -641,7 +655,7 @@ export function CoolerupBrowser() {
           <button
             type="submit"
             disabled={addingSong}
-            className="flex shrink-0 items-center gap-1 rounded-full bg-[#2563EB] px-3 py-1.5 text-xs font-bold text-white ring-1 ring-white/20 hover:bg-[#1d4fc4] disabled:opacity-60"
+            className="flex shrink-0 items-center gap-1 rounded-full bg-secondary px-3 py-1.5 text-xs font-bold text-secondary-foreground ring-1 ring-border hover:bg-accent disabled:opacity-60"
           >
             {addingSong ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -663,9 +677,7 @@ export function CoolerupBrowser() {
                 <div
                   key={tab.id}
                   className={`flex items-center gap-2 rounded-xl border p-2.5 ${
-                    tab.id === activeId
-                      ? "border-[#2563EB] bg-[#2563EB]/15"
-                      : "border-white/10 bg-white/[0.05]"
+                    tab.id === activeId ? "border-foreground bg-secondary" : "border-border bg-card"
                   }`}
                 >
                   <button
@@ -695,7 +707,7 @@ export function CoolerupBrowser() {
             <button
               type="button"
               onClick={addTab}
-              className="flex min-h-[3.5rem] flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-white/20 text-xs font-bold text-white/60 hover:border-[#2563EB] hover:text-white"
+              className="flex min-h-[3.5rem] flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-border text-xs font-bold text-muted-foreground hover:border-foreground hover:text-foreground"
             >
               <Plus className="h-4 w-4" /> New Tab
             </button>
@@ -815,7 +827,7 @@ export function CoolerupBrowser() {
       </div>
 
       <p className="mx-auto max-w-2xl px-4 py-2 text-[11px] text-white/35">
-        SafeSearch is on. Downloads are off — only images can open outside Coolerup.
+        SafeSearch is on. Executable downloads are blocked — use Open outside if a site needs it.
       </p>
     </div>
   );
@@ -837,8 +849,8 @@ function ResultsView({
   onRetry: () => void;
 }) {
   return (
-    <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#0b1220]">
-      <div className="border-b border-white/10 bg-gradient-to-br from-[#2563EB]/25 to-transparent px-4 py-3">
+    <div className="overflow-hidden rounded-2xl border border-border bg-background">
+      <div className="border-b border-border bg-secondary px-4 py-3">
         <p className="text-[11px] font-bold uppercase tracking-wider text-white/45">
           Coolerup Search
         </p>
@@ -852,7 +864,7 @@ function ResultsView({
 
       {entry.status === "loading" ? (
         <div className="flex flex-col items-center gap-2 py-14 text-white/50">
-          <Loader2 className="h-6 w-6 animate-spin text-[#2563EB]" />
+          <Loader2 className="h-6 w-6 animate-spin text-foreground" />
           <p className="text-xs font-semibold">Searching Coolerup…</p>
         </div>
       ) : entry.status === "error" || entry.results.length === 0 ? (
@@ -865,7 +877,7 @@ function ResultsView({
           <button
             type="button"
             onClick={onRetry}
-            className="rounded-full bg-[#2563EB] px-3 py-1.5 text-xs font-bold text-white"
+            className="rounded-full bg-foreground px-3 py-1.5 text-xs font-bold text-background"
           >
             Search again
           </button>
@@ -880,12 +892,12 @@ function ResultsView({
                 className="block w-full px-4 py-3 text-left transition hover:bg-white/[0.04]"
               >
                 <span className="flex items-center gap-1.5 text-[11px] text-white/40">
-                  <span className="flex h-4 w-4 items-center justify-center rounded bg-[#2563EB]/25 text-[9px] font-black text-blue-200">
+                  <span className="flex h-4 w-4 items-center justify-center rounded bg-secondary text-[9px] font-black text-secondary-foreground">
                     {result.host.charAt(0).toUpperCase()}
                   </span>
                   {prettyUrl(result.url)}
                 </span>
-                <span className="mt-0.5 block text-[15px] font-bold leading-snug text-[#93c5fd]">
+                <span className="mt-0.5 block text-[15px] font-bold leading-snug text-foreground">
                   {result.title}
                 </span>
                 {result.snippet && (
@@ -911,7 +923,7 @@ function ResultsView({
                   key={next}
                   type="button"
                   onClick={() => onSearch(next)}
-                  className="rounded-full border border-white/10 bg-white/[0.06] px-2.5 py-1 text-[11px] font-semibold text-white/70 hover:border-[#2563EB]/60 hover:text-white"
+                  className="rounded-full border border-border bg-secondary px-2.5 py-1 text-[11px] font-semibold text-secondary-foreground hover:bg-accent"
                 >
                   {next}
                 </button>
@@ -926,7 +938,7 @@ function ResultsView({
 
 function BlockedView({ url }: { url: string }) {
   return (
-    <div className="flex h-[50vh] flex-col items-center justify-center gap-3 rounded-2xl border border-white/10 bg-[#0b1220] px-6 text-center">
+    <div className="flex h-[50vh] flex-col items-center justify-center gap-3 rounded-2xl border border-border bg-background px-6 text-center">
       <ShieldAlert className="h-9 w-9 text-red-400" />
       <p className="text-sm font-bold">This site is blocked</p>
       <p className="max-w-sm text-xs text-white/50">
@@ -961,9 +973,14 @@ function SiteView({
   const [status, setStatus] = useState<"loading" | "ready">("loading");
 
   useEffect(() => {
+    if (lastTarget.current === url) return;
     setStatus("loading");
     lastTarget.current = url;
-  }, [url, reloadKey]);
+  }, [url]);
+
+  useEffect(() => {
+    setStatus("loading");
+  }, [reloadKey]);
 
   /* The proxied page reports SPA route changes (pushState / back / forward) so
      the address bar and history stay accurate. */
@@ -1004,16 +1021,14 @@ function SiteView({
 
   const reload = () => {
     setStatus("loading");
-    // Re-open through the proxy at the *current* target. A plain
-    // location.reload() would 404 after an SPA route change, because the frame
-    // URL is then a same-origin path like /learn rather than the proxy.
+    // Re-open through the proxy at the *current* target, including SPA routes.
     const frame = frameRef.current;
     if (frame) frame.src = proxyUrlFor(lastTarget.current);
   };
 
   return (
     <div className="overflow-hidden rounded-2xl border border-white/10 bg-white">
-      <div className="flex items-center justify-between gap-2 bg-[#1d4fc4] px-3 py-1.5">
+      <div className="flex items-center justify-between gap-2 bg-secondary px-3 py-1.5">
         <span className="truncate text-[11px] font-bold text-white/85">
           Coolerup Browser · {hostLabel(url)}
         </span>
@@ -1037,19 +1052,19 @@ function SiteView({
 
       <div className="relative">
         {status === "loading" && (
-          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#0b1220]/90">
-            <Loader2 className="h-6 w-6 animate-spin text-[#93c5fd]" />
+          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-background/90">
+            <Loader2 className="h-6 w-6 animate-spin text-foreground" />
             <p className="text-xs text-white/60">Opening {hostLabel(url)} in Coolerup…</p>
           </div>
         )}
         <iframe
           ref={frameRef}
-          key={`${url}-${reloadKey}`}
+          key={reloadKey}
           src={proxyUrlFor(url)}
           title={`Coolerup Browser — ${hostLabel(url)}`}
           className="h-[68vh] w-full bg-white"
           referrerPolicy="no-referrer"
-          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-presentation allow-downloads"
+          sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-presentation"
           allow="clipboard-write; encrypted-media; picture-in-picture; fullscreen; autoplay"
           allowFullScreen
           onLoad={onLoad}

@@ -11,11 +11,18 @@ export const Route = createFileRoute("/browser/")({
   },
   head: () => ({
     meta: [
-      { title: "Coolerup Browser — Coolerup" },
+      { title: "Coolerup Browser — Search and Browse the Web" },
       {
         name: "description",
-        content: "Search the web inside Coolerup with the Coolerup Browser.",
+        content: "Search the web, open websites, and save favorites inside Coolerup Browser.",
       },
+      { property: "og:title", content: "Coolerup Browser — Search and Browse the Web" },
+      {
+        property: "og:description",
+        content: "Search the web, open websites, and save favorites inside Coolerup Browser.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: CoolerupBrowser,

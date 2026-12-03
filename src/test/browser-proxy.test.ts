@@ -104,6 +104,18 @@ describe("rewriteHtml", () => {
     expect(out).toContain(PROXY_PATH);
   });
 
+  it("keeps frame history on proxy URLs instead of Coolerup app paths", () => {
+    expect(out).toContain('location.origin + PROXY + "?url=" + encodeURIComponent(t.href)');
+    expect(out).not.toContain("location.origin + initUrl.pathname");
+    expect(out).not.toContain("location.origin + t.pathname");
+  });
+
+  it("encodes GET form fields into the upstream target", () => {
+    expect(out).toContain("actionUrl.search = params.toString()");
+    expect(out).toContain("location.href = prox(actionUrl.href)");
+    expect(out).not.toContain('t + (t.indexOf("?") >= 0 ? "&" : "?") + params');
+  });
+
   it("rewrites anchors through the proxy and drops target=_blank", () => {
     expect(out).toContain(
       `href="http://localhost:8099${PROXY_PATH}?url=${encodeURIComponent(

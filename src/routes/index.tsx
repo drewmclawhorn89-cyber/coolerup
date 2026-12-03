@@ -1959,7 +1959,7 @@ function Index() {
                 guardOnboarding(() => (auth.user ? setCreateMenuOpen(true) : auth.signIn()))
               }
               style={{ backgroundColor: "#ec4899", color: "#ffffff" }}
-              className="m-auto h-9 w-10 rounded-lg px-0 [&_svg]:size-6"
+              className="create-dual-accent m-auto h-9 w-10 rounded-lg px-0 [&_svg]:size-6"
             >
               <Plus />
             </Button>

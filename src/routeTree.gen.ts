@@ -62,6 +62,7 @@ import { Route as ApiTiktokVideosRouteImport } from './routes/api/tiktok/videos'
 import { Route as ApiTwitchFollowRouteImport } from './routes/api/twitch/follow'
 import { Route as ApiTwitchMeRouteImport } from './routes/api/twitch/me'
 import { Route as ApiTwitchStreamsRouteImport } from './routes/api/twitch/streams'
+import { Route as ApiPublicJobsTiktokSyncRouteImport } from './routes/api/public/jobs/tiktok-sync'
 import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/public/payments/webhook'
 import { Route as ApiTiktokAuthCallbackRouteImport } from './routes/api/tiktok/auth/callback'
 import { Route as ApiTiktokAuthUrlRouteImport } from './routes/api/tiktok/auth/url'
@@ -333,6 +334,11 @@ const ApiTwitchStreamsRoute = ApiTwitchStreamsRouteImport.update({
   path: '/api/twitch/streams',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicJobsTiktokSyncRoute = ApiPublicJobsTiktokSyncRouteImport.update({
+  id: '/api/public/jobs/tiktok-sync',
+  path: '/api/public/jobs/tiktok-sync',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicPaymentsWebhookRoute =
   ApiPublicPaymentsWebhookRouteImport.update({
     id: '/api/public/payments/webhook',
@@ -414,6 +420,7 @@ export interface FileRoutesByFullPath {
   '/api/twitch/follow': typeof ApiTwitchFollowRoute
   '/api/twitch/me': typeof ApiTwitchMeRoute
   '/api/twitch/streams': typeof ApiTwitchStreamsRoute
+  '/api/public/jobs/tiktok-sync': typeof ApiPublicJobsTiktokSyncRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/tiktok/auth/callback': typeof ApiTiktokAuthCallbackRoute
   '/api/tiktok/auth/url': typeof ApiTiktokAuthUrlRoute
@@ -472,6 +479,7 @@ export interface FileRoutesByTo {
   '/api/twitch/follow': typeof ApiTwitchFollowRoute
   '/api/twitch/me': typeof ApiTwitchMeRoute
   '/api/twitch/streams': typeof ApiTwitchStreamsRoute
+  '/api/public/jobs/tiktok-sync': typeof ApiPublicJobsTiktokSyncRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/tiktok/auth/callback': typeof ApiTiktokAuthCallbackRoute
   '/api/tiktok/auth/url': typeof ApiTiktokAuthUrlRoute
@@ -533,6 +541,7 @@ export interface FileRoutesById {
   '/api/twitch/follow': typeof ApiTwitchFollowRoute
   '/api/twitch/me': typeof ApiTwitchMeRoute
   '/api/twitch/streams': typeof ApiTwitchStreamsRoute
+  '/api/public/jobs/tiktok-sync': typeof ApiPublicJobsTiktokSyncRoute
   '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/tiktok/auth/callback': typeof ApiTiktokAuthCallbackRoute
   '/api/tiktok/auth/url': typeof ApiTiktokAuthUrlRoute
@@ -595,6 +604,7 @@ export interface FileRouteTypes {
     | '/api/twitch/follow'
     | '/api/twitch/me'
     | '/api/twitch/streams'
+    | '/api/public/jobs/tiktok-sync'
     | '/api/public/payments/webhook'
     | '/api/tiktok/auth/callback'
     | '/api/tiktok/auth/url'
@@ -653,6 +663,7 @@ export interface FileRouteTypes {
     | '/api/twitch/follow'
     | '/api/twitch/me'
     | '/api/twitch/streams'
+    | '/api/public/jobs/tiktok-sync'
     | '/api/public/payments/webhook'
     | '/api/tiktok/auth/callback'
     | '/api/tiktok/auth/url'
@@ -713,6 +724,7 @@ export interface FileRouteTypes {
     | '/api/twitch/follow'
     | '/api/twitch/me'
     | '/api/twitch/streams'
+    | '/api/public/jobs/tiktok-sync'
     | '/api/public/payments/webhook'
     | '/api/tiktok/auth/callback'
     | '/api/tiktok/auth/url'
@@ -768,6 +780,7 @@ export interface RootRouteChildren {
   ApiTwitchFollowRoute: typeof ApiTwitchFollowRoute
   ApiTwitchMeRoute: typeof ApiTwitchMeRoute
   ApiTwitchStreamsRoute: typeof ApiTwitchStreamsRoute
+  ApiPublicJobsTiktokSyncRoute: typeof ApiPublicJobsTiktokSyncRoute
   ApiPublicPaymentsWebhookRoute: typeof ApiPublicPaymentsWebhookRoute
   ApiTiktokAuthCallbackRoute: typeof ApiTiktokAuthCallbackRoute
   ApiTiktokAuthUrlRoute: typeof ApiTiktokAuthUrlRoute
@@ -1148,6 +1161,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiTwitchStreamsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/jobs/tiktok-sync': {
+      id: '/api/public/jobs/tiktok-sync'
+      path: '/api/public/jobs/tiktok-sync'
+      fullPath: '/api/public/jobs/tiktok-sync'
+      preLoaderRoute: typeof ApiPublicJobsTiktokSyncRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/payments/webhook': {
       id: '/api/public/payments/webhook'
       path: '/api/public/payments/webhook'
@@ -1272,6 +1292,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiTwitchFollowRoute: ApiTwitchFollowRoute,
   ApiTwitchMeRoute: ApiTwitchMeRoute,
   ApiTwitchStreamsRoute: ApiTwitchStreamsRoute,
+  ApiPublicJobsTiktokSyncRoute: ApiPublicJobsTiktokSyncRoute,
   ApiPublicPaymentsWebhookRoute: ApiPublicPaymentsWebhookRoute,
   ApiTiktokAuthCallbackRoute: ApiTiktokAuthCallbackRoute,
   ApiTiktokAuthUrlRoute: ApiTiktokAuthUrlRoute,

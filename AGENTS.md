@@ -35,3 +35,4 @@
 - Store profile-only section choices on the account profile, preserving independent whole-account privacy and liked-video visibility; section choices never grant feed access.
 - Story replies reuse sendDirectMessage for inbox delivery and existing privacy/moderation checks; pause story progression while composing.
 - Strike ladder lives in the hidden_content trigger (am_strike_ladder): strike = active Auto Ban takedown; 2 = 24h mute enforced by am_mute_guard insert triggers, 3 = ban + identity bans; owner/admins exempt.
+- 24/7 TikTok import runs via managed HTTP schedule to /api/public/jobs/tiktok-sync every 15 min; the DB claim (interval_minutes) still throttles runs.

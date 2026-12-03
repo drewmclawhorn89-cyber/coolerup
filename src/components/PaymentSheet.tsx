@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { refreshAccountSubscription } from "@/lib/accountSubscriptions";
 import {
   HAS_STRIPE,
   googlePayDiagnose,
@@ -15,9 +16,14 @@ import {
   resetGooglePay,
   type GooglePayReason,
 } from "@/lib/googlepay";
-import { chargePlanWithGooglePay, saveCardForTrial } from "@/lib/payments.functions";
 import {
-  confirmPayment,
+  chargePlanWithGooglePay,
+  createAppSubscriptionCheckout,
+  paymentStatus,
+  saveCardForTrial,
+} from "@/lib/payments.functions";
+import {
+  activatePaidSubscription,
   maskCard,
   requestPayment,
   updatePaymentMethod,
@@ -119,8 +125,8 @@ function GooglePayButton({
 }
 
 /**
- * Tap-to-pay sheet: opens from a plan's button, offers Google Pay first
- * and falls back to card details or Venmo.
+ * Tap-to-pay sheet: opens from a plan's button, offers Google Pay,
+ * Stripe card checkout, or Venmo.
  */
 export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
   const open = Boolean(plan);
@@ -132,7 +138,9 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
   const [stage, setStage] = useState<"choose" | "card">("choose");
   const [gpayReady, setGpayReady] = useState(false);
   const [gpayReason, setGpayReason] = useState<GooglePayReason>("no-api");
+  const [serverStripeReady, setServerStripeReady] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
+  const [cardBusy, setCardBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
@@ -143,6 +151,7 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
     setError(null);
     setDone(null);
     setBusy(false);
+    setCardBusy(false);
   }, [open, plan?.id, manage]);
 
   const checkGooglePay = () => {
@@ -160,30 +169,72 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
       setGpayReady(d.ready);
       setGpayReason(d.reason);
     });
+    if (handle) {
+      paymentStatus()
+        .then((res) => {
+          if (alive) setServerStripeReady(Boolean(res?.configured));
+        })
+        .catch(() => {
+          if (alive) setServerStripeReady(null);
+        });
+    }
     return () => {
       alive = false;
     };
-  }, [open]);
+  }, [open, handle]);
 
   if (!plan) return null;
 
   const amount = plan.price;
+  const anyLoading = busy || cardBusy;
 
-  const applyPaymentMethod = (pm: PaymentMethod) => {
+  const saveCardForExistingPlan = (pm: PaymentMethod) => {
+    setError(null);
+    if (!handle) {
+      onSignIn?.();
+      return;
+    }
+    updatePaymentMethod(handle, pm);
+    setDone(`Payment method (${maskCard(pm)}) saved.`);
+  };
+
+  const payWithCardCheckout = async () => {
     setError(null);
     if (!handle) {
       onSignIn?.();
       return;
     }
     if (manage) {
-      updatePaymentMethod(handle, pm);
-      setDone(`Payment method (${maskCard(pm)}) saved.`);
+      setStage("card");
       return;
     }
-    requestPayment(handle, plan.id);
-    updatePaymentMethod(handle, pm);
-    confirmPayment(handle);
-    setDone(`${plan.label} is active (${maskCard(pm)}).`);
+    if (serverStripeReady === false) {
+      setError(
+        "Card payments aren't configured on the server yet — pay with Venmo, start a 1-hour free trial, or redeem a code.",
+      );
+      return;
+    }
+
+    setCardBusy(true);
+    try {
+      const returnPath =
+        typeof window !== "undefined"
+          ? `${window.location.pathname}${window.location.search}`
+          : "/settings?subscriptions=1";
+      const res = await createAppSubscriptionCheckout({
+        data: { planId: plan.id, returnPath },
+      });
+      if (!res.ok) {
+        if (!res.configured) setServerStripeReady(false);
+        setError(res.message);
+        return;
+      }
+      window.location.assign(res.url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't open card checkout.");
+    } finally {
+      setCardBusy(false);
+    }
   };
 
   const payWithGoogle = async () => {
@@ -243,12 +294,19 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
         expMonth: charge.card.expMonth,
         expYear: charge.card.expYear,
       };
-      requestPayment(handle, plan.id);
-      updatePaymentMethod(handle, pm);
       if (charge.status === "succeeded") {
-        confirmPayment(handle);
+        activatePaidSubscription(handle, {
+          planId: plan.id,
+          paymentMethod: pm,
+          expiresAt: charge.expiresAt,
+          skipServerPersist: true,
+        });
+        void refreshAccountSubscription(handle);
         setDone(`Paid $${(charge.amountCents / 100).toFixed(2)} \u2014 ${plan.label} is active.`);
       } else {
+        requestPayment(handle, plan.id);
+        updatePaymentMethod(handle, pm);
+        void refreshAccountSubscription(handle);
         setDone("Payment is processing \u2014 your plan activates as soon as it clears.");
       }
     } catch (err) {
@@ -270,6 +328,7 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
   };
 
   const title = manage ? "Payment method" : `Pay for ${plan.label}`;
+  const showGatewayTestHint = !HAS_STRIPE && serverStripeReady === false && gpayReady;
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
@@ -295,9 +354,9 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
             <PaymentMethodForm
               planLabel={plan.label}
               price={amount}
-              submitLabel={manage ? "Save card" : `Pay $${amount.toFixed(2)}`}
+              submitLabel="Save card"
               onCancel={() => setStage("choose")}
-              onSubmit={applyPaymentMethod}
+              onSubmit={saveCardForExistingPlan}
             />
             {error && <p className="text-center text-xs text-destructive">{error}</p>}
           </div>
@@ -325,7 +384,7 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
               label={manage ? "Save with Google Pay" : `Pay $${amount.toFixed(2)} with Google Pay`}
               onClick={payWithGoogle}
               busy={busy}
-              disabled={busy}
+              disabled={anyLoading}
             />
             {!gpayReady && (
               <div className="space-y-1 text-center">
@@ -346,10 +405,10 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
                 </button>
               </div>
             )}
-            {!HAS_STRIPE && gpayReady && (
+            {showGatewayTestHint && (
               <p className="text-center text-[11px] text-muted-foreground">
-                Test mode: the Google Pay sheet is real, but no card is charged until a payment
-                gateway key is added.
+                Card payments aren&apos;t active on this server yet — Google Pay needs Stripe keys
+                configured before charges can complete.
               </p>
             )}
 
@@ -362,17 +421,21 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
             <Button
               variant="secondary"
               className="w-full"
-              disabled={busy}
-              onClick={() => setStage("card")}
+              disabled={anyLoading}
+              onClick={() => void payWithCardCheckout()}
             >
-              {manage ? "Use a card instead" : "Pay with card"}
+              {cardBusy
+                ? "Opening checkout…"
+                : manage
+                  ? "Use a card instead"
+                  : `Pay $${amount.toFixed(2)} with card`}
             </Button>
 
             {!manage && (
               <Button
                 variant="ghost"
                 className="w-full border"
-                disabled={busy}
+                disabled={anyLoading}
                 onClick={payWithVenmo}
               >
                 Pay with Venmo
@@ -388,7 +451,7 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
             {error && <p className="text-center text-xs text-destructive">{error}</p>}
 
             <p className="text-center text-[11px] leading-relaxed text-muted-foreground">
-              Your subscription is saved to this device. We store only the card brand and last 4
+              Your subscription syncs to your account. We store only the card brand and last 4
               digits.
             </p>
           </div>

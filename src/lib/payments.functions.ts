@@ -1,28 +1,37 @@
 import { createServerFn } from "@tanstack/react-start";
+import { getRequest } from "@tanstack/react-start/server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { planById, planPriceCents } from "@/lib/plans";
 
 /**
  * Server-side payment handling.
  *
- * The client never sends a price — it sends a plan id and the gateway token it
- * got from the Google Pay sheet. The server looks the price up itself, so a
- * tampered client cannot buy VIP for a penny.
- *
- * Stripe is called over its REST API with plain `fetch` so the app does not
- * need the Stripe SDK in the bundle.
+ * The client never sends a price — it sends a plan id and either a gateway
+ * payment token (Google Pay) or requests a hosted Stripe Checkout session.
+ * The server looks the price up itself, verifies the payment with Stripe,
+ * and persists the subscription to `public.user_subscriptions` using the
+ * service role so a tampered client cannot unlock a plan for free.
  */
 
 const STRIPE_API = "https://api.stripe.com/v1";
+const GATEWAY_STRIPE_API = "https://connector-gateway.lovable.dev/stripe/v1";
 
 function stripeKey(): string | null {
   const key = process.env["STRIPE_SECRET_KEY"];
   return key && key.startsWith("sk_") ? key : null;
 }
 
-/** True when real charges are possible. */
+function gatewayAuth(): { connectionKey: string; lovableKey: string } | null {
+  const lovableKey = process.env["LOVABLE_API_KEY"];
+  if (!lovableKey) return null;
+  const connectionKey = process.env["STRIPE_SANDBOX_API_KEY"] || process.env["STRIPE_LIVE_API_KEY"];
+  if (!connectionKey) return null;
+  return { connectionKey, lovableKey };
+}
+
+/** True when real or sandbox Stripe charges are possible. */
 export function stripeConfigured(): boolean {
-  return Boolean(stripeKey());
+  return Boolean(stripeKey() || gatewayAuth());
 }
 
 async function stripe(
@@ -30,19 +39,30 @@ async function stripe(
   params: Record<string, string>,
   method: "POST" | "GET" = "POST",
 ): Promise<Record<string, unknown>> {
-  const key = stripeKey();
-  if (!key) throw new Error("Stripe is not configured");
+  const directKey = stripeKey();
+  const gateway = directKey ? null : gatewayAuth();
+  if (!directKey && !gateway) throw new Error("Stripe is not configured");
 
   const body = new URLSearchParams(params).toString();
-  const url = method === "GET" ? `${STRIPE_API}/${path}?${body}` : `${STRIPE_API}/${path}`;
+  const base = directKey ? STRIPE_API : GATEWAY_STRIPE_API;
+  const url =
+    method === "GET" ? (body ? `${base}/${path}?${body}` : `${base}/${path}`) : `${base}/${path}`;
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Stripe-Version": "2024-06-20",
+  };
+  if (directKey) {
+    headers["Authorization"] = `Bearer ${directKey}`;
+  } else if (gateway) {
+    headers["Authorization"] = `Bearer ${gateway.connectionKey}`;
+    headers["X-Connection-Api-Key"] = gateway.connectionKey;
+    headers["Lovable-API-Key"] = gateway.lovableKey;
+  }
 
   const res = await fetch(url, {
     method,
-    headers: {
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/x-www-form-urlencoded",
-      "Stripe-Version": "2024-06-20",
-    },
+    headers,
     ...(method === "POST" ? { body } : {}),
   });
 
@@ -53,6 +73,27 @@ async function stripe(
     throw new Error(message);
   }
   return json;
+}
+
+function resolveAppOrigin(): string {
+  const configured = process.env["APP_URL"] ?? process.env["VITE_APP_URL"];
+  if (configured && /^https?:\/\//.test(configured)) return configured.replace(/\/+$/, "");
+  const request = getRequest();
+  const originHeader = request?.headers?.get("origin");
+  if (originHeader && /^https?:\/\//.test(originHeader)) return originHeader.replace(/\/+$/, "");
+  return new URL(request.url).origin;
+}
+
+function sanitizeReturnPath(raw?: string): string {
+  if (!raw || typeof raw !== "string") return "/settings?subscriptions=1";
+  if (!raw.startsWith("/") || raw.startsWith("//")) return "/settings?subscriptions=1";
+  return raw;
+}
+
+function addOneMonthIso(from = new Date()): string {
+  const d = new Date(from);
+  d.setMonth(d.getMonth() + 1);
+  return d.toISOString();
 }
 
 type CardSummary = { last4: string; brand: string; expMonth: number; expYear: number };
@@ -87,13 +128,14 @@ export type ChargeResult =
       status: "succeeded" | "processing";
       paymentIntentId: string;
       amountCents: number;
+      expiresAt: string;
       card: CardSummary;
     }
   | { ok: false; configured: boolean; message: string };
 
 /**
- * Charges the plan price immediately ("Pay now" with Google Pay).
- * The amount comes from the server-side plan table, never from the client.
+ * Charges the plan price immediately ("Pay now" with Google Pay) and persists
+ * the verified active subscription row to the user's account.
  */
 export const chargePlanWithGooglePay = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -112,9 +154,6 @@ export const chargePlanWithGooglePay = createServerFn({ method: "POST" })
     }
 
     if (!stripeConfigured()) {
-      // No gateway keys. Returning `ok: true` here used to let the client record
-      // a payment request for money that was never charged, so a plan could be
-      // marked paid without a real transaction. Fail closed instead.
       return {
         ok: false,
         configured: false,
@@ -149,12 +188,27 @@ export const chargePlanWithGooglePay = createServerFn({ method: "POST" })
         };
       }
 
+      const startedAt = new Date().toISOString();
+      const expiresAt = addOneMonthIso(new Date(startedAt));
+      const { persistServerAppSubscription } = await import("@/lib/appSubscription.server");
+      await persistServerAppSubscription({
+        userId: context.userId,
+        planId: plan.id,
+        planName: plan.label,
+        status: status === "succeeded" ? "active" : "pending",
+        startedAt,
+        expiresAt,
+        autoRenew: status === "succeeded",
+        source: "payment",
+      });
+
       return {
         ok: true,
         configured: true,
         status: status === "succeeded" ? "succeeded" : "processing",
         paymentIntentId: String(intent["id"]),
         amountCents,
+        expiresAt,
         card: cardSummary(pm),
       };
     } catch (err) {
@@ -166,6 +220,245 @@ export const chargePlanWithGooglePay = createServerFn({ method: "POST" })
     }
   });
 
+export type AppCheckoutResult =
+  | { ok: true; url: string; sessionId: string }
+  | { ok: false; configured: boolean; message: string };
+
+/**
+ * Starts a hosted Stripe Checkout Session for an app subscription plan
+ * (Plus / Pro / VIP), using the server-side catalogue price.
+ */
+export const createAppSubscriptionCheckout = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: { planId: string; returnPath?: string }) => {
+    if (!d?.planId || typeof d.planId !== "string") throw new Error("Unknown plan");
+    return d;
+  })
+  .handler(async ({ data, context }): Promise<AppCheckoutResult> => {
+    const plan = planById(data.planId);
+    const amountCents = planPriceCents(data.planId);
+    if (!plan || amountCents == null || plan.id === "all") {
+      return { ok: false, configured: stripeConfigured(), message: "Unknown plan" };
+    }
+
+    if (!stripeConfigured()) {
+      return {
+        ok: false,
+        configured: false,
+        message: "Card payments aren't set up yet — pay with Venmo or redeem a code instead.",
+      };
+    }
+
+    try {
+      const origin = resolveAppOrigin();
+      const cleanPath = sanitizeReturnPath(data.returnPath);
+      const separator = cleanPath.includes("?") ? "&" : "?";
+      const successUrl = `${origin}${cleanPath}${separator}app_sub_session={CHECKOUT_SESSION_ID}`;
+      const cancelUrl = `${origin}${cleanPath}${separator}app_sub_canceled=1`;
+
+      const {
+        data: { user },
+      } = await context.supabase.auth.getUser();
+
+      const params: Record<string, string> = {
+        mode: "subscription",
+        success_url: successUrl,
+        cancel_url: cancelUrl,
+        client_reference_id: context.userId,
+        "line_items[0][quantity]": "1",
+        "line_items[0][price_data][currency]": "usd",
+        "line_items[0][price_data][unit_amount]": String(amountCents),
+        "line_items[0][price_data][recurring][interval]": "month",
+        "line_items[0][price_data][product_data][name]": `Coolerup ${plan.label}`,
+        "metadata[kind]": "app_subscription",
+        "metadata[userId]": context.userId,
+        "metadata[planId]": plan.id,
+        "subscription_data[metadata][kind]": "app_subscription",
+        "subscription_data[metadata][userId]": context.userId,
+        "subscription_data[metadata][planId]": plan.id,
+      };
+      if (user?.email) {
+        params["customer_email"] = user.email;
+      }
+
+      const session = await stripe("checkout/sessions", params);
+      const url = typeof session["url"] === "string" ? session["url"] : "";
+      const sessionId = typeof session["id"] === "string" ? session["id"] : "";
+      if (!url || !sessionId) {
+        return {
+          ok: false,
+          configured: true,
+          message: "Stripe Checkout is unavailable right now.",
+        };
+      }
+      return { ok: true, url, sessionId };
+    } catch (err) {
+      return {
+        ok: false,
+        configured: true,
+        message: err instanceof Error ? err.message : "Could not start checkout",
+      };
+    }
+  });
+
+export type ConfirmAppCheckoutResult =
+  | { ok: true; status: "active" | "pending"; planId: string; expiresAt: string | null }
+  | { ok: false; message: string };
+
+/**
+ * Verifies a completed Stripe Checkout Session for an app plan and activates the
+ * user's row in `public.user_subscriptions`.
+ */
+export const confirmAppSubscriptionCheckout = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: { sessionId: string }) => {
+    if (!d?.sessionId || !/^cs_[A-Za-z0-9_]+$/.test(d.sessionId)) {
+      throw new Error("Invalid checkout session");
+    }
+    return d;
+  })
+  .handler(async ({ data, context }): Promise<ConfirmAppCheckoutResult> => {
+    if (!stripeConfigured()) {
+      return { ok: false, message: "Stripe is not configured" };
+    }
+
+    try {
+      const session = await stripe(
+        `checkout/sessions/${data.sessionId}`,
+        {
+          "expand[0]": "subscription",
+        },
+        "GET",
+      );
+
+      const meta = (session["metadata"] as Record<string, unknown> | undefined) ?? {};
+      if (meta["userId"] !== context.userId || meta["kind"] !== "app_subscription") {
+        return { ok: false, message: "This payment does not belong to your account." };
+      }
+
+      const planId = String(meta["planId"] ?? "");
+      const plan = planById(planId);
+      if (!plan) return { ok: false, message: "Unknown plan" };
+
+      const status = String(session["status"] ?? "");
+      const paymentStatus = String(session["payment_status"] ?? "");
+      if (
+        status !== "complete" ||
+        (paymentStatus !== "paid" && paymentStatus !== "no_payment_required")
+      ) {
+        return { ok: true, status: "pending", planId: plan.id, expiresAt: null };
+      }
+
+      const rawSub = session["subscription"];
+      const subObj =
+        rawSub && typeof rawSub === "object" ? (rawSub as Record<string, unknown>) : null;
+      const subId =
+        typeof rawSub === "string" ? rawSub : subObj ? String(subObj["id"] ?? "") : null;
+      const customerId =
+        typeof session["customer"] === "string" ? String(session["customer"]) : null;
+
+      let periodEndSec: number | null = null;
+      if (subObj) {
+        const items = (
+          subObj["items"] as { data?: Array<{ current_period_end?: number }> } | undefined
+        )?.data;
+        periodEndSec =
+          items?.[0]?.current_period_end ??
+          (typeof subObj["current_period_end"] === "number"
+            ? (subObj["current_period_end"] as number)
+            : null);
+      }
+      const expiresAt = periodEndSec
+        ? new Date(periodEndSec * 1000).toISOString()
+        : addOneMonthIso();
+
+      const { persistServerAppSubscription } = await import("@/lib/appSubscription.server");
+      await persistServerAppSubscription({
+        userId: context.userId,
+        planId: plan.id,
+        planName: plan.label,
+        status: "active",
+        startedAt: new Date().toISOString(),
+        expiresAt,
+        autoRenew: true,
+        source: "payment",
+        stripeSubscriptionId: subId,
+        stripeCustomerId: customerId,
+      });
+
+      return { ok: true, status: "active", planId: plan.id, expiresAt };
+    } catch (err) {
+      return {
+        ok: false,
+        message: err instanceof Error ? err.message : "Could not confirm payment",
+      };
+    }
+  });
+
+/** Cancels the user's app subscription on the server (and Stripe if linked). */
+export const cancelAppSubscription = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d?: { planId?: string }) => d ?? {})
+  .handler(async ({ data, context }): Promise<{ ok: boolean; message?: string }> => {
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const admin = supabaseAdmin as unknown as {
+        from: (table: string) => {
+          select: (cols: string) => {
+            eq: (
+              col: string,
+              val: unknown,
+            ) => Promise<{
+              data: Array<Record<string, unknown>> | null;
+              error: { message?: string } | null;
+            }>;
+          };
+          update: (values: Record<string, unknown>) => {
+            eq: (
+              col: string,
+              val: unknown,
+            ) => Promise<{ error: { message?: string } | null }> & {
+              eq: (col: string, val: unknown) => Promise<{ error: { message?: string } | null }>;
+            };
+          };
+        };
+      };
+
+      const { data: rows } = await admin
+        .from("user_subscriptions")
+        .select("*")
+        .eq("user_id", context.userId);
+
+      const stripeReady = stripeConfigured();
+      if (stripeReady && Array.isArray(rows)) {
+        for (const row of rows) {
+          if (data.planId && row["plan_id"] !== data.planId) continue;
+          const subId = row["stripe_subscription_id"];
+          if (typeof subId === "string" && subId.startsWith("sub_")) {
+            await stripe(`subscriptions/${subId}`, { cancel_at_period_end: "true" }).catch(
+              () => undefined,
+            );
+          }
+        }
+      }
+
+      const now = new Date().toISOString();
+      const upd = admin
+        .from("user_subscriptions")
+        .update({ status: "cancelled", auto_renew: false, updated_at: now })
+        .eq("user_id", context.userId);
+      const { error } = data.planId ? await upd.eq("plan_id", data.planId) : await upd;
+      if (error) return { ok: false, message: error.message ?? "Could not cancel subscription" };
+
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        message: err instanceof Error ? err.message : "Could not cancel subscription",
+      };
+    }
+  });
+
 export type SaveCardResult =
   | { ok: true; configured: true; customerId: string; paymentMethodId: string; card: CardSummary }
   | { ok: false; configured: boolean; message: string };
@@ -173,9 +466,6 @@ export type SaveCardResult =
 /**
  * Vaults a Google Pay card without charging it, used when a subscriber swaps
  * the card on an existing plan.
- *
- * A real gateway is needed here: the card has to be vaulted so the next
- * monthly renewal can be charged.
  */
 export const saveCardForTrial = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -191,8 +481,6 @@ export const saveCardForTrial = createServerFn({ method: "POST" })
     if (!plan) return { ok: false, configured: stripeConfigured(), message: "Unknown plan" };
 
     if (!stripeConfigured()) {
-      // Same reasoning as `chargePlanWithGooglePay`: never report a card as
-      // vaulted when no gateway exists to vault it.
       return {
         ok: false,
         configured: false,
@@ -249,11 +537,6 @@ export type VideoChargeResult =
 
 /**
  * Buy a single paid video with a card.
- *
- * The client sends a video id and a Google Pay token, never an amount: the
- * price is read off the row here, charged through Stripe, and only then is the
- * purchase recorded by the service-role `grant_paid_video_purchase` function.
- * That ordering is what stops a tampered client from unlocking a video for free.
  */
 export const chargeVideoWithGooglePay = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -368,3 +651,5 @@ export const chargeVideoWithGooglePay = createServerFn({ method: "POST" })
       };
     }
   });
+
+export { EMPTY_CARD };

@@ -1,14 +1,19 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PaymentSheet } from "@/components/PaymentSheet";
 import { RedeemCodeBox } from "@/components/RedeemCodeBox";
 import { LifetimeBanner } from "@/components/LifetimeBadge";
 import { Button } from "@/components/ui/button";
+import { refreshAccountSubscription } from "@/lib/accountSubscriptions";
+import { confirmAppSubscriptionCheckout } from "@/lib/payments.functions";
 import {
   PLANS,
+  activatePaidSubscription,
   cancelSubscription,
   formatExpiry,
   maskCard,
+  planById,
+  requestPayment,
   useSubscription,
   type Plan,
 } from "@/lib/subscriptions";
@@ -37,9 +42,64 @@ export function SubscriptionsPanel({
   // Live free-hour state: ticks every second so countdowns stay accurate.
   const trial = useTrial(handle);
   const codeSummary = codeSubscriptionSummary(sub);
+  const confirmedSessionRef = useRef<string | null>(null);
 
   // Plan whose tap-to-pay sheet is open, if any.
   const [sheetPlan, setSheetPlan] = useState<Plan | null>(null);
+
+  // Finalize Stripe Checkout redirects back onto Settings / Paywall.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    const sessionId = url.searchParams.get("app_sub_session");
+    const canceled = url.searchParams.get("app_sub_canceled");
+
+    if (canceled) {
+      url.searchParams.delete("app_sub_canceled");
+      window.history.replaceState({}, "", url.toString());
+      toast.message("Checkout canceled");
+      return;
+    }
+
+    if (!sessionId || !handle) return;
+    if (confirmedSessionRef.current === sessionId) return;
+    confirmedSessionRef.current = sessionId;
+
+    let alive = true;
+    void (async () => {
+      try {
+        const res = await confirmAppSubscriptionCheckout({ data: { sessionId } });
+        url.searchParams.delete("app_sub_session");
+        window.history.replaceState({}, "", url.toString());
+        if (!alive) return;
+        if (!res.ok) {
+          toast.error(res.message);
+          return;
+        }
+        const label = planById(res.planId)?.label ?? res.planId;
+        if (res.status === "active") {
+          activatePaidSubscription(handle, {
+            planId: res.planId,
+            expiresAt: res.expiresAt,
+            skipServerPersist: true,
+          });
+          void refreshAccountSubscription(handle);
+          toast.success(`${label} is now active!`);
+        } else {
+          requestPayment(handle, res.planId);
+          void refreshAccountSubscription(handle);
+          toast.message("Payment is processing — your plan activates as soon as it clears.");
+        }
+      } catch (err) {
+        if (!alive) return;
+        toast.error(err instanceof Error ? err.message : "Could not confirm payment");
+      }
+    })();
+
+    return () => {
+      alive = false;
+    };
+  }, [handle]);
 
   const openSheet = (plan: Plan) => {
     if (!handle) {
@@ -105,7 +165,12 @@ export function SubscriptionsPanel({
         const trialSpent = hasUsedTrial(handle, p.id);
         const highlighted = pending || active || trialing;
         const lifetime = Boolean(sub?.isLifetime);
-        const coveredByLifetime = lifetime && (sub?.planId === "all" || current);
+        const coveredByLifetime =
+          lifetime &&
+          (sub?.planId === "all" ||
+            current ||
+            (sub?.planId === "vip" && (p.id === "pro" || p.id === "plus")) ||
+            (sub?.planId === "pro" && p.id === "plus"));
 
         return (
           <div
@@ -159,6 +224,9 @@ export function SubscriptionsPanel({
                 <p className="text-sm text-muted-foreground">
                   Payment pending &mdash; waiting for confirmation of your payment.
                 </p>
+                <Button className="w-full" onClick={() => openSheet(p)}>
+                  Choose another payment method
+                </Button>
                 <Button className="w-full" variant="secondary" onClick={() => handleCancel(p.id)}>
                   Cancel
                 </Button>

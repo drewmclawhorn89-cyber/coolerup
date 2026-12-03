@@ -1,9 +1,9 @@
 /**
  * Account-backed subscriptions.
  *
- * Syncs subscription rows from `public.user_subscriptions` and caches the
- * latest row per handle in `localStorage` so synchronous reads work offline
- * and across renders.
+ * Syncs subscription rows from `public.user_subscriptions` (plus active gift/promo
+ * code grants from `my_code_subscriptions`) and caches the latest row per handle
+ * in `localStorage` so synchronous reads work offline and across renders.
  */
 import { supabase } from "@/integrations/supabase/client";
 
@@ -56,7 +56,8 @@ type DbBuilder = {
 };
 
 type DbClient = {
-  from: (table: string) => DbBuilder;
+  from?: (table: string) => DbBuilder;
+  rpc?: (fn: string, params?: Record<string, unknown>) => Promise<DbResult>;
   auth: { getUser: () => Promise<{ data: { user: { id: string } | null } }> };
 };
 
@@ -95,6 +96,20 @@ function parseStatus(raw: unknown): AccountSubscriptionStatus {
   return "expired";
 }
 
+function isExpiredPeriod(status: AccountSubscriptionStatus, expiresAt: string | null): boolean {
+  if (status !== "active" && status !== "trialing") return false;
+  if (!expiresAt) return false;
+  const ms = Date.parse(expiresAt);
+  return !Number.isNaN(ms) && ms <= Date.now();
+}
+
+function normalizeRowStatus(
+  status: AccountSubscriptionStatus,
+  expiresAt: string | null,
+): AccountSubscriptionStatus {
+  return isExpiredPeriod(status, expiresAt) ? "expired" : status;
+}
+
 function toRow(value: unknown): AccountSubscriptionRow | null {
   if (!value || typeof value !== "object") return null;
   const r = value as Record<string, unknown>;
@@ -102,18 +117,63 @@ function toRow(value: unknown): AccountSubscriptionRow | null {
   const userId = r["user_id"];
   if (typeof planId !== "string" || !planId) return null;
   if (typeof userId !== "string" || !userId) return null;
+  const expiresAt = (r["expires_at"] as string | null | undefined) ?? null;
+  const status = normalizeRowStatus(parseStatus(r["status"]), expiresAt);
   return {
     id: String(r["id"] ?? `${userId}:${planId}`),
     user_id: userId,
     plan_id: planId,
     plan_name: (r["plan_name"] as string | null | undefined) ?? null,
-    status: parseStatus(r["status"]),
+    status,
     started_at: String(r["started_at"] ?? new Date().toISOString()),
-    expires_at: (r["expires_at"] as string | null | undefined) ?? null,
-    auto_renew: Boolean(r["auto_renew"] ?? false),
+    expires_at: expiresAt,
+    auto_renew: status === "active" ? Boolean(r["auto_renew"] ?? false) : false,
     created_at: String(r["created_at"] ?? new Date().toISOString()),
     updated_at: String(r["updated_at"] ?? new Date().toISOString()),
   };
+}
+
+function mapCodePlanToAppPlanId(plan: unknown): string {
+  switch (String(plan ?? "").toLowerCase()) {
+    case "basic":
+      return "plus";
+    case "pro":
+      return "pro";
+    case "premium":
+      return "vip";
+    default:
+      return "plus";
+  }
+}
+
+function toCodeRows(userId: string, raw: unknown): AccountSubscriptionRow[] {
+  if (!Array.isArray(raw)) return [];
+  const rows: AccountSubscriptionRow[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const entry = item as Record<string, unknown>;
+    const code = typeof entry["code"] === "string" ? entry["code"] : "";
+    const endsAt = typeof entry["ends_at"] === "string" ? entry["ends_at"] : null;
+    const redeemedAt =
+      typeof entry["redeemed_at"] === "string" ? entry["redeemed_at"] : new Date().toISOString();
+    if (!code || !endsAt) continue;
+    const endMs = Date.parse(endsAt);
+    if (Number.isNaN(endMs) || endMs <= Date.now()) continue;
+    const planId = mapCodePlanToAppPlanId(entry["plan"]);
+    rows.push({
+      id: `code:${userId}:${code}`,
+      user_id: userId,
+      plan_id: planId,
+      plan_name: `Code:${code}`,
+      status: "active",
+      started_at: redeemedAt,
+      expires_at: endsAt,
+      auto_renew: false,
+      created_at: redeemedAt,
+      updated_at: redeemedAt,
+    });
+  }
+  return rows;
 }
 
 /** Active beats pending beats cancelled beats expired; newest wins ties. */
@@ -141,7 +201,16 @@ export function cachedAccountSubscription(handle?: string | null): AccountSubscr
   if (!handle || typeof window === "undefined") return null;
   try {
     const raw = localStorage.getItem(cacheKey(handle));
-    return raw ? (JSON.parse(raw) as AccountSubscriptionRow) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AccountSubscriptionRow;
+    const normalizedStatus = normalizeRowStatus(
+      parseStatus(parsed.status),
+      parsed.expires_at ?? null,
+    );
+    if (normalizedStatus !== parsed.status) {
+      return { ...parsed, status: normalizedStatus, auto_renew: false };
+    }
+    return parsed;
   } catch {
     return null;
   }
@@ -153,15 +222,16 @@ export function setCachedAccountSubscription(
 ): AccountSubscriptionRow {
   const existing = cachedAccountSubscription(handle);
   const now = new Date().toISOString();
+  const status = normalizeRowStatus(input.status, input.expiresAt ?? null);
   const row: AccountSubscriptionRow = {
     id: existing?.id ?? `local:${handle}:${input.planId}`,
     user_id: existing?.user_id ?? "",
     plan_id: input.planId,
     plan_name: input.planName ?? null,
-    status: input.status,
+    status,
     started_at: input.startedAt,
     expires_at: input.expiresAt ?? null,
-    auto_renew: input.autoRenew ?? false,
+    auto_renew: status === "active" ? (input.autoRenew ?? false) : false,
     created_at: existing?.created_at ?? now,
     updated_at: now,
   };
@@ -210,13 +280,32 @@ export async function loadAccountSubscription(
   handle?: string | null,
 ): Promise<AccountSubscriptionRow | null> {
   try {
-    const { data, error } = await db.from("user_subscriptions").select("*").eq("user_id", userId);
-    if (error) return cachedAccountSubscription(handle);
-    const rows = (Array.isArray(data) ? data : [])
-      .map(toRow)
-      .filter((row): row is AccountSubscriptionRow => row !== null);
-    const row = choose(rows);
-    if (handle && typeof window !== "undefined") {
+    const subPromise = db.from
+      ? db.from("user_subscriptions").select("*").eq("user_id", userId)
+      : Promise.resolve<DbResult>({ data: null, error: { message: "unavailable" } });
+
+    const codePromise =
+      typeof db.rpc === "function"
+        ? (supabase.rpc.bind(supabase) as unknown as (name: string) => Promise<DbResult>)(
+            "my_code_subscriptions",
+          ).catch(() => ({ data: null, error: { message: "rpc unavailable" } }))
+        : Promise.resolve<DbResult>({ data: null, error: null });
+
+    const [subRes, codeRes] = await Promise.all([subPromise, codePromise]);
+    const subOk = !subRes.error;
+    const codeRows = !codeRes.error ? toCodeRows(userId, codeRes.data) : [];
+
+    if (!subOk && codeRows.length === 0) {
+      return cachedAccountSubscription(handle);
+    }
+
+    const dbRows =
+      subOk && Array.isArray(subRes.data)
+        ? subRes.data.map(toRow).filter((row): row is AccountSubscriptionRow => row !== null)
+        : [];
+
+    const row = choose([...dbRows, ...codeRows]);
+    if (handle && typeof window !== "undefined" && (subOk || row !== null)) {
       try {
         if (row) localStorage.setItem(cacheKey(handle), JSON.stringify(row));
         else localStorage.removeItem(cacheKey(handle));
@@ -244,9 +333,13 @@ export async function persistAccountSubscriptionForHandle(
   input: AccountSubscriptionInput,
 ): Promise<void> {
   const userId = await currentUserId();
-  if (!userId) return;
+  if (!userId || !db.from) return;
+
+  // Client RLS intentionally blocks setting `status = 'active'` directly on
+  // `user_subscriptions` (server payment endpoints and `redeem_subscription_code`
+  // handle activations). Never let an expected RLS refusal erase the caller's cache.
   const now = new Date().toISOString();
-  await db.from("user_subscriptions").upsert(
+  const { error: upsertError } = (await db.from("user_subscriptions").upsert(
     {
       user_id: userId,
       plan_id: input.planId,
@@ -258,12 +351,18 @@ export async function persistAccountSubscriptionForHandle(
       updated_at: now,
     },
     { onConflict: "user_id,plan_id" },
-  );
+  )) as DbResult;
+
+  if (upsertError) {
+    return;
+  }
+
   await db
     .from("user_subscriptions")
     .update({ status: "cancelled", auto_renew: false, updated_at: now })
     .eq("user_id", userId)
     .neq("plan_id", input.planId);
+
   await loadAccountSubscription(userId, handle);
 }
 
@@ -272,7 +371,18 @@ export async function cancelAccountSubscriptionForHandle(
   planId?: string,
 ): Promise<void> {
   const userId = await currentUserId();
+  clearCachedAccountSubscription(handle);
   if (!userId) return;
+
+  try {
+    const { cancelAppSubscription } = await import("@/lib/payments.functions");
+    const res = await cancelAppSubscription({ data: planId ? { planId } : {} });
+    if (res.ok) return;
+  } catch {
+    /* Fall back to direct RLS-permitted cancel update below (e.g. offline/mocked) */
+  }
+
+  if (!db.from) return;
   const now = new Date().toISOString();
   let query = db
     .from("user_subscriptions")
@@ -280,5 +390,4 @@ export async function cancelAccountSubscriptionForHandle(
     .eq("user_id", userId);
   if (planId) query = query.eq("plan_id", planId);
   await query;
-  clearCachedAccountSubscription(handle);
 }

@@ -3,7 +3,11 @@ import type { User } from "@supabase/supabase-js";
 import type { User as FirebaseUser } from "firebase/auth";
 import { supabase } from "@/integrations/supabase/client";
 import { onFirebasePhoneUserChange, signOutFirebasePhone } from "@/lib/firebase";
-import { clearAccountSubscriptionCache } from "@/lib/accountSubscriptions";
+import {
+  clearAccountSubscriptionCache,
+  refreshAccountSubscription,
+} from "@/lib/accountSubscriptions";
+import { refreshLifetime } from "@/lib/subscription";
 import { toast } from "sonner";
 
 export type Profile = {
@@ -252,6 +256,10 @@ function useAuthState(): AuthValue {
         setProfile(row);
         setResolvedAvatar(avatarUrl);
         setIsAdmin(!!role);
+        if (row?.handle) {
+          void refreshAccountSubscription(row.handle);
+          void refreshLifetime(row.handle);
+        }
       } catch {
         if (!alive) return;
         setProfile(null);

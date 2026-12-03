@@ -240,13 +240,21 @@ function toAccountInput(sub: Subscription): AccountSubscriptionInput {
   };
 }
 
+function isPeriodExpired(status: SubStatus, endIso?: string | null): boolean {
+  if (status !== "active" || !endIso) return false;
+  const ms = Date.parse(endIso);
+  return !Number.isNaN(ms) && ms <= Date.now();
+}
+
 function fromAccountRow(row: AccountSubscriptionRow): Subscription {
-  const status: SubStatus =
+  const rawStatus: SubStatus =
     row.status === "active" || row.status === "trialing"
       ? "active"
       : row.status === "pending"
         ? "pending"
         : "expired";
+  const status: SubStatus = isPeriodExpired(rawStatus, row.expires_at) ? "expired" : rawStatus;
+  const isCode = Boolean(row.plan_name?.startsWith("Code:"));
   return {
     planId: row.plan_id,
     status,
@@ -254,8 +262,8 @@ function fromAccountRow(row: AccountSubscriptionRow): Subscription {
     startedAt: row.started_at,
     paidAt: status === "active" ? row.started_at : null,
     paymentMethod: null,
-    source: row.expires_at ? "code" : "payment",
-    code: null,
+    source: isCode ? "code" : "payment",
+    code: isCode && row.plan_name ? row.plan_name.slice("Code:".length).trim() || null : null,
     currentPeriodEnd: row.expires_at,
   };
 }
@@ -266,9 +274,13 @@ function readRaw(handle: string): Subscription | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<Subscription>;
     if (!parsed.planId) return null;
+    const rawStatus: SubStatus = parsed.status ?? "expired";
+    const status: SubStatus = isPeriodExpired(rawStatus, parsed.currentPeriodEnd)
+      ? "expired"
+      : rawStatus;
     return {
       planId: parsed.planId,
-      status: parsed.status ?? "expired",
+      status,
       startedAt: parsed.startedAt ?? new Date().toISOString(),
       paidAt: parsed.paidAt ?? null,
       paymentMethod: parsed.paymentMethod ?? null,
@@ -318,17 +330,58 @@ export function hasPaymentMethod(handle?: string | null): boolean {
   return Boolean(getSubscription(handle)?.paymentMethod);
 }
 
-function write(handle: string, sub: Subscription | null) {
+function write(handle: string, sub: Subscription | null, opts?: { skipServerPersist?: boolean }) {
   if (sub) {
     localStorage.setItem(key(handle), JSON.stringify(sub));
     const input = toAccountInput(sub);
     setCachedAccountSubscription(handle, input);
-    void persistAccountSubscriptionForHandle(handle, input).catch(() => {
-      /* background sync */
-    });
+    if (!opts?.skipServerPersist) {
+      void persistAccountSubscriptionForHandle(handle, input).catch(() => {
+        /* background sync */
+      });
+    }
   } else {
     localStorage.removeItem(key(handle));
     clearCachedAccountSubscription(handle);
+  }
+  window.dispatchEvent(new Event(EVT));
+}
+
+/** Sync a server-verified paid subscription onto the local device + cache. */
+export function activatePaidSubscription(
+  handle: string,
+  opts: {
+    planId: string;
+    paymentMethod?: PaymentMethod | null;
+    expiresAt?: string | null;
+    skipServerPersist?: boolean;
+  },
+) {
+  const existing = getSubscription(handle);
+  const now = new Date().toISOString();
+  write(
+    handle,
+    {
+      planId: opts.planId,
+      status: "active",
+      startedAt: existing?.startedAt ?? now,
+      paidAt: now,
+      paymentMethod: opts.paymentMethod ?? existing?.paymentMethod ?? null,
+      source: "payment",
+      code: null,
+      currentPeriodEnd: opts.expiresAt ?? null,
+    },
+    ...(opts.skipServerPersist ? [{ skipServerPersist: true }] : []),
+  );
+}
+
+/** Clear local device override so the authoritative account row takes effect. */
+export function clearDeviceSubscription(handle?: string | null) {
+  if (!handle || typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(key(handle));
+  } catch {
+    /* ignore */
   }
   window.dispatchEvent(new Event(EVT));
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
@@ -7,6 +8,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Textarea } from "@/components/ui/textarea";
 import { ImagePlus, Lock, Loader2, Trash2 } from "lucide-react";
 import { membershipEnvironment } from "@/lib/creatorMembership";
+import {
+  creatorOfferAvailable,
+  useCreatorSubscriptionOffer,
+} from "@/lib/creatorSubscriptionSettings";
 import {
   publishMemberPost,
   deleteMemberPost,
@@ -68,6 +73,8 @@ export function MemberPosts({ creatorId, isOwn }: { creatorId: string; isOwn: bo
   const auth = useAuth();
   const env = membershipEnvironment();
   const cache = useQueryClient();
+  const { data: offer, isPending: offerPending } = useCreatorSubscriptionOffer(creatorId);
+  const offerReady = creatorOfferAvailable(offer);
   const [open, setOpen] = useState(false);
   const [caption, setCaption] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -106,6 +113,10 @@ export function MemberPosts({ creatorId, isOwn }: { creatorId: string; isOwn: bo
   });
   async function publish() {
     if (!auth.user || !file) return;
+    if (!offerReady) {
+      toast.error("Turn on Creator subscriptions and set a monthly price in Settings first.");
+      return;
+    }
     setBusy(true);
     try {
       await publishMemberPost(auth.user.id, caption, file);
@@ -143,12 +154,23 @@ export function MemberPosts({ creatorId, isOwn }: { creatorId: string; isOwn: bo
           Members-only posts
         </h2>
         {isOwn && (
-          <Button onClick={() => setOpen(true)}>
+          <Button disabled={!offerPending && !offerReady} onClick={() => setOpen(true)}>
             <ImagePlus className="size-4" />
             New member post
           </Button>
         )}
       </div>
+      {isOwn && !offerPending && !offerReady && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
+          <span>
+            Enable Creator subscriptions and set a monthly price in Settings before publishing
+            members-only posts.
+          </span>
+          <Button asChild size="sm" variant="outline">
+            <Link to="/settings">Open Settings</Link>
+          </Button>
+        </div>
+      )}
       {env === "sandbox" && (
         <p className="mb-4 text-xs text-muted-foreground">
           Test memberships and posts — no real money is charged.

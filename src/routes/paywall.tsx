@@ -1,7 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft, Sparkles } from "lucide-react";
 import { SubscriptionsPanel } from "@/components/SubscriptionsPanel";
-import { RedeemCodeBox } from "@/components/RedeemCodeBox";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -44,12 +43,9 @@ function PaywallPage() {
 
       <SubscriptionsPanel handle={auth.handle} onSignIn={auth.signIn} />
 
-      <div className="mx-auto w-full max-w-2xl px-4">
-        <RedeemCodeBox handle={auth.handle} onSignIn={auth.signIn} className="mt-2" />
-        <p className="mt-3 text-center text-xs text-white/60">
-          Codes are case-insensitive. Each code can only be redeemed once per account.
-        </p>
-      </div>
+      <p className="mt-2 px-4 text-center text-xs text-white/60">
+        Codes are case-insensitive. Each code can only be redeemed once per account.
+      </p>
     </main>
   );
 }

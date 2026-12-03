@@ -51,6 +51,7 @@ import {
 } from "@/lib/privateAccount";
 import {
   backgroundPlayPlan,
+  clearDeviceSubscription,
   getSubscription,
   hasBackgroundPlayAccess,
   offlinePlan,
@@ -107,7 +108,11 @@ export const Route = createFileRoute("/settings")({
   // `?subscriptions=1` opens the plans screen directly — used by upgrade CTAs
   // elsewhere in the app (e.g. the Music tab's locked Downloaded tab).
   validateSearch: (search: Record<string, unknown>): { subscriptions?: boolean } =>
-    search["subscriptions"] === true || search["subscriptions"] === "1"
+    search["subscriptions"] === true ||
+    search["subscriptions"] === "1" ||
+    typeof search["app_sub_session"] === "string" ||
+    search["app_sub_canceled"] === "1" ||
+    search["app_sub_canceled"] === true
       ? { subscriptions: true }
       : {},
   head: () => ({
@@ -150,6 +155,9 @@ function Settings() {
   // Subscriptions used to be its own top tab; it now opens from inside Settings.
   const { subscriptions: openSubscriptions } = Route.useSearch();
   const [showSubscriptions, setShowSubscriptions] = useState(Boolean(openSubscriptions));
+  useEffect(() => {
+    if (openSubscriptions) setShowSubscriptions(true);
+  }, [openSubscriptions]);
   const [restoringSubscription, setRestoringSubscription] = useState(false);
 
   /** Refresh cached subscription and lifetime status for the signed-in account. */
@@ -160,7 +168,13 @@ function Settings() {
     }
     setRestoringSubscription(true);
     try {
-      await Promise.all([refreshAccountSubscription(auth.handle), refreshLifetime(auth.handle)]);
+      const [accountRow] = await Promise.all([
+        refreshAccountSubscription(auth.handle),
+        refreshLifetime(auth.handle),
+      ]);
+      if (accountRow) {
+        clearDeviceSubscription(auth.handle);
+      }
       const current = getSubscription(auth.handle);
       if (current && current.status === "active") {
         const label = current.isLifetime

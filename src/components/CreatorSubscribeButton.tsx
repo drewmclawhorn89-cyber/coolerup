@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useAuth } from "@/hooks/useAuth";
@@ -32,8 +32,10 @@ export function CreatorSubscribeButton({
   const [open, setOpen] = useState(false);
   const [checkout, setCheckout] = useState(false);
   const [busy, setBusy] = useState(false);
+  const confirmedSessionRef = useRef<string | null>(null);
   const cancel = useServerFn(cancelCreatorMembership);
   const confirm = useServerFn(confirmCreatorCheckout);
+
   const membership = useQuery({
     queryKey: ["my-creator-membership", creatorId, auth.user?.id, env],
     enabled: Boolean(auth.user && env),
@@ -50,20 +52,30 @@ export function CreatorSubscribeButton({
     },
     refetchInterval: 30000,
   });
-  const completed = useCallback(() => {
-    setCheckout(false);
-    setOpen(false);
+
+  const invalidateMembershipQueries = useCallback(() => {
     void cache.invalidateQueries({ queryKey: ["my-creator-membership"] });
     void cache.invalidateQueries({ queryKey: ["creator-member-access"] });
     void cache.invalidateQueries({ queryKey: ["creator-member-posts"] });
-    toast.success("Membership payment confirmed");
   }, [cache]);
+
+  const completed = useCallback(() => {
+    setCheckout(false);
+    setOpen(false);
+    invalidateMembershipQueries();
+    toast.success("Membership payment confirmed");
+  }, [invalidateMembershipQueries]);
+
   useEffect(() => {
     const id = new URL(window.location.href).searchParams.get("membership_session");
     if (!id || !auth.user || !env) return;
+    if (confirmedSessionRef.current === id) return;
+    confirmedSessionRef.current = id;
+
     void confirm({ data: { sessionId: id, environment: env } }).then((result) => {
-      if ("error" in result) toast.error(result.error);
-      else if ("ok" in result) {
+      if ("error" in result) {
+        toast.error(result.error);
+      } else if ("ok" in result) {
         completed();
         const url = new URL(window.location.href);
         url.searchParams.delete("membership_session");
@@ -71,16 +83,19 @@ export function CreatorSubscribeButton({
       }
     });
   }, [auth.user?.id, env, confirm, completed]);
+
   if (!creatorOfferAvailable(offer) && !membership.data) return null;
   const price = offer?.monthly_price_cents
     ? formatCreatorMonthlyPrice(offer.monthly_price_cents)
     : "";
+
   async function cancelRenewal() {
     if (!membership.data || !env) return;
     setBusy(true);
     try {
       const result = await cancel({ data: { id: membership.data.id, environment: env } });
       if ("error" in result) throw new Error(result.error);
+      invalidateMembershipQueries();
       await membership.refetch();
       toast.success("Renewal canceled. Access continues through your paid month.");
     } catch (e) {
@@ -89,6 +104,7 @@ export function CreatorSubscribeButton({
       setBusy(false);
     }
   }
+
   return (
     <>
       <Button
@@ -146,6 +162,10 @@ export function CreatorSubscribeButton({
             >
               Sign in to subscribe
             </Button>
+          ) : env === null ? (
+            <p className="text-sm text-muted-foreground">
+              Creator memberships aren&apos;t configured on this deployment yet.
+            </p>
           ) : env !== "sandbox" ? (
             <p className="text-sm">
               Real payments are not enabled yet. Creator payout setup is still required.

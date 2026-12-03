@@ -31,6 +31,7 @@ import { normalizePhone } from "@/lib/phone";
 import { useShowOnlineSetting } from "@/lib/onlineStatus";
 import { PanelSkeleton } from "@/components/Skeletons";
 import { setLowDataMode, useLowDataMode } from "@/lib/network";
+import { setAutoNextEnabled, useAutoNext } from "@/lib/autoNext";
 import { useCompressedThumbnail } from "@/lib/thumbnailCache";
 import {
   fetchAllowMessagesFromEveryone,
@@ -124,6 +125,7 @@ function Settings() {
   const { quality: videoQuality, setQuality: setVideoQuality } = useVideoQuality();
   // Low Data Mode: lower quality video first, no auto-play, smaller images.
   const lowDataMode = useLowDataMode();
+  const autoNext = useAutoNext();
   const avatarThumb = useCompressedThumbnail(auth.avatar, { maxDim: 160 });
   // Background play is a VIP perk; the toggle only moves for entitled plans.
   const backgroundPlay = useBackgroundPlay();
@@ -1370,6 +1372,38 @@ function Settings() {
             YouTube songs pause in the background — YouTube blocks it. Your own MP3s, royalty-free
             songs and downloaded songs play in the background.
           </p>
+        </div>
+        {/* Auto-play next video */}
+        <div className="rounded-2xl border border-white/20 bg-card p-4 text-white">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="font-semibold text-white">Auto-play next video</h2>
+              <p className="mt-1 text-xs text-white/70">
+                When a video finishes, scroll to the next one automatically instead of replaying it.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoNext}
+              aria-label="Auto-play next video"
+              onClick={() => {
+                const next = !autoNext;
+                setAutoNextEnabled(next);
+                toast.success(next ? "Auto-play next video ON" : "Auto-play next video OFF");
+              }}
+              className="flex h-7 w-12 shrink-0 items-center rounded-full p-1 transition"
+              style={{ backgroundColor: autoNext ? "#ffffff" : "#333333" }}
+            >
+              <span
+                className="h-5 w-5 rounded-full transition"
+                style={{
+                  backgroundColor: autoNext ? "#000000" : "#ffffff",
+                  transform: autoNext ? "translateX(20px)" : "translateX(0)",
+                }}
+              />
+            </button>
+          </div>
         </div>
         {/* Low Data Mode */}
         <div className="rounded-2xl border border-white/20 bg-card p-4 text-white">

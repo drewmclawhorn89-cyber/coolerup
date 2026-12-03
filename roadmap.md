@@ -11,3 +11,4 @@
 - [ ] Real calling from the Messages inbox
 - [x] Test the 3-strike auto-ban ladder end to end
 - [x] Finish Google Search Console setup (verify site, submit sitemap)
+- [ ] Switch account in Settings

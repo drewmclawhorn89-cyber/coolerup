@@ -35,6 +35,7 @@ import {
   songStreamUrl,
   type Video,
 } from "@/lib/loop";
+import { scrollToNextFeedCard, useAutoNext } from "@/lib/autoNext";
 import { getSaved } from "@/lib/offline";
 import { SoundBar } from "@/components/SoundBar";
 import { PaidVideoGate } from "@/components/PaidVideoGate";
@@ -470,6 +471,7 @@ function VideoCardImpl({
   // Read prefs once per mount instead of on every render.
   const net = useNetwork();
   const lowData = useLowDataMode();
+  const autoNext = useAutoNext();
   const lite = isLiteMode(net);
   // What actually plays for the current selection, with a fallback to the
   // original upload when the row has no rendition for that quality.
@@ -1366,7 +1368,7 @@ function VideoCardImpl({
                   src={src}
                   poster={posterSrc || undefined}
                   autoPlay={isCardActive && autoplay && !matureLocked}
-                  loop={!full}
+                  loop={!full && !autoNext}
                   controls={full}
                   muted={muted || hasBorrowedSound}
                   playsInline
@@ -1434,6 +1436,14 @@ function VideoCardImpl({
                   onEnded={(e) => {
                     releaseActivePlayback(e.currentTarget);
                     watchTrackerRef.current?.pause();
+                    if (autoNext && !full) {
+                      const v = e.currentTarget;
+                      // At the end of the feed, keep looping like before.
+                      if (!scrollToNextFeedCard(v)) {
+                        v.currentTime = 0;
+                        void v.play().catch(() => {});
+                      }
+                    }
                   }}
                   onSeeking={() => syncSound(true)}
                   onSeeked={() => syncSound(true)}

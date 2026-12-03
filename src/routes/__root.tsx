@@ -171,6 +171,7 @@ const COOLERUP_JSON_LD = JSON.stringify({
 });
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
+  staticData: { sitemap: false },
   head: () => {
     // Preconnect even when the deploy only set the publishable key: the URL is
     // derived from the public project ref, so the hint still helps.

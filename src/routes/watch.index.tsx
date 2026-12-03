@@ -6,6 +6,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
  * hand or a stale link drops the id.
  */
 export const Route = createFileRoute("/watch/")({
+  staticData: { sitemap: false },
   beforeLoad: () => {
     throw redirect({ to: "/videos" });
   },

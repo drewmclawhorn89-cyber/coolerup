@@ -94,6 +94,7 @@ import {
 } from "@/lib/offlineSongs";
 
 export const Route = createFileRoute("/music")({
+  staticData: { sitemap: true },
   component: MusicPage,
 });
 

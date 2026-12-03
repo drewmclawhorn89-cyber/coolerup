@@ -28,6 +28,7 @@ import {
 } from "@/lib/watchHistory";
 
 export const Route = createFileRoute("/watch-history")({
+  staticData: { sitemap: false },
   head: () => ({
     meta: [
       { title: "Watch History — Coolerup" },

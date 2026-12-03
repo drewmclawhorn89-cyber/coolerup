@@ -65,6 +65,7 @@ import {
 } from "@/lib/maintenance";
 
 export const Route = createFileRoute("/admin")({
+  staticData: { sitemap: false },
   validateSearch: (search: Record<string, unknown>): { tab?: Tab } => {
     const raw = search["tab"];
     if (

@@ -48,6 +48,7 @@ import {
 } from "@/lib/payouts";
 
 export const Route = createFileRoute("/wallet")({
+  staticData: { sitemap: false },
   head: () => ({
     meta: [
       { title: "Wallet — Coolerup" },

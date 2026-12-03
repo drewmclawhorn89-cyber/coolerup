@@ -85,6 +85,7 @@ async function handle(request: Request): Promise<Response> {
 }
 
 export const Route = createFileRoute("/api/pexels/heartbeat")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: ({ request }) => handle(request),

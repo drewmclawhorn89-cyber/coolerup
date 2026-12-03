@@ -12,6 +12,7 @@ import { withTikTokSchema } from "@/lib/tiktokDatabase";
  * Settings instead of vanishing into the console.
  */
 export const Route = createFileRoute("/api/tiktok/publish")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       POST: async ({ request }) => {

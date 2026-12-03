@@ -38,6 +38,7 @@ function page(input: { title: string; detail: string; script: string }): string 
 }
 
 export const Route = createFileRoute("/api/tiktok/auth/callback")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: async ({ request }) => {

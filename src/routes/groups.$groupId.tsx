@@ -51,6 +51,7 @@ import {
 import { errorText } from "@/lib/uploadErrors";
 
 export const Route = createFileRoute("/groups/$groupId")({
+  staticData: { sitemap: false },
   head: () => ({ meta: [{ title: "Group — Coolerup" }] }),
   component: GroupPage,
 });

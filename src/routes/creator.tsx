@@ -28,6 +28,7 @@ import {
 import { formatUsd, notifyWalletChanged } from "@/lib/payouts";
 
 export const Route = createFileRoute("/creator")({
+  staticData: { sitemap: false },
   head: () => ({
     meta: [
       { title: "Creator dashboard — Coolerup" },

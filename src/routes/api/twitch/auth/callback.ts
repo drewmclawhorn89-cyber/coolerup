@@ -24,6 +24,7 @@ function htmlResponse(html: string, status = 200, extraHeaders?: HeadersInit): R
 }
 
 export const Route = createFileRoute("/api/twitch/auth/callback")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: async ({ request }) => {

@@ -3,6 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { MakeGif } from "@/components/MakeGif";
 
 export const Route = createFileRoute("/make-gif")({
+  staticData: { sitemap: false },
   head: () => ({
     meta: [
       { title: "Make a GIF — Coolerup" },

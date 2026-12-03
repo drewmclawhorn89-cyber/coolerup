@@ -40,6 +40,7 @@ import {
 } from "@/lib/dmMedia";
 
 export const Route = createFileRoute("/messages")({
+  staticData: { sitemap: false },
   head: () => ({
     meta: [
       { title: "Messages — Coolerup" },

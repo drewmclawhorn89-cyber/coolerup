@@ -105,6 +105,7 @@ async function handle(request: Request): Promise<Response> {
 }
 
 export const Route = createFileRoute("/api/tiktok/heartbeat")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: ({ request }) => handle(request),

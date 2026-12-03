@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { checkUserFollowsBroadcaster, getTwitchSession } from "@/lib/twitch.server";
 
 export const Route = createFileRoute("/api/twitch/follow")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: async ({ request }) => {

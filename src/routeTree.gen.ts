@@ -28,6 +28,7 @@ import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as RedeemRouteImport } from './routes/redeem'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as SettingsRouteImport } from './routes/settings'
+import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as UploadFullRouteImport } from './routes/upload-full'
 import { Route as VideosRouteImport } from './routes/videos'
 import { Route as WalletRouteImport } from './routes/wallet'
@@ -159,6 +160,11 @@ const SearchRoute = SearchRouteImport.update({
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
+  id: '/sitemap.xml',
+  path: '/sitemap.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
 const UploadFullRoute = UploadFullRouteImport.update({
@@ -367,6 +373,7 @@ export interface FileRoutesByFullPath {
   '/redeem': typeof RedeemRoute
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/upload-full': typeof UploadFullRoute
   '/videos': typeof VideosRoute
   '/wallet': typeof WalletRoute
@@ -423,6 +430,7 @@ export interface FileRoutesByTo {
   '/redeem': typeof RedeemRoute
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/upload-full': typeof UploadFullRoute
   '/videos': typeof VideosRoute
   '/wallet': typeof WalletRoute
@@ -482,6 +490,7 @@ export interface FileRoutesById {
   '/redeem': typeof RedeemRoute
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/upload-full': typeof UploadFullRoute
   '/videos': typeof VideosRoute
   '/wallet': typeof WalletRoute
@@ -542,6 +551,7 @@ export interface FileRouteTypes {
     | '/redeem'
     | '/search'
     | '/settings'
+    | '/sitemap.xml'
     | '/upload-full'
     | '/videos'
     | '/wallet'
@@ -598,6 +608,7 @@ export interface FileRouteTypes {
     | '/redeem'
     | '/search'
     | '/settings'
+    | '/sitemap.xml'
     | '/upload-full'
     | '/videos'
     | '/wallet'
@@ -656,6 +667,7 @@ export interface FileRouteTypes {
     | '/redeem'
     | '/search'
     | '/settings'
+    | '/sitemap.xml'
     | '/upload-full'
     | '/videos'
     | '/wallet'
@@ -715,6 +727,7 @@ export interface RootRouteChildren {
   RedeemRoute: typeof RedeemRoute
   SearchRoute: typeof SearchRoute
   SettingsRoute: typeof SettingsRoute
+  SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   UploadFullRoute: typeof UploadFullRoute
   VideosRoute: typeof VideosRoute
   WalletRoute: typeof WalletRoute
@@ -881,6 +894,13 @@ declare module '@tanstack/react-router' {
       path: '/settings'
       fullPath: '/settings'
       preLoaderRoute: typeof SettingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sitemap.xml': {
+      id: '/sitemap.xml'
+      path: '/sitemap.xml'
+      fullPath: '/sitemap.xml'
+      preLoaderRoute: typeof SitemapDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/upload-full': {
@@ -1203,6 +1223,7 @@ const rootRouteChildren: RootRouteChildren = {
   RedeemRoute: RedeemRoute,
   SearchRoute: SearchRoute,
   SettingsRoute: SettingsRoute,
+  SitemapDotxmlRoute: SitemapDotxmlRoute,
   UploadFullRoute: UploadFullRoute,
   VideosRoute: VideosRoute,
   WalletRoute: WalletRoute,

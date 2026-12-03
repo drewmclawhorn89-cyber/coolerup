@@ -8,6 +8,7 @@ import { createFileRoute, Outlet } from "@tanstack/react-router";
  * (/browser/bookmarks), so it must render an <Outlet />.
  */
 export const Route = createFileRoute("/browser")({
+  staticData: { sitemap: false },
   component: BrowserLayout,
 });
 

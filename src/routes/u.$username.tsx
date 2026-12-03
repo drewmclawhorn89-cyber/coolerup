@@ -90,6 +90,7 @@ import { ListRowSkeleton, VideoGridSkeleton } from "@/components/Skeletons";
 const FOLLOW_PAGE_SIZE = 10;
 
 export const Route = createFileRoute("/u/$username")({
+  staticData: { sitemap: true },
   component: Profile,
 });
 

@@ -79,6 +79,7 @@ const GifPicker = lazy(() =>
 const WATCH_COMMENTS_PAGE_SIZE = 10;
 
 export const Route = createFileRoute("/watch/$id")({
+  staticData: { sitemap: true },
   head: () => ({
     meta: [
       { title: "Watch — Coolerup" },

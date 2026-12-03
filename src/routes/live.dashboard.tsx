@@ -26,6 +26,7 @@ import {
 import { requestCashout } from "@/lib/coins.functions";
 
 export const Route = createFileRoute("/live/dashboard")({
+  staticData: { sitemap: false },
   head: () => ({
     meta: [
       { title: "Gift dashboard — Coolerup" },

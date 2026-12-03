@@ -43,6 +43,7 @@ async function resolveFacebookLink(start: string): Promise<string> {
 }
 
 export const Route = createFileRoute("/api/facebook/resolve")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: async ({ request }) => {

@@ -96,6 +96,7 @@ const MoreSettings = lazy(() =>
 );
 
 export const Route = createFileRoute("/settings")({
+  staticData: { sitemap: false },
   // `?subscriptions=1` opens the plans screen directly — used by upgrade CTAs
   // elsewhere in the app (e.g. the Music tab's locked Downloaded tab).
   validateSearch: (search: Record<string, unknown>): { subscriptions?: boolean } =>

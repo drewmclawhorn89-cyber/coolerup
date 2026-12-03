@@ -14,6 +14,7 @@ const LiveStreamDialog = lazy(() =>
 type LiveSearch = { host?: string; name?: string };
 
 export const Route = createFileRoute("/live")({
+  staticData: { sitemap: true },
   validateSearch: (search: Record<string, unknown>): LiveSearch => ({
     ...(typeof search["host"] === "string" ? { host: search["host"] } : {}),
     ...(typeof search["name"] === "string" ? { name: search["name"] } : {}),

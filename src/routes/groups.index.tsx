@@ -3,6 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { GroupsPanel } from "@/components/GroupsPanel";
 
 export const Route = createFileRoute("/groups/")({
+  staticData: { sitemap: true },
   head: () => ({
     meta: [
       { title: "Groups — Coolerup" },

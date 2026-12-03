@@ -32,6 +32,7 @@ import {
 import { detectExternalWatermark } from "@/lib/smartWatermark";
 
 export const Route = createFileRoute("/upload-full")({
+  staticData: { sitemap: false },
   head: () => ({
     meta: [
       { title: "Upload a full video — Coolerup" },

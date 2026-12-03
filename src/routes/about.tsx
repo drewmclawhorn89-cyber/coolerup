@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowLeft, Calendar, Globe, Music2, Play, Sparkles, User } from "lucide-react";
 
 export const Route = createFileRoute("/about")({
+  staticData: { sitemap: true },
   head: () => ({
     meta: [
       { title: "About Coolerup — Made by Drew McLawhorn (@drewmclawhorn3)" },

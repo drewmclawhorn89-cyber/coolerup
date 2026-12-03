@@ -28,6 +28,7 @@ import {
 } from "@/lib/venmo";
 
 export const Route = createFileRoute("/coins/recharge")({
+  staticData: { sitemap: false },
   head: () => ({
     meta: [
       { title: "Recharge coins — Coolerup" },

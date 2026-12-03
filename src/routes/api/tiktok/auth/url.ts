@@ -3,6 +3,7 @@ import { callerFromRequest, jsonError, jsonOk } from "@/lib/tiktokLinkAuth.serve
 import { buildAuthorizeUrl, getTikTokRedirectUri, isTikTokConfigured } from "@/lib/tiktokLink.server";
 
 export const Route = createFileRoute("/api/tiktok/auth/url")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       POST: async ({ request }) => {

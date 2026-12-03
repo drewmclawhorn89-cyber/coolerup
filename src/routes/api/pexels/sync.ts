@@ -34,6 +34,7 @@ async function handle(request: Request): Promise<Response> {
 }
 
 export const Route = createFileRoute("/api/pexels/sync")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: ({ request }) => handle(request),

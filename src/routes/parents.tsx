@@ -3,6 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { ParentDashboard } from "@/components/ParentDashboard";
 
 export const Route = createFileRoute("/parents")({
+  staticData: { sitemap: true },
   head: () => ({
     meta: [
       { title: "Parent Controls — Coolerup Kids" },

@@ -16,6 +16,7 @@ import {
 import { formatUses, getSound, getSoundVideos, type Sound } from "@/lib/sounds";
 
 export const Route = createFileRoute("/sound/$soundId")({
+  staticData: { sitemap: false },
   component: SoundPage,
 });
 

@@ -115,6 +115,7 @@ import {
 import { useCommentsSheetOpen } from "@/lib/commentsOverlay";
 
 export const Route = createFileRoute("/")({
+  staticData: { sitemap: true },
   head: () => ({
     meta: [
       { title: "Coolerup — Short Videos, Full Songs & Browser by Drew McLawhorn" },

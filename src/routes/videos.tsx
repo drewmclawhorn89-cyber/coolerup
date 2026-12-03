@@ -41,6 +41,7 @@ const OfflinePaywallDialog = lazy(() =>
 const PAGE_SIZE = 10;
 
 export const Route = createFileRoute("/videos")({
+  staticData: { sitemap: true },
   head: () => ({
     meta: [
       { title: "Videos — Coolerup" },

@@ -24,6 +24,7 @@ import {
 } from "@/lib/watermark";
 
 export const Route = createFileRoute("/offline")({
+  staticData: { sitemap: false },
   head: () => ({ meta: [{ title: "Offline videos — Coolerup" }] }),
   component: OfflinePage,
 });

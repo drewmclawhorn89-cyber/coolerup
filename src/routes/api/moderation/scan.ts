@@ -55,6 +55,7 @@ async function callerFromToken(
 }
 
 export const Route = createFileRoute("/api/moderation/scan")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       POST: async ({ request }) => {

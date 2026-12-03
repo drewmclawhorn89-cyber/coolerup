@@ -10,6 +10,7 @@ import { freshAccessToken, listMyVideos } from "@/lib/tiktokLink.server";
  * a caller cannot ask this route for anyone else's videos.
  */
 export const Route = createFileRoute("/api/tiktok/videos")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: async ({ request }) => {

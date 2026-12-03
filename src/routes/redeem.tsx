@@ -7,6 +7,7 @@ import { codeSubscriptionSummary } from "@/lib/codes";
 import { useSubscription } from "@/lib/subscriptions";
 
 export const Route = createFileRoute("/redeem")({
+  staticData: { sitemap: false },
   head: () => ({
     meta: [
       { title: "Redeem a code — Coolerup" },

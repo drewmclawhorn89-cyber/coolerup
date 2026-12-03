@@ -17,6 +17,7 @@ import {
 } from "@/lib/subscription";
 
 export const Route = createFileRoute("/admin_/subscriptions")({
+  staticData: { sitemap: false },
   head: () => ({
     meta: [
       { title: "Lifetime subscriptions — Coolerup" },

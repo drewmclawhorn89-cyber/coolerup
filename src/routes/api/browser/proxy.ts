@@ -161,6 +161,7 @@ async function handle(request: Request): Promise<Response> {
 }
 
 export const Route = createFileRoute("/api/browser/proxy")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       ANY: ({ request }) => handle(request),

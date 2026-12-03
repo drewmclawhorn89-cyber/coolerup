@@ -13,6 +13,7 @@ import {
 } from "@/lib/beta";
 
 export const Route = createFileRoute("/beta")({
+  staticData: { sitemap: false },
   ssr: false,
   head: () => ({
     meta: [

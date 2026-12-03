@@ -11,6 +11,7 @@ import {
 } from "@/lib/coolerupBrowser";
 
 export const Route = createFileRoute("/browser/bookmarks")({
+  staticData: { sitemap: false },
   head: () => ({
     meta: [
       { title: "Bookmarks — Coolerup Browser" },

@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { buildTwitchAuthorizeUrl, getTwitchRedirectUri } from "@/lib/twitch.server";
 
 export const Route = createFileRoute("/api/twitch/auth/url")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: ({ request }) => {

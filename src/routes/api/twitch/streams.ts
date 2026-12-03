@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { fetchTwitchDirectory } from "@/lib/twitch.server";
 
 export const Route = createFileRoute("/api/twitch/streams")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: async ({ request }) => {

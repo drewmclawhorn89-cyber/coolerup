@@ -6,6 +6,7 @@ import { FreeCoinClaimsPanel } from "@/components/FreeCoinClaimsPanel";
 import { amIAdmin } from "@/lib/moderation";
 
 export const Route = createFileRoute("/admin_/free-coins")({
+  staticData: { sitemap: false },
   head: () => ({
     meta: [
       { title: "Free coin claims — Coolerup" },

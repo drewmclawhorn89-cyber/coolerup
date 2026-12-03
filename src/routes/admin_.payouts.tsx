@@ -6,6 +6,7 @@ import { PayoutsPanel } from "@/components/PayoutsPanel";
 import { amIAdmin } from "@/lib/moderation";
 
 export const Route = createFileRoute("/admin_/payouts")({
+  staticData: { sitemap: false },
   head: () => ({
     meta: [
       { title: "Creator-fund payouts — Coolerup" },

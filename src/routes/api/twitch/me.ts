@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { clearTwitchSessionCookie, getTwitchSession } from "@/lib/twitch.server";
 
 export const Route = createFileRoute("/api/twitch/me")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       GET: ({ request }) => {

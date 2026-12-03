@@ -7,6 +7,7 @@ import { createFileRoute, Outlet } from "@tanstack/react-router";
  * `groups.$groupId.tsx` (/groups/:groupId), so it must render an <Outlet />.
  */
 export const Route = createFileRoute("/groups")({
+  staticData: { sitemap: false },
   component: GroupsLayout,
 });
 

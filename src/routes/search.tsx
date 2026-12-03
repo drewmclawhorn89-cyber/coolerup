@@ -36,6 +36,7 @@ import {
 } from "@/lib/search";
 
 export const Route = createFileRoute("/search")({
+  staticData: { sitemap: true },
   head: () => ({
     meta: [
       { title: "Search — Coolerup" },

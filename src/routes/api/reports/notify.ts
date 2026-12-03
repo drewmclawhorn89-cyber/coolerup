@@ -73,6 +73,7 @@ async function verifyCaller(authHeader: string | null): Promise<{ userId: string
 }
 
 export const Route = createFileRoute("/api/reports/notify")({
+  staticData: { sitemap: false },
   server: {
     handlers: {
       POST: async ({ request }) => {

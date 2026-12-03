@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 
 export const Route = createFileRoute("/paywall")({
+  staticData: { sitemap: false },
   head: () => ({
     meta: [
       { title: "Plans — Coolerup" },

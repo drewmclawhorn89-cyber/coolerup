@@ -64,6 +64,12 @@ async function handle(request: Request): Promise<Response> {
     });
   }
 
+  const secret = process.env["LOVABLE_CRON_SECRET"];
+  const auth = request.headers.get("authorization") ?? "";
+  if (!secret || auth !== `Bearer ${secret}`) {
+    return json({ ok: false, status: "error", message: "Unauthorized" }, 401);
+  }
+
   const now = Date.now();
   if (inFlight) {
     return json({ ok: true, status: "busy", message: "A sync is already running." });

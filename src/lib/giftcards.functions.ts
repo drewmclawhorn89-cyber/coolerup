@@ -258,7 +258,17 @@ export const purchaseGiftCard = createServerFn({ method: "POST" })
         });
 
         const status = String(intent["status"]);
-        if (status !== "succeeded" && status !== "processing") {
+        if (status === "processing") {
+          await supabaseAdmin
+            .from("gift_card_orders")
+            .update({ status: "pending" })
+            .eq("id", inserted.id);
+          return {
+            ok: false,
+            message: "Your payment is still processing. The gift card is sent only once it clears.",
+          };
+        }
+        if (status !== "succeeded") {
           const lastError = intent["last_payment_error"] as Record<string, unknown> | undefined;
           await supabaseAdmin
             .from("gift_card_orders")

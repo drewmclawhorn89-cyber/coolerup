@@ -108,6 +108,7 @@ async function sendPushToUser(
 
   let sent = 0;
   for (const s of subs ?? []) {
+    if (!isKnownPushEndpoint(s.endpoint)) continue;
     try {
       const built = await buildPushPayload(
         { data: JSON.stringify(payload), options },
@@ -127,12 +128,32 @@ async function sendPushToUser(
   return { sent, configured: true };
 }
 
+/** Only real browser push services may receive server-signed requests. */
+const PUSH_HOST_SUFFIXES = [
+  "fcm.googleapis.com",
+  "android.googleapis.com",
+  "push.services.mozilla.com",
+  "notify.windows.com",
+  "push.apple.com",
+];
+function isKnownPushEndpoint(endpoint: string): boolean {
+  try {
+    const u = new URL(endpoint);
+    if (u.protocol !== "https:") return false;
+    const host = u.hostname.toLowerCase();
+    return PUSH_HOST_SUFFIXES.some((s) => host === s || host.endsWith(`.${s}`));
+  } catch {
+    return false;
+  }
+}
+
 export const savePushSubscription = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: SubscriptionInput) => {
     if (!d?.endpoint?.startsWith("https://") || !d.p256dh || !d.auth) {
       throw new Error("Invalid subscription");
     }
+    if (!isKnownPushEndpoint(d.endpoint)) throw new Error("Unsupported push service");
     return d;
   })
   .handler(async ({ data, context }) => {

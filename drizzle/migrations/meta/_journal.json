@@ -162,6 +162,13 @@
       "when": 1796272333987,
       "tag": "0022_creator_memberships_and_exclusive_posts",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796274940608,
+      "tag": "0023_security_hardening_moderation_groups_dms",
+      "breakpoints": true
     }
   ]
 }

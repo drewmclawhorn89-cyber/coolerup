@@ -74,6 +74,23 @@ async function stripe(
 }
 
 /** Where Stripe should send the buyer back to. */
+/** Checkout may only return to Coolerup's own sites (published, preview or local). */
+function isTrustedAppOrigin(origin: string): boolean {
+  try {
+    const u = new URL(origin);
+    const host = u.hostname.toLowerCase();
+    if (host === "localhost" || host === "127.0.0.1") return true;
+    if (u.protocol !== "https:") return false;
+    return (
+      host === "coolerup.lovable.app" ||
+      host.endsWith(".lovable.app") ||
+      host.endsWith(".lovableproject.com")
+    );
+  } catch {
+    return false;
+  }
+}
+
 function appOrigin(): string {
   const configured = process.env["APP_URL"] ?? process.env["VITE_APP_URL"];
   if (configured && /^https?:\/\//.test(configured)) return configured.replace(/\/+$/, "");
@@ -81,9 +98,9 @@ function appOrigin(): string {
     const request = getRequest();
     const headers = request?.headers;
     const origin = headers?.get("origin");
-    if (origin && /^https?:\/\//.test(origin)) return origin.replace(/\/+$/, "");
     const referer = headers?.get("referer");
-    if (referer) return new URL(referer).origin;
+    const candidate = origin || (referer ? new URL(referer).origin : "");
+    if (candidate && isTrustedAppOrigin(candidate)) return candidate.replace(/\/+$/, "");
   } catch {
     // getRequest throws outside a request scope; fall through.
   }

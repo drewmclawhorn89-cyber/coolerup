@@ -19,6 +19,18 @@ import { toast } from "sonner";
 import { FacebookPlayer } from "@/components/FacebookPlayer";
 import { useAuth } from "@/hooks/useAuth";
 import { proxyUrlFor, targetFromProxyUrl } from "@/lib/browserProxy";
+
+/** Only real Facebook addresses may drive the address bar and watch history. */
+function isTrustedFacebookAddress(url: string): boolean {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:") return false;
+    const h = u.hostname.toLowerCase();
+    return h === "facebook.com" || h.endsWith(".facebook.com") || h === "fb.watch";
+  } catch {
+    return false;
+  }
+}
 import {
   FACEBOOK_HOME_URL,
   FACEBOOK_REELS_URL,
@@ -131,9 +143,14 @@ export function FacebookPanel() {
   // Follow SPA pushState/replaceState navigations reported by PROXY_SHIM inside Facebook.
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
       if (event.source !== frameRef.current?.contentWindow) return;
       const data = event.data as { coolerupAddress?: unknown } | null;
-      if (data && typeof data.coolerupAddress === "string") {
+      if (
+        data &&
+        typeof data.coolerupAddress === "string" &&
+        isTrustedFacebookAddress(data.coolerupAddress)
+      ) {
         setLiveAddress(data.coolerupAddress);
         setLoading(false);
       }

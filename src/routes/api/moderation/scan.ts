@@ -54,6 +54,27 @@ async function callerFromToken(
   return { userId: data.user.id, isAdmin };
 }
 
+/** True when every queued row for this content id belongs to the caller. */
+async function callerOwnsQueuedContent(userId: string, contentId: string): Promise<boolean> {
+  if (!/^[0-9a-f-]{36}$/i.test(contentId)) return false;
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const db = supabaseAdmin as unknown as {
+    from: (t: string) => any;
+    rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown }>;
+  };
+  const { data: rows } = await db
+    .from("moderation_media_queue")
+    .select("content_type")
+    .eq("content_id", contentId);
+  const types = Array.from(new Set(((rows ?? []) as { content_type: string }[]).map((r) => r.content_type)));
+  if (types.length === 0) return false;
+  for (const t of types) {
+    const { data: owner } = await db.rpc("safety_owner_id_for", { _content_type: t, _content_id: contentId });
+    if (owner !== userId) return false;
+  }
+  return true;
+}
+
 export const Route = createFileRoute("/api/moderation/scan")({
   staticData: { sitemap: false },
   server: {
@@ -102,6 +123,11 @@ export const Route = createFileRoute("/api/moderation/scan")({
           // Any signed-in user may kick a small drain, but only for their own
           // fresh upload. This is what makes a new video get scanned within
           // seconds without a cron job.
+          if (!caller.isAdmin) {
+            if (!body.contentId || !(await callerOwnsQueuedContent(caller.userId, body.contentId))) {
+              return json(403, { ok: false, error: "You can only scan your own uploads" });
+            }
+          }
           const limit = Math.max(1, Math.min(body.limit ?? 5, 10));
           const result = await scanQueue({
             limit,

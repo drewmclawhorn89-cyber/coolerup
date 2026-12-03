@@ -46,7 +46,18 @@ import {
   type SearchResult,
 } from "@/lib/coolerupBrowser";
 import { searchCoolerupBrowser } from "@/lib/coolerupBrowser.functions";
-import { proxyUrlFor, targetFromProxyUrl } from "@/lib/browserProxy";
+import { isProxyable, proxyUrlFor, targetFromProxyUrl } from "@/lib/browserProxy";
+
+/** A frame may only report addresses on the site it is already showing. */
+function sameSite(next: string, current: string): boolean {
+  try {
+    const a = new URL(next).hostname.split(".").slice(-2).join(".");
+    const b = new URL(current).hostname.split(".").slice(-2).join(".");
+    return a === b;
+  } catch {
+    return false;
+  }
+}
 import { addYouTubeSong } from "@/lib/youtubeSongs";
 import {
   createWatchDurationTracker,
@@ -958,9 +969,15 @@ function SiteView({
      the address bar and history stay accurate. */
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
       if (event.source !== frameRef.current?.contentWindow) return;
       const data = event.data as { coolerupAddress?: unknown } | null;
-      if (data && typeof data.coolerupAddress === "string") {
+      if (
+        data &&
+        typeof data.coolerupAddress === "string" &&
+        isProxyable(data.coolerupAddress) &&
+        sameSite(data.coolerupAddress, lastTarget.current)
+      ) {
         lastTarget.current = data.coolerupAddress;
         onAddressChange(data.coolerupAddress);
       }

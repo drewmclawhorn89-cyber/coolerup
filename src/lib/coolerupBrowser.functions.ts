@@ -1,4 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isProxyable } from "@/lib/browserProxy";
 import type { SearchResponse, SearchResult } from "@/lib/coolerupBrowser";
 
 /**
@@ -430,25 +432,36 @@ function summaryLinks(html: string, baseUrl: string): { label: string; url: stri
  * page can never run code in the Coolerup origin.
  */
 export const fetchBrowserPage = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
   .validator((input: { url?: string } | undefined) => {
     const raw = typeof input?.url === "string" ? input.url : "";
     return { url: raw.trim().slice(0, 2048) };
   })
   .handler(async ({ data }): Promise<ProxiedPage> => {
     const target = data.url;
-    if (!/^https?:\/\//i.test(target)) return { ok: false, reason: "blocked" };
+    if (!/^https?:\/\//i.test(target) || !isProxyable(target)) return { ok: false, reason: "blocked" };
 
     let res: Response;
     try {
-      res = await fetch(target, {
-        headers: {
-          "user-agent": UA,
-          accept: "text/html,application/xhtml+xml",
-          "accept-language": "en-US,en;q=0.9",
-        },
-        redirect: "follow",
-        signal: AbortSignal.timeout(12000),
-      });
+      // Follow redirects by hand so every hop is re-checked against private hosts.
+      let current = target;
+      for (let hop = 0; ; hop++) {
+        res = await fetch(current, {
+          headers: {
+            "user-agent": UA,
+            accept: "text/html,application/xhtml+xml",
+            "accept-language": "en-US,en;q=0.9",
+          },
+          redirect: "manual",
+          signal: AbortSignal.timeout(12000),
+        });
+        const loc = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+        if (!loc) break;
+        if (hop >= 5) return { ok: false, reason: "network" };
+        const next = new URL(loc, current).toString();
+        if (!isProxyable(next)) return { ok: false, reason: "blocked" };
+        current = next;
+      }
     } catch {
       return { ok: false, reason: "network" };
     }

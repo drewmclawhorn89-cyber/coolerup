@@ -139,6 +139,8 @@ export async function linkTikTokAccount(): Promise<LinkedTikTok> {
     };
 
     const onMessage = (event: MessageEvent) => {
+      // Only our own callback page may settle the linking flow.
+      if (event.origin !== window.location.origin) return;
       const data = event.data as { type?: string; error?: string; account?: unknown } | null;
       if (!data || typeof data.type !== "string") return;
       if (data.type === "TIKTOK_LINK_ERROR") {

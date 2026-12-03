@@ -31,6 +31,8 @@ import { normalizePhone } from "@/lib/phone";
 import { useShowOnlineSetting } from "@/lib/onlineStatus";
 import { PanelSkeleton } from "@/components/Skeletons";
 import { setLowDataMode, useLowDataMode } from "@/lib/network";
+import { LoginMethods } from "@/components/LoginMethods";
+import { SwitchAccount } from "@/components/SwitchAccount";
 import { setAutoNextEnabled, useAutoNext } from "@/lib/autoNext";
 import { useCompressedThumbnail } from "@/lib/thumbnailCache";
 import {
@@ -666,6 +668,8 @@ function Settings() {
             </Button>
           </div>
         </div>
+        <SwitchAccount />
+        <LoginMethods />
 
         {auth.isAdmin && (
           <Link

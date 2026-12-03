@@ -233,42 +233,6 @@ function Settings() {
   const [testingPush, setTestingPush] = useState(false);
   const [deviceHint, setDeviceHint] = useState<string | null>(null);
   const [lastTest, setLastTest] = useState<string | null>(null);
-  const [messagePrivacy, setMessagePrivacy] = useState(() => {
-    try {
-      return typeof localStorage !== "undefined"
-        ? localStorage.getItem("messagePrivacy") || "everyone"
-        : "everyone";
-    } catch {
-      return "everyone";
-    }
-  });
-  const [messageFilter, setMessageFilter] = useState(() => {
-    try {
-      return typeof localStorage !== "undefined"
-        ? localStorage.getItem("messageFilter") || "all"
-        : "all";
-    } catch {
-      return "all";
-    }
-  });
-  const [allowDM, setAllowDM] = useState(() => {
-    try {
-      return typeof localStorage !== "undefined"
-        ? localStorage.getItem("allowDM") !== "false"
-        : true;
-    } catch {
-      return true;
-    }
-  });
-  const [readReceipts, setReadReceipts] = useState(() => {
-    try {
-      return typeof localStorage !== "undefined"
-        ? localStorage.getItem("readReceipts") !== "false"
-        : true;
-    } catch {
-      return true;
-    }
-  });
   const [allowMessagesFromEveryone, setAllowMessagesFromEveryone] = useState(() =>
     readAllowMessagesFromEveryoneLocal(),
   );
@@ -1142,94 +1106,9 @@ function Settings() {
             💬 Message Privacy
           </h2>
           <p className="text- mb-4" style={{ color: "#e5e7eb" }}>
-            Different settings like TikTok
+            Control who can send you pics and videos
           </p>
 
-          <p className="font-bold text- mb-2" style={{ color: "white" }}>
-            Who can DM you
-          </p>
-          <div className="flex flex-col gap-2 mb-5">
-            {[
-              { id: "everyone", label: "Everyone" },
-              { id: "friends", label: "Friends" },
-              { id: "mutuals", label: "Friends of friends" },
-              { id: "noone", label: "No one" },
-            ].map((o) => (
-              <button
-                key={o.id}
-                onClick={() => {
-                  setMessagePrivacy(o.id);
-                  localStorage.setItem("messagePrivacy", o.id);
-                }}
-                className="flex justify-between p-3 rounded-xl border text-left"
-                style={{
-                  background: messagePrivacy === o.id ? "#ffffff" : "rgba(255,255,255,0.1)",
-                  color: messagePrivacy === o.id ? "#000000" : "#ffffff",
-                  borderColor: "rgba(255,255,255,0.22)",
-                }}
-              >
-                <span className="font-medium text-">{o.label}</span>
-                <div
-                  className="h-5 w-5 rounded-full border-2 flex items-center justify-center"
-                  style={{ borderColor: messagePrivacy === o.id ? "black" : "#9ca3af" }}
-                >
-                  {messagePrivacy === o.id && <div className="h-2 w-2 bg-black rounded-full" />}
-                </div>
-              </button>
-            ))}
-          </div>
-
-          <p className="font-bold text- mb-2" style={{ color: "white" }}>
-            Message requests
-          </p>
-          <div className="flex gap-2 mb-5">
-            {["all", "filtered", "off"].map((id) => (
-              <button
-                key={id}
-                onClick={() => {
-                  setMessageFilter(id);
-                  localStorage.setItem("messageFilter", id);
-                }}
-                className="flex-1 py-2 rounded-full font-bold text- border"
-                style={{
-                  backgroundColor: messageFilter === id ? "#ffffff" : "rgba(255,255,255,0.1)",
-                  color: messageFilter === id ? "#000000" : "#ffffff",
-                  borderColor: "rgba(255,255,255,0.22)",
-                }}
-              >
-                {id}
-              </button>
-            ))}
-          </div>
-
-          <div className="border-t" style={{ borderColor: "rgba(255,255,255,0.2)" }}>
-            <div className="flex justify-between items-center py-3">
-              <div>
-                <div className="font-medium text-" style={{ color: "white" }}>
-                  Allow DMs
-                </div>
-                <div className="text-" style={{ color: "#9ca3af" }}>
-                  Let others message you
-                </div>
-              </div>
-              <button
-                onClick={() => {
-                  const v = !allowDM;
-                  setAllowDM(v);
-                  localStorage.setItem("allowDM", String(v));
-                }}
-                className="h-7 w-12 rounded-full p-1"
-                style={{ backgroundColor: allowDM ? "white" : "#333" }}
-              >
-                <div
-                  className="h-5 w-5 rounded-full transition"
-                  style={{
-                    backgroundColor: allowDM ? "black" : "white",
-                    transform: allowDM ? "translateX(20px)" : "translateX(0)",
-                  }}
-                />
-              </button>
-            </div>
             <div
               className="flex justify-between items-center py-3 border-t"
               style={{ borderColor: "rgba(255,255,255,0.2)" }}
@@ -1274,37 +1153,6 @@ function Settings() {
                 />
               </button>
             </div>
-            <div
-              className="flex justify-between items-center py-3 border-t"
-              style={{ borderColor: "rgba(255,255,255,0.2)" }}
-            >
-              <div>
-                <div className="font-medium text-" style={{ color: "white" }}>
-                  Read receipts
-                </div>
-                <div className="text-" style={{ color: "#9ca3af" }}>
-                  Show when read
-                </div>
-              </div>
-              <button
-                onClick={() => {
-                  const v = !readReceipts;
-                  setReadReceipts(v);
-                  localStorage.setItem("readReceipts", String(v));
-                }}
-                className="h-7 w-12 rounded-full p-1"
-                style={{ backgroundColor: readReceipts ? "white" : "#333" }}
-              >
-                <div
-                  className="h-5 w-5 rounded-full transition"
-                  style={{
-                    backgroundColor: readReceipts ? "black" : "white",
-                    transform: readReceipts ? "translateX(20px)" : "translateX(0)",
-                  }}
-                />
-              </button>
-            </div>
-          </div>
         </div>
         <div className="rounded-lg border bg-card p-6">
           <h2 className="font-semibold">Phone Number</h2>

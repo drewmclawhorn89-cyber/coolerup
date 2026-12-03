@@ -36,6 +36,7 @@ import { SwitchAccount } from "@/components/SwitchAccount";
 import { DownloadApp } from "@/components/DownloadApp";
 import { AccountVerification } from "@/components/AccountVerification";
 import { ProfileVisibilitySettings } from "@/components/ProfileVisibilitySettings";
+import { CreatorSubscriptionSettings } from "@/components/CreatorSubscriptionSettings";
 import { setAutoNextEnabled, useAutoNext } from "@/lib/autoNext";
 import { useCompressedThumbnail } from "@/lib/thumbnailCache";
 import {
@@ -687,6 +688,7 @@ function Settings() {
         <SwitchAccount />
         <LoginMethods />
         <AccountVerification />
+        <CreatorSubscriptionSettings />
 
         {auth.isAdmin && (
           <Link

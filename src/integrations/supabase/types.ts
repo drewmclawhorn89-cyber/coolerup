@@ -637,6 +637,39 @@ export type Database = {
           },
         ]
       }
+      creator_subscription_settings: {
+        Row: {
+          creator_id: string
+          currency: string
+          enabled: boolean
+          monthly_price_cents: number | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          creator_id: string
+          currency?: string
+          enabled?: boolean
+          monthly_price_cents?: number | null
+          updated_at?: string
+        }
+        Update: {
+          creator_id?: string
+          currency?: string
+          enabled?: boolean
+          monthly_price_cents?: number | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "creator_subscription_settings_creator_id_fkey"
+            columns: ["creator_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       dating_blocks: {
         Row: {
           blocked_id: string

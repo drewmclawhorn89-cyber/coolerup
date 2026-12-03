@@ -148,6 +148,13 @@
       "when": 1796270579793,
       "tag": "0020_profile_visibility_access",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796271676598,
+      "tag": "0021_creator_subscription_settings",
+      "breakpoints": true
     }
   ]
 }

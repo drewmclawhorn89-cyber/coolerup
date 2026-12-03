@@ -1,5 +1,7 @@
 # Roadmap
-- [ ] Monthly paid subscriptions to creators, with creator-chosen prices and exclusive posts (built-in test payments enabled; checkout, exclusive-post access, and individual creator payouts remain unfinished; managed creator payout support is unverified).
+- [x] Show accurate totals on Full videos and GIFs/stickers profile tabs.
+- [x] Add account-saved creator subscription switch and monthly price in Settings, showing a Subscribe button only on enabled profiles; verify both states.
+- [ ] Monthly paid subscriptions to creators, with creator-chosen prices and exclusive posts (built-in test payments enabled; Settings and profile offer button implemented; checkout, exclusive-post access, and individual creator payouts remain unfinished; managed creator payout support is unverified).
 - [x] Add account-saved public/private choices for profile sections and test visitor visibility.
 - [x] Let people reply to stories and verify delivery.
 - [x] Show each person's full-length videos on their profile and verify playback links.

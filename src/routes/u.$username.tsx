@@ -53,6 +53,8 @@ import { ProfileCover } from "@/components/ProfileCover";
 import { ProfileStats } from "@/components/ProfileStats";
 import { ProfileFullVideos } from "@/components/ProfileFullVideos";
 import { ProfileGifs } from "@/components/ProfileGifs";
+import { CreatorSubscribeButton } from "@/components/CreatorSubscribeButton";
+import { useProfileMediaCounts } from "@/lib/profileMediaCounts";
 import { canSeeProfileSection } from "@/lib/profileVisibility";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { TikTokProfileCard } from "@/components/TikTokProfileCard";
@@ -432,6 +434,11 @@ function Profile() {
     isFollowing: followStatus === "following",
   });
   const canSeeLiked = !isLockedPrivate && (showLiked || isOwn);
+  const mediaCounts = useProfileMediaCounts(
+    profile?.id ?? null,
+    !isLockedPrivate && canSeeProfileSection(profile?.profile_visibility, "full_videos", isOwn),
+    !isLockedPrivate && canSeeProfileSection(profile?.profile_visibility, "gifs", isOwn),
+  );
   const profilePresence = useOnlineStatus(username);
   const dialogHandles = useMemo(
     () => [
@@ -1238,6 +1245,7 @@ function Profile() {
             onOpenFollowing={() => setFollowingOpen(true)}
           />
           {isOwn && <TikTokProfileCard username={username} />}
+          {profile?.id && <CreatorSubscribeButton creatorId={profile.id} username={username} isOwn={isOwn} />}
         </div>
 
         <div role="tablist" aria-label="Profile posts" className="mt-4 flex overflow-x-auto border-b border-border">
@@ -1253,7 +1261,7 @@ function Profile() {
                   ? repostsCount
                   : t.key === "liked"
                     ? likesGivenCount
-                    : t.key === "saved" ? savedCount : null;
+                    : t.key === "saved" ? savedCount : t.key === "full_videos" ? mediaCounts.full : mediaCounts.gifs;
             return (
               <Button
                 variant="ghost"
@@ -1269,11 +1277,7 @@ function Profile() {
                 }`}
               >
                 <Icon className={`h-5 w-5 ${active && t.key === "liked" ? "fill-current" : ""}`} />
-                {n === null ? (
-                  <span className="text-[10px] leading-tight whitespace-nowrap">{t.key === "gifs" ? "GIFs/stickers" : "Full videos"}</span>
-                ) : (
-                  <span className="text-xs font-bold tabular-nums">{counts === null ? "–" : n}</span>
-                )}
+                <span className="text-xs font-bold tabular-nums">{t.key === "full_videos" || t.key === "gifs" ? n ?? "–" : counts === null ? "–" : n}</span>
               </Button>
             );
           })}

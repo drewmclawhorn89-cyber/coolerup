@@ -28,6 +28,8 @@
 - Every route sets staticData.sitemap; /sitemap.xml is a server route that lists public profiles and free, ready full videos via the publishable key, so Google sees new content without edits.
 - Profile full-length videos have their own tab and reuse the filtered full-video query scoped by account UUID and existing watch cards; this preserves takedowns, privacy, and playback gates.
 - Profile GIFs/stickers have their own tab using public GIF rows scoped by account UUID behind the profile privacy gate; private creations stay out of public profiles.
+- Creator subscription offers live in an owner-writable account-UUID settings table, separate from app plans and payment entitlements; the profile button must never grant access or take payment before checkout and creator payouts are implemented.
+- Profile media tab totals use the shelf's visibility filters and full pagination; private sections show no visitor count.
 - Store profile-only section choices on the account profile, preserving independent whole-account privacy and liked-video visibility; section choices never grant feed access.
 - Story replies reuse sendDirectMessage for inbox delivery and existing privacy/moderation checks; pause story progression while composing.
 - Strike ladder lives in the hidden_content trigger (am_strike_ladder): strike = active Auto Ban takedown; 2 = 24h mute enforced by am_mute_guard insert triggers, 3 = ban + identity bans; owner/admins exempt.

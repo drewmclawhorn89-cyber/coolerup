@@ -178,9 +178,6 @@ type TopTabsCtx = {
   items: TopTabItem[];
   christmas: boolean;
   onSearch: () => void;
-  onAuth: () => void;
-  authUser: boolean;
-  authAvatar?: string | null;
 };
 
 // The top-tabs bar lives at module scope on purpose. When it was declared inside
@@ -189,7 +186,7 @@ type TopTabsCtx = {
 // on every state change. That made the arrow buttons look dead: they scrolled,
 // then the strip remounted and snapped back. Keeping it stable fixes that.
 function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx }) {
-  const { items, christmas, onSearch, onAuth, authUser, authAvatar } = ctx;
+  const { items, christmas, onSearch } = ctx;
   const stripRef = useRef<HTMLDivElement | null>(null);
   const btnRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [ends, setEnds] = useState({ atStart: true, atEnd: false });
@@ -318,8 +315,7 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
       >
         <ChevronRight className="size-4" />
       </button>
-      {/* Search + profile ride along on the right of the bar on phones so they
-          never overlap the tabs (they used to float on top of them). */}
+      {/* Search stays beside the tabs on phones without overlapping them. */}
       <div className="ml-1 flex shrink-0 items-center gap-1 md:hidden">
         <button
           type="button"
@@ -328,20 +324,6 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
           className="flex h-7 w-7 items-center justify-center rounded-full bg-white/20 text-white"
         >
           <Search className="size-4" />
-        </button>
-        <button
-          type="button"
-          aria-label={authUser ? "Sign out" : "Sign in"}
-          onClick={onAuth}
-          className="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full bg-white/20 text-white"
-        >
-          {authAvatar ? (
-            <img src={authAvatar} alt="" className="h-full w-full object-cover" />
-          ) : authUser ? (
-            <LogOut className="size-4" />
-          ) : (
-            <User className="size-4" />
-          )}
         </button>
       </div>
     </div>
@@ -1342,9 +1324,6 @@ function Index() {
     items: topTabItems,
     christmas,
     onSearch: () => void navigate({ to: "/search" }),
-    onAuth: auth.user ? auth.signOut : auth.signIn,
-    authUser: !!auth.user,
-    authAvatar: avatarThumb || auth.avatar,
   };
 
   // On the mobile video feed, the top tabs sit on top of the edge-to-edge

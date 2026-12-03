@@ -163,6 +163,11 @@ async function handle(request: Request): Promise<Response> {
     return new Response(null, { status: upstream.status, headers });
   }
 
+  // 101/204/205/304 must not carry a body (e.g. YouTube's /error_204 beacon).
+  if ([101, 204, 205, 304].includes(upstream.status)) {
+    return new Response(null, { status: upstream.status, headers });
+  }
+
   const type = upstream.headers.get("content-type") ?? "";
 
   if (/text\/html|application\/xhtml\+xml/i.test(type)) {

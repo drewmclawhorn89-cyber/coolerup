@@ -87,7 +87,7 @@
     "@capacitor/cli": "^8.6.0",
     "@eslint/js": "^9.32.0",
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
-    "@lovable.dev/vite-tanstack-config": "2.27.1",
+    "@lovable.dev/vite-tanstack-config": "2.28.0",
     "@testing-library/jest-dom": "^6.6.0",
     "@testing-library/react": "^16.0.0",
     "@types/node": "^22.16.5",

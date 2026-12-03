@@ -19,7 +19,6 @@ describe("ffmpeg core loading", () => {
     expect(source).toContain("CORE_BASES");
     expect(source).toMatch(/unpkg\.com\/@ffmpeg\/core/);
     expect(source).toMatch(/cdn\.jsdelivr\.net\/npm\/@ffmpeg\/core/);
-    expect(source).toMatch(/cdnjs\.cloudflare\.com\/ajax\/libs\/ffmpeg-core/);
   });
 
   it("falls through to the next mirror when one fails", () => {

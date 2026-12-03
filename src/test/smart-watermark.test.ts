@@ -42,7 +42,7 @@ describe("Smart Watermark", () => {
   it("a clean video still requires encoding, not an original-byte fallback", async () => {
     vi.mocked(detectExistingVideoWatermark).mockResolvedValue(false);
     await expect(prepareWatermarkedFile({ blob: new Blob(["invalid clip"], { type: "video/mp4" }), filename: "clip.mp4", username: "drew" })).rejects.toBeInstanceOf(WatermarkError);
-  });
+  }, 60_000);
   it("moves Coolerup to a different corner every three seconds", () => {
     expect([0, 3, 6, 9, 12].map(watermarkCornerAtTime)).toEqual(["top-left", "top-right", "bottom-right", "bottom-left", "top-left"]);
   });

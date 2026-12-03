@@ -70,9 +70,8 @@ let active: FfmpegLike | null = null;
  * loads wins. Order is by reliability, not speed.
  */
 const CORE_BASES = [
-  "https://unpkg.com/@ffmpeg/core@0.12.6/dist/umd",
-  "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/umd",
-  "https://cdnjs.cloudflare.com/ajax/libs/ffmpeg-core/0.12.6/umd",
+  "https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm",
+  "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm",
 ];
 
 export async function loadFfmpeg(): Promise<FfmpegLike> {
@@ -98,6 +97,7 @@ export async function loadFfmpeg(): Promise<FfmpegLike> {
         return ffmpeg;
       } catch (err) {
         lastError = err;
+        console.warn("[ffmpeg] load failed from", base, err);
       }
     }
     throw lastError ?? new Error("Could not load the video engine");

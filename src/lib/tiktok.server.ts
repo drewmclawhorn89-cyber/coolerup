@@ -45,8 +45,12 @@ export type TikTokFetchResult = {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+function hasGateway(): boolean {
+  return Boolean(process.env["LOVABLE_API_KEY"] && process.env["TIKTOK_API_KEY"]);
+}
+
 function hasDisplayApiToken(): boolean {
-  return Boolean(process.env["TIKTOK_ACCESS_TOKEN"]);
+  return hasGateway() || Boolean(process.env["TIKTOK_ACCESS_TOKEN"]);
 }
 
 /**
@@ -107,37 +111,56 @@ export async function resolveShortLink(url: string): Promise<string | null> {
  * `fields` is required by the endpoint; `max_count` is capped at 20 by TikTok.
  */
 async function listViaDisplayApi(handle: string, limit: number): Promise<TikTokFetchResult> {
+  const gateway = hasGateway();
   const token = process.env["TIKTOK_ACCESS_TOKEN"];
-  if (!token) return { items: [], reason: "no_token" };
+  if (!gateway && !token) return { items: [], reason: "no_token" };
 
+  const endpoint = gateway
+    ? "https://connector-gateway.lovable.dev/tiktok/video/list/"
+    : "https://open.tiktokapis.com/v2/video/list/";
+  const headers: Record<string, string> = gateway
+    ? {
+        authorization: `Bearer ${process.env["LOVABLE_API_KEY"]}`,
+        "x-connection-api-key": process.env["TIKTOK_API_KEY"]!,
+        "content-type": "application/json",
+      }
+    : { authorization: `Bearer ${token}`, "content-type": "application/json" };
+
+  const collected: TikTokMetadata[] = [];
+  let cursor: number | undefined;
   try {
-    const response = await fetch(
-      "https://open.tiktokapis.com/v2/video/list/?fields=id,title,video_description,cover_image_url,share_url,duration,create_time",
-      {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${token}`,
-          "content-type": "application/json",
+    // TikTok caps each page at 20; follow the cursor until we have `limit`.
+    for (let page = 0; page < 10 && collected.length < limit; page++) {
+      const response = await fetch(
+        `${endpoint}?fields=id,title,video_description,cover_image_url,share_url,duration,create_time`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ max_count: 20, ...(cursor ? { cursor } : {}) }),
+          signal: AbortSignal.timeout(10_000),
         },
-        body: JSON.stringify({ max_count: Math.min(Math.max(limit, 1), 20) }),
-        signal: AbortSignal.timeout(10_000),
-      },
-    );
-    if (!response.ok) {
-      return { items: [], reason: `display_api_${response.status}` };
+      );
+      if (!response.ok) {
+        console.error("TikTok video list failed", response.status, await response.text());
+        if (collected.length) break;
+        return { items: [], reason: `display_api_${response.status}` };
+      }
+      const json = (await response.json()) as {
+        data?: { videos?: unknown[]; cursor?: number; has_more?: boolean };
+        error?: { code?: string };
+      };
+      if (json.error?.code && json.error.code !== "ok") {
+        if (collected.length) break;
+        return { items: [], reason: `display_api_${json.error.code}` };
+      }
+      for (const v of json.data?.videos ?? []) {
+        const item = normalizeDisplayApiItem(v);
+        if (item) collected.push(item);
+      }
+      if (!json.data?.has_more || !json.data.cursor) break;
+      cursor = json.data.cursor;
     }
-    const json = (await response.json()) as {
-      data?: { videos?: unknown[] };
-      error?: { code?: string; message?: string };
-    };
-    if (json.error?.code && json.error.code !== "ok") {
-      return { items: [], reason: `display_api_${json.error.code}` };
-    }
-    const items = (json.data?.videos ?? [])
-      .map(normalizeDisplayApiItem)
-      .filter((item): item is TikTokMetadata => item !== null)
-      .slice(0, limit);
-
+    const items = collected.slice(0, limit);
     // The Display API lists the token owner's videos. If the handle we are
     // watching is someone else, say so instead of silently syncing the wrong
     // account's posts.

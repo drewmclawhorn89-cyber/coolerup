@@ -1,0 +1,2 @@
+ALTER TABLE public.tiktok_sync_settings DROP CONSTRAINT tiktok_sync_settings_max_per_source_check;
+ALTER TABLE public.tiktok_sync_settings ADD CONSTRAINT tiktok_sync_settings_max_per_source_check CHECK (max_per_source BETWEEN 1 AND 200);

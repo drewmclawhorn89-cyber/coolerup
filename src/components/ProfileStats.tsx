@@ -39,37 +39,41 @@ export function ProfileStats({
 
   return (
     <div
-      className={`flex flex-wrap gap-x-5 gap-y-1 text-sm ${
-        align === "start" ? "justify-start" : "justify-center"
+      className={`grid w-full max-w-md grid-cols-5 gap-1 text-center ${
+        align === "start" ? "" : "mx-auto"
       }`}
     >
-      <span title={`${videos} videos`}>
-        <b className="tabular-nums">{ready ? formatProfileCount(videos) : "-"}</b> videos
+      <span className="flex min-w-0 flex-col items-center justify-start" title={`${videos} videos`}>
+        <b className="block text-base tabular-nums">{ready ? formatProfileCount(videos) : "-"}</b>
+        <span className="block text-[11px] leading-tight text-white/60">videos</span>
       </span>
-      <span title={`${likes} likes given`}>
-        <b className="tabular-nums">{ready ? formatProfileCount(likes) : "-"}</b> likes
+      <span className="flex min-w-0 flex-col items-center justify-start" title={`${likes} likes given`}>
+        <b className="block text-base tabular-nums">{ready ? formatProfileCount(likes) : "-"}</b>
+        <span className="block text-[11px] leading-tight text-white/60">likes</span>
       </span>
-      <span title={`${likesReceived} likes received`}>
-        <b className="tabular-nums">{ready ? formatProfileCount(likesReceived) : "-"}</b> likes
-        received
+      <span className="flex min-w-0 flex-col items-center justify-start" title={`${likesReceived} likes received`}>
+        <b className="block text-base tabular-nums">{ready ? formatProfileCount(likesReceived) : "-"}</b>
+        <span className="block text-[11px] leading-tight text-white/60">likes received</span>
       </span>
       <button
         type="button"
         onClick={onOpenFollowers}
-        className="rounded transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-w-0 flex-col items-center justify-start rounded transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={`View accounts following @${username}`}
         title={`${followers} followers`}
       >
-        <b className="tabular-nums">{ready ? formatProfileCount(followers) : "-"}</b> followers
+        <b className="block text-base tabular-nums">{ready ? formatProfileCount(followers) : "-"}</b>
+        <span className="block text-[11px] leading-tight text-white/60">followers</span>
       </button>
       <button
         type="button"
         onClick={onOpenFollowing}
-        className="rounded transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-w-0 flex-col items-center justify-start rounded transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={`View accounts @${username} is following`}
         title={`${following} following`}
       >
-        <b className="tabular-nums">{ready ? formatProfileCount(following) : "-"}</b> following
+        <b className="block text-base tabular-nums">{ready ? formatProfileCount(following) : "-"}</b>
+        <span className="block text-[11px] leading-tight text-white/60">following</span>
       </button>
     </div>
   );

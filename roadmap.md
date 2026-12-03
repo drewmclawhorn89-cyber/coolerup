@@ -1,4 +1,5 @@
 # Roadmap
+- [ ] Submit Coolerup to Uptodown for free Android distribution (blocked by developer account access and verification of the signed Android app; not an iPhone store).
 - [ ] Submit Coolerup to Apple’s App Store (blocked by Apple Developer enrollment, supported signed iOS packaging, and Apple review).
 - [ ] Submit Coolerup to Google Play (requires developer account access, a verified signed Android release, required testing, and store review).
 - [x] Verified accounts: user requests, admin review, public badges, and permission/flow tests.

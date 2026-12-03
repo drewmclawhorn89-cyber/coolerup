@@ -28,6 +28,8 @@
   --radius-4xl: calc(var(--radius) + 16px);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-verification: oklch(0.73 0.15 231);
+  --color-verification-foreground: oklch(1 0 0);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);

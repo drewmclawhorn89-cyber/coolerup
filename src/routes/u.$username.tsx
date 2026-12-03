@@ -49,6 +49,7 @@ import {
 } from "@/lib/profile";
 import { ProfileCover } from "@/components/ProfileCover";
 import { ProfileStats } from "@/components/ProfileStats";
+import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { TikTokProfileCard } from "@/components/TikTokProfileCard";
 import { VideoCard } from "@/components/VideoCard";
 import { StoryViewer } from "@/components/StoryViewer";
@@ -91,6 +92,16 @@ const FOLLOW_PAGE_SIZE = 10;
 
 export const Route = createFileRoute("/u/$username")({
   staticData: { sitemap: true },
+  head: ({ params }) => ({
+    meta: [
+      { title: `@${params.username} — Coolerup` },
+      { name: "description", content: `Watch videos and discover @${params.username} on Coolerup.` },
+      { property: "og:title", content: `@${params.username} — Coolerup` },
+      { property: "og:description", content: `Watch videos and discover @${params.username} on Coolerup.` },
+      { property: "og:type", content: "profile" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
   component: Profile,
 });
 
@@ -1102,6 +1113,7 @@ function Profile() {
             </h1>
             <p className="flex flex-wrap items-center gap-1.5 text-sm text-white/75">
               <span>@{username}</span>
+              <VerifiedBadge username={username} />
             </p>
             {isOwn && mySubscription?.status === "active" && (
               <p className="mt-1 flex justify-start">

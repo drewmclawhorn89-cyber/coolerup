@@ -38,6 +38,7 @@ import {
 import { scrollToNextFeedCard, useAutoNext } from "@/lib/autoNext";
 import { getSaved } from "@/lib/offline";
 import { SoundBar } from "@/components/SoundBar";
+import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { PaidVideoGate } from "@/components/PaidVideoGate";
 import { FREE_PREVIEW_SECONDS, formatPriceCents, useVideoOwnership } from "@/lib/paidVideos";
 import {
@@ -1729,6 +1730,7 @@ function VideoCardImpl({
                   >
                     @{poster}
                   </Link>
+                  <VerifiedBadge username={poster} />
                   {postedLabel && (
                     <span
                       data-testid="video-card-posted-at"

@@ -6,7 +6,7 @@ import type { ConfirmationResult } from "firebase/auth";
 import { Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { lovable } from "@/integrations/lovable/index";
-import { OPEN_AUTH_EVENT } from "@/hooks/useAuth";
+import { OPEN_AUTH_EVENT, useAuth } from "@/hooks/useAuth";
 import { KidsPinModal } from "@/components/KidsPinModal";
 import {
   clearFirebaseRecaptcha,
@@ -308,6 +308,8 @@ function MicrosoftLogo({ className }: { className?: string }) {
 }
 
 export function PhoneAuthDialog() {
+  const auth = useAuth();
+  const launchChecked = useRef(false);
   const [open, setOpen] = useState(false);
   const [kidsPinOpen, setKidsPinOpen] = useState(false);
   const [tab, setTab] = useState("phone");
@@ -321,6 +323,18 @@ export function PhoneAuthDialog() {
     window.addEventListener(OPEN_AUTH_EVENT, show);
     return () => window.removeEventListener(OPEN_AUTH_EVENT, show);
   }, []);
+
+  // Wait for saved sessions before prompting, and don't reopen after dismissal
+  // or route changes during this launch.
+  useEffect(() => {
+    if (!auth.ready || launchChecked.current) return;
+    launchChecked.current = true;
+    if (!auth.user) setOpen(true);
+  }, [auth.ready, auth.user]);
+
+  useEffect(() => {
+    if (auth.user) setOpen(false);
+  }, [auth.user]);
 
   const handleSuccess = useCallback(() => {
     setOpen(false);
@@ -356,7 +370,7 @@ export function PhoneAuthDialog() {
     <>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
-          className="max-w-sm border-border bg-card"
+          className="max-h-[calc(100dvh-2rem)] max-w-sm overflow-y-auto border-border bg-card"
           onInteractOutside={(e) => {
             const target = e.target as HTMLElement | null;
             if (target?.closest?.('iframe[src*="recaptcha"], .g-recaptcha')) {

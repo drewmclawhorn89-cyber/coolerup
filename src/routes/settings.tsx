@@ -33,6 +33,7 @@ import { PanelSkeleton } from "@/components/Skeletons";
 import { setLowDataMode, useLowDataMode } from "@/lib/network";
 import { LoginMethods } from "@/components/LoginMethods";
 import { SwitchAccount } from "@/components/SwitchAccount";
+import { AccountVerification } from "@/components/AccountVerification";
 import { setAutoNextEnabled, useAutoNext } from "@/lib/autoNext";
 import { useCompressedThumbnail } from "@/lib/thumbnailCache";
 import {
@@ -680,6 +681,7 @@ function Settings() {
         </div>
         <SwitchAccount />
         <LoginMethods />
+        <AccountVerification />
 
         {auth.isAdmin && (
           <Link

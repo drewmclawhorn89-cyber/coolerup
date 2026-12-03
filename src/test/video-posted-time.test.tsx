@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { formatPostedTime, type Video } from "@/lib/loop";
@@ -134,14 +135,14 @@ describe("Short-form VideoCard posted timestamp layout", () => {
     };
 
     const { container } = render(
-      <VideoCard
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><VideoCard
         video={video}
         liked={false}
         muted
         onToggleMute={vi.fn()}
         onLikeChange={vi.fn()}
         preloadMode="idle"
-      />,
+      /></QueryClientProvider>,
     );
 
     const overlay = container.querySelector(".video-caption");

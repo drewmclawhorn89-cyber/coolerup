@@ -24,6 +24,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { FreeCoinClaimsPanel } from "@/components/FreeCoinClaimsPanel";
 import { TikTokSyncPanel } from "@/components/TikTokSyncPanel";
 import { AgeVerificationAdminPanel } from "@/components/AgeVerificationAdminPanel";
+import { AccountVerificationAdmin } from "@/components/AccountVerificationAdmin";
 import { KidsSafeAdminPanel } from "@/components/KidsSafeAdminPanel";
 import {
   adminCoinVenmoOrders,
@@ -78,6 +79,7 @@ export const Route = createFileRoute("/admin")({
       raw === "payouts" ||
       raw === "tiktok" ||
       raw === "ageverify" ||
+      raw === "verification" ||
       raw === "kids" ||
       raw === "update"
     ) {
@@ -90,6 +92,7 @@ export const Route = createFileRoute("/admin")({
       { title: "Moderation — Coolerup" },
       { name: "description", content: "Review reports and manage bans." },
       { property: "og:title", content: "Moderation — Coolerup" },
+      { property: "og:description", content: "Review reports, verification requests, and manage bans on Coolerup." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -109,6 +112,7 @@ type Tab =
   | "payouts"
   | "tiktok"
   | "ageverify"
+  | "verification"
   | "kids"
   | "update";
 
@@ -519,6 +523,7 @@ function AdminPage() {
             ["payouts", "Payouts"],
             ["tiktok", "TikTok"],
             ["ageverify", "ID Checks"],
+            ["verification", "Verification"],
             ["kids", "Kids Safe"],
           ] as const
         ).map(([id, label]) => (
@@ -1065,6 +1070,7 @@ function AdminPage() {
       )}
 
       {tab === "ageverify" && <AgeVerificationAdminPanel />}
+      {tab === "verification" && <AccountVerificationAdmin />}
 
       {tab === "kids" && <KidsSafeAdminPanel />}
 

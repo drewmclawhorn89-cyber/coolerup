@@ -128,7 +128,9 @@ function VideosPage() {
         viewerId: auth.user?.id ?? null,
       });
       if (token !== requestRef.current) return;
-      setVideos(showMatureVideos() ? page : page.filter((v) => !v.is_mature));
+      const shown = showMatureVideos() ? page : page.filter((v) => !v.is_mature);
+      // Mix the order so the tab feels fresh each visit; search keeps relevance order.
+      setVideos(search ? shown : shuffle(shown));
       // A short page means there is nothing after it.
       setHasMore(page.length === PAGE_SIZE);
     } catch (err) {
@@ -238,7 +240,8 @@ function VideosPage() {
         // Dedupe: a video created between pages would otherwise appear twice.
         const seen = new Set(prev.map((v) => v.id));
         const visible = showMatureVideos() ? page : page.filter((v) => !v.is_mature);
-        return [...prev, ...visible.filter((v) => !seen.has(v.id))];
+        const fresh = visible.filter((v) => !seen.has(v.id));
+        return [...prev, ...(search ? fresh : shuffle(fresh))];
       });
       setHasMore(page.length === PAGE_SIZE);
     } catch {
@@ -587,4 +590,14 @@ function VideosPage() {
       )}
     </div>
   );
+}
+
+/** Fisher–Yates shuffle into a new array. */
+function shuffle<T>(list: T[]): T[] {
+  const out = list.slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j]!, out[i]!];
+  }
+  return out;
 }

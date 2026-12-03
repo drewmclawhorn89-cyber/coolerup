@@ -45,7 +45,9 @@ const sampleVideo: Video = {
   username: "creator",
   caption: "Test video",
   video_url: "https://cdn.example.com/v.mp4",
-  likes: 10,
+  likes_count: 10,
+  comments_count: 0,
+  shares_count: 0,
   created_at: "2026-11-26T00:00:00Z",
 };
 

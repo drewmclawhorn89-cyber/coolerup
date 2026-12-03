@@ -209,9 +209,10 @@ function makeQuery(table: string) {
       return { data: inserted, error: null };
     }
     if (op === "upsert" && payload && !Array.isArray(payload)) {
+      const up: Record<string, unknown> = payload;
       if (table === "follow_requests") {
         const existing = db.follow_requests.find(
-          (r) => r.requester_id === payload["requester_id"] && r.target_id === payload["target_id"],
+          (r) => r.requester_id === up["requester_id"] && r.target_id === up["target_id"],
         );
         if (existing) {
           Object.assign(existing, payload);
@@ -520,7 +521,6 @@ describe("Private Account end-to-end", () => {
           read: false,
           type: "follow_request",
           video_id: null,
-          comment_id: null,
           actor_user_id: "bob-id",
           target_user_id: "alice-id",
         }}

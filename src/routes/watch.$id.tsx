@@ -486,7 +486,7 @@ function WatchPage() {
 
     if (followStatus === "following") {
       setFollowStatus("none");
-      const res = await unfollowUser(auth.user.id, video.username);
+      const res = await unfollowUser({ followerId: auth.user.id, followingUsername: video.username });
       if (!res.ok) {
         setFollowStatus("following");
         toast.error(res.error ?? "Could not unfollow.");

@@ -17,6 +17,7 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { pingTikTokSync } from "../lib/tiktokHeartbeat";
 import { restoreTakenDownContent } from "../lib/restoreContent";
 import { scheduleIdle } from "../lib/performance";
+import { initPWAInstallListener } from "../lib/pwaInstall";
 import { CallProvider } from "../lib/calls";
 import { PhoneAuthDialog } from "../components/PhoneAuthDialog";
 import { Toaster } from "sonner";
@@ -401,6 +402,7 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
   useEffect(() => {
+    initPWAInstallListener();
     applyPrefs();
     const mq = window.matchMedia?.("(prefers-color-scheme: light)");
     mq?.addEventListener?.("change", applyPrefs);

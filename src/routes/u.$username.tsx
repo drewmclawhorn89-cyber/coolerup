@@ -1269,7 +1269,9 @@ function Profile() {
         <div
           role="tablist"
           aria-label="Profile posts"
-          className="mt-4 flex overflow-x-auto border-b border-border"
+          className={`mt-4 grid w-full border-b border-border ${
+            isOwn ? "grid-cols-7" : "grid-cols-6"
+          }`}
         >
           {TABS.filter((t) => t.key !== "saved" || isOwn).map((t) => {
             const active = tab === t.key;
@@ -1300,12 +1302,16 @@ function Profile() {
                 aria-selected={active}
                 role="tab"
                 title={t.label}
-                className={`h-14 min-w-14 flex-1 shrink-0 flex-col gap-1 rounded-none border-b-2 px-1 py-1 text-foreground ${
+                className={`h-14 w-full min-w-0 flex-col gap-0.5 rounded-none border-b-2 px-0.5 py-1 text-foreground ${
                   active ? "border-foreground font-bold" : "border-transparent"
                 }`}
               >
-                <Icon className={`h-5 w-5 ${active && t.key === "liked" ? "fill-current" : ""}`} />
-                <span className="text-xs font-bold tabular-nums">
+                <Icon
+                  className={`h-[18px] w-[18px] shrink-0 sm:h-5 sm:w-5 ${
+                    active && t.key === "liked" ? "fill-current" : ""
+                  }`}
+                />
+                <span className="max-w-full truncate text-[10px] font-bold leading-tight tracking-tight tabular-nums sm:text-xs sm:tracking-normal">
                   {t.key === "members"
                     ? "Members"
                     : t.key === "full_videos" || t.key === "gifs"

@@ -36,7 +36,8 @@ import {
   type Video,
 } from "@/lib/loop";
 import { scrollToNextFeedCard, useAutoNext } from "@/lib/autoNext";
-import { getSaved } from "@/lib/offline";
+import { getSaved, hasKnownSavedOffline } from "@/lib/offline";
+import { scheduleIdle } from "@/lib/performance";
 import { SoundBar } from "@/components/SoundBar";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { PaidVideoGate } from "@/components/PaidVideoGate";
@@ -226,11 +227,17 @@ function VideoCardImpl({
   onBrokenVideo,
 }: VideoCardProps) {
   const ref = useRef<HTMLVideoElement>(null);
+  const [near, setNear] = useState(false);
+  const [active, setActive] = useState(false);
+  const [manualLoad, setManualLoad] = useState(false);
+  const isNearOrActive =
+    preloadMode === "active" || preloadMode === "next" || (!preloadMode && near) || manualLoad;
   const [src, setSrc] = useState("");
   const [posterSrc, setPosterSrc] = useState<string>(() => videoPosterCache.get(video.id) ?? "");
   const [showRetryPrompt, setShowRetryPrompt] = useState(false);
   const autoRetriedRef = useRef(false);
   const brokenReportedRef = useRef(false);
+  const cancelPosterCaptureRef = useRef<(() => void) | null>(null);
   // Owner edits (new caption / re-cut file) patched in without refetching the
   // feed. Cleared whenever the card is recycled for a different video.
   const [edits, setEdits] = useState<{
@@ -322,6 +329,8 @@ function VideoCardImpl({
   useEffect(() => {
     resumeRef.current = 0;
     cancelPendingView();
+    cancelPosterCaptureRef.current?.();
+    cancelPosterCaptureRef.current = null;
     setPreviewEnded(false);
     setMatureUnlocked(false);
     setFullImageLoaded(false);
@@ -331,6 +340,10 @@ function VideoCardImpl({
     setShowRetryPrompt(false);
     autoRetriedRef.current = false;
     brokenReportedRef.current = false;
+    return () => {
+      cancelPosterCaptureRef.current?.();
+      cancelPosterCaptureRef.current = null;
+    };
   }, [video.id, initialShowComments, cancelPendingView]);
 
   // The row as the card should render it: server data plus any in-session edit.
@@ -405,7 +418,7 @@ function VideoCardImpl({
   // Hide the card outright if the author is banned. The database already filters
   // these out of the feed, so this only matters for stale caches.
   useEffect(() => {
-    if (!video.username) return;
+    if (!video.username || !isNearOrActive) return;
     let active = true;
     void checkIfBanned(video.username).then((banned) => {
       if (active && banned) setIsBanned(true);
@@ -413,7 +426,7 @@ function VideoCardImpl({
     return () => {
       active = false;
     };
-  }, [video.username]);
+  }, [video.username, isNearOrActive]);
 
   const submitReport = useCallback(async () => {
     if (!reportReason || submittingReport) return;
@@ -494,6 +507,11 @@ function VideoCardImpl({
       setRawAuthorAvatar(auth.avatar);
       return;
     }
+    if (avatarCache.has(username)) {
+      setRawAuthorAvatar(avatarCache.get(username) ?? null);
+      return;
+    }
+    if (!isNearOrActive) return;
     let active = true;
     void loadAvatar(username).then((url) => {
       if (active) setRawAuthorAvatar(url);
@@ -501,7 +519,7 @@ function VideoCardImpl({
     return () => {
       active = false;
     };
-  }, [video.username, myUsername, auth.avatar]);
+  }, [video.username, myUsername, auth.avatar, isNearOrActive]);
 
   // Load the sound row (feed rows embed it; profile grids don't).
   useEffect(() => {
@@ -516,7 +534,11 @@ function VideoCardImpl({
       return;
     }
     const cached = getCachedSound(video.sound_id);
-    if (cached) setSound(cached);
+    if (cached) {
+      setSound(cached);
+      return;
+    }
+    if (!isNearOrActive) return;
     let active = true;
     void getSound(video.sound_id).then((row) => {
       if (active) setSound(row);
@@ -524,7 +546,7 @@ function VideoCardImpl({
     return () => {
       active = false;
     };
-  }, [video.sound_id, video.sound]);
+  }, [video.sound_id, video.sound, isNearOrActive]);
 
   // Resolve the audio source for a borrowed sound (handles storage: URLs).
   useEffect(() => {
@@ -620,6 +642,7 @@ function VideoCardImpl({
       setReposted(false);
       return;
     }
+    if (!isNearOrActive) return;
     let active = true;
     supabase
       .from("reposts")
@@ -633,10 +656,16 @@ function VideoCardImpl({
     return () => {
       active = false;
     };
-  }, [auth.user?.id, video.id]);
+  }, [auth.user?.id, video.id, isNearOrActive]);
 
   useEffect(() => {
-    if (isFollowingProp !== undefined || !auth.user || !myUsername || video.username === myUsername)
+    if (
+      isFollowingProp !== undefined ||
+      !auth.user ||
+      !myUsername ||
+      video.username === myUsername ||
+      !isNearOrActive
+    )
       return;
     let active = true;
     supabase
@@ -651,7 +680,7 @@ function VideoCardImpl({
     return () => {
       active = false;
     };
-  }, [video.username, auth.user?.id, myUsername, isFollowingProp]);
+  }, [video.username, auth.user?.id, myUsername, isFollowingProp, isNearOrActive]);
 
   const toggleSave = useCallback(
     async (e?: MouseEvent) => {
@@ -693,17 +722,19 @@ function VideoCardImpl({
   const { text: captionText, song, full } = parseCaption(currentVideo.caption);
   const songRef = useRef<HTMLAudioElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(false);
-  // In lite mode only the card actually filling the viewport may download.
-  const [active, setActive] = useState(false);
-  const [manualLoad, setManualLoad] = useState(false);
   const [retry, setRetry] = useState(0);
   const [loadState, setLoadState] = useState<"idle" | "loading" | "ready" | "error">("idle");
 
   const [followRequested, setFollowRequested] = useState(false);
 
   useEffect(() => {
-    if (!auth.user || !myUsername || video.username === myUsername || isFollowing) {
+    if (
+      !auth.user ||
+      !myUsername ||
+      video.username === myUsername ||
+      isFollowing ||
+      !isNearOrActive
+    ) {
       setFollowRequested(false);
       return;
     }
@@ -714,7 +745,7 @@ function VideoCardImpl({
     return () => {
       active = false;
     };
-  }, [auth.user?.id, myUsername, video.username, isFollowing]);
+  }, [auth.user?.id, myUsername, video.username, isFollowing, isNearOrActive]);
 
   const toggleFollow = useCallback(async () => {
     if (!auth.user || !myUsername) return auth.signIn();
@@ -907,35 +938,51 @@ function VideoCardImpl({
     let blobUrl = "";
     let alive = true;
     setLoadState("loading");
-    getSaved(video.id)
-      .catch(() => null)
-      .then(async (saved) => {
-        if (!alive) return;
-        if (saved) {
-          blobUrl = URL.createObjectURL(saved.blob);
-          setSrc(blobUrl);
-          return;
-        }
-        const u = await resolveVideoUrl(rawCandidate);
-        if (!alive) return;
-        if (!u) {
-          setSrc("");
-          setLoadState("error");
-          reportBrokenVideo();
-          return;
-        }
-        setSrc(u);
-      })
-      .catch(() => {
+    const onlineAndKnownUnsaved =
+      (typeof navigator === "undefined" || navigator.onLine !== false) &&
+      (isSavedProp === false || hasKnownSavedOffline(video.id) === false);
+
+    const resolveOnline = async () => {
+      const u = await resolveVideoUrl(rawCandidate);
+      if (!alive) return;
+      if (!u) {
+        setSrc("");
+        setLoadState("error");
+        reportBrokenVideo();
+        return;
+      }
+      setSrc(u);
+    };
+
+    if (onlineAndKnownUnsaved) {
+      void resolveOnline().catch(() => {
         if (!alive) return;
         setLoadState("error");
         reportBrokenVideo();
       });
+    } else {
+      getSaved(video.id)
+        .catch(() => null)
+        .then(async (saved) => {
+          if (!alive) return;
+          if (saved) {
+            blobUrl = URL.createObjectURL(saved.blob);
+            setSrc(blobUrl);
+            return;
+          }
+          await resolveOnline();
+        })
+        .catch(() => {
+          if (!alive) return;
+          setLoadState("error");
+          reportBrokenVideo();
+        });
+    }
     return () => {
       alive = false;
       if (blobUrl) URL.revokeObjectURL(blobUrl);
     };
-  }, [video.id, qualitySource.url, shouldLoad, retry, isTikTok, reportBrokenVideo]);
+  }, [video.id, qualitySource.url, shouldLoad, retry, isTikTok, isSavedProp, reportBrokenVideo]);
 
   // 3-second watchdog for active videos: if not ready within 3s, show
   // "Tap to retry" and retry automatically once so nothing hangs forever.
@@ -1381,8 +1428,14 @@ function VideoCardImpl({
                     const v = e.currentTarget;
                     setLoadState("ready");
                     setShowRetryPrompt(false);
-                    const captured = captureVideoPoster(video.id, v);
-                    if (captured) setPosterSrc(captured);
+                    if (!posterSrc) {
+                      cancelPosterCaptureRef.current?.();
+                      cancelPosterCaptureRef.current = scheduleIdle(() => {
+                        cancelPosterCaptureRef.current = null;
+                        const captured = captureVideoPoster(video.id, v);
+                        if (captured) setPosterSrc(captured);
+                      }, 150);
+                    }
                     if (resumeRef.current > 0.5 && Number.isFinite(v.duration)) {
                       v.currentTime = Math.min(resumeRef.current, v.duration - 0.25);
                     }

@@ -582,11 +582,21 @@ function Index() {
   const inboxLoadingRef = useRef(false);
   const inboxHasMoreRef = useRef(true);
   const feedScrollRef = useRef<HTMLDivElement | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
   const [activeVideoIndex, setActiveVideoIndex] = useState(0);
 
   useEffect(() => {
     setActiveVideoIndex(0);
   }, [tab, feedTab]);
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
+  }, []);
   const [inboxViewer, setInboxViewer] = useState<{
     video: Video;
     openComments: boolean;
@@ -1873,14 +1883,24 @@ function Index() {
                 ref={feedScrollRef}
                 onScroll={(e) => {
                   const el = e.currentTarget;
-                  if (el.clientHeight <= 0 || shown.length === 0) return;
-                  const idx = Math.max(
-                    0,
-                    Math.min(shown.length - 1, Math.round(el.scrollTop / el.clientHeight)),
-                  );
-                  setActiveVideoIndex((prev) => (prev === idx ? prev : idx));
+                  if (scrollRafRef.current !== null) return;
+                  const count = shown.length;
+                  const run = () => {
+                    scrollRafRef.current = null;
+                    if (el.clientHeight <= 0 || count === 0) return;
+                    const idx = Math.max(
+                      0,
+                      Math.min(count - 1, Math.round(el.scrollTop / el.clientHeight)),
+                    );
+                    setActiveVideoIndex((prev) => (prev === idx ? prev : idx));
+                  };
+                  if (typeof requestAnimationFrame === "function") {
+                    scrollRafRef.current = requestAnimationFrame(run);
+                  } else {
+                    run();
+                  }
                 }}
-                className="no-scrollbar min-h-0 flex-1 snap-y snap-mandatory overflow-y-scroll overscroll-contain scroll-smooth"
+                className="no-scrollbar min-h-0 flex-1 snap-y snap-mandatory overflow-y-scroll overscroll-contain"
               >
                 {error && !offlineMode && !(videos && videos.length > 0) && (
                   <Empty text="Couldn't load videos. Refresh to try again." />
@@ -1901,25 +1921,33 @@ function Index() {
                       }
                     />
                   )}
-                {shown.map((v, idx) => (
-                  <VideoCard
-                    key={`${activeTab}-${v.id}`}
-                    video={v}
-                    liked={liked.has(v.id)}
-                    muted={muted}
-                    onToggleMute={handleToggleMute}
-                    onLikeChange={handleLikeChange}
-                    isFollowing={followingList.includes(v.username)}
-                    onFollowChange={handleFollowChange}
-                    isSaved={savedIds.has(v.id)}
-                    onSavedChange={handleSavedChange}
-                    repostedBy={repostBy.get(v.id) ?? v.reposted_by ?? null}
-                    posterUsername={v.poster_username ?? v.username}
-                    preloadMode={preloadModeFor(idx, activeVideoIndex, { lite, lowData })}
-                    onBrokenVideo={handleBrokenVideo}
-                    overlayBottomNav
-                  />
-                ))}
+                {shown.map((v, idx) =>
+                  Math.abs(idx - activeVideoIndex) <= 3 ? (
+                    <VideoCard
+                      key={`${activeTab}-${v.id}`}
+                      video={v}
+                      liked={liked.has(v.id)}
+                      muted={muted}
+                      onToggleMute={handleToggleMute}
+                      onLikeChange={handleLikeChange}
+                      isFollowing={followingList.includes(v.username)}
+                      onFollowChange={handleFollowChange}
+                      isSaved={savedIds.has(v.id)}
+                      onSavedChange={handleSavedChange}
+                      repostedBy={repostBy.get(v.id) ?? v.reposted_by ?? null}
+                      posterUsername={v.poster_username ?? v.username}
+                      preloadMode={preloadModeFor(idx, activeVideoIndex, { lite, lowData })}
+                      onBrokenVideo={handleBrokenVideo}
+                      overlayBottomNav
+                    />
+                  ) : (
+                    <section
+                      key={`${activeTab}-${v.id}`}
+                      className="feed-card h-full w-full shrink-0 snap-start snap-always bg-black"
+                      aria-hidden="true"
+                    />
+                  ),
+                )}
                 {loadingMore && shown.length > 0 && <FeedLoadingSpinner />}
                 <div id="scroll-sentinel" className="h-10 w-full" />
               </div>

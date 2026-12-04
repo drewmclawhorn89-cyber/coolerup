@@ -1,15 +1,14 @@
-import { getApp, getApps, initializeApp, type FirebaseApp } from "firebase/app";
-import {
-  getAuth,
-  onAuthStateChanged,
+// Phone login uses free Firebase Authentication Phone (10 SMS/day free).
+// Firebase SDK modules are loaded dynamically so initial page load on `/`
+// pays zero download/parse cost unless Phone Auth or Firestore is actually active.
+import type { FirebaseApp } from "firebase/app";
+import type {
+  Auth,
+  ConfirmationResult,
   RecaptchaVerifier,
-  signInWithPhoneNumber,
-  signOut,
-  type Auth,
-  type ConfirmationResult,
-  type User as FirebaseUser,
+  User as FirebaseUser,
 } from "firebase/auth";
-import { doc, getDocFromServer, getFirestore, type Firestore } from "firebase/firestore";
+import type { Firestore } from "firebase/firestore";
 import firebaseAppletConfig from "../../firebase-applet-config.json";
 
 export type FirebasePhoneConfig = {
@@ -53,6 +52,8 @@ export interface FirestoreErrorInfo {
     }[];
   };
 }
+
+const FB_PHONE_SESSION_FLAG = "coolerup:fb-phone-active";
 
 // Public Firebase web config loaded from firebase-applet-config.json (overridable via VITE_*).
 const FIREBASE_DEFAULTS: Record<string, string> = {
@@ -133,30 +134,96 @@ let cachedAuth: Auth | null = null;
 let cachedDb: Firestore | null = null;
 let connectionTested = false;
 let activeVerifier: RecaptchaVerifier | null = null;
+let appLoadPromise: Promise<FirebaseApp | null> | null = null;
+let authLoadPromise: Promise<Auth | null> | null = null;
+let dbLoadPromise: Promise<Firestore | null> | null = null;
+const authStateCallbacks = new Set<(user: FirebaseUser | null) => void>();
+let authListenerAttached = false;
 
-export function getFirebaseApp(): FirebaseApp | null {
-  if (typeof window === "undefined") return null;
-  const cfg = getFirebasePhoneConfig();
-  if (!cfg) return null;
-  if (cachedApp) return cachedApp;
+function hasStoredFirebasePhoneHint(): boolean {
+  if (typeof window === "undefined") return false;
   try {
-    cachedApp = getApps().length > 0 ? getApp() : initializeApp(cfg);
-    return cachedApp;
+    if (window.localStorage.getItem(FB_PHONE_SESSION_FLAG) === "1") return true;
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith("firebase:authUser:")) return true;
+    }
   } catch {
-    return null;
+    /* ignore storage restrictions */
+  }
+  return false;
+}
+
+function markFirebasePhoneHint(active: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (active) window.localStorage.setItem(FB_PHONE_SESSION_FLAG, "1");
+    else window.localStorage.removeItem(FB_PHONE_SESSION_FLAG);
+  } catch {
+    /* ignore */
   }
 }
 
+export function getFirebaseApp(): FirebaseApp | null {
+  return cachedApp;
+}
+
 export function getFirebaseAuth(): Auth | null {
-  const app = getFirebaseApp();
-  if (!app) return null;
-  if (cachedAuth) return cachedAuth;
-  try {
-    cachedAuth = getAuth(app);
-    return cachedAuth;
-  } catch {
-    return null;
+  return cachedAuth;
+}
+
+export function getFirebaseDb(): Firestore | null {
+  return cachedDb;
+}
+
+export async function ensureFirebaseApp(): Promise<FirebaseApp | null> {
+  if (typeof window === "undefined") return null;
+  if (cachedApp) return cachedApp;
+  const cfg = getFirebasePhoneConfig();
+  if (!cfg) return null;
+  if (!appLoadPromise) {
+    appLoadPromise = import("firebase/app")
+      .then(({ getApp, getApps, initializeApp }) => {
+        cachedApp = getApps().length > 0 ? getApp() : initializeApp(cfg);
+        return cachedApp;
+      })
+      .catch(() => null)
+      .finally(() => {
+        appLoadPromise = null;
+      });
   }
+  return appLoadPromise;
+}
+
+export async function ensureFirebaseAuth(): Promise<Auth | null> {
+  if (cachedAuth) return cachedAuth;
+  if (!authLoadPromise) {
+    authLoadPromise = (async () => {
+      const app = await ensureFirebaseApp();
+      if (!app) return null;
+      const { getAuth, onAuthStateChanged } = await import("firebase/auth");
+      cachedAuth = getAuth(app);
+      if (!authListenerAttached) {
+        authListenerAttached = true;
+        onAuthStateChanged(
+          cachedAuth,
+          (user) => {
+            markFirebasePhoneHint(Boolean(user));
+            for (const fn of authStateCallbacks) fn(user);
+          },
+          () => {
+            for (const fn of authStateCallbacks) fn(null);
+          },
+        );
+      }
+      return cachedAuth;
+    })()
+      .catch(() => null)
+      .finally(() => {
+        authLoadPromise = null;
+      });
+  }
+  return authLoadPromise;
 }
 
 export function buildFirestoreErrorInfo(
@@ -198,6 +265,7 @@ export async function testFirestoreConnection(db: Firestore): Promise<void> {
   if (connectionTested || import.meta.env.MODE === "test") return;
   connectionTested = true;
   try {
+    const { doc, getDocFromServer } = await import("firebase/firestore");
     await getDocFromServer(doc(db, "test", "connection"));
   } catch (error) {
     if (error instanceof Error && error.message.includes("the client is offline")) {
@@ -206,15 +274,27 @@ export async function testFirestoreConnection(db: Firestore): Promise<void> {
   }
 }
 
-export function getFirebaseDb(): Firestore | null {
-  const app = getFirebaseApp();
-  if (!app) return null;
+export async function ensureFirebaseDb(): Promise<Firestore | null> {
   if (cachedDb) return cachedDb;
-  const databaseId = getFirestoreDatabaseId();
-  cachedDb =
-    databaseId && databaseId !== "(default)" ? getFirestore(app, databaseId) : getFirestore(app);
-  void testFirestoreConnection(cachedDb);
-  return cachedDb;
+  if (!dbLoadPromise) {
+    dbLoadPromise = (async () => {
+      const app = await ensureFirebaseApp();
+      if (!app) return null;
+      const { getFirestore } = await import("firebase/firestore");
+      const databaseId = getFirestoreDatabaseId();
+      cachedDb =
+        databaseId && databaseId !== "(default)"
+          ? getFirestore(app, databaseId)
+          : getFirestore(app);
+      void testFirestoreConnection(cachedDb);
+      return cachedDb;
+    })()
+      .catch(() => null)
+      .finally(() => {
+        dbLoadPromise = null;
+      });
+  }
+  return dbLoadPromise;
 }
 
 export function clearFirebaseRecaptcha(container?: HTMLElement | null): void {
@@ -250,7 +330,7 @@ export async function sendFirebasePhoneCode(
   | { confirmation: ConfirmationResult; error?: undefined }
   | { confirmation?: undefined; error: FirebasePhoneError }
 > {
-  const auth = getFirebaseAuth();
+  const auth = await ensureFirebaseAuth();
   if (!auth) {
     return {
       error: {
@@ -262,6 +342,7 @@ export async function sendFirebasePhoneCode(
 
   clearFirebaseRecaptcha(container);
   try {
+    const { RecaptchaVerifier, signInWithPhoneNumber } = await import("firebase/auth");
     const verifier = new RecaptchaVerifier(auth, container, { size: "invisible" });
     activeVerifier = verifier;
     const confirmation = await signInWithPhoneNumber(auth, phoneNumber, verifier);
@@ -280,6 +361,7 @@ export async function confirmFirebasePhoneCode(
 > {
   try {
     const cred = await confirmation.confirm(code);
+    markFirebasePhoneHint(true);
     clearFirebaseRecaptcha();
     return { user: cred.user };
   } catch (err) {
@@ -288,23 +370,54 @@ export async function confirmFirebasePhoneCode(
 }
 
 export function onFirebasePhoneUserChange(cb: (user: FirebaseUser | null) => void): () => void {
-  const auth = getFirebaseAuth();
-  if (!auth) {
+  if (typeof window === "undefined" || !isFirebaseConfigured()) {
     cb(null);
     return () => {};
   }
-  try {
-    return onAuthStateChanged(auth, cb, () => cb(null));
-  } catch {
+
+  let cancelled = false;
+  authStateCallbacks.add(cb);
+
+  if (cachedAuth || hasStoredFirebasePhoneHint()) {
+    if (cachedAuth) {
+      cb(cachedAuth.currentUser ?? null);
+    }
+    void ensureFirebaseAuth().then((auth) => {
+      if (!cancelled && !auth) cb(null);
+    });
+  } else {
     cb(null);
-    return () => {};
+    if (
+      import.meta.env.MODE !== "test" &&
+      typeof indexedDB !== "undefined" &&
+      typeof indexedDB.databases === "function"
+    ) {
+      window.setTimeout(() => {
+        if (cancelled) return;
+        indexedDB
+          .databases()
+          .then((dbs) => {
+            if (!cancelled && dbs.some((d) => d.name === "firebaseLocalStorageDb")) {
+              void ensureFirebaseAuth();
+            }
+          })
+          .catch(() => {});
+      }, 1500);
+    }
   }
+
+  return () => {
+    cancelled = true;
+    authStateCallbacks.delete(cb);
+  };
 }
 
 export async function signOutFirebasePhone(): Promise<void> {
-  const auth = getFirebaseAuth();
+  markFirebasePhoneHint(false);
+  const auth = cachedAuth;
   if (!auth) return;
   try {
+    const { signOut } = await import("firebase/auth");
     await signOut(auth);
   } catch {
     // Best-effort sign-out so Supabase sign-out still completes.

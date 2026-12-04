@@ -16,18 +16,14 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { pingTikTokSync } from "../lib/tiktokHeartbeat";
 import { restoreTakenDownContent } from "../lib/restoreContent";
+import { scheduleIdle } from "../lib/performance";
 import { CallProvider } from "../lib/calls";
-import { CallOverlay } from "../components/CallOverlay";
 import { PhoneAuthDialog } from "../components/PhoneAuthDialog";
-import { OnboardingRequiredDialog } from "../components/OnboardingBanner";
 import { Toaster } from "sonner";
 import { WellbeingWatcher } from "../components/WellbeingWatcher";
-import { WarningNotice } from "../components/WarningNotice";
 import { OnlineStatusWatcher } from "../lib/onlineStatus";
 import { PushRegistrar } from "../components/PushRegistrar";
 import { OfflineAutoDownloadWatcher } from "../components/OfflineAutoDownloadWatcher";
-import { FollowerRewardWatcher } from "../components/FollowerRewardModal";
-import { EarningsWatcher } from "../components/WalletBalance";
 import { BanGate } from "../components/BanGate";
 import { UpdateGate } from "../components/UpdateGate";
 import { applyPrefs } from "../lib/prefs";
@@ -38,10 +34,32 @@ import { LovableBadgeGuard } from "../components/LovableBadgeGuard";
 import { SubscriptionSync } from "../components/SubscriptionSync";
 import { ThemeSync } from "../components/ThemeSync";
 import { MiniPlayer } from "../components/MiniPlayer";
-import { KidsModeHome } from "../components/KidsModeHome";
 import { hydrateParentControls, useKidsModeState } from "../lib/kidsMode";
 import { USE_SOUND_EVENT, type PlayerTrack } from "../lib/songPlayer";
 import type { Sound } from "../lib/sounds";
+
+const CallOverlay = lazy(() =>
+  import("../components/CallOverlay").then((m) => ({ default: m.CallOverlay })),
+);
+const OnboardingRequiredDialog = lazy(() =>
+  import("../components/OnboardingBanner").then((m) => ({
+    default: m.OnboardingRequiredDialog,
+  })),
+);
+const WarningNotice = lazy(() =>
+  import("../components/WarningNotice").then((m) => ({ default: m.WarningNotice })),
+);
+const FollowerRewardWatcher = lazy(() =>
+  import("../components/FollowerRewardModal").then((m) => ({
+    default: m.FollowerRewardWatcher,
+  })),
+);
+const EarningsWatcher = lazy(() =>
+  import("../components/WalletBalance").then((m) => ({ default: m.EarningsWatcher })),
+);
+const KidsModeHome = lazy(() =>
+  import("../components/KidsModeHome").then((m) => ({ default: m.KidsModeHome })),
+);
 
 // "Use this sound" can be tapped from the player dock on any screen, so the
 // camera lives here rather than inside the Music route.
@@ -182,7 +200,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       meta: [
         { charSet: "utf-8" },
         { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
-        { name: "google-site-verification", content: "J_3w6vyGOcsOQG9x7ajibFfeVElsQD8rh-oSn4lvZcY" },
+        {
+          name: "google-site-verification",
+          content: "J_3w6vyGOcsOQG9x7ajibFfeVElsQD8rh-oSn4lvZcY",
+        },
         { title: "Coolerup — Short Videos, Full Songs & Browser by Drew McLawhorn" },
         {
           name: "description",
@@ -322,7 +343,9 @@ function AppShellWithKidsLock() {
       <>
         <UpdateGate>
           <BanGate>
-            <KidsModeHome />
+            <Suspense fallback={null}>
+              <KidsModeHome />
+            </Suspense>
           </BanGate>
         </UpdateGate>
         <Toaster theme="light" position="top-center" />
@@ -343,19 +366,23 @@ function AppShellWithKidsLock() {
             <Outlet />
           </BanGate>
         </UpdateGate>
-        <CallOverlay />
-        {/* Level 2 Auto Moderation: "This might break rules. Edit it?" */}
-        <WarningNotice />
+        <Suspense fallback={null}>
+          <CallOverlay />
+          {/* Level 2 Auto Moderation: "This might break rules. Edit it?" */}
+          <WarningNotice />
+          {/* Creator fund: celebrates the $1 first-follower reward exactly once. */}
+          <FollowerRewardWatcher />
+          <EarningsWatcher />
+        </Suspense>
         <WellbeingWatcher />
         <OnlineStatusWatcher />
         <OfflineAutoDownloadWatcher />
         <PushRegistrar />
-        {/* Creator fund: celebrates the $1 first-follower reward exactly once. */}
-        <FollowerRewardWatcher />
-        <EarningsWatcher />
       </CallProvider>
       <PhoneAuthDialog />
-      <OnboardingRequiredDialog />
+      <Suspense fallback={null}>
+        <OnboardingRequiredDialog />
+      </Suspense>
       <Toaster theme="dark" position="top-center" />
       {/* 50 falling white dots, Nov 15 2026 -> Jan 1 2027 only. */}
       <SnowEffect />
@@ -388,18 +415,13 @@ function RootComponent() {
     navigator.serviceWorker.register("/sw.js").catch(() => undefined);
   }, []);
 
-  // Nudge the TikTok ingestion job. This is the fallback for deployments with
-  // no cron secret and no scheduler: the database still enforces the real
-  // cadence, so a page load can only ever ask "is it time yet?".
+  // Nudge the TikTok ingestion job and run content-restore checks after boot
+  // hydration/first frame settles so the initial feed load gets full bandwidth.
   useEffect(() => {
-    pingTikTokSync();
-  }, []);
-
-  // Put back anything moderation took down (hidden videos, deleted comments
-  // and messages, banned or muted accounts). Runs once per session on load —
-  // there is no button for this anywhere in the UI.
-  useEffect(() => {
-    void restoreTakenDownContent();
+    return scheduleIdle(() => {
+      pingTikTokSync();
+      void restoreTakenDownContent();
+    }, 800);
   }, []);
 
   return (

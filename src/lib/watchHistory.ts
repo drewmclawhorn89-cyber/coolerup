@@ -1,24 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocs,
-  query,
-  serverTimestamp,
-  setDoc,
-  Timestamp,
-  updateDoc,
-  where,
-  writeBatch,
-} from "firebase/firestore";
 import { supabase } from "@/integrations/supabase/client";
 import { youtubeIdFromBrowserUrl, tiktokVideoId } from "@/lib/coolerupBrowser";
 import {
   buildFirestoreErrorInfo,
+  ensureFirebaseDb,
   getFirebaseAuth,
-  getFirebaseDb,
   OperationType,
 } from "@/lib/firebase";
 
@@ -173,7 +159,6 @@ export function sanitizeWatchPayload(
 }
 
 function parseTimestampMs(raw: unknown): number | null {
-  if (raw instanceof Timestamp) return raw.toMillis();
   if (typeof raw === "number" && Number.isFinite(raw)) return raw;
   if (typeof raw === "string") {
     const parsed = Date.parse(raw);
@@ -496,15 +481,18 @@ export async function fetchSaveWatchHistorySetting(userId: string): Promise<bool
 
   // 1. Firestore (when Firebase Auth matches this user)
   const fbUser = getFirebaseAuth()?.currentUser;
-  const db = getFirebaseDb();
-  if (fbUser && fbUser.uid === userId && db) {
+  if (fbUser && fbUser.uid === userId) {
     try {
-      const snap = await getDoc(doc(db, "watch_history_settings", userId));
-      if (snap.exists()) {
-        const data = snap.data() as { saveWatchHistory?: unknown };
-        if (typeof data.saveWatchHistory === "boolean") {
-          cacheSaveWatchHistoryLocal(userId, data.saveWatchHistory);
-          return data.saveWatchHistory;
+      const db = await ensureFirebaseDb();
+      if (db) {
+        const { doc, getDoc } = await import("firebase/firestore");
+        const snap = await getDoc(doc(db, "watch_history_settings", userId));
+        if (snap.exists()) {
+          const data = snap.data() as { saveWatchHistory?: unknown };
+          if (typeof data.saveWatchHistory === "boolean") {
+            cacheSaveWatchHistoryLocal(userId, data.saveWatchHistory);
+            return data.saveWatchHistory;
+          }
         }
       }
     } catch (err) {
@@ -570,15 +558,18 @@ export async function writeSaveWatchHistory(
 
   // Sync to Firestore when signed in via Firebase
   const fbUser = getFirebaseAuth()?.currentUser;
-  const db = getFirebaseDb();
-  if (fbUser && fbUser.uid === userId && db && isValidUid(userId)) {
+  if (fbUser && fbUser.uid === userId && isValidUid(userId)) {
     const path = `watch_history_settings/${userId}`;
     try {
-      await setDoc(doc(db, "watch_history_settings", userId), {
-        uid: userId,
-        saveWatchHistory: next,
-        updatedAt: serverTimestamp(),
-      });
+      const db = await ensureFirebaseDb();
+      if (db) {
+        const { doc, serverTimestamp, setDoc } = await import("firebase/firestore");
+        await setDoc(doc(db, "watch_history_settings", userId), {
+          uid: userId,
+          saveWatchHistory: next,
+          updatedAt: serverTimestamp(),
+        });
+      }
     } catch (err) {
       const info = buildFirestoreErrorInfo(err, OperationType.WRITE, path);
       console.warn("Firestore watch history setting write skipped:", JSON.stringify(info));
@@ -701,38 +692,42 @@ export async function recordWatchHistory(
 
   // Sync to Firestore when Firebase user matches
   const fbUser = getFirebaseAuth()?.currentUser;
-  const db = getFirebaseDb();
-  if (fbUser && fbUser.uid === userId && db) {
+  if (fbUser && fbUser.uid === userId) {
     const path = `watch_history/${docId}`;
-    const ref = doc(db, "watch_history", docId);
     try {
-      let exists = firestoreKnownDocIds.has(docId);
-      if (!exists) {
-        const snap = await getDoc(ref);
-        exists = snap.exists();
-        if (exists) firestoreKnownDocIds.add(docId);
-      }
+      const db = await ensureFirebaseDb();
+      if (db) {
+        const { doc, getDoc, serverTimestamp, setDoc, updateDoc } =
+          await import("firebase/firestore");
+        const ref = doc(db, "watch_history", docId);
+        let exists = firestoreKnownDocIds.has(docId);
+        if (!exists) {
+          const snap = await getDoc(ref);
+          exists = snap.exists();
+          if (exists) firestoreKnownDocIds.add(docId);
+        }
 
-      if (!exists) {
-        await setDoc(ref, {
-          ...clean,
-          watchedAt: serverTimestamp(),
-          createdAt: serverTimestamp(),
-        });
-        firestoreKnownDocIds.add(docId);
-      } else {
-        await updateDoc(ref, {
-          videoId: clean.videoId,
-          source: clean.source,
-          title: clean.title,
-          creator: clean.creator,
-          thumbnailUrl: clean.thumbnailUrl,
-          videoUrl: clean.videoUrl,
-          sourceUrl: clean.sourceUrl,
-          watchRouteId: clean.watchRouteId,
-          youtubeId: clean.youtubeId,
-          watchedAt: serverTimestamp(),
-        });
+        if (!exists) {
+          await setDoc(ref, {
+            ...clean,
+            watchedAt: serverTimestamp(),
+            createdAt: serverTimestamp(),
+          });
+          firestoreKnownDocIds.add(docId);
+        } else {
+          await updateDoc(ref, {
+            videoId: clean.videoId,
+            source: clean.source,
+            title: clean.title,
+            creator: clean.creator,
+            thumbnailUrl: clean.thumbnailUrl,
+            videoUrl: clean.videoUrl,
+            sourceUrl: clean.sourceUrl,
+            watchRouteId: clean.watchRouteId,
+            youtubeId: clean.youtubeId,
+            watchedAt: serverTimestamp(),
+          });
+        }
       }
     } catch (err) {
       const info = buildFirestoreErrorInfo(err, OperationType.WRITE, path);
@@ -798,39 +793,42 @@ export async function listWatchHistory(
 
   // 1. Read from Firestore (single-field `where("uid", "==", ...)` needs no composite index)
   const fbUser = getFirebaseAuth()?.currentUser;
-  const db = getFirebaseDb();
-  if (fbUser && fbUser.uid === userId && db) {
+  if (fbUser && fbUser.uid === userId) {
     try {
-      const q = query(collection(db, "watch_history"), where("uid", "==", userId));
-      const snap = await getDocs(q);
-      snap.forEach((d) => {
-        const raw = d.data() as Record<string, unknown>;
-        const source = raw["source"] as WatchHistorySource | undefined;
-        if (!source || !VALID_SOURCES.has(source)) return;
-        const watchedAt = parseTimestampMs(raw["watchedAt"]) ?? 0;
-        const createdAt = parseTimestampMs(raw["createdAt"]) ?? watchedAt;
-        firestoreKnownDocIds.add(d.id);
+      const db = await ensureFirebaseDb();
+      if (db) {
+        const { collection, getDocs, query, where } = await import("firebase/firestore");
+        const q = query(collection(db, "watch_history"), where("uid", "==", userId));
+        const snap = await getDocs(q);
+        snap.forEach((d) => {
+          const raw = d.data() as Record<string, unknown>;
+          const source = raw["source"] as WatchHistorySource | undefined;
+          if (!source || !VALID_SOURCES.has(source)) return;
+          const watchedAt = parseTimestampMs(raw["watchedAt"]) ?? 0;
+          const createdAt = parseTimestampMs(raw["createdAt"]) ?? watchedAt;
+          firestoreKnownDocIds.add(d.id);
 
-        const nextItem: WatchHistoryItem = {
-          id: d.id,
-          uid: String(raw["uid"] ?? userId),
-          videoId: String(raw["videoId"] ?? ""),
-          source,
-          title: String(raw["title"] ?? ""),
-          creator: String(raw["creator"] ?? ""),
-          thumbnailUrl: String(raw["thumbnailUrl"] ?? ""),
-          videoUrl: String(raw["videoUrl"] ?? ""),
-          sourceUrl: String(raw["sourceUrl"] ?? ""),
-          watchRouteId: String(raw["watchRouteId"] ?? ""),
-          youtubeId: String(raw["youtubeId"] ?? ""),
-          watchedAt,
-          createdAt,
-        };
-        const existing = merged.get(d.id);
-        if (!existing || nextItem.watchedAt >= existing.watchedAt) {
-          merged.set(d.id, nextItem);
-        }
-      });
+          const nextItem: WatchHistoryItem = {
+            id: d.id,
+            uid: String(raw["uid"] ?? userId),
+            videoId: String(raw["videoId"] ?? ""),
+            source,
+            title: String(raw["title"] ?? ""),
+            creator: String(raw["creator"] ?? ""),
+            thumbnailUrl: String(raw["thumbnailUrl"] ?? ""),
+            videoUrl: String(raw["videoUrl"] ?? ""),
+            sourceUrl: String(raw["sourceUrl"] ?? ""),
+            watchRouteId: String(raw["watchRouteId"] ?? ""),
+            youtubeId: String(raw["youtubeId"] ?? ""),
+            watchedAt,
+            createdAt,
+          };
+          const existing = merged.get(d.id);
+          if (!existing || nextItem.watchedAt >= existing.watchedAt) {
+            merged.set(d.id, nextItem);
+          }
+        });
+      }
     } catch (err) {
       const info = buildFirestoreErrorInfo(err, OperationType.LIST, "watch_history");
       console.warn("Firestore watch history read skipped:", JSON.stringify(info));
@@ -933,11 +931,14 @@ export async function removeWatchHistoryItem(
   emitHistoryChanged(userId);
 
   const fbUser = getFirebaseAuth()?.currentUser;
-  const db = getFirebaseDb();
-  if (fbUser && fbUser.uid === userId && db) {
+  if (fbUser && fbUser.uid === userId) {
     const path = `watch_history/${historyId}`;
     try {
-      await deleteDoc(doc(db, "watch_history", historyId));
+      const db = await ensureFirebaseDb();
+      if (db) {
+        const { deleteDoc, doc } = await import("firebase/firestore");
+        await deleteDoc(doc(db, "watch_history", historyId));
+      }
     } catch (err) {
       const info = buildFirestoreErrorInfo(err, OperationType.DELETE, path);
       console.warn("Firestore watch history delete skipped:", JSON.stringify(info));
@@ -992,19 +993,23 @@ export async function clearWatchHistory(userId: string | null | undefined): Prom
   emitHistoryChanged(userId);
 
   const fbUser = getFirebaseAuth()?.currentUser;
-  const db = getFirebaseDb();
-  if (fbUser && fbUser.uid === userId && db) {
+  if (fbUser && fbUser.uid === userId) {
     try {
-      const q = query(collection(db, "watch_history"), where("uid", "==", userId));
-      const snap = await getDocs(q);
-      const docs = snap.docs;
-      for (let i = 0; i < docs.length; i += 400) {
-        const batch = writeBatch(db);
-        for (const d of docs.slice(i, i + 400)) {
-          firestoreKnownDocIds.delete(d.id);
-          batch.delete(d.ref);
+      const db = await ensureFirebaseDb();
+      if (db) {
+        const { collection, getDocs, query, where, writeBatch } =
+          await import("firebase/firestore");
+        const q = query(collection(db, "watch_history"), where("uid", "==", userId));
+        const snap = await getDocs(q);
+        const docs = snap.docs;
+        for (let i = 0; i < docs.length; i += 400) {
+          const batch = writeBatch(db);
+          for (const d of docs.slice(i, i + 400)) {
+            firestoreKnownDocIds.delete(d.id);
+            batch.delete(d.ref);
+          }
+          await batch.commit();
         }
-        await batch.commit();
       }
     } catch (err) {
       const info = buildFirestoreErrorInfo(err, OperationType.DELETE, "watch_history");

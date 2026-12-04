@@ -201,6 +201,11 @@
     }
   }
 
+  body[data-create-sheet-open="true"] {
+    padding: 0 !important;
+    overflow-x: hidden !important;
+  }
+
   /* Remove the 300ms tap delay, focus outlines, tap flashes, and visited shifts. */
   button,
   a,
@@ -240,11 +245,13 @@
   contain: layout paint style;
 }
 
-/* Skip rendering work for media that is far offscreen. */
+/* Skip rendering work for media that is far offscreen and promote active layers to GPU. */
 .feed-card img,
 .feed-card video {
   content-visibility: auto;
   contain-intrinsic-size: auto 480px;
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
 
 @utility no-scrollbar {
@@ -412,6 +419,9 @@
   100% {
     transform: translate3d(var(--flake-drift, 0px), 110vh, 0);
   }
+}
+.christmas-snow {
+  contain: strict;
 }
 .christmas-flake {
   position: absolute;

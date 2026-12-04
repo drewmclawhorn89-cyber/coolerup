@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, Download, Flag, Forward, Trash2, X } from "lucide-react";
+import { ArrowLeft, Copy, Download, Flag, Forward, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { ReportDialog } from "@/components/ReportDialog";
 import { Button } from "@/components/ui/button";
@@ -39,6 +39,21 @@ export function DmMediaActionSheet({
   const expired = isViewOnceExpired(msg);
   const viewOnceLocked = msg.view_once || expired;
   const hasMedia = Boolean(msg.media_url || msg.gif_url);
+  const isMine =
+    msg.from_username.trim().replace(/^@+/, "").toLowerCase() ===
+    myHandle.trim().replace(/^@+/, "").toLowerCase();
+  const textToCopy = (msg.message || msg.media_caption || "").trim();
+
+  const handleCopyText = async () => {
+    if (!textToCopy) return;
+    try {
+      await navigator.clipboard?.writeText(textToCopy);
+      toast.success("Copied");
+      onClose();
+    } catch {
+      toast.error("Couldn't copy text.");
+    }
+  };
 
   const handleSave = async () => {
     if (viewOnceLocked) {
@@ -197,14 +212,31 @@ export function DmMediaActionSheet({
                 </button>
               )}
 
+              {textToCopy && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleCopyText()}
+                  className="flex min-h-[48px] w-full items-center gap-3 rounded-xl border border-white/10 bg-zinc-950 px-4 text-left text-sm font-semibold text-white hover:bg-zinc-900 disabled:opacity-50"
+                >
+                  <Copy className="h-4 w-4 text-primary" />
+                  <span>Copy text</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void handleDelete()}
-                className="flex min-h-[48px] w-full items-center gap-3 rounded-xl border border-white/10 bg-zinc-950 px-4 text-left text-sm font-semibold text-white hover:bg-zinc-900 disabled:opacity-50"
+                className="flex min-h-[48px] w-full items-center gap-3 rounded-xl border border-white/10 bg-zinc-950 px-4 py-2 text-left text-sm font-semibold text-white hover:bg-zinc-900 disabled:opacity-50"
               >
-                <Trash2 className="h-4 w-4 text-rose-400" />
-                <span>Delete</span>
+                <Trash2 className="h-4 w-4 shrink-0 text-rose-400" />
+                <span className="min-w-0">
+                  <span className="block">Delete</span>
+                  <span className="block text-[11px] font-normal text-white/55">
+                    {isMine ? "Unsends for everyone" : "Removes from your chat"}
+                  </span>
+                </span>
               </button>
 
               <button

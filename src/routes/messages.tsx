@@ -5,9 +5,11 @@ import {
   EyeOff,
   Film,
   Lock,
+  MoreHorizontal,
   Phone,
   Play,
   Plus,
+  Trash2,
   Video as VideoIcon,
   X,
 } from "lucide-react";
@@ -26,6 +28,8 @@ import { DmMediaActionSheet } from "@/components/DmMediaActionSheet";
 import {
   checkDmConversationPermission,
   checkDmMediaPermission,
+  deleteDirectConversation,
+  deleteDirectMessage,
   fetchDirectMessages,
   isImageMediaFile,
   isViewOnceExpired,
@@ -99,8 +103,11 @@ function Messages() {
     initialIndex: number;
   } | null>(null);
 
-  // Long-press action sheet
+  // Long-press action sheet & message/conversation delete state
   const [actionTarget, setActionTarget] = useState<DirectMessage | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [confirmDeleteUser, setConfirmDeleteUser] = useState<string | null>(null);
+  const [deletingConvoUser, setDeletingConvoUser] = useState<string | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const longPressTriggeredRef = useRef(false);
 
@@ -222,7 +229,7 @@ function Messages() {
   }, [auth.user?.id, cleanMe, cleanTo]);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView();
+    endRef.current?.scrollIntoView?.();
   }, [convo.length, toUser]);
 
   const clearDraftMedia = () => {
@@ -487,6 +494,65 @@ function Messages() {
     }, LONG_PRESS_MS);
   };
 
+  const handleQuickDeleteMessage = async (m: DirectMessage) => {
+    if (deletingId === m.id) return;
+    setDeletingId(m.id);
+    setMsgs((prev) => prev.filter((row) => row.id !== m.id));
+    try {
+      const res = await deleteDirectMessage(m.id);
+      if (!res.ok) {
+        setMsgs((prev) => (prev.some((row) => row.id === m.id) ? prev : [...prev, m]));
+        toast.error(res.error || "Couldn't delete message.");
+        return;
+      }
+      setResolvedUrls((prev) => {
+        if (!(m.id in prev)) return prev;
+        const next = { ...prev };
+        delete next[m.id];
+        return next;
+      });
+      toast.success("Message deleted");
+    } finally {
+      setDeletingId((prev) => (prev === m.id ? null : prev));
+    }
+  };
+
+  const handleDeleteConversation = async (otherHandle: string) => {
+    const cleanOther = otherHandle.trim().replace(/^@+/, "").toLowerCase();
+    if (!cleanOther || deletingConvoUser === cleanOther) return;
+    const threadMsgs = msgs.filter(
+      (m) =>
+        m.from_username.toLowerCase() === cleanOther || m.to_username.toLowerCase() === cleanOther,
+    );
+    setDeletingConvoUser(cleanOther);
+    setConfirmDeleteUser(null);
+    setMsgs((prev) =>
+      prev.filter(
+        (m) =>
+          m.from_username.toLowerCase() !== cleanOther &&
+          m.to_username.toLowerCase() !== cleanOther,
+      ),
+    );
+    if (cleanTo === cleanOther) setToUser("");
+    try {
+      const res = await deleteDirectConversation({
+        otherHandle: cleanOther,
+        messageIds: threadMsgs.map((m) => m.id),
+      });
+      if (!res.ok) {
+        setMsgs((prev) => {
+          const seen = new Set(prev.map((x) => x.id));
+          return [...prev, ...threadMsgs.filter((x) => !seen.has(x.id))];
+        });
+        toast.error(res.error || "Couldn't delete conversation.");
+        return;
+      }
+      toast.success(`Deleted chat with @${otherHandle.replace(/^@+/, "")}`);
+    } finally {
+      setDeletingConvoUser((prev) => (prev === cleanOther ? null : prev));
+    }
+  };
+
   const inbox = new Map<string, DirectMessage>();
   msgs.forEach((m) =>
     inbox.set(m.from_username.toLowerCase() === cleanMe ? m.to_username : m.from_username, m),
@@ -562,30 +628,71 @@ function Messages() {
                   isOnline: false,
                   statusText: null,
                 };
+                const cleanUser = user.trim().replace(/^@+/, "").toLowerCase();
+                const isConfirming = confirmDeleteUser === cleanUser;
+                const isBusy = deletingConvoUser === cleanUser;
                 return (
-                  <button
+                  <div
                     key={user}
-                    onClick={() => setToUser(user)}
-                    className="flex w-full items-center gap-3 rounded-xl p-3 text-left"
+                    className="flex items-center gap-2 rounded-xl p-2 hover:bg-white/5"
                   >
-                    <div className="relative shrink-0">
-                      <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary font-display uppercase text-primary-foreground">
-                        {user[0]}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmDeleteUser(null);
+                        setToUser(user);
+                      }}
+                      className="flex min-w-0 flex-1 items-center gap-3 p-1 text-left"
+                    >
+                      <div className="relative shrink-0">
+                        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary font-display uppercase text-primary-foreground">
+                          {user[0]}
+                        </div>
+                        <OnlineDot
+                          visible={st.visible && st.isOnline}
+                          size="md"
+                          className="absolute bottom-0 right-0"
+                        />
                       </div>
-                      <OnlineDot
-                        visible={st.visible && st.isOnline}
-                        size="md"
-                        className="absolute bottom-0 right-0"
-                      />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-bold text-white">@{user}</p>
-                      {st.visible && !st.isOnline && st.statusText && (
-                        <OnlineStatusSubtitle status={st} className="block truncate" />
-                      )}
-                      <p className="truncate text-xs text-white/60">{formatInboxPreview(last)}</p>
-                    </div>
-                  </button>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-bold text-white">@{user}</p>
+                        {st.visible && !st.isOnline && st.statusText && (
+                          <OnlineStatusSubtitle status={st} className="block truncate" />
+                        )}
+                        <p className="truncate text-xs text-white/60">{formatInboxPreview(last)}</p>
+                      </div>
+                    </button>
+
+                    {isConfirming ? (
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => void handleDeleteConversation(user)}
+                          className="rounded-full bg-rose-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-600 disabled:opacity-50"
+                        >
+                          Delete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteUser(null)}
+                          className="rounded-full bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white/80 hover:bg-white/15"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => setConfirmDeleteUser(cleanUser)}
+                        aria-label={`Delete conversation with @${user}`}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white/45 hover:bg-white/10 hover:text-rose-400 disabled:opacity-40"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
                 );
               })
             )}
@@ -593,7 +700,13 @@ function Messages() {
         ) : (
           <>
             <div className="flex items-center gap-2 border-b border-white/15 p-3">
-              <button onClick={() => setToUser("")} className="text-sm font-bold text-white">
+              <button
+                onClick={() => {
+                  setConfirmDeleteUser(null);
+                  setToUser("");
+                }}
+                className="text-sm font-bold text-white"
+              >
                 ← Inbox
               </button>
               <div className="min-w-0">
@@ -625,7 +738,42 @@ function Messages() {
               >
                 <Phone className="h-5 w-5" />
               </button>
+              {convo.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setConfirmDeleteUser((prev) => (prev === cleanTo ? null : cleanTo))
+                  }
+                  aria-label={`Delete conversation with @${toUser}`}
+                  className="rounded-full p-2 text-white/60 hover:text-rose-400"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              )}
             </div>
+
+            {confirmDeleteUser === cleanTo && (
+              <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-zinc-950 px-3 py-2 text-xs">
+                <span className="text-white/80">Delete this conversation?</span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={deletingConvoUser === cleanTo}
+                    onClick={() => void handleDeleteConversation(toUser)}
+                    className="rounded-full bg-rose-500 px-3 py-1 font-bold text-white hover:bg-rose-600 disabled:opacity-50"
+                  >
+                    Delete
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDeleteUser(null)}
+                    className="rounded-full bg-white/10 px-3 py-1 font-semibold text-white/80 hover:bg-white/15"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
 
             {dmPermission && !dmPermission.allowed ? (
               <div className="flex items-center gap-2 border-b border-white/10 bg-zinc-950 px-3 py-2 text-xs text-white/75">
@@ -652,9 +800,30 @@ function Messages() {
                   return (
                     <div
                       key={m.id}
-                      className="mx-auto bg-transparent text-center text-xs italic text-white/50"
+                      onTouchStart={() => startLongPress(m)}
+                      onTouchEnd={cancelLongPress}
+                      onTouchMove={cancelLongPress}
+                      onTouchCancel={cancelLongPress}
+                      onMouseDown={() => startLongPress(m)}
+                      onMouseUp={cancelLongPress}
+                      onMouseLeave={cancelLongPress}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        cancelLongPress();
+                        setActionTarget(m);
+                      }}
+                      className="group flex items-center justify-center gap-1.5 bg-transparent text-center text-xs italic text-white/50"
                     >
-                      {m.message}
+                      <span>{m.message}</span>
+                      <button
+                        type="button"
+                        disabled={deletingId === m.id}
+                        onClick={() => void handleQuickDeleteMessage(m)}
+                        aria-label="Delete message"
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white/45 opacity-75 transition hover:bg-white/10 hover:text-rose-400 focus:opacity-100 disabled:opacity-40 sm:opacity-0 sm:group-hover:opacity-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   );
                 }
@@ -664,129 +833,151 @@ function Messages() {
                 const mediaUrl = resolvedUrls[m.id];
                 const isVideoBubble = m.media_type === "video" || m.media_type === "coolerup_video";
 
+                const actionsCluster = (
+                  <div className="flex shrink-0 items-center gap-0.5 opacity-75 transition-opacity focus-within:opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
+                    <button
+                      type="button"
+                      onClick={() => setActionTarget(m)}
+                      aria-label="Message options"
+                      className="flex h-7 w-7 items-center justify-center rounded-full text-white/55 hover:bg-white/10 hover:text-white"
+                    >
+                      <MoreHorizontal className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingId === m.id}
+                      onClick={() => void handleQuickDeleteMessage(m)}
+                      aria-label="Delete message"
+                      className="flex h-7 w-7 items-center justify-center rounded-full text-white/55 hover:bg-white/10 hover:text-rose-400 disabled:opacity-40"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                );
+
                 return (
                   <div
                     key={m.id}
-                    onTouchStart={() => {
-                      if (hasMediaBubble || m.gif_url) startLongPress(m);
-                    }}
-                    onTouchEnd={cancelLongPress}
-                    onTouchMove={cancelLongPress}
-                    onTouchCancel={cancelLongPress}
-                    onMouseDown={() => {
-                      if (hasMediaBubble || m.gif_url) startLongPress(m);
-                    }}
-                    onMouseUp={cancelLongPress}
-                    onMouseLeave={cancelLongPress}
-                    onContextMenu={(e) => {
-                      if (hasMediaBubble || m.gif_url) {
+                    className={`group flex items-end gap-1.5 ${isMine ? "justify-end" : "justify-start"}`}
+                  >
+                    {isMine && actionsCluster}
+                    <div
+                      onTouchStart={() => startLongPress(m)}
+                      onTouchEnd={cancelLongPress}
+                      onTouchMove={cancelLongPress}
+                      onTouchCancel={cancelLongPress}
+                      onMouseDown={() => startLongPress(m)}
+                      onMouseUp={cancelLongPress}
+                      onMouseLeave={cancelLongPress}
+                      onContextMenu={(e) => {
                         e.preventDefault();
                         cancelLongPress();
                         setActionTarget(m);
-                      }
-                    }}
-                    className={`max-w-[78%] rounded-2xl text-sm select-none ${
-                      isMine
-                        ? "ml-auto bg-primary text-primary-foreground"
-                        : "border border-white/15 bg-card text-white"
-                    } ${hasMediaBubble ? "overflow-hidden p-1.5" : "px-3 py-2"}`}
-                  >
-                    {hasMediaBubble && (
-                      <button
-                        type="button"
-                        onClick={() => void handleOpenMediaBubble(m)}
-                        aria-label={
-                          m.view_once
-                            ? viewOnceExpired
-                              ? "Opened View Once media"
-                              : "Open View Once media"
-                            : `Open ${isVideoBubble ? "video" : "photo"} full screen`
-                        }
-                        className="block w-full text-left"
-                      >
-                        {m.view_once ? (
-                          <div className="flex w-60 items-center gap-3 rounded-xl bg-black/35 px-3.5 py-4 sm:w-64">
-                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15">
-                              <EyeOff className="h-5 w-5" />
-                            </span>
-                            <div className="min-w-0">
-                              <p className="text-sm font-bold">
-                                {viewOnceExpired
-                                  ? "Opened"
-                                  : isVideoBubble
-                                    ? "View Once Video"
-                                    : "View Once Photo"}
-                              </p>
-                              <p className="text-xs opacity-80">
-                                {viewOnceExpired
-                                  ? "Media disappeared"
-                                  : isMine
-                                    ? "Sent · Disappears after 1 view"
-                                    : "Tap to view once"}
-                              </p>
+                      }}
+                      className={`max-w-[78%] rounded-2xl text-sm select-none ${
+                        isMine
+                          ? "bg-primary text-primary-foreground"
+                          : "border border-white/15 bg-card text-white"
+                      } ${hasMediaBubble ? "overflow-hidden p-1.5" : "px-3 py-2"}`}
+                    >
+                      {hasMediaBubble && (
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenMediaBubble(m)}
+                          aria-label={
+                            m.view_once
+                              ? viewOnceExpired
+                                ? "Opened View Once media"
+                                : "Open View Once media"
+                              : `Open ${isVideoBubble ? "video" : "photo"} full screen`
+                          }
+                          className="block w-full text-left"
+                        >
+                          {m.view_once ? (
+                            <div className="flex w-60 items-center gap-3 rounded-xl bg-black/35 px-3.5 py-4 sm:w-64">
+                              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15">
+                                <EyeOff className="h-5 w-5" />
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-sm font-bold">
+                                  {viewOnceExpired
+                                    ? "Opened"
+                                    : isVideoBubble
+                                      ? "View Once Video"
+                                      : "View Once Photo"}
+                                </p>
+                                <p className="text-xs opacity-80">
+                                  {viewOnceExpired
+                                    ? "Media disappeared"
+                                    : isMine
+                                      ? "Sent · Disappears after 1 view"
+                                      : "Tap to view once"}
+                                </p>
+                              </div>
                             </div>
-                          </div>
-                        ) : (
-                          <div className="relative w-60 overflow-hidden rounded-xl bg-black sm:w-64">
-                            {mediaUrl ? (
-                              isVideoBubble ? (
-                                <>
-                                  <video
-                                    src={`${mediaUrl}#t=0.2`}
-                                    muted
-                                    playsInline
-                                    preload="metadata"
-                                    className="aspect-[4/5] w-full object-cover"
+                          ) : (
+                            <div className="relative w-60 overflow-hidden rounded-xl bg-black sm:w-64">
+                              {mediaUrl ? (
+                                isVideoBubble ? (
+                                  <>
+                                    <video
+                                      src={`${mediaUrl}#t=0.2`}
+                                      muted
+                                      playsInline
+                                      preload="metadata"
+                                      className="aspect-[4/5] w-full object-cover"
+                                    />
+                                    <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
+                                      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-black/75 text-white">
+                                        <Play className="ml-0.5 h-6 w-6 fill-white" />
+                                      </span>
+                                    </span>
+                                    {m.media_type === "coolerup_video" && (
+                                      <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/75 px-2.5 py-1 text-[11px] font-semibold text-white">
+                                        <Film className="h-3 w-3" />
+                                        Coolerup Video
+                                      </span>
+                                    )}
+                                  </>
+                                ) : (
+                                  <img
+                                    src={mediaUrl}
+                                    alt={m.media_caption || "Chat photo"}
+                                    loading="lazy"
+                                    className="max-h-80 w-full object-cover"
                                   />
-                                  <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
-                                    <span className="flex h-12 w-12 items-center justify-center rounded-full bg-black/75 text-white">
-                                      <Play className="ml-0.5 h-6 w-6 fill-white" />
-                                    </span>
-                                  </span>
-                                  {m.media_type === "coolerup_video" && (
-                                    <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/75 px-2.5 py-1 text-[11px] font-semibold text-white">
-                                      <Film className="h-3 w-3" />
-                                      Coolerup Video
-                                    </span>
-                                  )}
-                                </>
+                                )
                               ) : (
-                                <img
-                                  src={mediaUrl}
-                                  alt={m.media_caption || "Chat photo"}
-                                  loading="lazy"
-                                  className="max-h-80 w-full object-cover"
-                                />
-                              )
-                            ) : (
-                              <div className="aspect-[4/5] w-full animate-pulse bg-zinc-800" />
-                            )}
-                          </div>
-                        )}
-                      </button>
-                    )}
+                                <div className="aspect-[4/5] w-full animate-pulse bg-zinc-800" />
+                              )}
+                            </div>
+                          )}
+                        </button>
+                      )}
 
-                    {(m.message || m.media_caption) && (
-                      <p className={hasMediaBubble ? "px-2 pb-1 pt-1.5" : ""}>
-                        {m.message || m.media_caption}
-                      </p>
-                    )}
+                      {(m.message || m.media_caption) && (
+                        <p className={hasMediaBubble ? "px-2 pb-1 pt-1.5" : ""}>
+                          {m.message || m.media_caption}
+                        </p>
+                      )}
 
-                    {m.gif_url && (
-                      <div className={m.message ? "mt-1.5" : ""}>
-                        <img
-                          src={m.gif_url}
-                          alt="GIF"
-                          loading="lazy"
-                          className="max-h-52 rounded-xl"
-                        />
-                        {m.gif_credit && (
-                          <p className="mt-0.5 text-[10px] font-semibold opacity-70">
-                            Made by {m.gif_credit}
-                          </p>
-                        )}
-                      </div>
-                    )}
+                      {m.gif_url && (
+                        <div className={m.message ? "mt-1.5" : ""}>
+                          <img
+                            src={m.gif_url}
+                            alt="GIF"
+                            loading="lazy"
+                            className="max-h-52 rounded-xl"
+                          />
+                          {m.gif_credit && (
+                            <p className="mt-0.5 text-[10px] font-semibold opacity-70">
+                              Made by {m.gif_credit}
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    {!isMine && actionsCluster}
                   </div>
                 );
               })}

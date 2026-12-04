@@ -664,6 +664,20 @@ export async function sendDatingMessage(
   return { ok: true, message: data as DatingMessage };
 }
 
+export async function deleteDatingMessage(
+  messageId: string,
+  senderId: string,
+): Promise<{ ok: boolean; error?: string }> {
+  if (!messageId || !senderId) return { ok: false, error: "Missing message details." };
+  const { error } = await untypedDb
+    .from("dating_messages")
+    .delete()
+    .eq("id", messageId)
+    .eq("sender_id", senderId);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
 export async function unmatchDatingMatch(matchId: string): Promise<void> {
   await untypedDb.from("dating_matches").delete().eq("id", matchId);
 }

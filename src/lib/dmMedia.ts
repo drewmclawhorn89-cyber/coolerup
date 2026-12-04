@@ -221,9 +221,15 @@ function getDeletedDmIdsLocal(): Set<string> {
 }
 
 function markDmDeletedLocal(messageId: string): void {
-  if (typeof window === "undefined" || !messageId) return;
+  markDmsDeletedLocal([messageId]);
+}
+
+function markDmsDeletedLocal(messageIds: string[]): void {
+  if (typeof window === "undefined" || messageIds.length === 0) return;
   try {
-    const next = Array.from(new Set([...getDeletedDmIdsLocal(), messageId])).slice(-400);
+    const clean = messageIds.filter(Boolean);
+    if (clean.length === 0) return;
+    const next = Array.from(new Set([...getDeletedDmIdsLocal(), ...clean])).slice(-400);
     window.localStorage.setItem(DELETED_DM_LOCAL_KEY, JSON.stringify(next));
   } catch {
     /* ignore storage quota */
@@ -933,16 +939,24 @@ export async function openViewOnceMedia(params: { msg: DirectMessage; myHandle: 
 
 export async function deleteDirectMessage(
   messageId: string,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; mode?: "deleted" | "hidden_for_recipient"; error?: string }> {
+  if (!messageId) return { ok: false, error: "Missing message ID." };
+
   const { data, error } = await untypedDb.rpc("delete_dm_message", {
     _message_id: messageId,
   });
 
   if (error && isMissingColumnOrSchemaError(error)) {
     // Best-effort delete on DB; also hide locally so both sender and recipient see deletion immediately.
-    await supabase.from("direct_messages").delete().eq("id", messageId);
+    const { error: deleteErr } = await supabase
+      .from("direct_messages")
+      .delete()
+      .eq("id", messageId);
+    if (deleteErr) {
+      return { ok: false, error: deleteErr.message || "Couldn't delete message" };
+    }
     markDmDeletedLocal(messageId);
-    return { ok: true };
+    return { ok: true, mode: "deleted" };
   }
 
   if (error) return { ok: false, error: error.message };
@@ -951,6 +965,43 @@ export async function deleteDirectMessage(
     return { ok: false, error: String(row["error"] ?? "Couldn't delete message") };
   }
   markDmDeletedLocal(messageId);
+  return {
+    ok: true,
+    mode: row["mode"] === "hidden_for_recipient" ? "hidden_for_recipient" : "deleted",
+  };
+}
+
+export async function deleteDirectConversation(params: {
+  otherHandle: string;
+  messageIds?: string[];
+}): Promise<{ ok: boolean; error?: string }> {
+  const other = cleanHandle(params.otherHandle);
+  const ids = (params.messageIds ?? []).filter(Boolean);
+  if (!other) return { ok: false, error: "Missing conversation handle." };
+
+  const { data, error } = await untypedDb.rpc("delete_dm_conversation", {
+    _other_handle: other,
+  });
+
+  if (error && isMissingColumnOrSchemaError(error)) {
+    if (ids.length > 0) {
+      const { error: delErr } = await supabase.from("direct_messages").delete().in("id", ids);
+      if (delErr) {
+        return { ok: false, error: delErr.message || "Couldn't delete conversation." };
+      }
+      markDmsDeletedLocal(ids);
+    }
+    return { ok: true };
+  }
+
+  if (error) return { ok: false, error: error.message };
+  const row = (data ?? {}) as Record<string, unknown>;
+  if (row["ok"] === false) {
+    return { ok: false, error: String(row["error"] ?? "Couldn't delete conversation.") };
+  }
+  if (ids.length > 0) {
+    markDmsDeletedLocal(ids);
+  }
   return { ok: true };
 }
 

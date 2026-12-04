@@ -43,6 +43,7 @@ import {
   DATING_INTEREST_SUGGESTIONS,
   DATING_LOOKING_FOR_OPTIONS,
   DATING_PROMPT_QUESTIONS,
+  deleteDatingMessage,
   fetchDatingDiscovery,
   fetchDatingMatches,
   fetchDatingMessages,
@@ -279,7 +280,7 @@ export function DatingPanel() {
             .on(
               "postgres_changes",
               {
-                event: "INSERT",
+                event: "*",
                 schema: "public",
                 table: "dating_messages",
                 filter: `match_id=eq.${activeMatch.match_id}`,
@@ -491,6 +492,18 @@ export function DatingPanel() {
     } finally {
       setChatSending(false);
     }
+  };
+
+  const handleDeleteChatMessage = async (msg: DatingMessage) => {
+    if (!userId || msg.sender_id !== userId) return;
+    setChatMsgs((prev) => prev.filter((row) => row.id !== msg.id));
+    const res = await deleteDatingMessage(msg.id, userId);
+    if (!res.ok) {
+      setChatMsgs((prev) => (prev.some((row) => row.id === msg.id) ? prev : [...prev, msg]));
+      toast.error(res.error || "Couldn't delete message.");
+      return;
+    }
+    toast.success("Message deleted");
   };
 
   const handleBlockAndSkip = async (target: DatingProfile) => {
@@ -1854,8 +1867,18 @@ export function DatingPanel() {
                       return (
                         <div
                           key={m.id}
-                          className={`flex ${mine ? "justify-end" : "justify-start"}`}
+                          className={`group flex items-center gap-1.5 ${mine ? "justify-end" : "justify-start"}`}
                         >
+                          {mine && (
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteChatMessage(m)}
+                              aria-label="Delete dating message"
+                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white/45 opacity-75 transition hover:bg-white/10 hover:text-rose-400 focus:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                           <div
                             className={`max-w-[78%] rounded-2xl px-3.5 py-2 text-sm ${
                               mine ? "bg-[#FE2C55] text-white" : "bg-zinc-800 text-white"

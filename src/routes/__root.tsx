@@ -409,12 +409,12 @@ function RootComponent() {
     return () => mq?.removeEventListener?.("change", applyPrefs);
   }, []);
 
-  // Cache the app shell and static assets so Coolerup still opens on weak or
-  // missing connections. Skipped in dev to avoid stale-module confusion.
+  // Register the root-scoped service worker in secure contexts so Chromium can
+  // install Coolerup as a standalone WebAPK app (not a shortcut) and handle push.
   useEffect(() => {
-    if (!import.meta.env.PROD) return;
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
-    navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    if (typeof window !== "undefined" && !window.isSecureContext) return;
+    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => undefined);
   }, []);
 
   // Nudge the TikTok ingestion job and run content-restore checks after boot

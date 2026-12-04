@@ -8,6 +8,8 @@ export interface BeforeInstallPromptEvent extends Event {
 
 type Listener = () => void;
 
+const FALLBACK_APP_URL = "https://coolerup.lovable.app";
+
 let deferredPrompt: BeforeInstallPromptEvent | null = null;
 let installedOverride = false;
 let initialized = false;
@@ -29,6 +31,31 @@ export function detectStandaloneMode(): boolean {
     "standalone" in navigator &&
     (navigator as Navigator & { standalone?: boolean }).standalone === true;
   return Boolean(mediaMatches || iosStandalone);
+}
+
+export function detectEmbeddedContext(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+export function detectAndroidInAppBrowser(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  if (!/android/i.test(ua)) return false;
+  return /GSA\/|FBAN|FBAV|Instagram|Line\/|Twitter|Snapchat|; wv\)/i.test(ua);
+}
+
+export function getChromeOpenUrl(): string {
+  if (typeof window === "undefined") return FALLBACK_APP_URL;
+  if (window.location.protocol !== "https:") return FALLBACK_APP_URL;
+  if (detectAndroidInAppBrowser()) {
+    return `intent://${window.location.host}${window.location.pathname}${window.location.search}#Intent;scheme=https;package=com.android.chrome;end`;
+  }
+  return window.location.origin;
 }
 
 function handleBeforeInstallPrompt(event: Event) {
@@ -75,6 +102,8 @@ export async function promptPWAInstall(): Promise<"accepted" | "dismissed" | "un
 export function usePWAInstall() {
   const [canInstall, setCanInstall] = useState(() => Boolean(deferredPrompt));
   const [installed, setInstalled] = useState(() => installedOverride || detectStandaloneMode());
+  const [chromeUrl, setChromeUrl] = useState(FALLBACK_APP_URL);
+  const [needsChromeHandoff, setNeedsChromeHandoff] = useState(false);
 
   useEffect(() => {
     initPWAInstallListener();
@@ -82,6 +111,8 @@ export function usePWAInstall() {
     const sync = () => {
       setCanInstall(Boolean(deferredPrompt));
       setInstalled(installedOverride || detectStandaloneMode());
+      setChromeUrl(getChromeOpenUrl());
+      setNeedsChromeHandoff(detectEmbeddedContext() || detectAndroidInAppBrowser());
     };
 
     sync();
@@ -104,6 +135,8 @@ export function usePWAInstall() {
   return {
     canInstall,
     installed,
+    chromeUrl,
+    needsChromeHandoff,
     install,
   };
 }

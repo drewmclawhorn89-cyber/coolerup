@@ -22,7 +22,7 @@ import {
 import { usePWAInstall } from "@/lib/pwaInstall";
 
 export function DownloadApp() {
-  const { canInstall, installed, install } = usePWAInstall();
+  const { canInstall, installed, chromeUrl, needsChromeHandoff, install } = usePWAInstall();
   const [googleOpen, setGoogleOpen] = useState(false);
 
   if (installed) {
@@ -67,22 +67,24 @@ export function DownloadApp() {
             />
             <DialogTitle className="tracking-normal leading-snug">Coolerup from Google</DialogTitle>
             <DialogDescription>
-              Install the Coolerup app straight from Google Chrome on Android, Chromebook, or
-              computer.
+              {needsChromeHandoff
+                ? "Open Coolerup in the Google Chrome browser first so Android installs it as a real app instead of a home-screen shortcut."
+                : "Install Coolerup as a standalone app from Google Chrome on Android, Chromebook, or computer."}
             </DialogDescription>
           </DialogHeader>
           {canInstall && (
             <Button type="button" className="w-full" onClick={() => void handleGoogleDownload()}>
-              <Download /> Install Coolerup
+              <Download /> Install Coolerup App
             </Button>
           )}
           <ol className="space-y-5 text-sm">
             <li className="flex gap-3">
               <Globe className="mt-0.5 h-5 w-5 shrink-0" />
               <div>
-                <p className="font-semibold">1. Open Coolerup in Google Chrome</p>
+                <p className="font-semibold">1. Open in Google Chrome</p>
                 <p className="mt-1 break-words text-muted-foreground">
-                  Go to coolerup.lovable.app in the Google Chrome browser.
+                  In-app browsers (like the Google Search app) only create shortcuts. Tap below to
+                  open Coolerup directly in Chrome.
                 </p>
               </div>
             </li>
@@ -91,24 +93,24 @@ export function DownloadApp() {
               <div>
                 <p className="font-semibold">2. Open the Chrome menu</p>
                 <p className="mt-1 text-muted-foreground">
-                  Tap the three dots in the top corner on Android, or click the install icon in the
-                  address bar on desktop.
+                  Tap the three dots in the top corner on Android and tap “Add to Home screen”, or
+                  click the install icon in the address bar on desktop.
                 </p>
               </div>
             </li>
             <li className="flex gap-3">
               <Download className="mt-0.5 h-5 w-5 shrink-0" />
               <div>
-                <p className="font-semibold">3. Tap Install app</p>
+                <p className="font-semibold">3. Tap “Install” (not Create shortcut)</p>
                 <p className="mt-1 text-muted-foreground">
-                  Choose “Install app” (or “Add to Home screen”), then tap Install to add Coolerup
-                  to your device.
+                  Choose “Install” so Android installs Coolerup as a full app in your app drawer
+                  instead of a website shortcut.
                 </p>
               </div>
             </li>
           </ol>
           <Button asChild className="w-full">
-            <a href="https://coolerup.lovable.app" target="_blank" rel="noopener noreferrer">
+            <a href={chromeUrl} target="_blank" rel="noopener noreferrer">
               <ExternalLink /> Open in Google Chrome
             </a>
           </Button>

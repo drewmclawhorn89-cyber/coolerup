@@ -32,3 +32,4 @@
 - [x] Switch account in Settings
 - [x] Add more login methods (Google, Apple, email) in Settings
 - [x] Phone number saves to account, not device
+- [ ] Coolerup AI voice calling (waiting on credits)

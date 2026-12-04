@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as AdminRouteImport } from './routes/admin'
+import { Route as AiRouteImport } from './routes/ai'
 import { Route as BetaRouteImport } from './routes/beta'
 import { Route as BrowserRouteImport } from './routes/browser'
 import { Route as CreatorRouteImport } from './routes/creator'
@@ -37,6 +38,8 @@ import { Route as AdminCodesRouteImport } from './routes/admin_.codes'
 import { Route as AdminFreeCoinsRouteImport } from './routes/admin_.free-coins'
 import { Route as AdminPayoutsRouteImport } from './routes/admin_.payouts'
 import { Route as AdminSubscriptionsRouteImport } from './routes/admin_.subscriptions'
+import { Route as AiIndexRouteImport } from './routes/ai/index'
+import { Route as AiThreadIdRouteImport } from './routes/ai/$threadId'
 import { Route as BrowserIndexRouteImport } from './routes/browser.index'
 import { Route as BrowserBookmarksRouteImport } from './routes/browser.bookmarks'
 import { Route as BrowserHistoryRouteImport } from './routes/browser.history'
@@ -48,6 +51,7 @@ import { Route as SoundSoundIdRouteImport } from './routes/sound.$soundId'
 import { Route as UUsernameRouteImport } from './routes/u.$username'
 import { Route as WatchIndexRouteImport } from './routes/watch.index'
 import { Route as WatchIdRouteImport } from './routes/watch.$id'
+import { Route as ApiAiChatRouteImport } from './routes/api/ai/chat'
 import { Route as ApiBrowserProxyRouteImport } from './routes/api/browser/proxy'
 import { Route as ApiFacebookResolveRouteImport } from './routes/api/facebook/resolve'
 import { Route as ApiModerationScanRouteImport } from './routes/api/moderation/scan'
@@ -82,6 +86,11 @@ const AboutRoute = AboutRouteImport.update({
 const AdminRoute = AdminRouteImport.update({
   id: '/admin',
   path: '/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AiRoute = AiRouteImport.update({
+  id: '/ai',
+  path: '/ai',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BetaRoute = BetaRouteImport.update({
@@ -209,6 +218,16 @@ const AdminSubscriptionsRoute = AdminSubscriptionsRouteImport.update({
   path: '/admin/subscriptions',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AiIndexRoute = AiIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AiRoute,
+} as any)
+const AiThreadIdRoute = AiThreadIdRouteImport.update({
+  id: '/$threadId',
+  path: '/$threadId',
+  getParentRoute: () => AiRoute,
+} as any)
 const BrowserIndexRoute = BrowserIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -262,6 +281,11 @@ const WatchIndexRoute = WatchIndexRouteImport.update({
 const WatchIdRoute = WatchIdRouteImport.update({
   id: '/watch/$id',
   path: '/watch/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAiChatRoute = ApiAiChatRouteImport.update({
+  id: '/api/ai/chat',
+  path: '/api/ai/chat',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiBrowserProxyRoute = ApiBrowserProxyRouteImport.update({
@@ -370,6 +394,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/admin': typeof AdminRoute
+  '/ai': typeof AiRouteWithChildren
   '/beta': typeof BetaRoute
   '/browser': typeof BrowserRouteWithChildren
   '/creator': typeof CreatorRoute
@@ -395,6 +420,7 @@ export interface FileRoutesByFullPath {
   '/admin/free-coins': typeof AdminFreeCoinsRoute
   '/admin/payouts': typeof AdminPayoutsRoute
   '/admin/subscriptions': typeof AdminSubscriptionsRoute
+  '/ai/$threadId': typeof AiThreadIdRoute
   '/browser/bookmarks': typeof BrowserBookmarksRoute
   '/browser/history': typeof BrowserHistoryRoute
   '/coins/recharge': typeof CoinsRechargeRoute
@@ -403,9 +429,11 @@ export interface FileRoutesByFullPath {
   '/sound/$soundId': typeof SoundSoundIdRoute
   '/u/$username': typeof UUsernameRoute
   '/watch/$id': typeof WatchIdRoute
+  '/ai/': typeof AiIndexRoute
   '/browser/': typeof BrowserIndexRoute
   '/groups/': typeof GroupsIndexRoute
   '/watch/': typeof WatchIndexRoute
+  '/api/ai/chat': typeof ApiAiChatRoute
   '/api/browser/proxy': typeof ApiBrowserProxyRoute
   '/api/facebook/resolve': typeof ApiFacebookResolveRoute
   '/api/moderation/scan': typeof ApiModerationScanRoute
@@ -454,6 +482,7 @@ export interface FileRoutesByTo {
   '/admin/free-coins': typeof AdminFreeCoinsRoute
   '/admin/payouts': typeof AdminPayoutsRoute
   '/admin/subscriptions': typeof AdminSubscriptionsRoute
+  '/ai/$threadId': typeof AiThreadIdRoute
   '/browser/bookmarks': typeof BrowserBookmarksRoute
   '/browser/history': typeof BrowserHistoryRoute
   '/coins/recharge': typeof CoinsRechargeRoute
@@ -462,9 +491,11 @@ export interface FileRoutesByTo {
   '/sound/$soundId': typeof SoundSoundIdRoute
   '/u/$username': typeof UUsernameRoute
   '/watch/$id': typeof WatchIdRoute
+  '/ai': typeof AiIndexRoute
   '/browser': typeof BrowserIndexRoute
   '/groups': typeof GroupsIndexRoute
   '/watch': typeof WatchIndexRoute
+  '/api/ai/chat': typeof ApiAiChatRoute
   '/api/browser/proxy': typeof ApiBrowserProxyRoute
   '/api/facebook/resolve': typeof ApiFacebookResolveRoute
   '/api/moderation/scan': typeof ApiModerationScanRoute
@@ -491,6 +522,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
   '/admin': typeof AdminRoute
+  '/ai': typeof AiRouteWithChildren
   '/beta': typeof BetaRoute
   '/browser': typeof BrowserRouteWithChildren
   '/creator': typeof CreatorRoute
@@ -516,6 +548,7 @@ export interface FileRoutesById {
   '/admin_/free-coins': typeof AdminFreeCoinsRoute
   '/admin_/payouts': typeof AdminPayoutsRoute
   '/admin_/subscriptions': typeof AdminSubscriptionsRoute
+  '/ai/$threadId': typeof AiThreadIdRoute
   '/browser/bookmarks': typeof BrowserBookmarksRoute
   '/browser/history': typeof BrowserHistoryRoute
   '/coins/recharge': typeof CoinsRechargeRoute
@@ -524,9 +557,11 @@ export interface FileRoutesById {
   '/sound/$soundId': typeof SoundSoundIdRoute
   '/u/$username': typeof UUsernameRoute
   '/watch/$id': typeof WatchIdRoute
+  '/ai/': typeof AiIndexRoute
   '/browser/': typeof BrowserIndexRoute
   '/groups/': typeof GroupsIndexRoute
   '/watch/': typeof WatchIndexRoute
+  '/api/ai/chat': typeof ApiAiChatRoute
   '/api/browser/proxy': typeof ApiBrowserProxyRoute
   '/api/facebook/resolve': typeof ApiFacebookResolveRoute
   '/api/moderation/scan': typeof ApiModerationScanRoute
@@ -554,6 +589,7 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/admin'
+    | '/ai'
     | '/beta'
     | '/browser'
     | '/creator'
@@ -579,6 +615,7 @@ export interface FileRouteTypes {
     | '/admin/free-coins'
     | '/admin/payouts'
     | '/admin/subscriptions'
+    | '/ai/$threadId'
     | '/browser/bookmarks'
     | '/browser/history'
     | '/coins/recharge'
@@ -587,9 +624,11 @@ export interface FileRouteTypes {
     | '/sound/$soundId'
     | '/u/$username'
     | '/watch/$id'
+    | '/ai/'
     | '/browser/'
     | '/groups/'
     | '/watch/'
+    | '/api/ai/chat'
     | '/api/browser/proxy'
     | '/api/facebook/resolve'
     | '/api/moderation/scan'
@@ -638,6 +677,7 @@ export interface FileRouteTypes {
     | '/admin/free-coins'
     | '/admin/payouts'
     | '/admin/subscriptions'
+    | '/ai/$threadId'
     | '/browser/bookmarks'
     | '/browser/history'
     | '/coins/recharge'
@@ -646,9 +686,11 @@ export interface FileRouteTypes {
     | '/sound/$soundId'
     | '/u/$username'
     | '/watch/$id'
+    | '/ai'
     | '/browser'
     | '/groups'
     | '/watch'
+    | '/api/ai/chat'
     | '/api/browser/proxy'
     | '/api/facebook/resolve'
     | '/api/moderation/scan'
@@ -674,6 +716,7 @@ export interface FileRouteTypes {
     | '/'
     | '/about'
     | '/admin'
+    | '/ai'
     | '/beta'
     | '/browser'
     | '/creator'
@@ -699,6 +742,7 @@ export interface FileRouteTypes {
     | '/admin_/free-coins'
     | '/admin_/payouts'
     | '/admin_/subscriptions'
+    | '/ai/$threadId'
     | '/browser/bookmarks'
     | '/browser/history'
     | '/coins/recharge'
@@ -707,9 +751,11 @@ export interface FileRouteTypes {
     | '/sound/$soundId'
     | '/u/$username'
     | '/watch/$id'
+    | '/ai/'
     | '/browser/'
     | '/groups/'
     | '/watch/'
+    | '/api/ai/chat'
     | '/api/browser/proxy'
     | '/api/facebook/resolve'
     | '/api/moderation/scan'
@@ -736,6 +782,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AboutRoute: typeof AboutRoute
   AdminRoute: typeof AdminRoute
+  AiRoute: typeof AiRouteWithChildren
   BetaRoute: typeof BetaRoute
   BrowserRoute: typeof BrowserRouteWithChildren
   CreatorRoute: typeof CreatorRoute
@@ -766,6 +813,7 @@ export interface RootRouteChildren {
   UUsernameRoute: typeof UUsernameRoute
   WatchIdRoute: typeof WatchIdRoute
   WatchIndexRoute: typeof WatchIndexRoute
+  ApiAiChatRoute: typeof ApiAiChatRoute
   ApiBrowserProxyRoute: typeof ApiBrowserProxyRoute
   ApiFacebookResolveRoute: typeof ApiFacebookResolveRoute
   ApiModerationScanRoute: typeof ApiModerationScanRoute
@@ -809,6 +857,13 @@ declare module '@tanstack/react-router' {
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof AdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ai': {
+      id: '/ai'
+      path: '/ai'
+      fullPath: '/ai'
+      preLoaderRoute: typeof AiRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/beta': {
@@ -986,6 +1041,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminSubscriptionsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/ai/': {
+      id: '/ai/'
+      path: '/'
+      fullPath: '/ai/'
+      preLoaderRoute: typeof AiIndexRouteImport
+      parentRoute: typeof AiRoute
+    }
+    '/ai/$threadId': {
+      id: '/ai/$threadId'
+      path: '/$threadId'
+      fullPath: '/ai/$threadId'
+      preLoaderRoute: typeof AiThreadIdRouteImport
+      parentRoute: typeof AiRoute
+    }
     '/browser/': {
       id: '/browser/'
       path: '/'
@@ -1061,6 +1130,13 @@ declare module '@tanstack/react-router' {
       path: '/watch/$id'
       fullPath: '/watch/$id'
       preLoaderRoute: typeof WatchIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/ai/chat': {
+      id: '/api/ai/chat'
+      path: '/api/ai/chat'
+      fullPath: '/api/ai/chat'
+      preLoaderRoute: typeof ApiAiChatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/browser/proxy': {
@@ -1206,6 +1282,18 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AiRouteChildren {
+  AiThreadIdRoute: typeof AiThreadIdRoute
+  AiIndexRoute: typeof AiIndexRoute
+}
+
+const AiRouteChildren: AiRouteChildren = {
+  AiThreadIdRoute: AiThreadIdRoute,
+  AiIndexRoute: AiIndexRoute,
+}
+
+const AiRouteWithChildren = AiRoute._addFileChildren(AiRouteChildren)
+
 interface BrowserRouteChildren {
   BrowserBookmarksRoute: typeof BrowserBookmarksRoute
   BrowserHistoryRoute: typeof BrowserHistoryRoute
@@ -1248,6 +1336,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AboutRoute: AboutRoute,
   AdminRoute: AdminRoute,
+  AiRoute: AiRouteWithChildren,
   BetaRoute: BetaRoute,
   BrowserRoute: BrowserRouteWithChildren,
   CreatorRoute: CreatorRoute,
@@ -1278,6 +1367,7 @@ const rootRouteChildren: RootRouteChildren = {
   UUsernameRoute: UUsernameRoute,
   WatchIdRoute: WatchIdRoute,
   WatchIndexRoute: WatchIndexRoute,
+  ApiAiChatRoute: ApiAiChatRoute,
   ApiBrowserProxyRoute: ApiBrowserProxyRoute,
   ApiFacebookResolveRoute: ApiFacebookResolveRoute,
   ApiModerationScanRoute: ApiModerationScanRoute,

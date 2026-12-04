@@ -1,3 +1,4 @@
+import { AiAvatar } from "@/components/AiAvatar";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -618,6 +619,16 @@ function Messages() {
 
         {toUser === "" ? (
           <div className="flex-1 overflow-y-auto p-2">
+            <Link
+              to="/ai"
+              className="mb-1 flex items-center gap-3 rounded-xl p-3 hover:bg-white/5"
+            >
+              <AiAvatar size={48} />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-bold text-white">Coolerup AI</p>
+                <p className="truncate text-xs text-white/60">Text or call your AI helper</p>
+              </div>
+            </Link>
             <p className="px-3 py-2 text-xs font-bold tracking-widest text-white/50">INBOX</p>
             {inbox.size === 0 ? (
               <p className="mt-20 text-center text-white/50">No messages yet</p>

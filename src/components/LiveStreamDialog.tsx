@@ -805,6 +805,14 @@ export function LiveStreamDialog({
 
   const closeMenu = () => onOpenChange(false);
 
+  useEffect(() => {
+    if (!open || typeof document === "undefined") return;
+    document.body.setAttribute("data-create-sheet-open", "true");
+    return () => {
+      document.body.removeAttribute("data-create-sheet-open");
+    };
+  }, [open]);
+
   /* ---------------------------------------------------------------------- */
   /*  Moderation actions                                                    */
   /* ---------------------------------------------------------------------- */
@@ -1153,14 +1161,37 @@ export function LiveStreamDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="w-[calc(100vw-1.5rem)] max-w-md overflow-y-auto overflow-x-hidden overscroll-contain rounded-3xl border-white/10 bg-zinc-950 p-0 text-white max-h-[calc(100dvh-1.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))]">
-          <DialogTitle className="pl-4 pr-12 pt-6 font-display text-2xl leading-tight sm:pl-6">
-            Create something
-          </DialogTitle>
-          <DialogDescription className="pl-4 pr-12 text-sm text-zinc-400 sm:pl-6">
-            Share a moment with the Coolerup community.
-          </DialogDescription>
-          <div className="space-y-3 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-2 sm:px-6">
+        <DialogContent
+          overlayClassName="z-[99] bg-black/80"
+          hideClose
+          data-testid="create-sheet"
+          className="sheet-up fixed bottom-0 left-0 right-0 top-auto z-[100] box-border flex max-h-[85dvh] w-full max-w-full translate-x-0 translate-y-0 flex-col gap-0 overflow-y-auto overflow-x-hidden overscroll-contain rounded-none rounded-t-[24px] border-0 border-t border-white/15 bg-black p-0 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-3 text-white shadow-2xl data-[state=open]:animate-none data-[state=closed]:animate-none sm:w-full sm:max-w-full sm:rounded-none sm:rounded-t-[24px]"
+        >
+          <div
+            aria-hidden="true"
+            data-testid="create-sheet-handle"
+            className="mx-auto mb-3 h-1.5 w-10 shrink-0 rounded-full bg-white/30"
+          />
+          <div className="mb-3 box-border flex w-full min-w-0 items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <DialogTitle className="truncate font-display text-2xl leading-tight text-white">
+                Create something
+              </DialogTitle>
+              <DialogDescription className="mt-0.5 truncate text-sm text-zinc-400">
+                Share a moment with the Coolerup community.
+              </DialogDescription>
+            </div>
+            <button
+              type="button"
+              onClick={closeMenu}
+              aria-label="Close"
+              data-testid="create-sheet-close"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+          <div className="box-border flex w-full min-w-0 flex-col gap-3">
             <button
               type="button"
               data-testid="go-live-menu-button"
@@ -1177,14 +1208,15 @@ export function LiveStreamDialog({
                 void startHost();
               }}
               disabled={!userId}
-              className={`flex min-h-20 w-full items-center gap-3 rounded-2xl border p-3 text-left sm:gap-4 sm:p-4 transition disabled:opacity-50 ${
+              className={`box-border flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-2xl border px-4 py-[14px] text-left transition disabled:opacity-50 ${
                 userId && !liveEligibility.loading && !liveEligibility.allowed
                   ? "border-white/15 bg-white/5 text-white/80 hover:bg-white/10"
                   : "border-primary/40 bg-primary/10 hover:bg-primary/20"
               }`}
             >
               <span
-                className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white ${
+                data-testid="create-sheet-row-icon"
+                className={`flex h-[52px] w-[52px] min-w-[52px] shrink-0 items-center justify-center rounded-2xl text-white ${
                   userId && !liveEligibility.loading && !liveEligibility.allowed
                     ? "bg-white/10 text-zinc-300"
                     : "bg-primary"
@@ -1196,9 +1228,11 @@ export function LiveStreamDialog({
                   <Radio />
                 )}
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="block font-bold">Go live</span>
-                <span className="block text-sm leading-snug text-zinc-400">
+              <span className="min-w-0 flex-1 overflow-hidden">
+                <span className="block w-full truncate text-[17px] font-semibold leading-tight text-white">
+                  Go live
+                </span>
+                <span className="block w-full truncate text-[14px] leading-snug text-zinc-400">
                   {!userId
                     ? "Sign in to broadcast"
                     : liveEligibility.loading
@@ -1214,9 +1248,9 @@ export function LiveStreamDialog({
                 <Lock className="ml-auto h-4 w-4 shrink-0 text-zinc-500" />
               ) : null}
             </button>
-            <div className="rounded-2xl border border-white/10 p-4">
+            <div className="box-border w-full min-w-0 overflow-hidden rounded-2xl border border-white/10 px-4 py-3">
               <div className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-zinc-500">
-                <Signal className="h-3.5 w-3.5" /> Live now
+                <Signal className="h-3.5 w-3.5 shrink-0" /> Live now
               </div>
               {liveNow.length === 0 ? (
                 <p className="py-2 text-sm text-zinc-500">
@@ -1227,18 +1261,23 @@ export function LiveStreamDialog({
                   {liveNow.map((host) => (
                     <button
                       key={host.userId}
+                      type="button"
                       onClick={() => {
                         closeMenu();
                         void joinLive(host);
                       }}
-                      className="flex w-full items-center gap-3 rounded-xl bg-white/5 p-3 text-left hover:bg-white/10"
+                      className="box-border flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-xl bg-white/5 p-3 text-left hover:bg-white/10"
                     >
-                      <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-500" />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-semibold">@{host.username}</span>
-                        <span className="block truncate text-xs text-zinc-400">{host.title}</span>
+                      <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-red-500" />
+                      <span className="min-w-0 flex-1 overflow-hidden">
+                        <span className="block w-full truncate font-semibold text-white">
+                          @{host.username}
+                        </span>
+                        <span className="block w-full truncate text-xs text-zinc-400">
+                          {host.title}
+                        </span>
                       </span>
-                      <Eye className="h-4 w-4 text-zinc-400" />
+                      <Eye className="h-4 w-4 shrink-0 text-zinc-400" />
                     </button>
                   ))}
                 </div>
@@ -1251,14 +1290,22 @@ export function LiveStreamDialog({
                 onRecord();
               }}
               type="button"
-              className="flex min-h-20 w-full items-center gap-3 rounded-2xl border border-white/10 p-3 text-left hover:bg-white/5 sm:gap-4 sm:p-4"
+              data-testid="record-video-menu-button"
+              className="box-border flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-2xl border border-white/10 px-4 py-[14px] text-left hover:bg-white/5"
             >
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/10">
+              <span
+                data-testid="create-sheet-row-icon"
+                className="flex h-[52px] w-[52px] min-w-[52px] shrink-0 items-center justify-center rounded-2xl bg-white/10 text-white"
+              >
                 <Camera />
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="block font-bold">Record a video</span>
-                <span className="block text-sm leading-snug text-zinc-400">Capture a short moment</span>
+              <span className="min-w-0 flex-1 overflow-hidden">
+                <span className="block w-full truncate text-[17px] font-semibold leading-tight text-white">
+                  Record a video
+                </span>
+                <span className="block w-full truncate text-[14px] leading-snug text-zinc-400">
+                  Capture a short moment
+                </span>
               </span>
             </button>
             <button
@@ -1267,14 +1314,22 @@ export function LiveStreamDialog({
                 onPhoto();
               }}
               type="button"
-              className="flex min-h-20 w-full items-center gap-3 rounded-2xl border border-white/10 p-3 text-left hover:bg-white/5 sm:gap-4 sm:p-4"
+              data-testid="take-photo-menu-button"
+              className="box-border flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-2xl border border-white/10 px-4 py-[14px] text-left hover:bg-white/5"
             >
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/10">
+              <span
+                data-testid="create-sheet-row-icon"
+                className="flex h-[52px] w-[52px] min-w-[52px] shrink-0 items-center justify-center rounded-2xl bg-white/10 text-white"
+              >
                 <Camera />
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="block font-bold">Take a photo</span>
-                <span className="block text-sm leading-snug text-zinc-400">Snap a pic with filters</span>
+              <span className="min-w-0 flex-1 overflow-hidden">
+                <span className="block w-full truncate text-[17px] font-semibold leading-tight text-white">
+                  Take a photo
+                </span>
+                <span className="block w-full truncate text-[14px] leading-snug text-zinc-400">
+                  Snap a pic with filters
+                </span>
               </span>
             </button>
             <button
@@ -1283,14 +1338,22 @@ export function LiveStreamDialog({
                 onUpload();
               }}
               type="button"
-              className="flex min-h-20 w-full items-center gap-3 rounded-2xl border border-white/10 p-3 text-left hover:bg-white/5 sm:gap-4 sm:p-4"
+              data-testid="upload-video-menu-button"
+              className="box-border flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-2xl border border-white/10 px-4 py-[14px] text-left hover:bg-white/5"
             >
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-white/10">
+              <span
+                data-testid="create-sheet-row-icon"
+                className="flex h-[52px] w-[52px] min-w-[52px] shrink-0 items-center justify-center rounded-2xl bg-white/10 text-white"
+              >
                 <Video />
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="block font-bold">Upload a video</span>
-                <span className="block text-sm leading-snug text-zinc-400">Choose a video or photo</span>
+              <span className="min-w-0 flex-1 overflow-hidden">
+                <span className="block w-full truncate text-[17px] font-semibold leading-tight text-white">
+                  Upload a video
+                </span>
+                <span className="block w-full truncate text-[14px] leading-snug text-zinc-400">
+                  Choose a video or photo
+                </span>
               </span>
             </button>
           </div>

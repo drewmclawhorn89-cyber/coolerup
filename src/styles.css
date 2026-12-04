@@ -201,11 +201,6 @@
     }
   }
 
-  body[data-create-sheet-open="true"] {
-    padding: 0 !important;
-    overflow-x: hidden !important;
-  }
-
   /* Remove the 300ms tap delay, focus outlines, tap flashes, and visited shifts. */
   button,
   a,

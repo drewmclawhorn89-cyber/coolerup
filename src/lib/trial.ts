@@ -3,20 +3,20 @@ import { useCallback, useEffect, useState } from "react";
 import { PLANS } from "@/lib/plans";
 
 /**
- * One-hour free trial, on every plan.
+ * One-month free trial, on every plan.
  *
- * Each subscription plan (Plus, Pro and VIP) comes with its own free hour, so a
- * viewer can try a tier before paying for it. The clock starts the moment they
- * ask for it and never restarts: once a plan's hour is spent it is spent, even
+ * Each subscription plan (Plus, Pro and VIP) comes with its own free month, so
+ * a viewer can try a tier before paying for it. The clock starts the moment they
+ * ask for it and never restarts: once a plan's month is spent it is spent, even
  * if they sign out and back in. Trying a different plan starts that plan's own
- * hour, which is why the record is keyed per plan.
+ * month, which is why the record is keyed per plan.
  *
  * Kept out of the subscription record on purpose: a trial is not a plan, it is
  * a separate grant that answers "which plan's perks are live right now?".
  */
 
-/** Length of every trial: one hour, in milliseconds. */
-export const TRIAL_MS = 60 * 60 * 1000;
+/** Length of every trial: one month (30 days), in milliseconds. */
+export const TRIAL_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
  * Plan that the very first version of the trial belonged to. That version only
@@ -26,7 +26,7 @@ export const TRIAL_MS = 60 * 60 * 1000;
 const LEGACY_PLAN_ID = "pro";
 
 export type Trial = {
-  /** the plan whose perks this hour unlocks */
+  /** the plan whose perks this month unlocks */
   planId: string;
   /** when the clock started */
   startedAt: string;
@@ -66,7 +66,7 @@ export function getTrial(handle?: string | null, planId?: string | null): Trial 
   return null;
 }
 
-/** The trial that is running right now, if any plan's hour is still live. */
+/** The trial that is running right now, if any plan's month is still live. */
 export function activeTrial(handle?: string | null, now: number = Date.now()): Trial | null {
   let best: Trial | null = null;
   for (const plan of PLANS) {
@@ -82,8 +82,8 @@ export function activeTrial(handle?: string | null, now: number = Date.now()): T
 /**
  * Milliseconds left on a trial, floored at zero.
  *
- * Pass a plan id to measure that plan's hour; leave it out to measure whichever
- * hour is currently running.
+ * Pass a plan id to measure that plan's trial; leave it out to measure
+ * whichever trial is currently running.
  */
 export function trialRemainingMs(
   handle?: string | null,
@@ -109,8 +109,8 @@ export function isTrialActive(
 /**
  * True once they have spent a trial, running or not.
  *
- * Pass a plan id to ask about that plan's hour; leave it out to ask whether any
- * plan's hour has been spent.
+ * Pass a plan id to ask about that plan's trial; leave it out to ask whether
+ * any plan's trial has been spent.
  */
 export function hasUsedTrial(handle?: string | null, planId?: string | null): boolean {
   if (!handle) return false;
@@ -122,7 +122,7 @@ export function hasUsedTrial(handle?: string | null, planId?: string | null): bo
  * Start the clock for one plan. Returns the trial that is now in force.
  *
  * Idempotent per plan: calling it again returns the original window instead of
- * handing out a second hour, so a double tap can't extend the trial.
+ * handing out a second month, so a double tap can't extend the trial.
  */
 export function startTrial(handle?: string | null, planId?: string | null): Trial | null {
   if (!handle || !planId || typeof window === "undefined") return null;
@@ -144,9 +144,19 @@ export function startTrial(handle?: string | null, planId?: string | null): Tria
   return trial;
 }
 
-/** `59:59` style countdown. */
+/** Formats remaining trial time (`30d`, `29d 23h`, `2h 15m`, or `59:59`). */
 export function formatTrialRemaining(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000));
+  if (total >= 86400) {
+    const days = Math.floor(total / 86400);
+    const hours = Math.floor((total % 86400) / 3600);
+    return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  }
+  if (total >= 3600) {
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    return `${hours}h ${minutes}m`;
+  }
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
   return `${minutes}:${String(seconds).padStart(2, "0")}`;
@@ -155,11 +165,11 @@ export function formatTrialRemaining(ms: number): string {
 /**
  * Live trial state for one account.
  *
- * Pass a plan id to follow that plan's hour (and have `start()` begin it).
- * Leave it out to follow whichever hour is currently running.
+ * Pass a plan id to follow that plan's month (and have `start()` begin it).
+ * Leave it out to follow whichever trial is currently running.
  *
  * Ticks once a second so a countdown can render and so every gate that reads
- * `hasOfflineAccess` re-renders the moment the hour runs out.
+ * `hasOfflineAccess` re-renders the moment the trial runs out.
  */
 export function useTrial(handle?: string | null, planId?: string | null) {
   const [remainingMs, setRemainingMs] = useState(() => trialRemainingMs(handle, planId));
@@ -196,14 +206,14 @@ export function useTrial(handle?: string | null, planId?: string | null) {
   );
 
   return {
-    /** True while the hour is running. */
+    /** True while the trial is running. */
     active: remainingMs > 0,
     remainingMs,
-    /** True once the hour has been spent, running or not. */
+    /** True once the trial has been spent, running or not. */
     used: planId ? hasUsedTrial(handle, planId) : hasUsedTrial(handle),
-    /** `59:59` for countdowns. */
+    /** Formatted countdown label. */
     label: formatTrialRemaining(remainingMs),
-    /** Plan the tracked hour belongs to, if any. */
+    /** Plan the tracked trial belongs to, if any. */
     planId: trial?.planId ?? planId ?? null,
     start,
   };

@@ -997,7 +997,7 @@ function MusicPage() {
             <p className="mx-auto mt-1 max-w-xs text-sm leading-relaxed text-muted-foreground">
               {offlineTrial.used
                 ? `Your free trial has ended. Offline music downloads are a ${musicOfflinePlan().label} perk — Pro and Plus do not include them.`
-                : `Try offline music free for one hour, or subscribe to ${musicOfflinePlan().label} to keep songs on your phone and play them with 0 signal.`}
+                : `Try offline music free for one month, or subscribe to ${musicOfflinePlan().label} to keep songs on your phone and play them with 0 signal.`}
             </p>
             <div className="mt-5 flex flex-col items-center gap-2">
               {!offlineTrial.used && (
@@ -1010,10 +1010,10 @@ function MusicPage() {
                       return;
                     }
                     offlineTrial.start(musicOfflinePlan().id);
-                    toast.success("1-hour free trial started");
+                    toast.success("1-month free trial started");
                   }}
                 >
-                  Start 1-hour free trial
+                  Start 1-month free trial
                 </Button>
               )}
               <Button

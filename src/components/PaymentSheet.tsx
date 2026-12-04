@@ -210,7 +210,7 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
     }
     if (serverStripeReady === false) {
       setError(
-        "Card payments aren't configured on the server yet — pay with Venmo, start a 1-hour free trial, or redeem a code.",
+        "Card payments aren't configured on the server yet — pay with Venmo, start a 1-month free trial, or redeem a code.",
       );
       return;
     }

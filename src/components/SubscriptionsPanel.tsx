@@ -39,7 +39,7 @@ export function SubscriptionsPanel({
   onSignIn?: (() => void) | undefined;
 }) {
   const sub = useSubscription(handle);
-  // Live free-hour state: ticks every second so countdowns stay accurate.
+  // Live free-month state: ticks every second so countdowns stay accurate.
   const trial = useTrial(handle);
   const codeSummary = codeSubscriptionSummary(sub);
   const confirmedSessionRef = useRef<string | null>(null);
@@ -109,18 +109,18 @@ export function SubscriptionsPanel({
     setSheetPlan(plan);
   };
 
-  /** Begin this plan's one free hour. Each plan gets its own, once. */
+  /** Begin this plan's one free month. Each plan gets its own, once. */
   const startPlanTrial = (plan: Plan) => {
     if (!handle) {
       onSignIn?.();
       return;
     }
     if (hasUsedTrial(handle, plan.id)) {
-      toast.error(`Your free ${plan.label} hour has already been used`);
+      toast.error(`Your free ${plan.label} month has already been used`);
       return;
     }
     startTrial(handle, plan.id);
-    toast.success(`1-hour free ${plan.label} trial started`);
+    toast.success(`1-month free ${plan.label} trial started`);
   };
 
   const handleCancel = (planId: string) => {
@@ -133,8 +133,8 @@ export function SubscriptionsPanel({
     <div className="mx-auto w-full max-w-2xl space-y-3 p-4 pb-24">
       <h2 className="text-xl font-bold">Subscriptions</h2>
       <p className="text-sm text-muted-foreground">
-        Pick a plan and pay with Google Pay, a card, or Venmo. Every plan also comes with a one-hour
-        free trial &mdash; no card needed.
+        Pick a plan and pay with Google Pay, a card, or Venmo. Every plan also comes with a
+        one-month free trial &mdash; no card needed.
       </p>
       {!handle && <p className="text-sm text-muted-foreground">Sign in to subscribe.</p>}
 
@@ -263,7 +263,7 @@ export function SubscriptionsPanel({
                     ? `Trial running \u00b7 ${trial.label} left`
                     : trialSpent
                       ? "Free trial used"
-                      : "Start 1-hour free trial"}
+                      : "Start 1-month free trial"}
                 </Button>
                 <Button
                   className="mt-2 w-full"

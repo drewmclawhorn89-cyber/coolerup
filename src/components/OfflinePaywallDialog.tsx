@@ -1,4 +1,5 @@
 import { Lock } from "lucide-react";
+import { toast } from "sonner";
 import {
   Dialog,
   DialogContent,
@@ -7,14 +8,29 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useAuth } from "@/hooks/useAuth";
 import { offlinePlan } from "@/lib/subscriptions";
+import { hasUsedTrial, startTrial } from "@/lib/trial";
 
 /**
  * Shown whenever a free account tries to turn on Offline Mode or download a
- * video. Nothing is downloaded until the plan is paid and active.
+ * video. Nothing is downloaded until the plan or 1-month trial is active.
  */
 export function OfflinePaywallDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const auth = useAuth();
   const plan = offlinePlan();
+  const canStartTrial = Boolean(auth.handle) && !hasUsedTrial(auth.handle, plan.id);
+
+  const startFreeTrial = () => {
+    if (!auth.handle) {
+      onClose();
+      void auth.signIn();
+      return;
+    }
+    startTrial(auth.handle, plan.id);
+    toast.success(`1-month free ${plan.label} trial started`);
+    onClose();
+  };
 
   const subscribe = () => {
     onClose();
@@ -32,12 +48,20 @@ export function OfflinePaywallDialog({ open, onClose }: { open: boolean; onClose
             Offline Mode is for Paid Subscribers
           </DialogTitle>
           <DialogDescription className="text-center text-sm text-white/70">
-            Offline Mode is included with every paid plan — Plus, Pro and VIP. Subscribe to download
-            videos and watch them without a connection. Nothing is downloaded until your plan is
-            active.
+            Offline Mode is included with every paid plan — Plus, Pro and VIP. Try it free for one
+            month or subscribe to download videos and watch them without a connection.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="mt-2 flex-col gap-2 sm:flex-col">
+          {canStartTrial && (
+            <button
+              type="button"
+              onClick={startFreeTrial}
+              className="w-full rounded-md border border-white/25 bg-white/15 px-4 py-2 font-semibold text-white transition hover:bg-white/25"
+            >
+              Start 1-month free trial ({plan.label})
+            </button>
+          )}
           <button
             type="button"
             onClick={subscribe}

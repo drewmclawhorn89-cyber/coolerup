@@ -93,6 +93,7 @@ import { useCompressedThumbnail } from "@/lib/thumbnailCache";
 import { isLiteMode, useNetwork } from "@/lib/network";
 import { preloadModeFor } from "@/lib/feedPaging";
 import { planById, useSubscription } from "@/lib/subscriptions";
+import { useTrial } from "@/lib/trial";
 import { FeedLoadingSpinner } from "@/components/FeedLoadingSpinner";
 import { ListRowSkeleton, VideoGridSkeleton } from "@/components/Skeletons";
 
@@ -103,9 +104,15 @@ export const Route = createFileRoute("/u/$username")({
   head: ({ params }) => ({
     meta: [
       { title: `@${params.username} — Coolerup` },
-      { name: "description", content: `Watch videos and discover @${params.username} on Coolerup.` },
+      {
+        name: "description",
+        content: `Watch videos and discover @${params.username} on Coolerup.`,
+      },
       { property: "og:title", content: `@${params.username} — Coolerup` },
-      { property: "og:description", content: `Watch videos and discover @${params.username} on Coolerup.` },
+      {
+        property: "og:description",
+        content: `Watch videos and discover @${params.username} on Coolerup.`,
+      },
       { property: "og:type", content: "profile" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -408,6 +415,7 @@ function Profile() {
   // The owner's plan is read from the account, so it follows them to a new
   // phone. Other viewers see nothing here.
   const mySubscription = useSubscription(isOwn ? auth.handle : null);
+  const myTrial = useTrial(isOwn ? auth.handle : null);
   /** Paid shelves are private: they only ever load for your own profile. */
   const myPaid = useMyPaidVideos(isOwn ? (profile?.id ?? null) : null);
   const purchased = usePurchasedVideos(isOwn ? (auth.user?.id ?? null) : null);
@@ -863,7 +871,8 @@ function Profile() {
   const loadPage = useCallback(
     async (key: TabKey, offset: number): Promise<{ rows: Video[]; hasMore: boolean }> => {
       if (!username || isLockedPrivate) return { rows: [], hasMore: false };
-      if ((key === "videos" && !canSeeShortVideos) || (key === "reposts" && !canSeeReposts)) return { rows: [], hasMore: false };
+      if ((key === "videos" && !canSeeShortVideos) || (key === "reposts" && !canSeeReposts))
+        return { rows: [], hasMore: false };
       if (key === "videos")
         return fetchProfileVideosPage(username, offset, PROFILE_PAGE_SIZE, profile?.id);
       if (!profile?.id) return { rows: [], hasMore: false };
@@ -1142,16 +1151,20 @@ function Profile() {
               <span>@{username}</span>
               <VerifiedBadge username={username} />
             </p>
-            {isOwn && mySubscription?.status === "active" && (
-              <p className="mt-1 flex justify-start">
-                <span className="rounded-full border border-border bg-secondary/60 px-2 py-0.5 text-xs font-medium">
-                  {mySubscription.isLifetime
-                    ? "Lifetime"
-                    : (planById(mySubscription.planId)?.label ?? mySubscription.planId)}{" "}
-                  plan
-                </span>
-              </p>
-            )}
+            {isOwn &&
+              (mySubscription?.status === "active" || (myTrial.active && myTrial.planId)) && (
+                <p className="mt-1 flex justify-start">
+                  <span className="rounded-full border border-border bg-secondary/60 px-2 py-0.5 text-xs font-medium">
+                    {mySubscription?.status === "active"
+                      ? `${
+                          mySubscription.isLifetime
+                            ? "Lifetime"
+                            : (planById(mySubscription.planId)?.label ?? mySubscription.planId)
+                        } plan`
+                      : `${planById(myTrial.planId)?.label ?? myTrial.planId} plan · Free trial`}
+                  </span>
+                </p>
+              )}
             {profilePresence.visible && !profilePresence.isOnline && (
               <div className="mt-0.5 flex justify-start">
                 <OnlineStatusSubtitle status={profilePresence} />
@@ -1248,10 +1261,16 @@ function Profile() {
             onOpenFollowing={() => setFollowingOpen(true)}
           />
           {isOwn && <TikTokProfileCard username={username} />}
-          {profile?.id && <CreatorSubscribeButton creatorId={profile.id} username={username} isOwn={isOwn} />}
+          {profile?.id && (
+            <CreatorSubscribeButton creatorId={profile.id} username={username} isOwn={isOwn} />
+          )}
         </div>
 
-        <div role="tablist" aria-label="Profile posts" className="mt-4 flex overflow-x-auto border-b border-border">
+        <div
+          role="tablist"
+          aria-label="Profile posts"
+          className="mt-4 flex overflow-x-auto border-b border-border"
+        >
           {TABS.filter((t) => t.key !== "saved" || isOwn).map((t) => {
             const active = tab === t.key;
             const Icon = t.icon;
@@ -1264,7 +1283,13 @@ function Profile() {
                   ? repostsCount
                   : t.key === "liked"
                     ? likesGivenCount
-                    : t.key === "saved" ? savedCount : t.key === "full_videos" ? mediaCounts.full : t.key === "gifs" ? mediaCounts.gifs : null;
+                    : t.key === "saved"
+                      ? savedCount
+                      : t.key === "full_videos"
+                        ? mediaCounts.full
+                        : t.key === "gifs"
+                          ? mediaCounts.gifs
+                          : null;
             return (
               <Button
                 variant="ghost"
@@ -1280,7 +1305,15 @@ function Profile() {
                 }`}
               >
                 <Icon className={`h-5 w-5 ${active && t.key === "liked" ? "fill-current" : ""}`} />
-                <span className="text-xs font-bold tabular-nums">{t.key === "members" ? "Members" : t.key === "full_videos" || t.key === "gifs" ? n ?? "–" : counts === null ? "–" : n}</span>
+                <span className="text-xs font-bold tabular-nums">
+                  {t.key === "members"
+                    ? "Members"
+                    : t.key === "full_videos" || t.key === "gifs"
+                      ? (n ?? "–")
+                      : counts === null
+                        ? "–"
+                        : n}
+                </span>
               </Button>
             );
           })}
@@ -1294,7 +1327,11 @@ function Profile() {
             <p className="text-base font-bold text-white">This account is private</p>
             <p className="max-w-xs text-sm text-white/70">Follow to see their videos</p>
           </div>
-        ) : ((tab === "videos" && !canSeeShortVideos) || (tab === "reposts" && !canSeeReposts) || (tab === "full_videos" && !canSeeProfileSection(profile?.profile_visibility, "full_videos", isOwn)) || (tab === "gifs" && !canSeeProfileSection(profile?.profile_visibility, "gifs", isOwn))) ? (
+        ) : (tab === "videos" && !canSeeShortVideos) ||
+          (tab === "reposts" && !canSeeReposts) ||
+          (tab === "full_videos" &&
+            !canSeeProfileSection(profile?.profile_visibility, "full_videos", isOwn)) ||
+          (tab === "gifs" && !canSeeProfileSection(profile?.profile_visibility, "gifs", isOwn)) ? (
           <div className="flex flex-col items-center gap-2 px-6 py-12 text-center text-muted-foreground">
             <Lock className="size-7" />
             <p>These posts are private on this profile.</p>
@@ -1302,7 +1339,13 @@ function Profile() {
         ) : tab === "members" ? (
           profile?.id && <MemberPosts creatorId={profile.id} isOwn={isOwn} />
         ) : tab === "full_videos" ? (
-          profile?.id && <ProfileFullVideos key={profile.id} authorId={profile.id} viewerId={auth.user?.id ?? null} />
+          profile?.id && (
+            <ProfileFullVideos
+              key={profile.id}
+              authorId={profile.id}
+              viewerId={auth.user?.id ?? null}
+            />
+          )
         ) : tab === "gifs" ? (
           profile?.id && <ProfileGifs key={`gifs-${profile.id}`} authorId={profile.id} />
         ) : tab === "liked" && !canSeeLiked ? (

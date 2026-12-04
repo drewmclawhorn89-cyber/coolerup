@@ -26,7 +26,9 @@ import {
 } from "@/lib/backgroundPlay";
 import { useAuth } from "@/hooks/useAuth";
 import { hasBackgroundPlayAccess, SUBSCRIPTION_EVENT } from "@/lib/subscriptions";
+import { ACCOUNT_SUBSCRIPTION_EVENT } from "@/lib/accountSubscriptions";
 import { LIFETIME_EVENT } from "@/lib/subscription";
+import { TRIAL_EVENT } from "@/lib/trial";
 import { getSavedSoundIds, saveSound, unsaveSound } from "@/lib/sounds";
 import { requestUseSound, songPlayer, trackToSound, useSongPlayer } from "@/lib/songPlayer";
 import { useCommentsSheetOpen } from "@/lib/commentsOverlay";
@@ -71,12 +73,18 @@ export function MiniPlayer() {
     const sync = () => setBackgroundPlayEntitled(hasBackgroundPlayAccess(auth.handle));
     sync();
     window.addEventListener(SUBSCRIPTION_EVENT, sync);
+    window.addEventListener(ACCOUNT_SUBSCRIPTION_EVENT, sync);
     window.addEventListener(LIFETIME_EVENT, sync);
+    window.addEventListener(TRIAL_EVENT, sync);
     window.addEventListener("focus", sync);
+    window.addEventListener("storage", sync);
     return () => {
       window.removeEventListener(SUBSCRIPTION_EVENT, sync);
+      window.removeEventListener(ACCOUNT_SUBSCRIPTION_EVENT, sync);
       window.removeEventListener(LIFETIME_EVENT, sync);
+      window.removeEventListener(TRIAL_EVENT, sync);
       window.removeEventListener("focus", sync);
+      window.removeEventListener("storage", sync);
     };
   }, [auth.handle]);
 

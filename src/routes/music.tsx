@@ -46,6 +46,7 @@ import {
   hasBackgroundPlayAccess,
   hasMusicOfflineAccess,
   musicOfflinePlan,
+  usePlanEntitlementSync,
 } from "@/lib/subscriptions";
 import { useTrial } from "@/lib/trial";
 import {
@@ -180,9 +181,10 @@ function MusicPage() {
   const [staleSongs, setStaleSongs] = useState<SavedSong[]>([]);
   const listSentinelRef = useRef<HTMLDivElement | null>(null);
 
+  usePlanEntitlementSync(auth.handle);
   // Offline music downloads are a VIP-only perk (plus the lifetime "all access"
-  // grant). Pro keeps offline *videos*, but music is gated at VIP, so Pro, Plus
-  // and free accounts all see the upgrade prompt here.
+  // grant, or an active VIP 1-month free trial). Pro keeps offline *videos*,
+  // so Pro, Plus and free accounts all see the upgrade prompt here.
   const offlineUnlocked = hasMusicOfflineAccess(auth.handle);
   const offlineTrial = useTrial(auth.handle, musicOfflinePlan().id);
 

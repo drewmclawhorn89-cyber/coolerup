@@ -8,6 +8,7 @@ import {
   refreshAccountSubscription,
 } from "@/lib/accountSubscriptions";
 import { refreshLifetime } from "@/lib/subscription";
+import { syncTrialsFromAccount } from "@/lib/trial";
 import { toast } from "sonner";
 
 export type Profile = {
@@ -257,6 +258,7 @@ function useAuthState(): AuthValue {
         setResolvedAvatar(avatarUrl);
         setIsAdmin(!!role);
         if (row?.handle) {
+          syncTrialsFromAccount(row.handle, user.user_metadata as Record<string, unknown> | null);
           void refreshAccountSubscription(row.handle);
           void refreshLifetime(row.handle);
         }

@@ -57,8 +57,10 @@ import {
   offlinePlan,
   planById,
   useOfflineUnlocked,
+  usePlanEntitlementSync,
   useSubscription,
 } from "@/lib/subscriptions";
+import { useTrial } from "@/lib/trial";
 import { refreshAccountSubscription } from "@/lib/accountSubscriptions";
 import { lifetimePlanLabel, refreshLifetime } from "@/lib/subscription";
 import { OfflinePaywallDialog } from "@/components/OfflinePaywallDialog";
@@ -139,14 +141,16 @@ function Settings() {
   const autoNext = useAutoNext();
   const avatarThumb = useCompressedThumbnail(auth.avatar, { maxDim: 160 });
   // Background play is a VIP perk; the toggle only moves for entitled plans.
+  usePlanEntitlementSync(auth.handle);
   const backgroundPlay = useBackgroundPlay();
   const backgroundUnlocked = hasBackgroundPlayAccess(auth.handle);
   const [mediaSessionReady, setMediaSessionReady] = useState(false);
   useEffect(() => {
     setMediaSessionReady(isMediaSessionSupported());
   }, []);
-  // Offline Mode is paid-only: a live, active subscription on any paid tier.
+  // Offline Mode is unlocked on any active paid tier or 1-month free trial.
   const subscription = useSubscription(auth.handle);
+  const trial = useTrial(auth.handle);
   const offlineUnlocked = useOfflineUnlocked(auth.handle);
   const offlinePrice = offlinePlan().price;
   const offlineMode = useOfflineMode();
@@ -203,7 +207,9 @@ function Settings() {
       return;
     }
     // Saved on the account (private sign-in details), so it follows you to every device.
-    const { error } = await supabase.auth.updateUser({ data: { contact_phone: normalized || null } });
+    const { error } = await supabase.auth.updateUser({
+      data: { contact_phone: normalized || null },
+    });
     if (error) {
       toast.error("Couldn't save your phone number. Try again.");
       return;
@@ -317,7 +323,8 @@ function Settings() {
     try {
       {
         const meta = auth.user?.user_metadata as Record<string, unknown> | undefined;
-        const saved = typeof meta?.["contact_phone"] === "string" ? (meta["contact_phone"] as string) : "";
+        const saved =
+          typeof meta?.["contact_phone"] === "string" ? (meta["contact_phone"] as string) : "";
         setPhone(saved || auth.user?.phone || localStorage.getItem("settings:phone") || "");
       }
       setTiktokLink(localStorage.getItem("settings:tiktok") || "");
@@ -608,7 +615,9 @@ function Settings() {
           Sign in to manage your profile, username, and account preferences.
         </p>
         <Button onClick={auth.signIn}>Sign in</Button>
-        <div className="w-full max-w-sm"><DownloadApp /></div>
+        <div className="w-full max-w-sm">
+          <DownloadApp />
+        </div>
         <Link to="/" className="text-sm text-muted-foreground">
           Back to home
         </Link>
@@ -759,9 +768,11 @@ function Settings() {
                 ? subscription.isLifetime
                   ? lifetimePlanLabel(subscription.planId)
                   : (planById(subscription.planId)?.label ?? "Active")
-                : subscription?.status === "pending"
-                  ? "Payment pending"
-                  : "View plans"}
+                : trial.active && trial.planId
+                  ? `${planById(trial.planId)?.label ?? trial.planId} (Free trial · ${trial.label} left)`
+                  : subscription?.status === "pending"
+                    ? "Payment pending"
+                    : "View plans"}
             </span>
             <ChevronRight className="h-4 w-4 text-white/70" />
           </button>
@@ -1150,50 +1161,50 @@ function Settings() {
             Control who can send you pics and videos
           </p>
 
-            <div
-              className="flex justify-between items-center py-3 border-t"
-              style={{ borderColor: "rgba(255,255,255,0.2)" }}
-            >
-              <div className="pr-3">
-                <div className="font-medium text-" style={{ color: "white" }}>
-                  Allow messages from everyone
-                </div>
-                <div className="text-xs" style={{ color: "#e5e7eb" }}>
-                  Let anyone send pics &amp; videos in Messages (off = mutual followers only)
-                </div>
+          <div
+            className="flex justify-between items-center py-3 border-t"
+            style={{ borderColor: "rgba(255,255,255,0.2)" }}
+          >
+            <div className="pr-3">
+              <div className="font-medium text-" style={{ color: "white" }}>
+                Allow messages from everyone
               </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={allowMessagesFromEveryone}
-                aria-label="Allow messages from everyone"
-                onClick={() => {
-                  const v = !allowMessagesFromEveryone;
-                  setAllowMessagesFromEveryone(v);
-                  void syncAllowMessagesFromEveryone(auth.user?.id, v).then((res) => {
-                    if (!res.ok) {
-                      toast.error(res.error ?? "Couldn't update message privacy setting");
-                      return;
-                    }
-                    toast.success(
-                      v
-                        ? "Allow messages from everyone: ON"
-                        : "Pics & videos restricted to mutual followers",
-                    );
-                  });
-                }}
-                className="h-7 w-12 shrink-0 rounded-full p-1"
-                style={{ backgroundColor: allowMessagesFromEveryone ? "#ffffff" : "#333333" }}
-              >
-                <div
-                  className="h-5 w-5 rounded-full transition"
-                  style={{
-                    backgroundColor: allowMessagesFromEveryone ? "#000000" : "#ffffff",
-                    transform: allowMessagesFromEveryone ? "translateX(20px)" : "translateX(0)",
-                  }}
-                />
-              </button>
+              <div className="text-xs" style={{ color: "#e5e7eb" }}>
+                Let anyone send pics &amp; videos in Messages (off = mutual followers only)
+              </div>
             </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={allowMessagesFromEveryone}
+              aria-label="Allow messages from everyone"
+              onClick={() => {
+                const v = !allowMessagesFromEveryone;
+                setAllowMessagesFromEveryone(v);
+                void syncAllowMessagesFromEveryone(auth.user?.id, v).then((res) => {
+                  if (!res.ok) {
+                    toast.error(res.error ?? "Couldn't update message privacy setting");
+                    return;
+                  }
+                  toast.success(
+                    v
+                      ? "Allow messages from everyone: ON"
+                      : "Pics & videos restricted to mutual followers",
+                  );
+                });
+              }}
+              className="h-7 w-12 shrink-0 rounded-full p-1"
+              style={{ backgroundColor: allowMessagesFromEveryone ? "#ffffff" : "#333333" }}
+            >
+              <div
+                className="h-5 w-5 rounded-full transition"
+                style={{
+                  backgroundColor: allowMessagesFromEveryone ? "#000000" : "#ffffff",
+                  transform: allowMessagesFromEveryone ? "translateX(20px)" : "translateX(0)",
+                }}
+              />
+            </button>
+          </div>
         </div>
         <div className="rounded-lg border bg-card p-6">
           <h2 className="font-semibold">Phone Number</h2>

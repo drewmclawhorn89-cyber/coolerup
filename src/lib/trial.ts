@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { supabase } from "@/integrations/supabase/client";
 import { PLANS } from "@/lib/plans";
 
 /**
@@ -34,9 +35,27 @@ export type Trial = {
   endsAt: string;
 };
 
+/** Fired whenever any plan's trial changes, so gates and UI re-render live. */
+export const TRIAL_EVENT = "trial-change";
+const EVT = TRIAL_EVENT;
+
+const cleanHandle = (handle: string) => handle.trim();
 const key = (handle: string, planId: string) => `trial:${handle}:${planId}`;
 const legacyKey = (handle: string) => `trial:${handle}`;
-const EVT = "trial-change";
+
+function emitTrialChange() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(EVT));
+  }
+}
+
+/** Candidate handle keys (exact trimmed + lowercase fallback for case-insensitive handles). */
+function handleVariants(handle: string): string[] {
+  const trimmed = cleanHandle(handle);
+  if (!trimmed) return [];
+  const lower = trimmed.toLowerCase();
+  return lower === trimmed ? [trimmed] : [trimmed, lower];
+}
 
 /** Parse a stored record, filling in the plan id when an old record lacks one. */
 function parse(raw: string | null, fallbackPlanId?: string): Trial | null {
@@ -56,25 +75,42 @@ function parse(raw: string | null, fallbackPlanId?: string): Trial | null {
 /** The stored trial for this account and plan, or null when there isn't one. */
 export function getTrial(handle?: string | null, planId?: string | null): Trial | null {
   if (!handle || !planId || typeof window === "undefined") return null;
-  const own = parse(localStorage.getItem(key(handle, planId)), planId);
-  if (own) return own;
+  const variants = handleVariants(handle);
+  for (const h of variants) {
+    const own = parse(localStorage.getItem(key(h, planId)), planId);
+    if (own) return own;
+  }
   // One-time migration: the first trial had no plan attached and unlocked
   // offline mode, so it belongs to the legacy offline plan.
   if (planId === LEGACY_PLAN_ID) {
-    return parse(localStorage.getItem(legacyKey(handle)), LEGACY_PLAN_ID);
+    for (const h of variants) {
+      const legacy = parse(localStorage.getItem(legacyKey(h)), LEGACY_PLAN_ID);
+      if (legacy) return legacy;
+    }
   }
   return null;
 }
 
-/** The trial that is running right now, if any plan's month is still live. */
-export function activeTrial(handle?: string | null, now: number = Date.now()): Trial | null {
-  let best: Trial | null = null;
+/** All trials currently running right now for this account. */
+export function activeTrials(handle?: string | null, now: number = Date.now()): Trial[] {
+  const list: Trial[] = [];
   for (const plan of PLANS) {
     const trial = getTrial(handle, plan.id);
     if (!trial) continue;
     const ends = new Date(trial.endsAt).getTime();
     if (Number.isNaN(ends) || ends <= now) continue;
-    if (!best || ends > new Date(best.endsAt).getTime()) best = trial;
+    list.push(trial);
+  }
+  return list;
+}
+
+/** The trial that is running right now, if any plan's month is still live. */
+export function activeTrial(handle?: string | null, now: number = Date.now()): Trial | null {
+  let best: Trial | null = null;
+  for (const trial of activeTrials(handle, now)) {
+    if (!best || new Date(trial.endsAt).getTime() > new Date(best.endsAt).getTime()) {
+      best = trial;
+    }
   }
   return best;
 }
@@ -118,6 +154,73 @@ export function hasUsedTrial(handle?: string | null, planId?: string | null): bo
   return PLANS.some((plan) => getTrial(handle, plan.id) !== null);
 }
 
+/** Collect every stored trial record for this handle so it can follow them across devices. */
+function collectAllTrials(handle: string): Record<string, Trial> {
+  const out: Record<string, Trial> = {};
+  for (const plan of PLANS) {
+    const t = getTrial(handle, plan.id);
+    if (t) out[plan.id] = t;
+  }
+  return out;
+}
+
+/** Best-effort account sync so free trials survive switching devices or clearing local cache. */
+function persistTrialsToAccount(handle: string): void {
+  try {
+    const auth = supabase?.auth as
+      | {
+          getUser?: () => Promise<{ data?: { user?: { id?: string } | null } }>;
+          updateUser?: (attrs: { data: Record<string, unknown> }) => Promise<unknown>;
+        }
+      | undefined;
+    if (!auth?.getUser || !auth?.updateUser) return;
+    const trials = collectAllTrials(handle);
+    void auth
+      .getUser()
+      .then((res) => {
+        if (!res?.data?.user?.id) return;
+        return auth.updateUser?.({ data: { coolerup_trials: trials } });
+      })
+      .catch(() => {
+        /* non-fatal: localStorage copy is already live */
+      });
+  } catch {
+    /* ignore in offline/mocked environments */
+  }
+}
+
+/**
+ * Hydrate trials stored on the signed-in user's account metadata into local storage
+ * without ever overwriting an already-recorded local trial.
+ */
+export function syncTrialsFromAccount(
+  handle?: string | null,
+  userMetadata?: Record<string, unknown> | null,
+): void {
+  if (!handle || !userMetadata || typeof window === "undefined") return;
+  const raw = userMetadata["coolerup_trials"];
+  if (!raw || typeof raw !== "object") return;
+  const normalized = cleanHandle(handle);
+  if (!normalized) return;
+
+  let changed = false;
+  for (const plan of PLANS) {
+    const candidate = (raw as Record<string, unknown>)[plan.id];
+    if (!candidate || typeof candidate !== "object") continue;
+    const c = candidate as Partial<Trial>;
+    if (typeof c.startedAt !== "string" || typeof c.endsAt !== "string") continue;
+    if (getTrial(normalized, plan.id)) continue;
+    const trial: Trial = { planId: plan.id, startedAt: c.startedAt, endsAt: c.endsAt };
+    try {
+      localStorage.setItem(key(normalized, plan.id), JSON.stringify(trial));
+      changed = true;
+    } catch {
+      /* ignore */
+    }
+  }
+  if (changed) emitTrialChange();
+}
+
 /**
  * Start the clock for one plan. Returns the trial that is now in force.
  *
@@ -126,7 +229,11 @@ export function hasUsedTrial(handle?: string | null, planId?: string | null): bo
  */
 export function startTrial(handle?: string | null, planId?: string | null): Trial | null {
   if (!handle || !planId || typeof window === "undefined") return null;
-  const existing = getTrial(handle, planId);
+  const raw = cleanHandle(handle);
+  const canonical = raw.toLowerCase();
+  if (!canonical) return null;
+
+  const existing = getTrial(raw, planId);
   if (existing) return existing;
 
   const now = Date.now();
@@ -136,11 +243,12 @@ export function startTrial(handle?: string | null, planId?: string | null): Tria
     endsAt: new Date(now + TRIAL_MS).toISOString(),
   };
   try {
-    localStorage.setItem(key(handle, planId), JSON.stringify(trial));
+    localStorage.setItem(key(canonical, planId), JSON.stringify(trial));
   } catch {
     return null;
   }
-  window.dispatchEvent(new Event(EVT));
+  emitTrialChange();
+  persistTrialsToAccount(canonical);
   return trial;
 }
 
@@ -185,10 +293,12 @@ export function useTrial(handle?: string | null, planId?: string | null) {
     sync();
     window.addEventListener(EVT, sync);
     window.addEventListener("focus", sync);
+    window.addEventListener("storage", sync);
     const id = window.setInterval(sync, 1000);
     return () => {
       window.removeEventListener(EVT, sync);
       window.removeEventListener("focus", sync);
+      window.removeEventListener("storage", sync);
       window.clearInterval(id);
     };
   }, [handle, planId]);

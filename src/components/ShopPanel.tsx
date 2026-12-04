@@ -1,16 +1,21 @@
 import { Lock } from "lucide-react";
 import { toast } from "sonner";
 import { SHOP_ITEMS, equip, useEquipped, type ShopItem } from "@/lib/shop";
+import { useExclusiveShopUnlocked } from "@/lib/subscriptions";
 
 export function ShopPanel({ handle, posts }: { handle: string | null; posts: number }) {
   const eq = useEquipped(handle);
+  const exclusiveTopsAndNames = useExclusiveShopUnlocked(handle);
+
+  const isUnlocked = (item: ShopItem) =>
+    posts >= item.need || (exclusiveTopsAndNames && (item.kind === "top" || item.kind === "name"));
 
   const toggle = (item: ShopItem) => {
     if (!handle) {
       toast.error("Sign in to use the shop");
       return;
     }
-    if (posts < item.need) {
+    if (!isUnlocked(item)) {
       toast.error(`Post ${item.need - posts} more to unlock ${item.label}`);
       return;
     }
@@ -24,7 +29,9 @@ export function ShopPanel({ handle, posts }: { handle: string | null; posts: num
       <h3 className="mb-2 font-display text-lg">{title}</h3>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {SHOP_ITEMS.filter((i) => i.kind === kind).map((item) => {
-          const locked = posts < item.need;
+          const unlocked = isUnlocked(item);
+          const locked = !unlocked;
+          const unlockedByPlan = posts < item.need && unlocked;
           const on = eq[kind] === item.id;
           return (
             <button
@@ -45,6 +52,8 @@ export function ShopPanel({ handle, posts }: { handle: string | null; posts: num
                   </>
                 ) : on ? (
                   "Equipped"
+                ) : unlockedByPlan ? (
+                  "Unlocked with plan · tap to equip"
                 ) : (
                   "Unlocked · tap to equip"
                 )}
@@ -61,8 +70,8 @@ export function ShopPanel({ handle, posts }: { handle: string | null; posts: num
       <div>
         <h2 className="font-display text-2xl md:text-3xl">Shop</h2>
         <p className="text-sm text-muted-foreground">
-          You've posted {posts}. Unlock tops, name styles and animals by posting, then equip them on
-          your profile.
+          You've posted {posts}. Unlock tops, name styles and animals by posting (or unlock all tops
+          and names with Pro or VIP), then equip them on your profile.
         </p>
       </div>
 

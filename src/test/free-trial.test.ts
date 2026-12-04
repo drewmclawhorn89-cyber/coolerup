@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, renderHook } from "@testing-library/react";
 import {
   TRIAL_MS,
   activeTrial,
@@ -7,13 +8,20 @@ import {
   hasUsedTrial,
   isTrialActive,
   startTrial,
+  syncTrialsFromAccount,
   trialRemainingMs,
 } from "@/lib/trial";
 import {
+  hasBackgroundPlayAccess,
+  hasExclusiveShopAccess,
+  hasMusicOfflineAccess,
   hasOfflineAccess,
   hasPlanAccess,
   offlineLockReason,
   planInForce,
+  useExclusiveShopUnlocked,
+  useOfflineUnlocked,
+  usePlanEntitlementSync,
 } from "@/lib/subscriptions";
 import { setCachedAccountSubscription } from "@/lib/accountSubscriptions";
 
@@ -249,5 +257,119 @@ describe("the trial unlocks offline mode", () => {
   it("does not give a signed-out visitor a trial", () => {
     expect(hasOfflineAccess(null)).toBe(false);
     expect(offlineLockReason(null)).toBe("signed-out");
+  });
+});
+
+describe("each plan's trial unlocks all perks in that plan", () => {
+  it("unlocks exclusive shop tops & names for Pro and VIP trials, not Plus", () => {
+    startTrial(H, "plus");
+    expect(hasOfflineAccess(H)).toBe(true);
+    expect(hasExclusiveShopAccess(H)).toBe(false);
+    expect(hasMusicOfflineAccess(H)).toBe(false);
+    expect(hasBackgroundPlayAccess(H)).toBe(false);
+
+    localStorage.clear();
+    startTrial(H, "pro");
+    expect(hasOfflineAccess(H)).toBe(true);
+    expect(hasExclusiveShopAccess(H)).toBe(true);
+    expect(hasMusicOfflineAccess(H)).toBe(false);
+    expect(hasBackgroundPlayAccess(H)).toBe(false);
+
+    localStorage.clear();
+    startTrial(H, "vip");
+    expect(hasOfflineAccess(H)).toBe(true);
+    expect(hasExclusiveShopAccess(H)).toBe(true);
+    expect(hasMusicOfflineAccess(H)).toBe(true);
+    expect(hasBackgroundPlayAccess(H)).toBe(true);
+  });
+
+  it("keeps VIP perks unlocked even if a Plus trial is started later", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+    startTrial(H, "vip");
+    vi.setSystemTime(new Date("2026-01-05T00:00:00.000Z"));
+    startTrial(H, "plus");
+
+    expect(hasOfflineAccess(H)).toBe(true);
+    expect(hasExclusiveShopAccess(H)).toBe(true);
+    expect(hasMusicOfflineAccess(H)).toBe(true);
+    expect(hasBackgroundPlayAccess(H)).toBe(true);
+  });
+
+  it("matches handles regardless of casing or surrounding spaces", () => {
+    startTrial("TrialTester", "vip");
+    expect(hasOfflineAccess("trialtester")).toBe(true);
+    expect(hasMusicOfflineAccess(" trialtester ")).toBe(true);
+    expect(hasBackgroundPlayAccess("TRIALTESTER")).toBe(true);
+  });
+
+  it("hydrates trials from account metadata across devices without extending used trials", () => {
+    const startedAt = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+    const endsAt = new Date(Date.now() + 28 * 24 * 60 * 60 * 1000).toISOString();
+    syncTrialsFromAccount(H, {
+      coolerup_trials: {
+        vip: { planId: "vip", startedAt, endsAt },
+      },
+    });
+    expect(isTrialActive(H, "vip")).toBe(true);
+    expect(hasOfflineAccess(H)).toBe(true);
+    expect(hasMusicOfflineAccess(H)).toBe(true);
+    expect(hasBackgroundPlayAccess(H)).toBe(true);
+  });
+});
+
+describe("reactive UI hooks respond immediately when a trial starts", () => {
+  it("updates useOfflineUnlocked, useExclusiveShopUnlocked, and usePlanEntitlementSync live", async () => {
+    const hookOffline = renderHook(() => useOfflineUnlocked(H));
+    const hookShop = renderHook(() => useExclusiveShopUnlocked(H));
+    const hookMusic = renderHook(() => {
+      usePlanEntitlementSync(H);
+      return hasMusicOfflineAccess(H);
+    });
+    const hookBg = renderHook(() => {
+      usePlanEntitlementSync(H);
+      return hasBackgroundPlayAccess(H);
+    });
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(hookOffline.result.current).toBe(false);
+    expect(hookShop.result.current).toBe(false);
+    expect(hookMusic.result.current).toBe(false);
+    expect(hookBg.result.current).toBe(false);
+
+    await act(async () => {
+      startTrial(H, "vip");
+      await Promise.resolve();
+    });
+
+    expect(hookOffline.result.current).toBe(true);
+    expect(hookShop.result.current).toBe(true);
+    expect(hookMusic.result.current).toBe(true);
+    expect(hookBg.result.current).toBe(true);
+
+    hookOffline.unmount();
+    hookShop.unmount();
+    hookMusic.unmount();
+    hookBg.unmount();
+  });
+
+  it("locks useOfflineUnlocked back down automatically when the 1-month trial expires", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+    startTrial(H, "plus");
+    const hook = renderHook(() => useOfflineUnlocked(H));
+    expect(hook.result.current).toBe(true);
+
+    await act(async () => {
+      vi.setSystemTime(new Date("2026-01-31T00:00:01.000Z"));
+      vi.advanceTimersByTime(TRIAL_MS + 100);
+      await Promise.resolve();
+    });
+
+    expect(hook.result.current).toBe(false);
+    hook.unmount();
   });
 });

@@ -4,7 +4,11 @@ import { useNavigate } from "@tanstack/react-router";
 import { Check, Download, FileAudio, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
-import { hasMusicOfflineAccess, musicOfflinePlan } from "@/lib/subscriptions";
+import {
+  hasMusicOfflineAccess,
+  musicOfflinePlan,
+  usePlanEntitlementSync,
+} from "@/lib/subscriptions";
 import type { Sound } from "@/lib/sounds";
 import {
   canDownloadSong,
@@ -45,6 +49,7 @@ export function DownloadButton({
 }) {
   const auth = useAuth();
   const navigate = useNavigate();
+  usePlanEntitlementSync(auth.handle);
   // Offline music is a VIP-only perk. Pro keeps offline videos, but music
   // downloads are locked until VIP (or a lifetime "all access" grant).
   const musicUnlocked = hasMusicOfflineAccess(auth.handle);

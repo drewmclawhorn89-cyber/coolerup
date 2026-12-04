@@ -18,7 +18,14 @@ import {
   type Plan,
 } from "@/lib/subscriptions";
 import { codeSubscriptionSummary } from "@/lib/codes";
-import { hasUsedTrial, startTrial, useTrial } from "@/lib/trial";
+import {
+  formatTrialRemaining,
+  hasUsedTrial,
+  isTrialActive,
+  startTrial,
+  trialRemainingMs,
+  useTrial,
+} from "@/lib/trial";
 
 function StatusBadge({ label, tone }: { label: string; tone: "active" | "pending" | "expired" }) {
   const styles = {
@@ -156,12 +163,25 @@ export function SubscriptionsPanel({
         </div>
       )}
 
+      {trial.active && trial.planId && sub?.status !== "active" && (
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm">
+          <p className="font-semibold text-emerald-700 dark:text-emerald-400">
+            {planById(trial.planId)?.label ?? trial.planId} 1-month free trial active &middot;{" "}
+            {trial.label} left
+          </p>
+          <p className="text-xs text-muted-foreground">
+            All perks in this plan are unlocked for 1 month.
+          </p>
+        </div>
+      )}
+
       {PLANS.map((p) => {
         const current = sub?.planId === p.id;
         const pending = current && sub?.status === "pending";
         const active = current && sub?.status === "active";
         const expired = current && sub?.status === "expired";
-        const trialing = trial.active && trial.planId === p.id;
+        const trialing = isTrialActive(handle, p.id);
+        const planTrialLabel = trialing ? formatTrialRemaining(trialRemainingMs(handle, p.id)) : "";
         const trialSpent = hasUsedTrial(handle, p.id);
         const highlighted = pending || active || trialing;
         const lifetime = Boolean(sub?.isLifetime);
@@ -198,6 +218,7 @@ export function SubscriptionsPanel({
                 <span>{p.label}</span>
                 {pending && <StatusBadge label="Payment pending" tone="pending" />}
                 {active && <StatusBadge label="Active" tone="active" />}
+                {trialing && !active && <StatusBadge label="Free trial" tone="active" />}
                 {expired && <StatusBadge label="Inactive" tone="expired" />}
                 {coveredByLifetime && <StatusBadge label="Lifetime" tone="active" />}
               </div>
@@ -260,7 +281,7 @@ export function SubscriptionsPanel({
                   onClick={() => startPlanTrial(p)}
                 >
                   {trialing
-                    ? `Trial running \u00b7 ${trial.label} left`
+                    ? `Trial running \u00b7 ${planTrialLabel} left`
                     : trialSpent
                       ? "Free trial used"
                       : "Start 1-month free trial"}

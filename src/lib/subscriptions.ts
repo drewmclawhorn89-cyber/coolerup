@@ -12,7 +12,7 @@ import {
   planIncludesOffline,
   type Plan,
 } from "@/lib/plans";
-import { activeTrial, hasUsedTrial, isTrialActive } from "@/lib/trial";
+import { TRIAL_EVENT, activeTrial, activeTrials, hasUsedTrial, isTrialActive } from "@/lib/trial";
 import {
   ACCOUNT_SUBSCRIPTION_EVENT,
   cachedAccountSubscription,
@@ -497,27 +497,38 @@ export function isTrialing(handle?: string | null, planId?: string | null): bool
 }
 
 export function hasOfflineAccess(handle?: string | null): boolean {
-  const trial = activeTrial(handle);
-  if (trial && planIncludesOffline(trial.planId)) return true;
+  if (activeTrials(handle).some((trial) => planIncludesOffline(trial.planId))) return true;
   const sub = getSubscription(handle);
   if (!isActive(sub)) return false;
   return planIncludesOffline(sub?.planId);
 }
 
 export function hasMusicOfflineAccess(handle?: string | null): boolean {
-  const trial = activeTrial(handle);
-  if (trial && planIncludesMusicOffline(trial.planId)) return true;
+  if (activeTrials(handle).some((trial) => planIncludesMusicOffline(trial.planId))) return true;
   const sub = getSubscription(handle);
   if (!isActive(sub)) return false;
   return planIncludesMusicOffline(sub?.planId);
 }
 
 export function hasBackgroundPlayAccess(handle?: string | null): boolean {
-  const trial = activeTrial(handle);
-  if (trial && planIncludesBackgroundPlay(trial.planId)) return true;
+  if (activeTrials(handle).some((trial) => planIncludesBackgroundPlay(trial.planId))) return true;
   const sub = getSubscription(handle);
   if (!isActive(sub)) return false;
   return planIncludesBackgroundPlay(sub?.planId);
+}
+
+/** True when Pro, VIP, or lifetime All Access is live (paid, code, lifetime, or 1-month trial). */
+export function hasExclusiveShopAccess(handle?: string | null): boolean {
+  if (
+    activeTrials(handle).some(
+      (trial) => trial.planId === "pro" || trial.planId === "vip" || trial.planId === "all",
+    )
+  ) {
+    return true;
+  }
+  const sub = getSubscription(handle);
+  if (!isActive(sub)) return false;
+  return sub?.planId === "pro" || sub?.planId === "vip" || sub?.planId === "all";
 }
 
 export function planUnlocksBackgroundPlay(handle?: string | null): boolean {
@@ -538,27 +549,107 @@ export function planUnlocksOffline(handle?: string | null): boolean {
   return planIncludesOffline(sub?.planId);
 }
 
-export function useOfflineUnlocked(handle?: string | null): boolean {
-  const [unlocked, setUnlocked] = useState(() => planUnlocksOffline(handle));
+/**
+ * Re-renders the caller whenever the active subscription, account row, lifetime
+ * grant, or 1-month free trial changes (or expires while the screen is open).
+ */
+export function usePlanEntitlementSync(handle?: string | null): void {
+  const [, setTick] = useState(0);
 
   useEffect(() => {
-    const sync = () => setUnlocked(planUnlocksOffline(handle));
+    let alive = true;
+    let expiryTimer: number | null = null;
+    const scheduleExpiry = () => {
+      if (expiryTimer !== null) {
+        window.clearTimeout(expiryTimer);
+        expiryTimer = null;
+      }
+      const nextTrial = activeTrial(handle);
+      if (!nextTrial) return;
+      const ms = new Date(nextTrial.endsAt).getTime() - Date.now();
+      if (Number.isFinite(ms) && ms > 0) {
+        const delay = Math.min(ms + 25, 2_147_483_647);
+        expiryTimer = window.setTimeout(sync, delay);
+      }
+    };
+    const sync = () => {
+      if (!alive) return;
+      setTick((t) => t + 1);
+      scheduleExpiry();
+    };
+    scheduleExpiry();
+    window.addEventListener(EVT, sync);
+    window.addEventListener(ACCOUNT_SUBSCRIPTION_EVENT, sync);
+    window.addEventListener(LIFETIME_EVENT, sync);
+    window.addEventListener(TRIAL_EVENT, sync);
+    window.addEventListener("focus", sync);
+    window.addEventListener("storage", sync);
+    void refreshAccountSubscription(handle).then(sync);
+    void refreshLifetime(handle).then(sync);
+    return () => {
+      alive = false;
+      if (expiryTimer !== null) window.clearTimeout(expiryTimer);
+      window.removeEventListener(EVT, sync);
+      window.removeEventListener(ACCOUNT_SUBSCRIPTION_EVENT, sync);
+      window.removeEventListener(LIFETIME_EVENT, sync);
+      window.removeEventListener(TRIAL_EVENT, sync);
+      window.removeEventListener("focus", sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, [handle]);
+}
+
+export function useOfflineUnlocked(handle?: string | null): boolean {
+  const [unlocked, setUnlocked] = useState(() => hasOfflineAccess(handle));
+
+  useEffect(() => {
+    let alive = true;
+    let expiryTimer: number | null = null;
+    const scheduleExpiry = () => {
+      if (expiryTimer !== null) {
+        window.clearTimeout(expiryTimer);
+        expiryTimer = null;
+      }
+      const nextTrial = activeTrial(handle);
+      if (!nextTrial) return;
+      const ms = new Date(nextTrial.endsAt).getTime() - Date.now();
+      if (Number.isFinite(ms) && ms > 0) {
+        const delay = Math.min(ms + 25, 2_147_483_647);
+        expiryTimer = window.setTimeout(sync, delay);
+      }
+    };
+    const sync = () => {
+      if (!alive) return;
+      setUnlocked(hasOfflineAccess(handle));
+      scheduleExpiry();
+    };
     sync();
     window.addEventListener(EVT, sync);
     window.addEventListener(ACCOUNT_SUBSCRIPTION_EVENT, sync);
     window.addEventListener(LIFETIME_EVENT, sync);
+    window.addEventListener(TRIAL_EVENT, sync);
     window.addEventListener("focus", sync);
+    window.addEventListener("storage", sync);
     void refreshAccountSubscription(handle).then(sync);
     void refreshLifetime(handle).then(sync);
     return () => {
+      alive = false;
+      if (expiryTimer !== null) window.clearTimeout(expiryTimer);
       window.removeEventListener(EVT, sync);
       window.removeEventListener(ACCOUNT_SUBSCRIPTION_EVENT, sync);
       window.removeEventListener(LIFETIME_EVENT, sync);
+      window.removeEventListener(TRIAL_EVENT, sync);
       window.removeEventListener("focus", sync);
+      window.removeEventListener("storage", sync);
     };
   }, [handle]);
 
   return unlocked;
+}
+
+export function useExclusiveShopUnlocked(handle?: string | null): boolean {
+  usePlanEntitlementSync(handle);
+  return hasExclusiveShopAccess(handle);
 }
 
 /** Why offline mode is locked, so the UI can say something useful. */
@@ -620,6 +711,7 @@ export function useSubscription(handle?: string | null) {
     window.addEventListener(ACCOUNT_SUBSCRIPTION_EVENT, sync);
     window.addEventListener(LIFETIME_EVENT, sync);
     window.addEventListener("focus", sync);
+    window.addEventListener("storage", sync);
     void refreshAccountSubscription(handle);
     void refreshLifetime(handle);
     return () => {
@@ -627,6 +719,7 @@ export function useSubscription(handle?: string | null) {
       window.removeEventListener(ACCOUNT_SUBSCRIPTION_EVENT, sync);
       window.removeEventListener(LIFETIME_EVENT, sync);
       window.removeEventListener("focus", sync);
+      window.removeEventListener("storage", sync);
     };
   }, [handle]);
 

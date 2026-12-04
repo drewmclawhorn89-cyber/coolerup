@@ -9,6 +9,7 @@
 import { useEffect, useState } from "react";
 import { resolveMediaUrl } from "./media";
 import { useLowDataMode } from "./network";
+import { scheduleIdle } from "./performance";
 
 /** Cache compressed thumbnails for 1 hour. */
 export const THUMBNAIL_TTL_MS = 60 * 60 * 1000;
@@ -27,6 +28,10 @@ type ThumbnailTier = "low" | "std";
 const memoryCache = new Map<string, CachedThumbnailEntry>();
 const inFlight = new Map<string, Promise<string>>();
 
+let persistedCache: Record<string, CachedThumbnailEntry> | null = null;
+let flushTimer: number | null = null;
+let cancelFlushIdle: (() => void) | null = null;
+
 function cacheKey(rawUrl: string, tier: ThumbnailTier): string {
   return `${tier}:${rawUrl}`;
 }
@@ -36,30 +41,55 @@ function isDataOrBlobUrl(url: string): boolean {
 }
 
 function loadPersistedMap(): Record<string, CachedThumbnailEntry> {
-  if (typeof window === "undefined") return {};
+  if (persistedCache !== null) return persistedCache;
+  if (typeof window === "undefined") {
+    persistedCache = {};
+    return persistedCache;
+  }
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return {};
+    if (!raw) {
+      persistedCache = {};
+      return persistedCache;
+    }
     const parsed = JSON.parse(raw) as Record<string, CachedThumbnailEntry>;
-    return parsed && typeof parsed === "object" ? parsed : {};
+    persistedCache = parsed && typeof parsed === "object" ? parsed : {};
+    return persistedCache;
   } catch {
-    return {};
+    persistedCache = {};
+    return persistedCache;
   }
 }
 
-function savePersistedMap(map: Record<string, CachedThumbnailEntry>) {
-  if (typeof window === "undefined") return;
+function flushPersistedMapNow() {
+  if (typeof window === "undefined" || !persistedCache) return;
   try {
     const now = Date.now();
-    const freshEntries = Object.entries(map)
+    const freshEntries = Object.entries(persistedCache)
       .filter(([, entry]) => entry && entry.expiresAt > now && typeof entry.url === "string")
       .sort((a, b) => b[1].expiresAt - a[1].expiresAt)
       .slice(0, MAX_PERSISTED_ENTRIES);
     const trimmed = Object.fromEntries(freshEntries);
+    persistedCache = trimmed;
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
   } catch {
     /* quota / private browsing — memory cache still works */
   }
+}
+
+function savePersistedMap(map: Record<string, CachedThumbnailEntry>) {
+  persistedCache = map;
+  if (typeof window === "undefined") return;
+  if (flushTimer !== null) window.clearTimeout(flushTimer);
+  cancelFlushIdle?.();
+  cancelFlushIdle = null;
+  flushTimer = window.setTimeout(() => {
+    flushTimer = null;
+    cancelFlushIdle = scheduleIdle(() => {
+      cancelFlushIdle = null;
+      flushPersistedMapNow();
+    }, 350);
+  }, 150);
 }
 
 export function getCachedThumbnailSync(
@@ -127,6 +157,13 @@ export function clearExpiredThumbnails(now: number = Date.now()): void {
 
 export function clearThumbnailCache(): void {
   memoryCache.clear();
+  persistedCache = null;
+  if (typeof window !== "undefined" && flushTimer !== null) {
+    window.clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  cancelFlushIdle?.();
+  cancelFlushIdle = null;
   if (typeof window !== "undefined") {
     try {
       window.localStorage.removeItem(STORAGE_KEY);

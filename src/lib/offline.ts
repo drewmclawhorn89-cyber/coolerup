@@ -15,8 +15,17 @@ const DB = "loop-offline";
 const STORE = "videos";
 const FULL_STORE = "full-videos";
 
+let dbPromise: Promise<IDBDatabase> | null = null;
+let savedVideoIds: Set<string> | null = null;
+
+export function hasKnownSavedOffline(id: string): boolean | null {
+  if (!savedVideoIds) return null;
+  return savedVideoIds.has(id);
+}
+
 function open(): Promise<IDBDatabase> {
-  return new Promise((res, rej) => {
+  if (dbPromise) return dbPromise;
+  dbPromise = new Promise<IDBDatabase>((res, rej) => {
     // Version 3 adds the "songs" store used by `offlineSongs.ts`. Both modules
     // share this database, so they must agree on the version number.
     const req = indexedDB.open(DB, 3);
@@ -28,9 +37,23 @@ function open(): Promise<IDBDatabase> {
       if (!req.result.objectStoreNames.contains("songs"))
         req.result.createObjectStore("songs", { keyPath: "id" });
     };
-    req.onsuccess = () => res(req.result);
-    req.onerror = () => rej(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = () => {
+        dbPromise = null;
+      };
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      res(db);
+    };
+    req.onerror = () => {
+      dbPromise = null;
+      rej(req.error);
+    };
   });
+  return dbPromise;
 }
 
 async function tx<T>(
@@ -54,11 +77,17 @@ export function onOfflineChange(fn: () => void) {
 const emit = () => listeners.forEach((f) => f());
 
 export async function getSaved(id: string) {
-  return (await tx<Saved | undefined>(STORE, "readonly", (s) => s.get(id))) ?? null;
+  const hit = (await tx<Saved | undefined>(STORE, "readonly", (s) => s.get(id))) ?? null;
+  if (savedVideoIds) {
+    if (hit) savedVideoIds.add(id);
+    else savedVideoIds.delete(id);
+  }
+  return hit;
 }
 
 export async function listSaved() {
   const all = await tx<Saved[]>(STORE, "readonly", (s) => s.getAll());
+  savedVideoIds = new Set(all.map((row) => row.id));
   return all.sort((a, b) => b.saved_at - a.saved_at);
 }
 
@@ -83,6 +112,7 @@ export async function saveOffline(video: Video, onProgress?: (pct: number) => vo
   await tx(STORE, "readwrite", (s) =>
     s.put({ id: video.id, video, blob, size: blob.size, saved_at: Date.now() }),
   );
+  if (savedVideoIds) savedVideoIds.add(video.id);
   emit();
   return blob.size;
 }
@@ -130,6 +160,7 @@ export async function removeFullVideoOffline(id: string) {
 
 export async function removeOffline(id: string) {
   await tx(STORE, "readwrite", (s) => s.delete(id));
+  savedVideoIds?.delete(id);
   emit();
 }
 
@@ -205,5 +236,6 @@ export function formatStorage(n: number): string {
 export async function clearAllDownloads(): Promise<void> {
   await tx(FULL_STORE, "readwrite", (s) => s.clear());
   await tx(STORE, "readwrite", (s) => s.clear());
+  savedVideoIds = new Set();
   emit();
 }

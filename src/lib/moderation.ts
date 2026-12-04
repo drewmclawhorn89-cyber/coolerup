@@ -87,47 +87,17 @@ const unwrap = <T>(data: unknown): T | null => {
   return (data ?? null) as T | null;
 };
 
-const BAN_CACHE_TTL_MS = 5 * 60_000;
-const MAX_BAN_CACHE_ENTRIES = 500;
-const banCache = new Map<string, { banned: boolean; at: number }>();
-const banInflight = new Map<string, Promise<boolean>>();
-
-export function clearBanCacheForTest(): void {
-  banCache.clear();
-  banInflight.clear();
-}
-
 /** True when this handle is currently banned (manual admin ban). */
 export async function checkIfBanned(username: string): Promise<boolean> {
   const handle = username.replace(/^@+/, "").trim();
   if (!handle) return false;
-  const key = handle.toLowerCase();
-  const now = Date.now();
-  const cached = banCache.get(key);
-  if (cached && now - cached.at < BAN_CACHE_TTL_MS) {
-    return cached.banned;
+  try {
+    const { data, error } = await supabase.rpc("is_banned_username", { _username: handle });
+    if (error) return false;
+    return Boolean(data);
+  } catch {
+    return false;
   }
-  const pending = banInflight.get(key);
-  if (pending) return pending;
-
-  const req = (async () => {
-    try {
-      const { data, error } = await supabase.rpc("is_banned_username", { _username: handle });
-      const banned = error ? false : Boolean(data);
-      if (banCache.size >= MAX_BAN_CACHE_ENTRIES) {
-        const oldest = banCache.keys().next().value;
-        if (oldest) banCache.delete(oldest);
-      }
-      banCache.set(key, { banned, at: Date.now() });
-      return banned;
-    } catch {
-      return false;
-    } finally {
-      banInflight.delete(key);
-    }
-  })();
-  banInflight.set(key, req);
-  return req;
 }
 
 async function getFirebaseTokenIfPresent(): Promise<string | null> {

@@ -245,13 +245,11 @@
   contain: layout paint style;
 }
 
-/* Skip rendering work for media that is far offscreen and promote active layers to GPU. */
+/* Skip rendering work for media that is far offscreen. */
 .feed-card img,
 .feed-card video {
   content-visibility: auto;
   contain-intrinsic-size: auto 480px;
-  transform: translateZ(0);
-  backface-visibility: hidden;
 }
 
 @utility no-scrollbar {
@@ -419,9 +417,6 @@
   100% {
     transform: translate3d(var(--flake-drift, 0px), 110vh, 0);
   }
-}
-.christmas-snow {
-  contain: strict;
 }
 .christmas-flake {
   position: absolute;

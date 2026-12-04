@@ -7,7 +7,6 @@ import { paidColumns } from "./paidVideos";
 import { detectExternalWatermark } from "./smartWatermark";
 import { filterVideosForPrivacy } from "./privateAccount";
 import { kickMediaScan } from "./safetyScan";
-import { isLiteMode } from "./network";
 
 export type Video = {
   id: string;
@@ -208,72 +207,6 @@ export function resolveVideoUrl(url: string): Promise<string> {
   return promise;
 }
 
-/**
- * Batch-sign up to 10 storage video URLs in a single Supabase Storage request so
- * `resolveVideoUrl` resolves immediately from `signedUrlCache` during scroll.
- */
-export async function prewarmVideoUrls(urls: string[]): Promise<void> {
-  if (!Array.isArray(urls) || urls.length === 0 || isLiteMode()) return;
-  if (typeof supabase?.storage?.from !== "function") return;
-  const bucket = supabase.storage.from("videos") as unknown as {
-    createSignedUrls?: (
-      paths: string[],
-      expiresIn: number,
-    ) => Promise<{
-      data: Array<{ path?: string | null; signedUrl?: string | null; error?: unknown }> | null;
-      error: unknown;
-    }>;
-  };
-  if (typeof bucket?.createSignedUrls !== "function") return;
-
-  const now = Date.now();
-  const maxAge = (SIGNED_TTL - 3600) * 1000;
-  const pending: Array<{ rawUrl: string; storagePath: string }> = [];
-  const seen = new Set<string>();
-
-  for (const raw of urls) {
-    const trimmed = typeof raw === "string" ? raw.trim() : "";
-    if (!trimmed || seen.has(trimmed)) continue;
-    seen.add(trimmed);
-    const existing = signedUrlCache.get(trimmed);
-    if (existing && now - existing.at < maxAge) continue;
-    const storagePath = extractVideosBucketPath(trimmed);
-    if (!storagePath) continue;
-    pending.push({ rawUrl: trimmed, storagePath });
-  }
-
-  if (pending.length === 0) return;
-
-  try {
-    const { data, error } = await bucket.createSignedUrls(
-      pending.map((p) => p.storagePath),
-      SIGNED_TTL,
-    );
-    if (error || !Array.isArray(data)) return;
-
-    const byPath = new Map<string, string>();
-    for (const item of data) {
-      if (item?.path && item?.signedUrl) {
-        byPath.set(item.path, item.signedUrl);
-      }
-    }
-
-    const signedAt = Date.now();
-    for (let i = 0; i < pending.length; i += 1) {
-      const entry = pending[i]!;
-      const signed = byPath.get(entry.storagePath) ?? data[i]?.signedUrl ?? "";
-      if (signed) {
-        signedUrlCache.set(entry.rawUrl, {
-          promise: Promise.resolve(signed),
-          at: signedAt,
-        });
-      }
-    }
-  } catch {
-    /* non-fatal — VideoCard falls back to single createSignedUrl */
-  }
-}
-
 /** Fisher–Yates shuffle, in place. */
 function shuffle<T>(list: T[]): T[] {
   for (let i = list.length - 1; i > 0; i--) {
@@ -433,14 +366,7 @@ export async function fetchVideos(page = 0, pageSize = 20) {
       reposts: v.reposts_count ?? 0,
       sound: Array.isArray(v.sounds) ? (v.sounds[0] ?? null) : (v.sounds ?? null),
     })) as Video[];
-  const visible = await filterVideosForPrivacy(mapped);
-  void prewarmVideoUrls(
-    visible
-      .filter((v) => !(v.is_tiktok && v.tiktok_id))
-      .map((v) => v.video_url)
-      .slice(0, 10),
-  );
-  return visible;
+  return filterVideosForPrivacy(mapped);
 }
 
 /**

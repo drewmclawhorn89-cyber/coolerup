@@ -170,9 +170,9 @@ export function useDatingAgeGate() {
 export function useMatureGate(video: { is_mature?: boolean | null } | null | undefined) {
   const auth = useAuth();
   const birthday = auth.onboarding.birthday ?? null;
-  const mature = isMatureVideo(video);
-  const { status, loading } = useAgeVerification(Boolean(auth.user) && mature);
+  const { status, loading } = useAgeVerification(Boolean(auth.user));
   return useMemo(() => {
+    const mature = isMatureVideo(video);
     const state = matureWatchState(birthday, new Date(), status);
     // Fail closed: an unresolved status is not an approval.
     const allowed = !mature || (!loading && state.allowed);
@@ -191,5 +191,5 @@ export function useMatureGate(video: { is_mature?: boolean | null } | null | und
       /** True when the account has no birthday on file yet. */
       needsBirthday: state.reason === "no-dob",
     };
-  }, [mature, birthday, status, loading]);
+  }, [video, birthday, status, loading]);
 }

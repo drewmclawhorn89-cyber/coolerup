@@ -72,16 +72,13 @@ function normaliseStatus(value: unknown): AgeVerificationStatus {
   return value === "pending" || value === "approved" || value === "rejected" ? value : "none";
 }
 
-const AGE_VERIFICATION_TTL_MS = 2 * 60_000;
-let cachedAgeVerification: { value: AgeVerification; at: number } | null = null;
-let inflightAgeVerification: Promise<AgeVerification> | null = null;
-
-export function clearAgeVerificationCache(): void {
-  cachedAgeVerification = null;
-  inflightAgeVerification = null;
-}
-
-async function loadAgeVerificationUncached(): Promise<AgeVerification> {
+/**
+ * Reads the caller's own verification row.
+ *
+ * `my_age_verification()` is SECURITY DEFINER and filtered to `auth.uid()`, so
+ * this can never return somebody else's check. A signed-out caller gets `none`.
+ */
+export async function fetchAgeVerification(): Promise<AgeVerification> {
   const { data, error } = await supabase.rpc("my_age_verification");
   if (error) {
     // The migration may not be applied yet. Treat that as "not verified"
@@ -111,30 +108,6 @@ async function loadAgeVerificationUncached(): Promise<AgeVerification> {
 }
 
 /**
- * Reads the caller's own verification row.
- *
- * `my_age_verification()` is SECURITY DEFINER and filtered to `auth.uid()`, so
- * this can never return somebody else's check. A signed-out caller gets `none`.
- */
-export async function fetchAgeVerification(): Promise<AgeVerification> {
-  if (cachedAgeVerification && Date.now() - cachedAgeVerification.at < AGE_VERIFICATION_TTL_MS) {
-    return cachedAgeVerification.value;
-  }
-  if (inflightAgeVerification) return inflightAgeVerification;
-
-  inflightAgeVerification = loadAgeVerificationUncached()
-    .then((result) => {
-      cachedAgeVerification = { value: result, at: Date.now() };
-      return result;
-    })
-    .finally(() => {
-      inflightAgeVerification = null;
-    });
-
-  return inflightAgeVerification;
-}
-
-/**
  * Verification state for the current viewer.
  *
  * `approved` is the only status that unlocks 18+ content. `loading` stays true
@@ -142,28 +115,11 @@ export async function fetchAgeVerification(): Promise<AgeVerification> {
  * the answer arrives.
  */
 export function useAgeVerification(enabled = true) {
-  const [verification, setVerification] = useState<AgeVerification>(() =>
-    enabled &&
-    cachedAgeVerification &&
-    Date.now() - cachedAgeVerification.at < AGE_VERIFICATION_TTL_MS
-      ? cachedAgeVerification.value
-      : EMPTY,
-  );
-  const [loading, setLoading] = useState(
-    () =>
-      enabled &&
-      !(cachedAgeVerification && Date.now() - cachedAgeVerification.at < AGE_VERIFICATION_TTL_MS),
-  );
-  const [checked, setChecked] = useState(
-    () =>
-      !enabled ||
-      Boolean(
-        cachedAgeVerification && Date.now() - cachedAgeVerification.at < AGE_VERIFICATION_TTL_MS,
-      ),
-  );
+  const [verification, setVerification] = useState<AgeVerification>(EMPTY);
+  const [loading, setLoading] = useState(enabled);
+  const [checked, setChecked] = useState(false);
 
   const refresh = useCallback(async () => {
-    clearAgeVerificationCache();
     setLoading(true);
     try {
       const next = await fetchAgeVerification();
@@ -271,7 +227,6 @@ export async function submitAgeVerification(input: {
     await supabase.storage.from(AGE_VERIFY_BUCKET).remove([documentPath, selfiePath]);
     throw error;
   }
-  clearAgeVerificationCache();
 }
 
 /** Short-lived preview URL for an upload the caller is allowed to read. */

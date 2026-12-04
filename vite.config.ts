@@ -6,7 +6,6 @@
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 import { loadEnv } from "vite";
-import path from "node:path";
 
 /**
  * A production build with no Supabase publishable key silently ships the
@@ -72,13 +71,6 @@ export default defineConfig({
   },
   vite: {
     plugins: [loadServerEnv(), warnOnMissingSupabaseEnv()],
-    resolve: {
-      alias: [
-        { find: "entities/lib/decode.js", replacement: path.resolve("node_modules/entities/lib/decode.js") },
-        { find: "entities/lib/encode.js", replacement: path.resolve("node_modules/entities/lib/encode.js") },
-        { find: /^entities$/, replacement: path.resolve("node_modules/entities") },
-      ],
-    },
     define: {
       __APP_BUILD__: JSON.stringify(BUILD_ID),
     },

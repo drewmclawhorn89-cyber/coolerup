@@ -37,4 +37,3 @@
 - Strike ladder lives in the hidden_content trigger (am_strike_ladder): strike = active Auto Ban takedown; 2 = 24h mute enforced by am_mute_guard insert triggers, 3 = ban + identity bans; owner/admins exempt.
 - 24/7 TikTok import runs via managed HTTP schedule to /api/public/jobs/tiktok-sync every 15 min; the DB claim (interval_minutes) still throttles runs.
 - Coolerup AI text chat: threads in ai_threads/ai_messages (owner RLS), streamed via /api/ai/chat with bearer auth; server writes messages.
-- App emails use the server-only managed send helper and protected /lovable/email preview; bypass app middleware for /lovable/* and retain the entities compatibility aliases so rendering and platform callbacks work without an app-owned email queue.

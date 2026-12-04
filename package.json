@@ -86,11 +86,7 @@
     "tw-animate-css": "^1.3.4",
     "vaul": "^1.1.2",
     "vite-tsconfig-paths": "^6.0.2",
-    "zod": "^4.6.7",
-    "@lovable.dev/email-js": "0.8.0",
-    "@lovable.dev/webhooks-js": "0.0.3",
-    "@react-email/components": "^1.0.12",
-    "@react-email/render": "^2.0.10"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.6.0",
@@ -119,10 +115,5 @@
     "typescript-eslint": "^8.56.1",
     "vite": "^8.3.8",
     "vitest": "^4.1.10"
-  },
-  "pnpm": {
-    "overrides": {
-      "entities": "4.5.0"
-    }
   }
 }

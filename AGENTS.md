@@ -41,4 +41,3 @@
 - Coolerup AI voice calls use the /api/live WebSocket relay (src/lib/live-relay.server.ts) that verifies the Supabase token in app.start before opening a paid Gateway session; keeps calls limited to signed-in accounts.
 - Account-level settings (notification types, who-comment, allow-download, suggest-account) mirror into public.user_settings via src/lib/accountSettings.ts; push, comments trigger, downloads and suggestions read them there so choices hold across devices and for other viewers.
 - Bot accounts are listed in public.bot_accounts (server-written, public read) and the hourly bot-activity App Workflow creates them and has them follow/comment/repost; VerifiedBadge shows the Bot badge from that table so bots are never mistaken for people.
-- Whole-app paywall: AppPaywallGate in __root blocks every page except src/lib/appPaywall.ts OPEN_PREFIXES unless an app plan is in force or the viewer is admin.

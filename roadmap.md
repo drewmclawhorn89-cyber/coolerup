@@ -36,5 +36,4 @@
 - Coolerup AI voice calling: built, needs a real call test by the user
 
 - [x] Labeled bot accounts that follow, comment and repost hourly (runs after publishing)
-- [x] Whole-app paywall at $7.99/month (real charges wait on Stripe verification)
 - [x] Restore everyone's liked videos (reported missing)

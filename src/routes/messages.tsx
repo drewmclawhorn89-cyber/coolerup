@@ -626,7 +626,7 @@ function Messages() {
               <AiAvatar size={48} />
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-bold text-white">Coolerup AI</p>
-                <p className="truncate text-xs text-white/60">Text or call your AI helper</p>
+                <p className="truncate text-xs text-white/60">Text, call or FaceTime your AI helper</p>
               </div>
             </Link>
             <p className="px-3 py-2 text-xs font-bold tracking-widest text-white/50">INBOX</p>

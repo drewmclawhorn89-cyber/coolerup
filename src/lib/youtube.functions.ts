@@ -41,7 +41,12 @@ async function fetchYouTubeDuration(id: string): Promise<number | null> {
 
 export const addYouTubeVideo = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: { url: string; isPaid?: boolean; priceCents?: number | null }) => {
+  .validator((input: {
+    url: string;
+    isPaid?: boolean;
+    priceCents?: number | null;
+    isMature?: boolean;
+  }) => {
     if (typeof input?.url !== "string" || input.url.length > 2048)
       throw new Error("Paste a valid YouTube link.");
     const id = extractYouTubeId(input.url);
@@ -64,7 +69,9 @@ export const addYouTubeVideo = createServerFn({ method: "POST" })
       priceCents = raw;
     }
 
-    return { id, isPaid, priceCents };
+    // 18+ is the creator's own call, exactly like the upload flows: off unless
+    // they deliberately turn it on. Nothing else about the row changes.
+    return { id, isPaid, priceCents, isMature: input?.isMature === true };
   })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
@@ -123,6 +130,9 @@ export const addYouTubeVideo = createServerFn({ method: "POST" })
       payload["is_paid"] = true;
       payload["price_cents"] = data.priceCents;
     }
+    if (data.isMature) {
+      payload["is_mature"] = true;
+    }
 
     let { data: row, error } = await supabase
       .from("full_videos")
@@ -132,9 +142,13 @@ export const addYouTubeVideo = createServerFn({ method: "POST" })
 
     // A database that predates the paid columns should still get the video,
     // just as a free one, rather than failing the whole add.
-    if (error && /is_paid|price_cents/i.test(`${error.message ?? ""} ${error.details ?? ""}`)) {
+    if (
+      error &&
+      /is_paid|price_cents|is_mature/i.test(`${error.message ?? ""} ${error.details ?? ""}`)
+    ) {
       delete payload["is_paid"];
       delete payload["price_cents"];
+      delete payload["is_mature"];
       ({ data: row, error } = await supabase
         .from("full_videos")
         .insert(payload as never)

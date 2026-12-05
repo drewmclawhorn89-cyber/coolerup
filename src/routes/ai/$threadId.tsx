@@ -1,13 +1,14 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { ArrowLeft, Lock, Phone, SendHorizontal } from "lucide-react";
+import { ArrowLeft, Lock, Phone, SendHorizontal, Video } from "lucide-react";
 import { toast } from "sonner";
 import { AiVoiceCall } from "@/components/AiVoiceCall";
+import { AiVideoCall } from "@/components/AiVideoCall";
 import { supabase } from "@/integrations/supabase/client";
 import { AiAvatar } from "@/components/AiAvatar";
 import { useAuth } from "@/hooks/useAuth";
-import { aiCallPlan, hasAiCallAccess } from "@/lib/subscriptions";
+import { aiCallPlan, hasAiCallAccess, useSubscription } from "@/lib/subscriptions";
 
 export const Route = createFileRoute("/ai/$threadId")({
   staticData: { sitemap: false },
@@ -24,6 +25,10 @@ function AiThread() {
 function ChatWindow({ threadId }: { threadId: string }) {
   const auth = useAuth();
   const navigate = useNavigate();
+  // Keeps this screen in step with the account's plan: the call buttons below
+  // are decided from the subscription, and the copy that unlocks them can
+  // arrive from the account sync a beat after the first render.
+  useSubscription(auth.handle);
   const canCall = hasAiCallAccess(auth.handle);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [title, setTitle] = useState("Coolerup AI");
@@ -31,6 +36,7 @@ function ChatWindow({ threadId }: { threadId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [calling, setCalling] = useState(false);
+  const [videoCalling, setVideoCalling] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -95,6 +101,7 @@ function ChatWindow({ threadId }: { threadId: string }) {
     <div className="flex h-dvh w-full flex-col bg-black text-white pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
       <div className="mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col">
         {calling && <AiVoiceCall onClose={() => setCalling(false)} />}
+        {videoCalling && <AiVideoCall onClose={() => setVideoCalling(false)} />}
         <div className="grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-3 border-b border-white/15 p-4">
           <Link to="/ai" aria-label="Back to Coolerup AI chats"><ArrowLeft className="h-5 w-5" /></Link>
           <AiAvatar size={36} />
@@ -102,19 +109,34 @@ function ChatWindow({ threadId }: { threadId: string }) {
             <p className="truncate text-sm font-bold">Coolerup AI</p>
             <p className="truncate text-xs text-white/50">{title}</p>
           </div>
-          <button
-            aria-label={canCall ? "Call Coolerup AI" : `Call Coolerup AI — ${aiCallPlan().label} perk`}
-            onClick={() => {
-              if (canCall) return setCalling(true);
-              toast.error(`Calling Coolerup AI is a ${aiCallPlan().label} perk.`, {
-                action: { label: "Upgrade", onClick: () => void navigate({ to: "/paywall" }) },
-              });
-              return undefined;
-            }}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10"
-          >
-            {canCall ? <Phone className="h-5 w-5" /> : <Lock className="h-4 w-4" />}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              aria-label={canCall ? "FaceTime Coolerup AI" : `FaceTime Coolerup AI — ${aiCallPlan().label} perk`}
+              onClick={() => {
+                if (canCall) return setVideoCalling(true);
+                toast.error(`FaceTime with Coolerup AI is a ${aiCallPlan().label} perk.`, {
+                  action: { label: "Upgrade", onClick: () => void navigate({ to: "/paywall" }) },
+                });
+                return undefined;
+              }}
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10"
+            >
+              {canCall ? <Video className="h-5 w-5" /> : <Lock className="h-4 w-4" />}
+            </button>
+            <button
+              aria-label={canCall ? "Call Coolerup AI" : `Call Coolerup AI — ${aiCallPlan().label} perk`}
+              onClick={() => {
+                if (canCall) return setCalling(true);
+                toast.error(`Calling Coolerup AI is a ${aiCallPlan().label} perk.`, {
+                  action: { label: "Upgrade", onClick: () => void navigate({ to: "/paywall" }) },
+                });
+                return undefined;
+              }}
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10"
+            >
+              {canCall ? <Phone className="h-5 w-5" /> : <Lock className="h-4 w-4" />}
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4">

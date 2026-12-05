@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { addYouTubeVideo } from "@/lib/youtube.functions";
 import { extractYouTubeId } from "@/lib/youtube";
 import { PaidVideoFields, paidSelectionInvalid } from "@/components/PaidVideoFields";
+import { MatureVideoFields } from "@/components/MatureVideoFields";
 import type { FullVideo } from "@/lib/fullVideos";
 
 export function AddYouTubeModal({
@@ -24,6 +25,8 @@ export function AddYouTubeModal({
   const [error, setError] = useState("");
   const [isPaid, setIsPaid] = useState(false);
   const [priceCents, setPriceCents] = useState<number | null>(null);
+  // 18+ Mature: OFF by default, exactly like the upload flows.
+  const [isMature, setIsMature] = useState(false);
   const add = useServerFn(addYouTubeVideo);
   return (
     <Dialog
@@ -53,12 +56,13 @@ export function AddYouTubeModal({
             setError("");
             try {
               const video = await add({
-                data: { url, isPaid, priceCents: isPaid ? priceCents : null },
+                data: { url, isPaid, priceCents: isPaid ? priceCents : null, isMature },
               });
               onAdded(video);
               setUrl("");
               setIsPaid(false);
               setPriceCents(null);
+              setIsMature(false);
               onClose();
               toast.success("YouTube video added.");
             } catch (err) {
@@ -85,6 +89,7 @@ export function AddYouTubeModal({
             priceCents={priceCents}
             onPriceCentsChange={setPriceCents}
           />
+          <MatureVideoFields enabled={isMature} onEnabledChange={setIsMature} />
 
           {error && (
             <p role="alert" className="text-sm text-destructive">

@@ -8,7 +8,7 @@ export const AI_DAILY_LIMITS: Record<string, number> = {
 };
 
 export function aiDailyLimit(planId: string | null | undefined): number {
-  return (planId && AI_DAILY_LIMITS[planId]) || AI_DAILY_LIMITS.free!;
+  return (planId && AI_DAILY_LIMITS[planId]) || 20;
 }
 
 export function aiLimitMessage(planId: string | null | undefined): string {

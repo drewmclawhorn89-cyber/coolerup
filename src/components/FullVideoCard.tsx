@@ -143,7 +143,7 @@ export function FullVideoCard({
             <h3 className="line-clamp-2 text-[13px] font-semibold leading-snug text-foreground">
               {video.title}
             </h3>
-            <p className="mt-1 flex items-center gap-1 text-[12px] text-muted-foreground"><span className="truncate">@{video.username}</span><VerifiedBadge username={video.username} /></p>
+            <p className="mt-1 flex items-center gap-1 text-[12px] text-muted-foreground"><span className="truncate">@{video.username}</span><VerifiedBadge username={video.username} showPlan={false} /></p>
             <p className="truncate text-[12px] text-muted-foreground">
               {formatViews(video.views)} · {timeAgo(video.created_at)}
             </p>
@@ -216,7 +216,7 @@ export function FullVideoCard({
             <h3 className="line-clamp-2 text-[13px] font-semibold leading-snug text-foreground">
               {video.title}
             </h3>
-            <p className="mt-1 flex items-center gap-1 text-[12px] text-muted-foreground"><span className="truncate">@{video.username}</span><VerifiedBadge username={video.username} /></p>
+            <p className="mt-1 flex items-center gap-1 text-[12px] text-muted-foreground"><span className="truncate">@{video.username}</span><VerifiedBadge username={video.username} showPlan={false} /></p>
             <p className="truncate text-[12px] text-muted-foreground">
               {formatViews(video.views)} · {timeAgo(video.created_at)}
             </p>

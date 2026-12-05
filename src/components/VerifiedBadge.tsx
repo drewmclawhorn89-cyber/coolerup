@@ -3,10 +3,24 @@ import { useQuery } from "@tanstack/react-query";
 import { botAccountsOptions, verifiedAccountsOptions } from "@/lib/accountVerification";
 import { planBadgeOptions } from "@/lib/planBadges";
 
-export function VerifiedBadge({ username }: { username: string }) {
+export function VerifiedBadge({
+  username,
+  showPlan = true,
+}: {
+  username: string;
+  /**
+   * Subscription pills (Plus / Pro / VIP) are hidden on video surfaces: a
+   * viewer should not see which plan the person posting happens to pay for.
+   * Verified checks and Bot labels are unaffected.
+   */
+  showPlan?: boolean;
+}) {
   const { data } = useQuery(verifiedAccountsOptions);
   const { data: bots } = useQuery(botAccountsOptions);
-  const { data: planBadge } = useQuery(planBadgeOptions(username));
+  const { data: planBadge } = useQuery({
+    ...planBadgeOptions(username),
+    enabled: showPlan,
+  });
   const key = username.toLowerCase();
   const planLabel = planBadge === "vip" ? "VIP" : planBadge === "pro" ? "Pro" : "Plus";
   return (

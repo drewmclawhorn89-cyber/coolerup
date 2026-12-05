@@ -1,0 +1,66 @@
+{
+  "manifestVersion": 1,
+  "sdkVersion": "0.0.0-dev.70",
+  "workflowId": "bot-activity",
+  "description": "Every hour, adds a new labeled bot account and has a few bots follow, comment and repost.",
+  "workflowVersion": "v1",
+  "triggers": [
+    {
+      "id": "bot-activity-hourly",
+      "schedule": {
+        "cadence": {
+          "hourly": {}
+        },
+        "timeZone": "UTC",
+        "enabled": true,
+        "overlapPolicy": "skip",
+        "input": {}
+      }
+    }
+  ],
+  "graph": {
+    "source": "inferred",
+    "scope": "handler",
+    "complete": true,
+    "nodes": [
+      {
+        "id": "node-0",
+        "label": "Create a bot account",
+        "step": {
+          "stepId": "create-bot",
+          "description": "Creates one new account clearly labeled as a bot.\n- Its name ends in \"(Bot)\" and it shows a Bot badge everywhere.\n- Stops adding bots once there are 100.",
+          "executionPolicy": {
+            "maxAttempts": 1,
+            "retryBackoffStrategy": "WORKFLOW_MANIFEST_RETRY_BACKOFF_STRATEGY_V1_EXPONENTIAL",
+            "retryBaseMs": 500,
+            "hasCustomShouldRetry": false
+          }
+        }
+      },
+      {
+        "id": "node-1",
+        "label": "Have bots follow and comment",
+        "step": {
+          "stepId": "bot-actions",
+          "description": "Picks up to 5 random bots and has each one act once.\n- Follows one public, non-banned person.\n- Leaves one short friendly comment on a recent free video.\n- Reposts one recent free video; bots never upload copies of other people's videos.\n- Comments still go through the normal safety checks.",
+          "executionPolicy": {
+            "maxAttempts": 1,
+            "retryBackoffStrategy": "WORKFLOW_MANIFEST_RETRY_BACKOFF_STRATEGY_V1_EXPONENTIAL",
+            "retryBaseMs": 500,
+            "hasCustomShouldRetry": false
+          }
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "node-0",
+        "target": "node-1",
+        "order": {}
+      }
+    ],
+    "diagnostics": []
+  },
+  "current": true,
+  "routePath": "/api/workflows"
+}

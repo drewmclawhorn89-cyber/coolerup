@@ -39,3 +39,4 @@
 - Coolerup AI text chat: threads in ai_threads/ai_messages (owner RLS), streamed via /api/ai/chat with bearer auth; server writes messages.
 - App emails use the server-only managed send helper and protected /lovable/email preview; bypass app middleware for /lovable/* and retain the entities compatibility aliases so rendering and platform callbacks work without an app-owned email queue.
 - Coolerup AI voice calls use the /api/live WebSocket relay (src/lib/live-relay.server.ts) that verifies the Supabase token in app.start before opening a paid Gateway session; keeps calls limited to signed-in accounts.
+- Account-level settings (notification types, who-comment, allow-download, suggest-account) mirror into public.user_settings via src/lib/accountSettings.ts; push, comments trigger, downloads and suggestions read them there so choices hold across devices and for other viewers.

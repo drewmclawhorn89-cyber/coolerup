@@ -304,6 +304,17 @@ export const sendNotificationPush = createServerFn({ method: "POST" })
     if (!row) return { sent: 0, configured: true };
 
     const kind = String(row.type ?? "activity").slice(0, 40);
+    // Respect the person's notification choices in Settings.
+    const prefKey = PUSH_PREF_KEYS[kind];
+    if (prefKey) {
+      const { data: prefs } = await supabaseAdmin
+        .from("user_settings")
+        .select("settings")
+        .eq("user_id", data.targetUserId)
+        .maybeSingle();
+      const settings = (prefs?.settings ?? {}) as Record<string, unknown>;
+      if (settings[prefKey] === "false") return { sent: 0, configured: true };
+    }
     const safeUrl = data.url.startsWith("/") && !data.url.startsWith("//") ? data.url : "/";
     return sendPushToUser(
       data.targetUserId,
@@ -317,6 +328,14 @@ export const sendNotificationPush = createServerFn({ method: "POST" })
       { ttl: 60 * 60 * 24, urgency: "normal" },
     );
   });
+
+const PUSH_PREF_KEYS: Record<string, string> = {
+  like: "n-likes",
+  comment: "n-comments",
+  follow: "n-followers",
+  message: "n-messages",
+  mention: "n-mentions",
+};
 
 const PUSH_TITLES: Record<string, string> = {
   like: "New like",

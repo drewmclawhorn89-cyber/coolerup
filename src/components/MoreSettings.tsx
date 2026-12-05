@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
 
 import { allPrefs, readPref as read, writePref as write } from "@/lib/prefs";
+import { saveSetting } from "@/lib/accountSettings";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { deleteMyAccount } from "@/lib/push.functions";
@@ -38,10 +39,8 @@ function Toggle({
       }
       announcePushPref(true);
     }
-    if (v && id === "contacts-sync")
-      toast("Contact sync needs device permission and is limited on the web.");
     setOn(v);
-    write(id, String(v));
+    void saveSetting(id, String(v));
   };
   return (
     <div className="flex items-center justify-between gap-3 border-t py-3 first:border-t-0">
@@ -92,7 +91,7 @@ function Choice({
         value={v}
         onChange={(e) => {
           setV(e.target.value);
-          write(id, e.target.value);
+          void saveSetting(id, e.target.value);
         }}
         className="rounded-md border bg-background p-2 text-base"
       >
@@ -319,25 +318,16 @@ export function MoreSettings() {
         <Toggle id="n-followers" label="New followers" def />
         <Toggle id="n-mentions" label="Mentions and tags" def />
         <Toggle id="n-messages" label="Direct messages" def />
-        <Toggle id="n-live" label="LIVE from people you follow" def />
-        <Toggle id="n-suggest" label="Video suggestions" />
       </Card>
       <Card title="Privacy and interactions">
         <Choice id="who-comment" label="Who can comment" options={WHO} def="Everyone" />
-        <Choice id="who-duet" label="Who can Duet with you" options={WHO} def="Everyone" />
-        <Choice id="who-stitch" label="Who can Stitch with you" options={WHO} def="Everyone" />
-        <Choice id="who-mention" label="Who can @mention you" options={WHO} def="Everyone" />
-        <Choice id="who-likes" label="Who can view your liked videos" options={WHO} def="Only me" />
         <Toggle id="allow-download" label="Allow downloads of your videos" def />
         <Toggle id="suggest-account" label="Suggest your account to others" def />
         <OnlinePrivacyToggle />
-        <Toggle id="profile-views" label="Profile view history" />
-        <Toggle id="contacts-sync" label="Sync contacts to find friends" />
-        <Toggle id="personalized-ads" label="Personalized ads" def />
       </Card>
       <Card title="Content preferences">
         <Row label="Watch History" desc="View or clear videos you've watched" to="/watch-history" />
-        <Toggle id="autoplay" label="Autoplay next video" def />
+        <Toggle id="autoplay" label="Autoplay videos" desc="Start videos playing automatically as you scroll" def />
         <Toggle id="captions" label="Always show captions" />
         <Toggle
           id="restricted"
@@ -361,12 +351,6 @@ export function MoreSettings() {
           options={["English", "Español", "Français", "Deutsch", "Português"]}
           def="English"
         />
-        <Choice
-          id="region"
-          label="Content language"
-          options={["All", "English", "Español", "Français"]}
-          def="All"
-        />
         <Row label="Not interested / keywords" desc="Filter videos by keyword" onClick={keywords} />
       </Card>
       <Card title="Digital wellbeing">
@@ -385,8 +369,6 @@ export function MoreSettings() {
         <Toggle id="sleep-reminder" label="Sleep reminders" />
       </Card>
       <Card title="Security and login">
-        <Toggle id="2fa" label="2-step verification" />
-        <Toggle id="login-alerts" label="Login alerts" def />
         <Row label="Manage devices" onClick={() => void devices()} />
         <Row label="Change password" onClick={() => void password()} />
         <Row label="Download your data" onClick={() => void exportData()} />
@@ -395,7 +377,6 @@ export function MoreSettings() {
         <Toggle id="reduce-motion" label="Reduce motion" />
         <Toggle id="large-text" label="Larger text" />
         <Toggle id="haptics" label="Haptic feedback" def />
-        <Toggle id="screen-reader" label="Screen reader support" />
       </Card>
       <Card title="Cache and storage">
         <Row

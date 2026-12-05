@@ -272,7 +272,11 @@ export async function suggestedUsers(limit = 6): Promise<SearchUser[]> {
   }
   if (error) return [];
   const banned = await bannedHandles();
-  return ((data ?? []) as SearchUser[]).filter((user) => !isBannedAuthor(banned, user.handle));
+  const users = ((data ?? []) as SearchUser[]).filter((user) => !isBannedAuthor(banned, user.handle));
+  // Respect "Suggest your account to others" being turned off.
+  const { settingsFor } = await import("@/lib/accountSettings");
+  const prefs = await settingsFor(users.map((u) => (u as { id?: string }).id ?? ""));
+  return users.filter((u) => prefs.get((u as { id?: string }).id ?? "")?.["suggest-account"] !== "false");
 }
 
 /** One call for the Top tab: everything at once, in parallel. */

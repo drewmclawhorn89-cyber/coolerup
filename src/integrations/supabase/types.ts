@@ -3757,6 +3757,25 @@ export type Database = {
         }
         Relationships: []
       }
+      user_settings: {
+        Row: {
+          settings: NonNullable<Json>
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          settings?: NonNullable<Json>
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          settings?: NonNullable<Json>
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       user_strikes: {
         Row: {
           ban_count: number

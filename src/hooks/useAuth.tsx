@@ -261,6 +261,7 @@ function useAuthState(): AuthValue {
           syncTrialsFromAccount(row.handle, user.user_metadata as Record<string, unknown> | null);
           void refreshAccountSubscription(row.handle);
           void refreshLifetime(row.handle);
+          void import("@/lib/accountSettings").then((m) => m.hydrateAccountSettings(user.id));
         }
       } catch {
         if (!alive) return;

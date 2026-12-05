@@ -102,6 +102,14 @@ export function ShareMenu({
   };
 
   const download = async () => {
+    if (!isOwner && video.user_id) {
+      const { settingsFor } = await import("@/lib/accountSettings");
+      const owner = (await settingsFor([video.user_id])).get(video.user_id);
+      if (owner?.["allow-download"] === "false") {
+        toast.error("This creator turned off downloads for their videos.");
+        return;
+      }
+    }
     const t = toast.loading("Preparing download…");
     try {
       const src = await resolveVideoUrl(video.video_url);

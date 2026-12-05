@@ -2111,6 +2111,9 @@ function VideoCardImpl({
           <ShareMenu
             video={video}
             qualityLabel={qualityLabel}
+            reposted={reposted}
+            repostCount={Math.max(repostCount ?? 0, reposted ? 1 : 0)}
+            onToggleRepost={() => void toggleRepost()}
             onOpenQuality={() => {
               setShowShare(false);
               setShowQuality(true);

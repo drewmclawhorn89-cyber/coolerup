@@ -1,10 +1,22 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, Download, Flag, Gauge, Link2, Lock, Pencil, Share2, Trash2, X } from "lucide-react";
+import {
+  Check,
+  Download,
+  Flag,
+  Gauge,
+  Link2,
+  Lock,
+  Pencil,
+  Repeat2,
+  Share2,
+  Trash2,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
-import { deleteVideo, resolveVideoUrl, type Video } from "@/lib/loop";
+import { deleteVideo, formatCount, resolveVideoUrl, type Video } from "@/lib/loop";
 import { formatBytes, getSaved, removeOffline, saveOffline } from "@/lib/offline";
 import { useOfflineUnlocked } from "@/lib/subscriptions";
 import { OfflinePaywallDialog } from "@/components/OfflinePaywallDialog";
@@ -26,6 +38,9 @@ export function ShareMenu({
   onOpenQuality,
   onReport,
   onEdited,
+  reposted,
+  repostCount,
+  onToggleRepost,
 }: {
   video: Video;
   onClose: () => void;
@@ -48,6 +63,12 @@ export function ShareMenu({
         video_url?: string;
       }) => void)
     | undefined;
+  /** Has the signed-in viewer already reposted this video? */
+  reposted?: boolean;
+  /** Total reposts, shown next to the label. */
+  repostCount?: number;
+  /** Repost / un-repost. Omitted where reposting isn't wired up for this surface. */
+  onToggleRepost?: (() => void) | undefined;
 }) {
   const [savedSize, setSavedSize] = useState<number | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -205,6 +226,31 @@ export function ShareMenu({
             </div>
             <span className="text-xs text-zinc-300">Share</span>
           </button>
+
+          {/* REPOST — the same action the ❤️ long-press sheet offers, now
+              reachable straight from Share. Yellow once it's posted. */}
+          {onToggleRepost && (
+            <button
+              className="flex flex-col items-center gap-2"
+              aria-pressed={!!reposted}
+              onClick={() => {
+                onToggleRepost();
+                onClose();
+              }}
+            >
+              <div
+                className={`w-14 h-14 rounded-full flex items-center justify-center ${
+                  reposted ? "bg-yellow-400/20" : "bg-zinc-800"
+                }`}
+              >
+                <Repeat2 size={22} className={reposted ? "text-yellow-400" : "text-white"} />
+              </div>
+              <span className="text-xs text-zinc-300">
+                {reposted ? "Remove repost" : "Repost"}
+                {repostCount ? ` · ${formatCount(repostCount)}` : ""}
+              </span>
+            </button>
+          )}
 
           {/* EDIT — owner-only. Opens the trim/caption editor for this Short. */}
           {isOwner && (

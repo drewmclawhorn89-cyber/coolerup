@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { GatewayError, streamResponse } from "@lovable.dev/ai-gateway";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { callerFromRequest, jsonError } from "@/lib/tiktokLinkAuth.server";
+import { aiDailyLimit, aiLimitMessage } from "@/lib/aiMessageLimits";
 import { AI_SYSTEM_PROMPT, threadTitleFrom } from "@/lib/coolerupAi";
 
 /**
@@ -33,6 +34,28 @@ export const Route = createFileRoute("/api/ai/chat")({
           .eq("user_id", caller.userId)
           .maybeSingle();
         if (!thread) return jsonError("Chat not found.", 404);
+
+        // Daily message allowance by plan, counted server-side since UTC midnight.
+        const nowIso = new Date().toISOString();
+        const { data: subRow } = await supabaseAdmin
+          .from("user_subscriptions")
+          .select("plan_id, expires_at")
+          .eq("user_id", caller.userId)
+          .eq("status", "active")
+          .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
+          .order("updated_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        const planId = subRow?.plan_id ?? null;
+        const dayStart = new Date();
+        dayStart.setUTCHours(0, 0, 0, 0);
+        const { count: usedToday } = await supabaseAdmin
+          .from("ai_messages")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", caller.userId)
+          .eq("role", "user")
+          .gte("created_at", dayStart.toISOString());
+        if ((usedToday ?? 0) >= aiDailyLimit(planId)) return jsonError(aiLimitMessage(planId), 429);
 
         const { error: insErr } = await supabaseAdmin
           .from("ai_messages")

@@ -263,20 +263,40 @@ describe("the trial unlocks offline mode", () => {
 });
 
 describe("each plan's trial unlocks all perks in that plan", () => {
-  it("removes ads for Plus, Pro and VIP trials and paid subscriptions", () => {
-    for (const planId of ["plus", "pro", "vip"]) {
-      localStorage.clear();
-      startTrial(H, planId);
-      expect(hasAdFreeAccess(H)).toBe(true);
+  it.each([
+    ["plus", false],
+    ["pro", true],
+    ["vip", true],
+  ] as const)("%s trial ad-free access is %s", (planId, expected) => {
+    startTrial(H, planId);
+    expect(hasAdFreeAccess(H)).toBe(expected);
+  });
 
-      localStorage.clear();
-      setCachedAccountSubscription(H, {
-        planId,
-        status: "active",
-        startedAt: new Date().toISOString(),
-      });
-      expect(hasAdFreeAccess(H)).toBe(true);
-    }
+  it.each([
+    ["plus", false],
+    ["pro", true],
+    ["vip", true],
+  ] as const)("%s paid subscription ad-free access is %s", (planId, expected) => {
+    setCachedAccountSubscription(H, {
+      planId,
+      status: "active",
+      startedAt: new Date().toISOString(),
+    });
+    expect(hasAdFreeAccess(H)).toBe(expected);
+  });
+
+  it("keeps ads for free accounts and signed-out visitors", () => {
+    expect(hasAdFreeAccess(H)).toBe(false);
+    expect(hasAdFreeAccess(null)).toBe(false);
+  });
+
+  it("restores ads when a Pro trial expires", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
+    startTrial(H, "pro");
+    expect(hasAdFreeAccess(H)).toBe(true);
+    vi.setSystemTime(new Date("2026-01-31T00:00:00.000Z"));
+    expect(hasAdFreeAccess(H)).toBe(false);
   });
 
   it("unlocks exclusive shop tops & names for Pro and VIP trials, not Plus", () => {

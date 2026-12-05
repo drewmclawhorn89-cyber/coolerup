@@ -547,9 +547,9 @@ export function hasExclusiveShopAccess(handle?: string | null): boolean {
   return hasPlanAccess(handle, "pro");
 }
 
-/** Every paid tier and every running paid-tier trial removes Videos-tab ads. */
+/** Pro and higher remove Videos-tab ads, including their running trials. */
 export function hasAdFreeAccess(handle?: string | null): boolean {
-  return hasPlanAccess(handle, "plus");
+  return hasPlanAccess(handle, "pro");
 }
 
 export function planUnlocksBackgroundPlay(handle?: string | null): boolean {

@@ -870,6 +870,7 @@ function WatchPage() {
               </div>
             ) : (
               <YouTubePlayer
+                key={video.id}
                 src={src}
                 poster={poster || undefined}
                 sources={renditions}

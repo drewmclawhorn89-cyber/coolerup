@@ -68,7 +68,7 @@ export function YouTubePlayer({
   const [showControls, setShowControls] = useState(true);
   const [quality, setQuality] = useState<Quality>("auto");
   const [qualityOpen, setQualityOpen] = useState(false);
-  const [started, setStarted] = useState(false);
+  const started = useRef(false);
   const [rotation, setRotation] = useState<Rotation>(0);
   const [frameSize, setFrameSize] = useState({ w: 0, h: 0 });
 
@@ -78,6 +78,7 @@ export function YouTubePlayer({
   const watchTrackerRef = useRef<ReturnType<typeof createWatchDurationTracker> | null>(null);
 
   useEffect(() => {
+    started.current = false;
     const tracker = createWatchDurationTracker({
       onTrigger: () => {
         onWatchThresholdRef.current?.();
@@ -347,9 +348,11 @@ export function YouTubePlayer({
           onPlay={() => {
             setPlaying(true);
             revealControls();
+          }}
+          onPlaying={() => {
             watchTrackerRef.current?.start();
-            if (!started) {
-              setStarted(true);
+            if (!started.current) {
+              started.current = true;
               onFirstPlay?.();
             }
           }}

@@ -4,10 +4,10 @@ vi.mock("@/lib/untypedDb", () => ({ untypedDb: { rpc } }));
 import { incrementFullVideoViews } from "@/lib/fullVideos";
 
 describe("saving full video views", () => {
-  it("reports a confirmed view update", async () => {
+  it.each(["uploaded-post", "youtube-post"])("saves views for %s", async (videoId) => {
     rpc.mockResolvedValueOnce({ error: null });
-    expect(await incrementFullVideoViews("youtube-post")).toBe(true);
-    expect(rpc).toHaveBeenCalledWith("increment_full_video_views", { video_id: "youtube-post" });
+    expect(await incrementFullVideoViews(videoId)).toBe(true);
+    expect(rpc).toHaveBeenCalledWith("increment_full_video_views", { video_id: videoId });
   });
   it("does not report success when the database rejects the view", async () => {
     rpc.mockResolvedValueOnce({ error: { message: "Unavailable" } });

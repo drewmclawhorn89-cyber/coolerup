@@ -65,6 +65,65 @@ const EXT_BY_MIME: Record<string, string> = {
   "application/ogg": "ogg",
 };
 
+/**
+ * A UUID for object names. `crypto.randomUUID` only exists in secure contexts,
+ * so an installed app or a LAN dev server on plain http would otherwise throw
+ * before the upload even starts.
+ */
+function newObjectId(): string {
+  const c = typeof crypto !== "undefined" ? crypto : undefined;
+  if (c && typeof c.randomUUID === "function") {
+    try {
+      return c.randomUUID();
+    } catch {
+      /* fall through to the manual version */
+    }
+  }
+  const bytes = new Uint8Array(16);
+  if (c && typeof c.getRandomValues === "function") {
+    c.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  // RFC 4122 v4 layout: version nibble + variant bits.
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+/**
+ * Turn a storage/Postgres error into something the person uploading can act on.
+ *
+ * The old code collapsed every failure into "check your connection", which hid
+ * a real outage: the `sounds` bucket was missing on the server, so uploads
+ * failed with "Bucket not found" and the message blamed the user's wifi.
+ */
+export function describeUploadError(message: string | null | undefined, fallback: string): string {
+  const raw = (message ?? "").trim();
+  const text = raw.toLowerCase();
+
+  if (text.includes("bucket not found") || text.includes("nosuchbucket")) {
+    return "Song storage isn't set up on the server yet. Please try again later.";
+  }
+  if (text.includes("exceeded") || text.includes("too large") || text.includes("payload")) {
+    return `That file is too big for the server. Songs must be ${MAX_SONG_UPLOAD_MB} MB or smaller.`;
+  }
+  if (text.includes("row-level security") || text.includes("policy") || text.includes("permission")) {
+    return "Your account isn't allowed to upload songs right now. Sign out, sign back in, and try again.";
+  }
+  if (text.includes("jwt") || text.includes("unauthorized") || text.includes("401")) {
+    return "Your session expired. Sign in again to upload songs.";
+  }
+  if (text.includes("mime") || text.includes("content type")) {
+    return "That audio format isn't supported. Try an MP3, M4A, WAV, OGG, OPUS or FLAC.";
+  }
+  if (text.includes("failed to fetch") || text.includes("networkerror") || text.includes("network")) {
+    return "Couldn't reach the server. Check your connection and try again.";
+  }
+  return raw ? `${fallback} (${raw})` : fallback;
+}
+
 function fileExtension(name: string): string {
   const dot = name.lastIndexOf(".");
   if (dot < 0) return "";
@@ -210,7 +269,7 @@ export async function uploadSong({ file, title, cover }: UploadSongInput): Promi
     "you";
 
   const ext = audioExtension(file);
-  const audioPath = `${user.id}/${crypto.randomUUID()}.${ext}`;
+  const audioPath = `${user.id}/${newObjectId()}.${ext}`;
 
   const { error: uploadError } = await supabase.storage.from(SONG_BUCKET).upload(audioPath, file, {
     contentType: file.type || "audio/mpeg",
@@ -219,9 +278,10 @@ export async function uploadSong({ file, title, cover }: UploadSongInput): Promi
   });
   if (uploadError) {
     throw new Error(
-      uploadError.message?.toLowerCase().includes("exceeded")
-        ? `That file is too big for the server. Songs must be ${MAX_SONG_UPLOAD_MB} MB or smaller.`
-        : "Couldn't upload that song. Check your connection and try again.",
+      describeUploadError(
+        uploadError.message,
+        "Couldn't upload that song. Check your connection and try again.",
+      ),
     );
   }
 
@@ -231,7 +291,7 @@ export async function uploadSong({ file, title, cover }: UploadSongInput): Promi
   let coverPath: string | null = null;
   if (cover) {
     const coverExt = coverExtension(cover) ?? "jpg";
-    coverPath = `${user.id}/covers/${crypto.randomUUID()}.${coverExt}`;
+    coverPath = `${user.id}/covers/${newObjectId()}.${coverExt}`;
     const { error: coverError } = await supabase.storage
       .from(SONG_BUCKET)
       .upload(coverPath, cover, {
@@ -272,7 +332,9 @@ export async function uploadSong({ file, title, cover }: UploadSongInput): Promi
       .from(SONG_BUCKET)
       .remove(orphans)
       .catch(() => undefined);
-    throw new Error("Couldn't save that song. Please try again.");
+    throw new Error(
+      describeUploadError(insertError?.message, "Couldn't save that song. Please try again."),
+    );
   }
 
   const sound = inserted as Sound;

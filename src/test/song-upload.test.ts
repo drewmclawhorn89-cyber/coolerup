@@ -13,6 +13,7 @@ vi.mock("@/integrations/supabase/client", () => ({
 import {
   MAX_SONG_UPLOAD_BYTES,
   audioExtension,
+  describeUploadError,
   isUploadedSong,
   songObjectPath,
   songTitleFromFileName,
@@ -169,7 +170,9 @@ describe("uploadSong source contract", () => {
 
   it("writes objects into the caller's folder of the sounds bucket", () => {
     expect(src).toContain('export const SONG_BUCKET = "sounds"');
-    expect(src).toContain("`${user.id}/${crypto.randomUUID()}.${ext}`");
+    // Object ids come from newObjectId(), which degrades gracefully when
+    // crypto.randomUUID is unavailable (non-secure contexts).
+    expect(src).toContain("`${user.id}/${newObjectId()}.${ext}`");
   });
 
   it("stamps user_id and source=own on the inserted row", () => {
@@ -180,5 +183,38 @@ describe("uploadSong source contract", () => {
 
   it("cleans up orphaned objects when the row insert fails", () => {
     expect(src).toContain(".remove(orphans)");
+  });
+});
+
+describe("describeUploadError", () => {
+  const fallback = "Couldn't upload that song. Check your connection and try again.";
+
+  it("names a missing bucket instead of blaming the connection", () => {
+    expect(describeUploadError("Bucket not found", fallback)).toMatch(/storage isn't set up/i);
+  });
+
+  it("explains the size cap", () => {
+    expect(describeUploadError("The object exceeded the maximum allowed size", fallback)).toMatch(
+      /25 MB or smaller/i,
+    );
+  });
+
+  it("explains an RLS rejection", () => {
+    expect(
+      describeUploadError('new row violates row-level security policy for table "objects"', fallback),
+    ).toMatch(/isn't allowed to upload/i);
+  });
+
+  it("asks for a fresh sign-in on an expired session", () => {
+    expect(describeUploadError("JWT expired", fallback)).toMatch(/session expired/i);
+  });
+
+  it("keeps the raw reason for unknown failures", () => {
+    expect(describeUploadError("Something odd", fallback)).toBe(`${fallback} (Something odd)`);
+  });
+
+  it("uses the plain fallback when there is no message", () => {
+    expect(describeUploadError(null, fallback)).toBe(fallback);
+    expect(describeUploadError("   ", fallback)).toBe(fallback);
   });
 });

@@ -8,7 +8,7 @@ import {
   type SitemapEntry,
 } from "@/lib/sitemap";
 
-const BASE_URL = "https://coolerup.lovable.app";
+const BASE_URL = "https://coolerloop.app";
 const PAGE_SIZE = 1000;
 
 async function publicClient() {

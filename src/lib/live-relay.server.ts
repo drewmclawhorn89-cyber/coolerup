@@ -11,6 +11,7 @@ import {
 } from "@lovable.dev/ai-gateway";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { aiCallPlan, planIncludesAiCall } from "@/lib/plans";
+import { callerPlanId } from "@/lib/appEntitlements.server";
 
 /** Only signed-in Coolerup accounts with a VIP plan can call the AI. */
 async function verifyCaller(token: unknown): Promise<string | null> {
@@ -23,44 +24,6 @@ async function verifyCaller(token: unknown): Promise<string | null> {
 export function aiCallUpgradeMessage(): string {
   const plan = aiCallPlan();
   return `Calling Coolerup AI is a ${plan.label} perk. Upgrade for $${plan.price.toFixed(2)}/mo.`;
-}
-
-/**
- * The caller's live plan, or null.
- *
- * Reads the same account rows the text-chat limit uses: an active
- * `user_subscriptions` row, then a lifetime grant in `subscriptions`. The
- * browser is never asked which plan it has.
- */
-async function callerPlanId(userId: string): Promise<string | null> {
-  try {
-    const nowIso = new Date().toISOString();
-    const { data: subRow } = await supabaseAdmin
-      .from("user_subscriptions")
-      .select("plan_id")
-      .eq("user_id", userId)
-      .in("status", ["active", "trialing"])
-      .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
-      .order("updated_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (subRow?.plan_id && planIncludesAiCall(String(subRow.plan_id))) return String(subRow.plan_id);
-
-    const { data: lifetime } = await supabaseAdmin
-      .from("subscriptions")
-      .select("plan")
-      .eq("user_id", userId)
-      .eq("is_lifetime", true)
-      .eq("status", "active")
-      .order("updated_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (lifetime?.plan && planIncludesAiCall(String(lifetime.plan))) return String(lifetime.plan);
-    return null;
-  } catch {
-    // A lookup failure must not hand out a paid perk.
-    return null;
-  }
 }
 
 export type LiveConfig = {

@@ -6,6 +6,7 @@
  * in `localStorage` so synchronous reads work offline and across renders.
  */
 import { supabase } from "@/integrations/supabase/client";
+import { saveAccountTrial } from "@/lib/trial";
 
 export type AccountSubscriptionStatus = "active" | "pending" | "cancelled" | "expired" | "trialing";
 
@@ -146,6 +147,36 @@ function mapCodePlanToAppPlanId(plan: unknown): string {
   }
 }
 
+function toTrialRows(userId: string, raw: unknown, handle?: string | null): AccountSubscriptionRow[] {
+  if (!Array.isArray(raw)) return [];
+  const rows: AccountSubscriptionRow[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    const entry = item as Record<string, unknown>;
+    const planId = typeof entry["plan_id"] === "string" ? entry["plan_id"] : "";
+    const startedAt = typeof entry["started_at"] === "string" ? entry["started_at"] : "";
+    const endsAt = typeof entry["expires_at"] === "string" ? entry["expires_at"] : "";
+    if (!planId || !startedAt || !endsAt) continue;
+    if (handle) saveAccountTrial(handle, { planId, startedAt, endsAt });
+    const endMs = Date.parse(endsAt);
+    if (Number.isNaN(endMs) || endMs <= Date.now()) continue;
+    const updatedAt = typeof entry["updated_at"] === "string" ? entry["updated_at"] : startedAt;
+    rows.push({
+      id: `trial:${userId}:${planId}`,
+      user_id: userId,
+      plan_id: planId,
+      plan_name: `${planId.toUpperCase()} free trial`,
+      status: "trialing",
+      started_at: startedAt,
+      expires_at: endsAt,
+      auto_renew: false,
+      created_at: startedAt,
+      updated_at: updatedAt,
+    });
+  }
+  return rows;
+}
+
 function toCodeRows(userId: string, raw: unknown): AccountSubscriptionRow[] {
   if (!Array.isArray(raw)) return [];
   const rows: AccountSubscriptionRow[] = [];
@@ -284,18 +315,28 @@ export async function loadAccountSubscription(
       ? db.from("user_subscriptions").select("*").eq("user_id", userId)
       : Promise.resolve<DbResult>({ data: null, error: { message: "unavailable" } });
 
+    // Supabase RPC builders are thenable, but they are not native Promises and
+    // do not expose `.catch()`. Wrap before catching so a missing code grant
+    // cannot abort the user_subscriptions read (and lock VIP calls by mistake).
     const codePromise =
       typeof db.rpc === "function"
-        ? (supabase.rpc.bind(supabase) as unknown as (name: string) => Promise<DbResult>)(
-            "my_code_subscriptions",
-          ).catch(() => ({ data: null, error: { message: "rpc unavailable" } }))
+        ? Promise.resolve(db.rpc("my_code_subscriptions")).catch(() => ({
+            data: null,
+            error: { message: "rpc unavailable" },
+          }))
         : Promise.resolve<DbResult>({ data: null, error: null });
 
-    const [subRes, codeRes] = await Promise.all([subPromise, codePromise]);
-    const subOk = !subRes.error;
-    const codeRows = !codeRes.error ? toCodeRows(userId, codeRes.data) : [];
+    const trialPromise = db.from
+      ? db.from("subscription_trials").select("*").eq("user_id", userId)
+      : Promise.resolve<DbResult>({ data: null, error: { message: "unavailable" } });
 
-    if (!subOk && codeRows.length === 0) {
+    const [subRes, codeRes, trialRes] = await Promise.all([subPromise, codePromise, trialPromise]);
+    const subOk = !subRes.error;
+    const trialOk = !trialRes.error;
+    const codeRows = !codeRes.error ? toCodeRows(userId, codeRes.data) : [];
+    const trialRows = trialOk ? toTrialRows(userId, trialRes.data, handle) : [];
+
+    if (!subOk && codeRows.length === 0 && trialRows.length === 0) {
       return cachedAccountSubscription(handle);
     }
 
@@ -304,8 +345,8 @@ export async function loadAccountSubscription(
         ? subRes.data.map(toRow).filter((row): row is AccountSubscriptionRow => row !== null)
         : [];
 
-    const row = choose([...dbRows, ...codeRows]);
-    if (handle && typeof window !== "undefined" && (subOk || row !== null)) {
+    const row = choose([...dbRows, ...codeRows, ...trialRows]);
+    if (handle && typeof window !== "undefined" && (subOk || trialOk || row !== null)) {
       try {
         if (row) localStorage.setItem(cacheKey(handle), JSON.stringify(row));
         else localStorage.removeItem(cacheKey(handle));

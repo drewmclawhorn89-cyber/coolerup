@@ -2548,6 +2548,7 @@ export type Database = {
           last_error: string | null
           media_kind: string
           media_url: string
+          priority: boolean
           scanned_at: string | null
           status: string
           verdict: Json | null
@@ -2562,6 +2563,7 @@ export type Database = {
           last_error?: string | null
           media_kind: string
           media_url: string
+          priority?: boolean
           scanned_at?: string | null
           status?: string
           verdict?: Json | null
@@ -2575,6 +2577,7 @@ export type Database = {
           last_error?: string | null
           media_kind?: string
           media_url?: string
+          priority?: boolean
           scanned_at?: string | null
           status?: string
           verdict?: Json | null
@@ -3475,6 +3478,45 @@ export type Database = {
           uses_count?: number
         }
         Relationships: []
+      }
+      subscription_trials: {
+        Row: {
+          created_at: string
+          expires_at: string
+          id: string
+          plan_id: string
+          started_at: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          expires_at: string
+          id?: string
+          plan_id: string
+          started_at?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          expires_at?: string
+          id?: string
+          plan_id?: string
+          started_at?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "subscription_trials_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       subscriptions: {
         Row: {
@@ -4927,6 +4969,7 @@ export type Database = {
         Args: { p_live_id: string; p_message: Json }
         Returns: Json
       }
+      profile_plan_badge: { Args: { _handle: string }; Returns: string }
       profile_public_counts: { Args: { _username: string }; Returns: Json }
       public_account_settings: {
         Args: { p_ids: string[] }

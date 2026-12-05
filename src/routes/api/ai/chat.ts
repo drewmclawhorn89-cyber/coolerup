@@ -4,6 +4,7 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { callerFromRequest, jsonError } from "@/lib/tiktokLinkAuth.server";
 import { aiDailyLimit, aiLimitMessage } from "@/lib/aiMessageLimits";
 import { AI_SYSTEM_PROMPT, threadTitleFrom } from "@/lib/coolerupAi";
+import { callerPlanId } from "@/lib/appEntitlements.server";
 
 /**
  * Coolerup AI text chat. The caller must be signed in and own the thread.
@@ -35,18 +36,9 @@ export const Route = createFileRoute("/api/ai/chat")({
           .maybeSingle();
         if (!thread) return jsonError("Chat not found.", 404);
 
-        // Daily message allowance by plan, counted server-side since UTC midnight.
-        const nowIso = new Date().toISOString();
-        const { data: subRow } = await supabaseAdmin
-          .from("user_subscriptions")
-          .select("plan_id, expires_at")
-          .eq("user_id", caller.userId)
-          .eq("status", "active")
-          .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
-          .order("updated_at", { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        const planId = subRow?.plan_id ?? null;
+        // Daily allowance recognizes paid plans, account-backed trials and
+        // lifetime grants, counted server-side since UTC midnight.
+        const planId = await callerPlanId(caller.userId);
         const dayStart = new Date();
         dayStart.setUTCHours(0, 0, 0, 0);
         const { count: usedToday } = await supabaseAdmin

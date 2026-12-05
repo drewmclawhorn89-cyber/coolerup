@@ -3,9 +3,11 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 const state = vi.hoisted(() => ({
   userId: "user-123" as string | null,
   dbRows: [] as Array<Record<string, unknown>>,
+  trialRows: [] as Array<Record<string, unknown>>,
   dbError: null as { message: string } | null,
   upsertError: null as { message: string } | null,
   codeRows: [] as Array<Record<string, unknown>>,
+  rpcThenable: false,
   cancelFnMock: vi.fn(async () => ({ ok: true })),
 }));
 
@@ -20,7 +22,7 @@ beforeAll(async () => {
   vi.resetModules();
 
   vi.doMock("@/integrations/supabase/client", () => {
-    const from = () => {
+    const from = (table: string) => {
       const builder = {
         select: () => builder,
         eq: () => builder,
@@ -31,7 +33,12 @@ beforeAll(async () => {
         }),
         update: () => builder,
         then: (resolve: (v: unknown) => void) =>
-          Promise.resolve(resolve({ data: state.dbRows, error: state.dbError })),
+          Promise.resolve(
+            resolve({
+              data: table === "subscription_trials" ? state.trialRows : state.dbRows,
+              error: state.dbError,
+            }),
+          ),
       };
       return builder;
     };
@@ -43,11 +50,19 @@ beforeAll(async () => {
           }),
         },
         from,
-        rpc: async (name: string) => {
-          if (name === "my_code_subscriptions") {
-            return { data: state.codeRows, error: null };
+        rpc: (name: string) => {
+          const result = {
+            data: name === "my_code_subscriptions" ? state.codeRows : null,
+            error: null,
+          };
+          // The real Supabase RPC builder is awaitable but has no `.catch()`.
+          if (state.rpcThenable) {
+            return {
+              then: (resolve: (value: typeof result) => unknown) =>
+                Promise.resolve(resolve(result)),
+            };
           }
-          return { data: null, error: null };
+          return Promise.resolve(result);
         },
       },
     };
@@ -72,9 +87,11 @@ beforeEach(() => {
   localStorage.clear();
   state.userId = "user-123";
   state.dbRows = [];
+  state.trialRows = [];
   state.dbError = null;
   state.upsertError = null;
   state.codeRows = [];
+  state.rpcThenable = false;
   state.cancelFnMock.mockClear();
 });
 
@@ -174,6 +191,82 @@ describe("accountSubscriptions RLS safety, code sync & expiry", () => {
       expect(state.cancelFnMock).toHaveBeenCalledWith({ data: { planId: "plus" } });
     });
     expect(subs.getSubscription(HANDLE)).toBeNull();
+  });
+
+  it("loads a saved VIP plan and unlocks AI calls with the real awaitable RPC shape", async () => {
+    const now = new Date().toISOString();
+    state.rpcThenable = true;
+    state.dbRows = [
+      {
+        id: "vip-row",
+        user_id: "user-123",
+        plan_id: "vip",
+        plan_name: "VIP",
+        status: "active",
+        started_at: now,
+        expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+        auto_renew: true,
+        created_at: now,
+        updated_at: now,
+      },
+    ];
+
+    const row = await accountSubs.loadAccountSubscription("user-123", HANDLE);
+
+    expect(row?.plan_id).toBe("vip");
+    expect(row?.status).toBe("active");
+    expect(subs.hasAiCallAccess(HANDLE)).toBe(true);
+  });
+
+  it("loads a saved Pro plan but keeps AI calls locked with the real awaitable RPC shape", async () => {
+    const now = new Date().toISOString();
+    state.rpcThenable = true;
+    state.dbRows = [
+      {
+        id: "pro-row",
+        user_id: "user-123",
+        plan_id: "pro",
+        plan_name: "Pro",
+        status: "active",
+        started_at: now,
+        expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+        auto_renew: true,
+        created_at: now,
+        updated_at: now,
+      },
+    ];
+
+    const row = await accountSubs.loadAccountSubscription("user-123", HANDLE);
+
+    expect(row?.plan_id).toBe("pro");
+    expect(row?.status).toBe("active");
+    expect(subs.hasAiCallAccess(HANDLE)).toBe(false);
+  });
+
+  it("loads an account-backed VIP trial and unlocks every VIP client perk", async () => {
+    const now = new Date().toISOString();
+    state.trialRows = [
+      {
+        id: "trial-row",
+        user_id: "user-123",
+        plan_id: "vip",
+        started_at: now,
+        expires_at: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+        created_at: now,
+        updated_at: now,
+      },
+    ];
+
+    const row = await accountSubs.loadAccountSubscription("user-123", HANDLE);
+
+    expect(row?.plan_id).toBe("vip");
+    expect(row?.status).toBe("trialing");
+    expect(subs.getSubscription(HANDLE)?.source).toBe("trial");
+    expect(subs.hasAdFreeAccess(HANDLE)).toBe(true);
+    expect(subs.hasExclusiveShopAccess(HANDLE)).toBe(true);
+    expect(subs.hasMusicOfflineAccess(HANDLE)).toBe(true);
+    expect(subs.hasBackgroundPlayAccess(HANDLE)).toBe(true);
+    expect(subs.hasAiCallAccess(HANDLE)).toBe(true);
   });
 });
 

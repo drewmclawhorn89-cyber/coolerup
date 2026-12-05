@@ -10,6 +10,7 @@ import {
   scanQueue,
   sweepExistingContent,
 } from "@/lib/safetyScan.server";
+import { callerPlanId, planIncludesPlan } from "@/lib/appEntitlements.server";
 
 type ScanBody = {
   action?: "queue" | "sweep" | "status" | "resolve" | "requeue";
@@ -127,6 +128,20 @@ export const Route = createFileRoute("/api/moderation/scan")({
             if (!body.contentId || !(await callerOwnsQueuedContent(caller.userId, body.contentId))) {
               return json(403, { ok: false, error: "You can only scan your own uploads" });
             }
+          }
+          // Pro and VIP uploads move ahead of ordinary pending scans. The
+          // server checks both ownership (above) and the live plan itself.
+          if (
+            body.contentId &&
+            /^[0-9a-f-]{36}$/i.test(body.contentId) &&
+            planIncludesPlan(await callerPlanId(caller.userId), "pro")
+          ) {
+            const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+            await supabaseAdmin
+              .from("moderation_media_queue")
+              .update({ priority: true })
+              .eq("content_id", body.contentId)
+              .eq("status", "pending");
           }
           const limit = Math.max(1, Math.min(body.limit ?? 5, 10));
           const result = await scanQueue({

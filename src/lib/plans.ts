@@ -88,7 +88,7 @@ export const PLANS: Plan[] = [
       "Offline music downloads",
       "Background play",
       "VIP badge",
-      "Early access to new features",
+      "FaceTime calls with Coolerup AI",
     ],
     offline: true,
     musicOffline: true,

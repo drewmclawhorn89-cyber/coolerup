@@ -262,6 +262,7 @@ export async function pendingQueue(limit: number, contentId?: string): Promise<Q
     .select("id, content_type, content_id, media_kind, media_url, attempts")
     .eq("status", "pending")
     .lt("attempts", 5)
+    .order("priority", { ascending: false })
     .order("created_at", { ascending: true })
     .limit(Math.max(1, Math.min(limit, 100)));
 

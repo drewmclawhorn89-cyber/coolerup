@@ -217,7 +217,7 @@ export type Subscription = {
   /** card/wallet on file */
   paymentMethod: PaymentMethod | null;
   /** Where the plan came from. Missing means a normal paid subscription. */
-  source?: "payment" | "code";
+  source?: "payment" | "code" | "trial";
   /** The gift / promo code that granted this plan, when `source` is `code`. */
   code?: string | null;
   /** End of the current paid or redeemed period (ISO). */
@@ -240,7 +240,7 @@ function toAccountInput(sub: Subscription): AccountSubscriptionInput {
     status: sub.status === "active" ? "active" : sub.status === "pending" ? "pending" : "expired",
     startedAt: sub.startedAt,
     expiresAt: sub.currentPeriodEnd ?? null,
-    autoRenew: sub.status === "active" && sub.source !== "code",
+    autoRenew: sub.status === "active" && sub.source !== "code" && sub.source !== "trial",
   };
 }
 
@@ -259,6 +259,7 @@ function fromAccountRow(row: AccountSubscriptionRow): Subscription {
         : "expired";
   const status: SubStatus = isPeriodExpired(rawStatus, row.expires_at) ? "expired" : rawStatus;
   const isCode = Boolean(row.plan_name?.startsWith("Code:"));
+  const isAccountTrial = row.status === "trialing" && Boolean(row.plan_name?.endsWith("free trial"));
   return {
     planId: row.plan_id,
     status,
@@ -266,7 +267,7 @@ function fromAccountRow(row: AccountSubscriptionRow): Subscription {
     startedAt: row.started_at,
     paidAt: status === "active" ? row.started_at : null,
     paymentMethod: null,
-    source: isCode ? "code" : "payment",
+    source: isCode ? "code" : isAccountTrial ? "trial" : "payment",
     code: isCode && row.plan_name ? row.plan_name.slice("Code:".length).trim() || null : null,
     currentPeriodEnd: row.expires_at,
   };
@@ -492,15 +493,24 @@ export function isActive(sub: Subscription | null): boolean {
 /*  Offline mode access                                                       */
 /* -------------------------------------------------------------------------- */
 
+const PLAN_RANK: Record<string, number> = { plus: 1, pro: 2, vip: 3, all: 4 };
+
+/** Highest live plan, including every running trial. Higher tiers include lower tiers. */
 export function planInForce(handle?: string | null): string | null {
   const sub = getSubscription(handle);
-  if (isActive(sub)) return sub?.planId ?? null;
-  return activeTrial(handle)?.planId ?? null;
+  const plans = activeTrials(handle).map((trial) => trial.planId);
+  if (sub && isActive(sub)) plans.push(sub.planId);
+  return plans.sort((a, b) => (PLAN_RANK[b] ?? 0) - (PLAN_RANK[a] ?? 0))[0] ?? null;
 }
 
 export function hasPlanAccess(handle: string | null | undefined, planId: string): boolean {
-  const inForce = planInForce(handle);
-  return inForce === planId || inForce === "all";
+  const required = PLAN_RANK[planId];
+  const sub = getSubscription(handle);
+  const plans = activeTrials(handle).map((trial) => trial.planId);
+  if (sub && isActive(sub)) plans.push(sub.planId);
+  // All Access deliberately covers future tiers too.
+  if (!required) return plans.includes("all");
+  return plans.some((actual) => (PLAN_RANK[actual] ?? 0) >= required);
 }
 
 export function isTrialing(handle?: string | null, planId?: string | null): boolean {
@@ -508,46 +518,30 @@ export function isTrialing(handle?: string | null, planId?: string | null): bool
 }
 
 export function hasOfflineAccess(handle?: string | null): boolean {
-  if (activeTrials(handle).some((trial) => planIncludesOffline(trial.planId))) return true;
-  const sub = getSubscription(handle);
-  if (!isActive(sub)) return false;
-  return planIncludesOffline(sub?.planId);
+  return hasPlanAccess(handle, "plus");
 }
 
 export function hasMusicOfflineAccess(handle?: string | null): boolean {
-  if (activeTrials(handle).some((trial) => planIncludesMusicOffline(trial.planId))) return true;
-  const sub = getSubscription(handle);
-  if (!isActive(sub)) return false;
-  return planIncludesMusicOffline(sub?.planId);
+  return hasPlanAccess(handle, "vip");
 }
 
 export function hasBackgroundPlayAccess(handle?: string | null): boolean {
-  if (activeTrials(handle).some((trial) => planIncludesBackgroundPlay(trial.planId))) return true;
-  const sub = getSubscription(handle);
-  if (!isActive(sub)) return false;
-  return planIncludesBackgroundPlay(sub?.planId);
+  return hasPlanAccess(handle, "vip");
 }
 
 /** True when VIP (or lifetime All Access) is live: paid, code, lifetime, or trial. */
 export function hasAiCallAccess(handle?: string | null): boolean {
-  if (activeTrials(handle).some((trial) => planIncludesAiCall(trial.planId))) return true;
-  const sub = getSubscription(handle);
-  if (!isActive(sub)) return false;
-  return planIncludesAiCall(sub?.planId);
+  return hasPlanAccess(handle, "vip");
 }
 
 /** True when Pro, VIP, or lifetime All Access is live (paid, code, lifetime, or 1-month trial). */
 export function hasExclusiveShopAccess(handle?: string | null): boolean {
-  if (
-    activeTrials(handle).some(
-      (trial) => trial.planId === "pro" || trial.planId === "vip" || trial.planId === "all",
-    )
-  ) {
-    return true;
-  }
-  const sub = getSubscription(handle);
-  if (!isActive(sub)) return false;
-  return sub?.planId === "pro" || sub?.planId === "vip" || sub?.planId === "all";
+  return hasPlanAccess(handle, "pro");
+}
+
+/** Every paid tier and every running paid-tier trial removes Videos-tab ads. */
+export function hasAdFreeAccess(handle?: string | null): boolean {
+  return hasPlanAccess(handle, "plus");
 }
 
 export function planUnlocksBackgroundPlay(handle?: string | null): boolean {

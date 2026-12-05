@@ -28,6 +28,7 @@ import { useVideoOwnership } from "@/lib/paidVideos";
 import { MATURE_LABEL, useMatureGate } from "@/lib/matureVideos";
 import { PreRollAd } from "@/components/PreRollAd";
 import { takePreRoll } from "@/lib/adBreaks";
+import { hasAdFreeAccess, usePlanEntitlementSync } from "@/lib/subscriptions";
 import { GifGridSkeleton, ListRowSkeleton } from "@/components/Skeletons";
 import { useYouTubeDurations, withYouTubeDurations } from "@/lib/useYouTubeDurations";
 import { useAuth } from "@/hooks/useAuth";
@@ -102,6 +103,8 @@ function WatchPage() {
   const { id } = useParams({ from: "/watch/$id" });
   const auth = useAuth();
   const navigate = useNavigate();
+  usePlanEntitlementSync(auth.handle);
+  const adFree = hasAdFreeAccess(auth.handle);
   const playerWrapRef = useRef<HTMLDivElement>(null);
 
   // A video opened from the Videos tab plays a short ad first. The note is read
@@ -112,11 +115,14 @@ function WatchPage() {
   const [adChecked, setAdChecked] = useState(false);
   const adCheckedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (adCheckedFor.current === id) return;
-    adCheckedFor.current = id;
-    setPreRoll(takePreRoll(id));
-    setAdChecked(true);
-  }, [id]);
+    if (adCheckedFor.current !== id) {
+      adCheckedFor.current = id;
+      setPreRoll(takePreRoll(id));
+      setAdChecked(true);
+    }
+    // Account plan sync can finish after the marker is read.
+    if (adFree) setPreRoll(false);
+  }, [id, adFree]);
 
   const [video, setVideo] = useState<FullVideo | null>(null);
   const [related, setRelated] = useState<FullVideo[]>([]);

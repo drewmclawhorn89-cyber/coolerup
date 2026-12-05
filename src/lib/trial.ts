@@ -221,6 +221,27 @@ export function syncTrialsFromAccount(
   if (changed) emitTrialChange();
 }
 
+/** Cache the server-owned trial window without extending or restarting it. */
+export function saveAccountTrial(handle: string, trial: Trial): Trial | null {
+  const canonical = cleanHandle(handle).toLowerCase();
+  if (!canonical || !PLANS.some((plan) => plan.id === trial.planId)) return null;
+  if (Number.isNaN(Date.parse(trial.startedAt)) || Number.isNaN(Date.parse(trial.endsAt))) {
+    return null;
+  }
+  const normalized: Trial = {
+    planId: trial.planId,
+    startedAt: trial.startedAt,
+    endsAt: trial.endsAt,
+  };
+  try {
+    localStorage.setItem(key(canonical, trial.planId), JSON.stringify(normalized));
+  } catch {
+    return null;
+  }
+  emitTrialChange();
+  return normalized;
+}
+
 /**
  * Start the clock for one plan. Returns the trial that is now in force.
  *

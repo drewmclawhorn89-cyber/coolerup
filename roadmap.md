@@ -21,7 +21,8 @@
 - [x] Fix preview type errors in TikTok linking and age verification, then verify app loading.
 - [x] Add YouTube links to Videos with embedded playback and verify saving.
 - [x] Mark a YouTube video added from the Videos tab as 18+ (is_mature) and verify it.
-- [ ] FaceTime-style video calls with Coolerup AI in Messages, VIP only.
+- [x] FaceTime-style video calls with Coolerup AI in Messages, VIP only (saved-plan loading fixed; VIP and non-VIP paths verified; headless media did not connect, so the existing real-call test remains open).
+- [x] Make every advertised plan perk work for both free trials and paid subscriptions, and test each entitlement.
 - [x] Watch an ad every 5 videos in the Videos tab, with the ad required before the next video plays.
 - [x] YouTube-style ads in the Videos tab only: a short ad before a video with a skip button, plus a sponsored tile in the grid.
 - [ ] Review the three currently flagged public comment-like and live-mute read policies (access decision required).

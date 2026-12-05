@@ -1160,7 +1160,7 @@ function Profile() {
                           mySubscription.isLifetime
                             ? "Lifetime"
                             : (planById(mySubscription.planId)?.label ?? mySubscription.planId)
-                        } plan`
+                        } plan${mySubscription.source === "trial" ? " · Free trial" : ""}`
                       : `${planById(myTrial.planId)?.label ?? myTrial.planId} plan · Free trial`}
                   </span>
                 </p>

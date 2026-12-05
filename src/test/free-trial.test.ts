@@ -12,6 +12,7 @@ import {
   trialRemainingMs,
 } from "@/lib/trial";
 import {
+  hasAdFreeAccess,
   hasBackgroundPlayAccess,
   hasExclusiveShopAccess,
   hasMusicOfflineAccess,
@@ -202,7 +203,8 @@ describe("a trial unlocks its plan", () => {
     startTrial(H, "vip");
     expect(planInForce(H)).toBe("vip");
     expect(hasPlanAccess(H, "vip")).toBe(true);
-    expect(hasPlanAccess(H, "pro")).toBe(false);
+    expect(hasPlanAccess(H, "pro")).toBe(true);
+    expect(hasPlanAccess(H, "plus")).toBe(true);
   });
 
   it("stops being in force when the month ends", () => {
@@ -261,6 +263,22 @@ describe("the trial unlocks offline mode", () => {
 });
 
 describe("each plan's trial unlocks all perks in that plan", () => {
+  it("removes ads for Plus, Pro and VIP trials and paid subscriptions", () => {
+    for (const planId of ["plus", "pro", "vip"]) {
+      localStorage.clear();
+      startTrial(H, planId);
+      expect(hasAdFreeAccess(H)).toBe(true);
+
+      localStorage.clear();
+      setCachedAccountSubscription(H, {
+        planId,
+        status: "active",
+        startedAt: new Date().toISOString(),
+      });
+      expect(hasAdFreeAccess(H)).toBe(true);
+    }
+  });
+
   it("unlocks exclusive shop tops & names for Pro and VIP trials, not Plus", () => {
     startTrial(H, "plus");
     expect(hasOfflineAccess(H)).toBe(true);

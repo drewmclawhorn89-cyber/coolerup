@@ -7,7 +7,7 @@ import { FullVideoCard } from "@/components/FullVideoCard";
 import { FullVideoGridSkeleton } from "@/components/Skeletons";
 import { FeedLoadingSpinner } from "@/components/FeedLoadingSpinner";
 import { useAuth } from "@/hooks/useAuth";
-import { useOfflineUnlocked } from "@/lib/subscriptions";
+import { hasAdFreeAccess, useOfflineUnlocked, usePlanEntitlementSync } from "@/lib/subscriptions";
 import { FULL_VIDEO_CATEGORIES, listFullVideos, type FullVideo } from "@/lib/fullVideos";
 import { showMatureVideos } from "@/lib/matureVideos";
 import type { Video } from "@/lib/loop";
@@ -68,6 +68,8 @@ function VideosPage() {
   const auth = useAuth();
   // Offline Mode is paid-only: a live, active subscription on any paid tier.
   const offlineUnlocked = useOfflineUnlocked(auth.handle);
+  usePlanEntitlementSync(auth.handle);
+  const adFree = hasAdFreeAccess(auth.handle);
   const online = useIsOnline();
   const navigate = useNavigate();
 
@@ -542,12 +544,14 @@ function VideosPage() {
             if (!anchor) return;
             const id = (anchor.getAttribute("href") ?? "").split("/watch/")[1];
             if (!id) return;
-            // Every video opened from this tab plays a short ad first, the way
-            // YouTube does it; the watch page picks the note up.
-            markPreRoll(id);
-            if (recordVideoWatch()) {
-              e.preventDefault();
-              setPendingWatch(decodeURIComponent(id));
+            // Free accounts see YouTube-style ads here. Plus and higher,
+            // including free trials, skip the pre-roll and every-5 break.
+            if (!adFree) {
+              markPreRoll(id);
+              if (recordVideoWatch()) {
+                e.preventDefault();
+                setPendingWatch(decodeURIComponent(id));
+              }
             }
           }}
         >
@@ -559,7 +563,7 @@ function VideosPage() {
                 onEdit={auth.user && v.user_id === auth.user.id ? setEditing : undefined}
               />
               {/* A sponsored card between the results, like YouTube's grid. */}
-              {i === 2 && <AdTile />}
+              {!adFree && i === 2 && <AdTile />}
             </Fragment>
           ))}
         </div>

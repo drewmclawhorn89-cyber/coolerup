@@ -218,6 +218,13 @@
       "when": 1796435859172,
       "tag": "0030_follower_minimum_10000",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796438507245,
+      "tag": "0031_account_backed_plan_trials_and_perks",
+      "breakpoints": true
     }
   ]
 }

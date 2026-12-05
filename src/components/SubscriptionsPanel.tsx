@@ -6,6 +6,7 @@ import { LifetimeBanner } from "@/components/LifetimeBadge";
 import { Button } from "@/components/ui/button";
 import { refreshAccountSubscription } from "@/lib/accountSubscriptions";
 import { confirmAppSubscriptionCheckout } from "@/lib/payments.functions";
+import { startSubscriptionTrial } from "@/lib/subscriptionTrials.functions";
 import {
   PLANS,
   activatePaidSubscription,
@@ -22,7 +23,7 @@ import {
   formatTrialRemaining,
   hasUsedTrial,
   isTrialActive,
-  startTrial,
+  saveAccountTrial,
   trialRemainingMs,
   useTrial,
 } from "@/lib/trial";
@@ -53,6 +54,7 @@ export function SubscriptionsPanel({
 
   // Plan whose tap-to-pay sheet is open, if any.
   const [sheetPlan, setSheetPlan] = useState<Plan | null>(null);
+  const [startingTrial, setStartingTrial] = useState<string | null>(null);
 
   // Finalize Stripe Checkout redirects back onto Settings / Paywall.
   useEffect(() => {
@@ -117,7 +119,7 @@ export function SubscriptionsPanel({
   };
 
   /** Begin this plan's one free month. Each plan gets its own, once. */
-  const startPlanTrial = (plan: Plan) => {
+  const startPlanTrial = async (plan: Plan) => {
     if (!handle) {
       onSignIn?.();
       return;
@@ -126,8 +128,25 @@ export function SubscriptionsPanel({
       toast.error(`Your free ${plan.label} month has already been used`);
       return;
     }
-    startTrial(handle, plan.id);
-    toast.success(`1-month free ${plan.label} trial started`);
+    setStartingTrial(plan.id);
+    try {
+      const result = await startSubscriptionTrial({ data: { planId: plan.id } });
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      saveAccountTrial(handle, result.trial);
+      void refreshAccountSubscription(handle);
+      if (Date.parse(result.trial.endsAt) <= Date.now()) {
+        toast.error(`Your free ${plan.label} month has already been used`);
+      } else {
+        toast.success(`1-month free ${plan.label} trial started — every ${plan.label} perk is on`);
+      }
+    } catch {
+      toast.error("Couldn't start your free trial. Try again.");
+    } finally {
+      setStartingTrial(null);
+    }
   };
 
   const handleCancel = (planId: string) => {
@@ -177,10 +196,12 @@ export function SubscriptionsPanel({
 
       {PLANS.map((p) => {
         const current = sub?.planId === p.id;
-        const pending = current && sub?.status === "pending";
-        const active = current && sub?.status === "active";
-        const expired = current && sub?.status === "expired";
         const trialing = isTrialActive(handle, p.id);
+        const pending = current && sub?.status === "pending";
+        // Account-backed free trials are not paid renewals. Show their trial
+        // countdown instead of an Active badge and a cancel-renewal button.
+        const active = current && sub?.status === "active" && !trialing;
+        const expired = current && sub?.status === "expired";
         const planTrialLabel = trialing ? formatTrialRemaining(trialRemainingMs(handle, p.id)) : "";
         const trialSpent = hasUsedTrial(handle, p.id);
         const highlighted = pending || active || trialing;
@@ -277,14 +298,16 @@ export function SubscriptionsPanel({
                 <Button
                   className="mt-3 w-full"
                   variant="secondary"
-                  disabled={trialSpent}
-                  onClick={() => startPlanTrial(p)}
+                  disabled={trialSpent || startingTrial === p.id}
+                  onClick={() => void startPlanTrial(p)}
                 >
-                  {trialing
-                    ? `Trial running \u00b7 ${planTrialLabel} left`
-                    : trialSpent
-                      ? "Free trial used"
-                      : "Start 1-month free trial"}
+                  {startingTrial === p.id
+                    ? "Starting…"
+                    : trialing
+                      ? `Trial running \u00b7 ${planTrialLabel} left`
+                      : trialSpent
+                        ? "Free trial used"
+                        : "Start 1-month free trial"}
                 </Button>
                 <Button
                   className="mt-2 w-full"
@@ -296,7 +319,7 @@ export function SubscriptionsPanel({
                     openSheet(p);
                   }}
                 >
-                  {sub?.status === "active"
+                  {sub?.status === "active" && !trialing
                     ? `Switch to ${p.label} \u2014 $${p.price.toFixed(2)}/mo`
                     : `Get ${p.label} \u2014 $${p.price.toFixed(2)}/mo`}
                 </Button>

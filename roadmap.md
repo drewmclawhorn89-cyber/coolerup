@@ -33,3 +33,5 @@
 - [x] Add more login methods (Google, Apple, email) in Settings
 - [x] Phone number saves to account, not device
 - [ ] Coolerup AI voice calling (waiting on credits)
+- Real (live) payments: waiting on Stripe account verification
+- Fix Coolerup AI in Messages

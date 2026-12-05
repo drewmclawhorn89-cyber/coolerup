@@ -318,11 +318,18 @@ export function getSubscription(handle?: string | null): Subscription | null {
     };
   }
 
-  const device = readRaw(handle);
-  if (device) return device;
-
+  // The account copy is the source of truth so the same plan shows on every
+  // device. The device copy is only a fallback before the account syncs.
   const account = cachedAccountSubscription(handle);
-  return account ? fromAccountRow(account) : null;
+  const device = readRaw(handle);
+  if (account) {
+    const fromAccount = fromAccountRow(account);
+    // Keep the card shown on this device when it matches the account's plan.
+    return device && device.planId === fromAccount.planId
+      ? { ...fromAccount, paymentMethod: device.paymentMethod, paidAt: device.paidAt ?? fromAccount.paidAt }
+      : fromAccount;
+  }
+  return device;
 }
 
 /** True when there is a usable card on file. */

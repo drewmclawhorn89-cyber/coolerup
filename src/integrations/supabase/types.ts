@@ -2617,6 +2617,7 @@ export type Database = {
           age_group: string
           blocked_creators: string[]
           blocked_video_ids: string[]
+          kids_mode_active: boolean
           pin_hash: string | null
           time_limit_minutes: number | null
           updated_at: string
@@ -2627,6 +2628,7 @@ export type Database = {
           age_group?: string
           blocked_creators?: string[]
           blocked_video_ids?: string[]
+          kids_mode_active?: boolean
           pin_hash?: string | null
           time_limit_minutes?: number | null
           updated_at?: string
@@ -2636,6 +2638,7 @@ export type Database = {
           age_group?: string
           blocked_creators?: string[]
           blocked_video_ids?: string[]
+          kids_mode_active?: boolean
           pin_hash?: string | null
           time_limit_minutes?: number | null
           updated_at?: string
@@ -4234,6 +4237,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      _parent_pin_ok: {
+        Args: { _hash: string; _pin: string }
+        Returns: boolean
+      }
       _record_paid_video_purchase: {
         Args: {
           p_buyer: string
@@ -4633,6 +4640,8 @@ export type Database = {
       }
       banned_handles: { Args: Record<PropertyKey, never>; Returns: string[] }
       can_notify: { Args: { _target: string }; Returns: boolean }
+      can_read_avatar_object: { Args: { _name: string }; Returns: boolean }
+      can_read_video_object: { Args: { _name: string }; Returns: boolean }
       can_send_dm: {
         Args: { _recipient_id: string; _sender_id: string }
         Returns: boolean
@@ -4705,6 +4714,10 @@ export type Database = {
       is_owner: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_owner_uid: { Args: { _uid: string }; Returns: boolean }
       is_reserved_username: { Args: { _username: string }; Returns: boolean }
+      kids_mode_set: {
+        Args: { p_active: boolean; p_pin: string }
+        Returns: boolean
+      }
       leave_live_guest: {
         Args: { p_live_id: string; p_user_id?: string }
         Returns: undefined
@@ -4852,6 +4865,32 @@ export type Database = {
           platform_cents: number
         }[]
       }
+      parent_controls_get: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          age_group: string
+          blocked_creators: string[]
+          blocked_video_ids: string[]
+          has_pin: boolean
+          kids_mode_active: boolean
+          time_limit_minutes: number
+          updated_at: string
+        }[]
+      }
+      parent_controls_update: {
+        Args: {
+          p_age_group: string
+          p_blocked_creators: string[]
+          p_blocked_video_ids: string[]
+          p_time_limit_minutes: number
+        }
+        Returns: boolean
+      }
+      parent_pin_check: { Args: { p_pin: string }; Returns: boolean }
+      parent_pin_set: {
+        Args: { p_current_pin: string; p_new_pin: string }
+        Returns: boolean
+      }
       pexels_claim_run: {
         Args: { p_interval_minutes: number; p_trigger: string }
         Returns: string
@@ -4861,6 +4900,13 @@ export type Database = {
         Returns: Json
       }
       profile_public_counts: { Args: { _username: string }; Returns: Json }
+      public_account_settings: {
+        Args: { p_ids: string[] }
+        Returns: {
+          settings: Json
+          user_id: string
+        }[]
+      }
       public_verified_accounts: {
         Args: Record<PropertyKey, never>
         Returns: {

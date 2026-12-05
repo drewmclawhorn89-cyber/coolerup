@@ -4686,6 +4686,7 @@ export type Database = {
       contains_banned_word: { Args: { _text: string }; Returns: boolean }
       create_sound_from_video: { Args: { _video_id: string }; Returns: string }
       end_live_session: { Args: { p_live_id: string }; Returns: undefined }
+      follower_count: { Args: { _user_id: string }; Returns: number }
       grant_paid_video_purchase: {
         Args: {
           p_buyer: string

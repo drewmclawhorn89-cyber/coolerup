@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { followerRequirementText, useFollowerRequirement } from "@/lib/followerRequirement";
 import { VERIFICATION_CATEGORIES, verificationInputError } from "@/lib/accountVerification";
 
 export function AccountVerification() {
@@ -16,6 +17,7 @@ export function AccountVerification() {
   const [evidence, setEvidence] = useState("");
   const [explanation, setExplanation] = useState("");
   const [busy, setBusy] = useState(false);
+  const followers = useFollowerRequirement();
   const request = useQuery({
     queryKey: ["my-account-verification", auth.user?.id],
     enabled: Boolean(auth.user),
@@ -67,7 +69,9 @@ export function AccountVerification() {
       ) : (
         <>
           {status === "rejected" && <p className="break-words text-sm text-destructive">Not approved: {request.data?.review_reason}</p>}
-          {!open ? (
+          {!followers.loading && !followers.met ? (
+            <p className="text-sm text-muted-foreground">{followerRequirementText(followers.count)}</p>
+          ) : !open ? (
             <Button variant="outline" onClick={() => setOpen(true)}><BadgeCheck className="size-4" />{status === "rejected" ? "Request verification again" : "Request verification"}</Button>
           ) : (
             <form onSubmit={(event) => void submit(event)} className="space-y-4">

@@ -13,7 +13,10 @@ import {
   getPushStatus as getPushStatusFn,
 } from "@/lib/push.functions";
 
-const VAPID_PUBLIC_KEY = import.meta.env["VITE_VAPID_PUBLIC_KEY"] as string | undefined;
+// Public half of the app's push key pair (safe to ship; the private half is a server secret).
+const VAPID_PUBLIC_KEY =
+  (import.meta.env["VITE_VAPID_PUBLIC_KEY"] as string | undefined) ||
+  "BFZWCy4S29-MKibjMwA7POHv9HN_NDTsinEkNp8afC9-0DyLB5HmzAzKRbP8kmv4zIox8uU7bOs7Yhx4-RihCZU";
 
 /**
  * True when this build was given a VAPID public key. If it's false, the browser

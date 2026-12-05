@@ -1,5 +1,6 @@
 # Roadmap
 
+- [x] Stop automatic app-plan subscription grants and reset every account to free; cancellation only, no refunds.
 - [x] Make the built-in browser load complex sites reliably, support normal navigation/forms, and use a black bar and page edges with white text.
 - [x] Add subtle TikTok-style blue and orange side accents to the create/plus button while keeping its pink center.
 - [x] Implement test monthly checkout, verified-invoice membership access, cancellation, and private members-only publishing; block live charges pending creator payouts.

@@ -2993,6 +2993,7 @@ export type Database = {
       }
       redeemed_codes: {
         Row: {
+          cancelled_at: string | null
           code: string
           id: string
           redeemed_at: string
@@ -3000,12 +3001,14 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          cancelled_at?: string | null
           code: string
           id?: string
           redeemed_at?: string
           user_id: string
         }
         Update: {
+          cancelled_at?: string | null
           code?: string
           id?: string
           redeemed_at?: string
@@ -3908,8 +3911,11 @@ export type Database = {
           id: string
           plan_id: string
           plan_name: string | null
+          source: string | null
           started_at: string
           status: string
+          stripe_customer_id: string | null
+          stripe_subscription_id: string | null
           updated_at: string
           user_id: string
         }
@@ -3921,8 +3927,11 @@ export type Database = {
           id?: string
           plan_id: string
           plan_name?: string | null
+          source?: string | null
           started_at?: string
           status?: string
+          stripe_customer_id?: string | null
+          stripe_subscription_id?: string | null
           updated_at?: string
           user_id: string
         }
@@ -3933,8 +3942,11 @@ export type Database = {
           id?: string
           plan_id?: string
           plan_name?: string | null
+          source?: string | null
           started_at?: string
           status?: string
+          stripe_customer_id?: string | null
+          stripe_subscription_id?: string | null
           updated_at?: string
           user_id?: string
         }

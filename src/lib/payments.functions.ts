@@ -450,6 +450,24 @@ export const cancelAppSubscription = createServerFn({ method: "POST" })
       const { error } = data.planId ? await upd.eq("plan_id", data.planId) : await upd;
       if (error) return { ok: false, message: error.message ?? "Could not cancel subscription" };
 
+      // Code grants and trials live outside user_subscriptions. Cancel them too,
+      // otherwise the next account sync restores a plan the user just canceled.
+      const { error: codeError } = await admin
+        .from("redeemed_codes")
+        .update({ cancelled_at: now })
+        .eq("user_id", context.userId);
+      if (codeError) {
+        return { ok: false, message: codeError.message ?? "Could not cancel code subscription" };
+      }
+
+      const { error: trialError } = await admin
+        .from("subscription_trials")
+        .update({ expires_at: now, updated_at: now })
+        .eq("user_id", context.userId);
+      if (trialError) {
+        return { ok: false, message: trialError.message ?? "Could not cancel free trial" };
+      }
+
       return { ok: true };
     } catch (err) {
       return {

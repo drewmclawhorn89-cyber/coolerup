@@ -138,8 +138,10 @@ export async function syncAppSubscriptionFromStripe(
     paid && typeof periodEndSec === "number" ? new Date(periodEndSec * 1000).toISOString() : null;
 
   let mappedStatus: "active" | "pending" | "cancelled" | "expired" | "trialing" = "pending";
-  if (subscription.status === "active") mappedStatus = paid ? "active" : "pending";
-  else if (subscription.status === "trialing") mappedStatus = "trialing";
+  if (subscription.status === "active") {
+    // A later webhook must not restore a plan the user already canceled.
+    mappedStatus = subscription.cancel_at_period_end ? "cancelled" : paid ? "active" : "pending";
+  } else if (subscription.status === "trialing") mappedStatus = "trialing";
   else if (subscription.status === "canceled") mappedStatus = "cancelled";
   else if (subscription.status === "incomplete_expired" || subscription.status === "unpaid") {
     mappedStatus = "expired";

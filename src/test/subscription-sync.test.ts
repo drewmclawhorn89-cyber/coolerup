@@ -243,6 +243,29 @@ describe("accountSubscriptions RLS safety, code sync & expiry", () => {
     expect(subs.hasAiCallAccess(HANDLE)).toBe(false);
   });
 
+  it("does not restore a device plan or local trial after the account grants are canceled", async () => {
+    subs.activatePaidSubscription(HANDLE, {
+      planId: "vip",
+      skipServerPersist: true,
+    });
+    localStorage.setItem(
+      `trial:${HANDLE}:vip`,
+      JSON.stringify({
+        planId: "vip",
+        startedAt: new Date().toISOString(),
+        endsAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+      }),
+    );
+
+    const row = await accountSubs.loadAccountSubscription("user-123", HANDLE);
+
+    expect(row).toBeNull();
+    expect(localStorage.getItem(`sub:${HANDLE}`)).toBeNull();
+    expect(localStorage.getItem(`trial:${HANDLE}:vip`)).toBeNull();
+    expect(subs.getSubscription(HANDLE)).toBeNull();
+    expect(subs.hasAiCallAccess(HANDLE)).toBe(false);
+  });
+
   it("loads an account-backed VIP trial and unlocks every VIP client perk", async () => {
     const now = new Date().toISOString();
     state.trialRows = [
@@ -356,5 +379,49 @@ describe("persistServerAppSubscription schema-cache fallback", () => {
       status: "active",
     });
     expect(cancelUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not reactivate a canceled paid plan when a later Stripe webhook arrives", async () => {
+    vi.resetModules();
+    const upsert = vi.fn(async () => ({ error: null }));
+    const cancelNeq = vi.fn().mockResolvedValue({ error: null });
+    const cancelEq = vi.fn().mockReturnValue({ neq: cancelNeq });
+    const cancelUpdate = vi.fn().mockReturnValue({ eq: cancelEq });
+
+    vi.doMock("@/lib/stripe.server", () => ({
+      createStripeClient: () => ({
+        subscriptions: {
+          retrieve: vi.fn(async () => ({
+            id: "sub_cancelled",
+            status: "active",
+            cancel_at_period_end: true,
+            metadata: { kind: "app_subscription", userId: "user-123", planId: "vip" },
+            items: { data: [{ current_period_end: 1_800_000_000 }] },
+            latest_invoice: { status: "paid" },
+            customer: "cus_123",
+          })),
+        },
+      }),
+    }));
+    vi.doMock("@/integrations/supabase/client.server", () => ({
+      supabaseAdmin: {
+        from: () => ({ upsert, update: cancelUpdate }),
+      },
+    }));
+
+    const { syncAppSubscriptionFromStripe } = await import("@/lib/appSubscription.server");
+    await syncAppSubscriptionFromStripe("sub_cancelled", "sandbox");
+
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        user_id: "user-123",
+        plan_id: "vip",
+        status: "cancelled",
+        auto_renew: false,
+        stripe_subscription_id: "sub_cancelled",
+      }),
+      { onConflict: "user_id,plan_id" },
+    );
+    expect(cancelUpdate).not.toHaveBeenCalled();
   });
 });

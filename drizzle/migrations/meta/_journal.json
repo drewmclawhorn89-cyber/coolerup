@@ -225,6 +225,20 @@
       "when": 1796438507245,
       "tag": "0031_account_backed_plan_trials_and_perks",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796439503415,
+      "tag": "0032_cancellable_code_subscription_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796439642414,
+      "tag": "0033_track_app_subscription_cancellation_source",
+      "breakpoints": true
     }
   ]
 }

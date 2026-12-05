@@ -48,7 +48,8 @@ import {
   musicOfflinePlan,
   usePlanEntitlementSync,
 } from "@/lib/subscriptions";
-import { useTrial } from "@/lib/trial";
+import { startSubscriptionTrial } from "@/lib/subscriptionTrials.functions";
+import { saveAccountTrial, useTrial } from "@/lib/trial";
 import {
   FULL_SONG_SECONDS,
   MUSIC_PAGE_SIZE,
@@ -187,6 +188,25 @@ function MusicPage() {
   // so Pro, Plus and free accounts all see the upgrade prompt here.
   const offlineUnlocked = hasMusicOfflineAccess(auth.handle);
   const offlineTrial = useTrial(auth.handle, musicOfflinePlan().id);
+
+  const startOfflineTrial = async () => {
+    if (!auth.user || !auth.handle) {
+      auth.signIn();
+      return;
+    }
+    const planId = musicOfflinePlan().id;
+    try {
+      const result = await startSubscriptionTrial({ data: { planId } });
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      saveAccountTrial(auth.handle, result.trial);
+      toast.success("1-month free trial started");
+    } catch {
+      toast.error("Couldn't start your free trial. Try again.");
+    }
+  };
 
   // Initial load fetches only the Top Songs page (10 items) + saved IDs for heart icons.
   const loadTopTab = useCallback(async () => {
@@ -1006,14 +1026,7 @@ function MusicPage() {
                 <Button
                   className="w-full max-w-xs"
                   variant="secondary"
-                  onClick={() => {
-                    if (!auth.user) {
-                      auth.signIn();
-                      return;
-                    }
-                    offlineTrial.start(musicOfflinePlan().id);
-                    toast.success("1-month free trial started");
-                  }}
+                  onClick={() => void startOfflineTrial()}
                 >
                   Start 1-month free trial
                 </Button>

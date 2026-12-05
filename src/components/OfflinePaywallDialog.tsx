@@ -10,7 +10,8 @@ import {
 } from "@/components/ui/dialog";
 import { useAuth } from "@/hooks/useAuth";
 import { offlinePlan } from "@/lib/subscriptions";
-import { hasUsedTrial, startTrial } from "@/lib/trial";
+import { startSubscriptionTrial } from "@/lib/subscriptionTrials.functions";
+import { hasUsedTrial, saveAccountTrial } from "@/lib/trial";
 
 /**
  * Shown whenever a free account tries to turn on Offline Mode or download a
@@ -21,15 +22,24 @@ export function OfflinePaywallDialog({ open, onClose }: { open: boolean; onClose
   const plan = offlinePlan();
   const canStartTrial = Boolean(auth.handle) && !hasUsedTrial(auth.handle, plan.id);
 
-  const startFreeTrial = () => {
+  const startFreeTrial = async () => {
     if (!auth.handle) {
       onClose();
       void auth.signIn();
       return;
     }
-    startTrial(auth.handle, plan.id);
-    toast.success(`1-month free ${plan.label} trial started`);
-    onClose();
+    try {
+      const result = await startSubscriptionTrial({ data: { planId: plan.id } });
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      saveAccountTrial(auth.handle, result.trial);
+      toast.success(`1-month free ${plan.label} trial started`);
+      onClose();
+    } catch {
+      toast.error("Couldn't start your free trial. Try again.");
+    }
   };
 
   const subscribe = () => {
@@ -56,7 +66,7 @@ export function OfflinePaywallDialog({ open, onClose }: { open: boolean; onClose
           {canStartTrial && (
             <button
               type="button"
-              onClick={startFreeTrial}
+              onClick={() => void startFreeTrial()}
               className="w-full rounded-md border border-white/25 bg-white/15 px-4 py-2 font-semibold text-white transition hover:bg-white/25"
             >
               Start 1-month free trial ({plan.label})

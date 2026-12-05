@@ -221,6 +221,20 @@ export function syncTrialsFromAccount(
   if (changed) emitTrialChange();
 }
 
+/** Remove device-only trial copies once the authoritative account trial state changes. */
+export function clearLocalTrialCache(handle?: string | null): void {
+  if (!handle || typeof window === "undefined") return;
+  try {
+    for (const variant of handleVariants(handle)) {
+      localStorage.removeItem(legacyKey(variant));
+      for (const plan of PLANS) localStorage.removeItem(key(variant, plan.id));
+    }
+  } catch {
+    /* private mode / quota */
+  }
+  emitTrialChange();
+}
+
 /** Cache the server-owned trial window without extending or restarting it. */
 export function saveAccountTrial(handle: string, trial: Trial): Trial | null {
   const canonical = cleanHandle(handle).toLowerCase();

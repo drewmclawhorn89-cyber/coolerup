@@ -6,7 +6,7 @@
  * in `localStorage` so synchronous reads work offline and across renders.
  */
 import { supabase } from "@/integrations/supabase/client";
-import { saveAccountTrial } from "@/lib/trial";
+import { clearLocalTrialCache, saveAccountTrial } from "@/lib/trial";
 
 export type AccountSubscriptionStatus = "active" | "pending" | "cancelled" | "expired" | "trialing";
 
@@ -149,6 +149,9 @@ function mapCodePlanToAppPlanId(plan: unknown): string {
 
 function toTrialRows(userId: string, raw: unknown, handle?: string | null): AccountSubscriptionRow[] {
   if (!Array.isArray(raw)) return [];
+  // A successful account read replaces device-only trials, including expired
+  // trials from the global reset, so an old local copy cannot unlock a plan.
+  if (handle) clearLocalTrialCache(handle);
   const rows: AccountSubscriptionRow[] = [];
   for (const item of raw) {
     if (!item || typeof item !== "object") continue;
@@ -350,6 +353,14 @@ export async function loadAccountSubscription(
       try {
         if (row) localStorage.setItem(cacheKey(handle), JSON.stringify(row));
         else localStorage.removeItem(cacheKey(handle));
+
+        // `sub:` is only a pre-sync fallback. Once every account source says
+        // there is no plan, remove it so a stale device grant cannot reappear.
+        if (!row && subOk && trialOk && !codeRes.error) {
+          for (const variant of new Set([handle, handle.toLowerCase()])) {
+            localStorage.removeItem(`sub:${variant}`);
+          }
+        }
       } catch {
         /* ignore */
       }
@@ -418,7 +429,10 @@ export async function cancelAccountSubscriptionForHandle(
   try {
     const { cancelAppSubscription } = await import("@/lib/payments.functions");
     const res = await cancelAppSubscription({ data: planId ? { planId } : {} });
-    if (res.ok) return;
+    if (res.ok) {
+      await loadAccountSubscription(userId, handle);
+      return;
+    }
   } catch {
     /* Fall back to direct RLS-permitted cancel update below (e.g. offline/mocked) */
   }

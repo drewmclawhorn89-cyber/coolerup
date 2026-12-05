@@ -14,7 +14,14 @@ import {
   planIncludesOffline,
   type Plan,
 } from "@/lib/plans";
-import { TRIAL_EVENT, activeTrial, activeTrials, hasUsedTrial, isTrialActive } from "@/lib/trial";
+import {
+  TRIAL_EVENT,
+  activeTrial,
+  activeTrials,
+  clearLocalTrialCache,
+  hasUsedTrial,
+  isTrialActive,
+} from "@/lib/trial";
 import {
   ACCOUNT_SUBSCRIPTION_EVENT,
   cachedAccountSubscription,
@@ -477,6 +484,7 @@ export function cancelSubscription(handle: string) {
   const existing = getSubscription(handle);
   const planId = existing?.planId;
   write(handle, null);
+  clearLocalTrialCache(handle);
   if (planId) {
     void cancelAccountSubscriptionForHandle(handle, planId).catch(() => {
       /* background sync */

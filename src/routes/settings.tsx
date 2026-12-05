@@ -148,7 +148,7 @@ function Settings() {
   useEffect(() => {
     setMediaSessionReady(isMediaSessionSupported());
   }, []);
-  // Offline Mode is unlocked on any active paid tier or 1-month free trial.
+  // Offline Mode is unlocked on any active paid tier or 1-year free trial.
   const subscription = useSubscription(auth.handle);
   const trial = useTrial(auth.handle);
   const offlineUnlocked = useOfflineUnlocked(auth.handle);

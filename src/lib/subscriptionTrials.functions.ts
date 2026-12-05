@@ -11,7 +11,7 @@ export type AccountTrial = {
 
 type TrialResult = { ok: true; trial: AccountTrial } | { ok: false; error: string };
 
-/** Start one 30-day trial per account and plan, or return the original window. */
+/** Start one 365-day trial per account and plan, or return the original window. */
 export const startSubscriptionTrial = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { planId: string }) => input)

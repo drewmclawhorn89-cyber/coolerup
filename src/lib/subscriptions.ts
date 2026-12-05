@@ -542,7 +542,7 @@ export function hasAiCallAccess(handle?: string | null): boolean {
   return hasPlanAccess(handle, "vip");
 }
 
-/** True when Pro, VIP, or lifetime All Access is live (paid, code, lifetime, or 1-month trial). */
+/** True when Pro, VIP, or lifetime All Access is live (paid, code, lifetime, or 1-year trial). */
 export function hasExclusiveShopAccess(handle?: string | null): boolean {
   return hasPlanAccess(handle, "pro");
 }
@@ -572,7 +572,7 @@ export function planUnlocksOffline(handle?: string | null): boolean {
 
 /**
  * Re-renders the caller whenever the active subscription, account row, lifetime
- * grant, or 1-month free trial changes (or expires while the screen is open).
+ * grant, or 1-year free trial changes (or expires while the screen is open).
  */
 export function usePlanEntitlementSync(handle?: string | null): void {
   const [, setTick] = useState(0);

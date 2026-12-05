@@ -97,6 +97,16 @@ import {
 
 export const Route = createFileRoute("/music")({
   staticData: { sitemap: true },
+  head: () => ({
+    meta: [
+      { title: "Music — Coolerup" },
+      { name: "description", content: "Find songs and sounds on Coolerup and manage your saved music." },
+      { property: "og:title", content: "Music — Coolerup" },
+      { property: "og:description", content: "Find songs and sounds on Coolerup and manage your saved music." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
   component: MusicPage,
 });
 
@@ -184,7 +194,7 @@ function MusicPage() {
 
   usePlanEntitlementSync(auth.handle);
   // Offline music downloads are a VIP-only perk (plus the lifetime "all access"
-  // grant, or an active VIP 1-month free trial). Pro keeps offline *videos*,
+  // grant, or an active VIP 1-year free trial). Pro keeps offline *videos*,
   // so Pro, Plus and free accounts all see the upgrade prompt here.
   const offlineUnlocked = hasMusicOfflineAccess(auth.handle);
   const offlineTrial = useTrial(auth.handle, musicOfflinePlan().id);
@@ -202,7 +212,7 @@ function MusicPage() {
         return;
       }
       saveAccountTrial(auth.handle, result.trial);
-      toast.success("1-month free trial started");
+      toast.success("1-year free trial started");
     } catch {
       toast.error("Couldn't start your free trial. Try again.");
     }
@@ -1019,7 +1029,7 @@ function MusicPage() {
             <p className="mx-auto mt-1 max-w-xs text-sm leading-relaxed text-muted-foreground">
               {offlineTrial.used
                 ? `Your free trial has ended. Offline music downloads are a ${musicOfflinePlan().label} perk — Pro and Plus do not include them.`
-                : `Try offline music free for one month, or subscribe to ${musicOfflinePlan().label} to keep songs on your phone and play them with 0 signal.`}
+                : `Try offline music free for one year, or subscribe to ${musicOfflinePlan().label} to keep songs on your phone and play them with 0 signal.`}
             </p>
             <div className="mt-5 flex flex-col items-center gap-2">
               {!offlineTrial.used && (
@@ -1028,7 +1038,7 @@ function MusicPage() {
                   variant="secondary"
                   onClick={() => void startOfflineTrial()}
                 >
-                  Start 1-month free trial
+                  Start 1-year free trial
                 </Button>
               )}
               <Button

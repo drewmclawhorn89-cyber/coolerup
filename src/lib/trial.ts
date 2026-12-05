@@ -4,20 +4,20 @@ import { supabase } from "@/integrations/supabase/client";
 import { PLANS } from "@/lib/plans";
 
 /**
- * One-month free trial, on every plan.
+ * One-year free trial, on every plan.
  *
- * Each subscription plan (Plus, Pro and VIP) comes with its own free month, so
+ * Each subscription plan (Plus, Pro and VIP) comes with its own free year, so
  * a viewer can try a tier before paying for it. The clock starts the moment they
- * ask for it and never restarts: once a plan's month is spent it is spent, even
+ * ask for it and never restarts: once a plan's year is spent it is spent, even
  * if they sign out and back in. Trying a different plan starts that plan's own
- * month, which is why the record is keyed per plan.
+ * year, which is why the record is keyed per plan.
  *
  * Kept out of the subscription record on purpose: a trial is not a plan, it is
  * a separate grant that answers "which plan's perks are live right now?".
  */
 
-/** Length of every trial: one month (30 days), in milliseconds. */
-export const TRIAL_MS = 30 * 24 * 60 * 60 * 1000;
+/** Length of every trial: one year (365 days), in milliseconds. */
+export const TRIAL_MS = 365 * 24 * 60 * 60 * 1000;
 
 /**
  * Plan that the very first version of the trial belonged to. That version only
@@ -27,7 +27,7 @@ export const TRIAL_MS = 30 * 24 * 60 * 60 * 1000;
 const LEGACY_PLAN_ID = "pro";
 
 export type Trial = {
-  /** the plan whose perks this month unlocks */
+  /** the plan whose perks this year unlocks */
   planId: string;
   /** when the clock started */
   startedAt: string;
@@ -104,7 +104,7 @@ export function activeTrials(handle?: string | null, now: number = Date.now()): 
   return list;
 }
 
-/** The trial that is running right now, if any plan's month is still live. */
+/** The trial that is running right now, if any plan's year is still live. */
 export function activeTrial(handle?: string | null, now: number = Date.now()): Trial | null {
   let best: Trial | null = null;
   for (const trial of activeTrials(handle, now)) {
@@ -260,7 +260,7 @@ export function saveAccountTrial(handle: string, trial: Trial): Trial | null {
  * Start the clock for one plan. Returns the trial that is now in force.
  *
  * Idempotent per plan: calling it again returns the original window instead of
- * handing out a second month, so a double tap can't extend the trial.
+ * handing out a second year, so a double tap can't extend the trial.
  */
 export function startTrial(handle?: string | null, planId?: string | null): Trial | null {
   if (!handle || !planId || typeof window === "undefined") return null;
@@ -287,7 +287,7 @@ export function startTrial(handle?: string | null, planId?: string | null): Tria
   return trial;
 }
 
-/** Formats remaining trial time (`30d`, `29d 23h`, `2h 15m`, or `59:59`). */
+/** Formats remaining trial time (`365d`, `364d 23h`, `2h 15m`, or `59:59`). */
 export function formatTrialRemaining(ms: number): string {
   const total = Math.max(0, Math.ceil(ms / 1000));
   if (total >= 86400) {
@@ -308,7 +308,7 @@ export function formatTrialRemaining(ms: number): string {
 /**
  * Live trial state for one account.
  *
- * Pass a plan id to follow that plan's month (and have `start()` begin it).
+ * Pass a plan id to follow that plan's year (and have `start()` begin it).
  * Leave it out to follow whichever trial is currently running.
  *
  * Ticks once a second so a countdown can render and so every gate that reads

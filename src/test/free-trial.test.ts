@@ -27,8 +27,8 @@ import {
 import { setCachedAccountSubscription } from "@/lib/accountSubscriptions";
 
 /**
- * Every plan carries its own one-month free trial. These tests pin the length,
- * the one-shot-per-plan rule, the per-plan isolation and the way each month
+ * Every plan carries its own one-year free trial. These tests pin the length,
+ * the one-shot-per-plan rule, the per-plan isolation and the way each year
  * feeds the plan and offline gates.
  */
 
@@ -44,17 +44,17 @@ afterEach(() => {
 });
 
 describe("trial length", () => {
-  it("is exactly one month (30 days)", () => {
-    expect(TRIAL_MS).toBe(30 * 24 * 60 * 60 * 1000);
+  it("is exactly one year (365 days)", () => {
+    expect(TRIAL_MS).toBe(365 * 24 * 60 * 60 * 1000);
   });
 
-  it("ends one month after it starts", () => {
+  it("ends one year after it starts", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
-    const trial = startTrial(H, "pro")!;
-    expect(trial.planId).toBe("pro");
-    expect(trial.startedAt).toBe("2026-01-01T00:00:00.000Z");
-    expect(trial.endsAt).toBe("2026-01-31T00:00:00.000Z");
+    const trial = startTrial(H, "pro");
+    expect(trial?.planId).toBe("pro");
+    expect(trial?.startedAt).toBe("2026-01-01T00:00:00.000Z");
+    expect(trial?.endsAt).toBe("2027-01-01T00:00:00.000Z");
     expect(trialRemainingMs(H, "pro")).toBe(TRIAL_MS);
   });
 });
@@ -79,10 +79,10 @@ describe("starting a trial", () => {
     expect(getTrial(H, "pro")?.endsAt).toBeTruthy();
   });
 
-  it("gives every plan its own month", () => {
+  it("gives every plan its own year", () => {
     startTrial(H, "plus");
     expect(hasUsedTrial(H, "plus")).toBe(true);
-    // Trying Plus must not burn the Pro or VIP month.
+    // Trying Plus must not burn the Pro or VIP year.
     expect(hasUsedTrial(H, "pro")).toBe(false);
     expect(hasUsedTrial(H, "vip")).toBe(false);
     startTrial(H, "pro");
@@ -91,15 +91,15 @@ describe("starting a trial", () => {
     expect(hasUsedTrial(H, "vip")).toBe(true);
   });
 
-  it("never hands out a second month on the same plan", () => {
+  it("never hands out a second year on the same plan", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
-    const first = startTrial(H, "pro")!;
-    // After the 30-day month ends they come back for more.
-    vi.setSystemTime(new Date("2026-02-01T00:00:00.000Z"));
-    const again = startTrial(H, "pro")!;
-    expect(again.startedAt).toBe(first.startedAt);
-    expect(again.endsAt).toBe(first.endsAt);
+    const first = startTrial(H, "pro");
+    // After the 365-day year ends they come back for more.
+    vi.setSystemTime(new Date("2027-01-02T00:00:00.000Z"));
+    const again = startTrial(H, "pro");
+    expect(again?.startedAt).toBe(first?.startedAt);
+    expect(again?.endsAt).toBe(first?.endsAt);
     expect(isTrialActive(H, "pro")).toBe(false);
   });
 
@@ -111,20 +111,20 @@ describe("starting a trial", () => {
 });
 
 describe("expiry", () => {
-  it("is active right up to the end of the month", () => {
+  it("is active right up to the end of the year", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
     startTrial(H, "pro");
-    vi.setSystemTime(new Date("2026-01-30T23:59:00.000Z"));
+    vi.setSystemTime(new Date("2026-12-31T23:59:00.000Z"));
     expect(isTrialActive(H, "pro")).toBe(true);
     expect(trialRemainingMs(H, "pro")).toBe(60 * 1000);
   });
 
-  it("is over at the one-month mark", () => {
+  it("is over at the one-year mark", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
     startTrial(H, "pro");
-    vi.setSystemTime(new Date("2026-01-31T00:00:00.000Z"));
+    vi.setSystemTime(new Date("2027-01-01T00:00:00.000Z"));
     expect(isTrialActive(H, "pro")).toBe(false);
     expect(trialRemainingMs(H, "pro")).toBe(0);
     expect(hasUsedTrial(H, "pro")).toBe(true);
@@ -134,7 +134,7 @@ describe("expiry", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
     startTrial(H, "pro");
-    vi.setSystemTime(new Date("2026-03-05T00:00:00.000Z"));
+    vi.setSystemTime(new Date("2027-03-05T00:00:00.000Z"));
     expect(trialRemainingMs(H, "pro")).toBe(0);
   });
 
@@ -159,11 +159,11 @@ describe("the running trial", () => {
     expect(trialRemainingMs(H)).toBe(TRIAL_MS);
   });
 
-  it("is null once every month has run out", () => {
+  it("is null once every year has run out", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
     startTrial(H, "plus");
-    vi.setSystemTime(new Date("2026-02-05T00:00:00.000Z"));
+    vi.setSystemTime(new Date("2027-01-05T00:00:00.000Z"));
     expect(activeTrial(H)).toBeNull();
   });
 });
@@ -187,7 +187,7 @@ describe("legacy records", () => {
 
 describe("countdown label", () => {
   it("formats days, hours, and mm:ss cleanly", () => {
-    expect(formatTrialRemaining(TRIAL_MS)).toBe("30d");
+    expect(formatTrialRemaining(TRIAL_MS)).toBe("365d");
     expect(formatTrialRemaining(29 * 24 * 60 * 60 * 1000 + 23 * 60 * 60 * 1000)).toBe("29d 23h");
     expect(formatTrialRemaining(2 * 60 * 60 * 1000 + 15 * 60 * 1000)).toBe("2h 15m");
     expect(formatTrialRemaining(59 * 60 * 1000 + 59 * 1000)).toBe("59:59");
@@ -207,11 +207,11 @@ describe("a trial unlocks its plan", () => {
     expect(hasPlanAccess(H, "plus")).toBe(true);
   });
 
-  it("stops being in force when the month ends", () => {
+  it("stops being in force when the year ends", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
     startTrial(H, "plus");
-    vi.setSystemTime(new Date("2026-01-31T00:00:01.000Z"));
+    vi.setSystemTime(new Date("2027-01-01T00:00:01.000Z"));
     expect(planInForce(H)).toBeNull();
     expect(hasPlanAccess(H, "plus")).toBe(false);
   });
@@ -236,11 +236,11 @@ describe("the trial unlocks offline mode", () => {
     expect(offlineLockReason(H)).toBeNull();
   });
 
-  it("locks again once the Pro month is up", () => {
+  it("locks again once the Pro year is up", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
     startTrial(H, "pro");
-    vi.setSystemTime(new Date("2026-01-31T00:00:01.000Z"));
+    vi.setSystemTime(new Date("2027-01-01T00:00:01.000Z"));
     expect(hasOfflineAccess(H)).toBe(false);
     expect(offlineLockReason(H)).toBe("trial-ended");
   });
@@ -295,7 +295,7 @@ describe("each plan's trial unlocks all perks in that plan", () => {
     vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
     startTrial(H, "pro");
     expect(hasAdFreeAccess(H)).toBe(true);
-    vi.setSystemTime(new Date("2026-01-31T00:00:00.000Z"));
+    vi.setSystemTime(new Date("2027-01-01T00:00:00.000Z"));
     expect(hasAdFreeAccess(H)).toBe(false);
   });
 
@@ -394,7 +394,7 @@ describe("reactive UI hooks respond immediately when a trial starts", () => {
     hookBg.unmount();
   });
 
-  it("locks useOfflineUnlocked back down automatically when the 1-month trial expires", async () => {
+  it("locks useOfflineUnlocked back down automatically when the 1-year trial expires", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"));
     startTrial(H, "plus");
@@ -402,8 +402,8 @@ describe("reactive UI hooks respond immediately when a trial starts", () => {
     expect(hook.result.current).toBe(true);
 
     await act(async () => {
-      vi.setSystemTime(new Date("2026-01-31T00:00:01.000Z"));
-      vi.advanceTimersByTime(TRIAL_MS + 100);
+      vi.setSystemTime(new Date("2027-01-01T00:00:01.000Z"));
+      vi.advanceTimersByTime(1000);
       await Promise.resolve();
     });
 

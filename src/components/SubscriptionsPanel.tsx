@@ -47,7 +47,7 @@ export function SubscriptionsPanel({
   onSignIn?: (() => void) | undefined;
 }) {
   const sub = useSubscription(handle);
-  // Live free-month state: ticks every second so countdowns stay accurate.
+  // Live free-year state: ticks every second so countdowns stay accurate.
   const trial = useTrial(handle);
   const codeSummary = codeSubscriptionSummary(sub);
   const confirmedSessionRef = useRef<string | null>(null);
@@ -118,14 +118,14 @@ export function SubscriptionsPanel({
     setSheetPlan(plan);
   };
 
-  /** Begin this plan's one free month. Each plan gets its own, once. */
+  /** Begin this plan's one free year. Each plan gets its own, once. */
   const startPlanTrial = async (plan: Plan) => {
     if (!handle) {
       onSignIn?.();
       return;
     }
     if (hasUsedTrial(handle, plan.id)) {
-      toast.error(`Your free ${plan.label} month has already been used`);
+      toast.error(`Your free ${plan.label} trial has already been used`);
       return;
     }
     setStartingTrial(plan.id);
@@ -138,9 +138,9 @@ export function SubscriptionsPanel({
       saveAccountTrial(handle, result.trial);
       void refreshAccountSubscription(handle);
       if (Date.parse(result.trial.endsAt) <= Date.now()) {
-        toast.error(`Your free ${plan.label} month has already been used`);
+        toast.error(`Your free ${plan.label} trial has already been used`);
       } else {
-        toast.success(`1-month free ${plan.label} trial started — every ${plan.label} perk is on`);
+        toast.success(`1-year free ${plan.label} trial started — every ${plan.label} perk is on`);
       }
     } catch {
       toast.error("Couldn't start your free trial. Try again.");
@@ -160,7 +160,7 @@ export function SubscriptionsPanel({
       <h2 className="text-xl font-bold">Subscriptions</h2>
       <p className="text-sm text-muted-foreground">
         Pick a plan and pay with Google Pay, a card, or Venmo. Every plan also comes with a
-        one-month free trial &mdash; no card needed.
+        one-year free trial &mdash; no card needed.
       </p>
       {!handle && <p className="text-sm text-muted-foreground">Sign in to subscribe.</p>}
 
@@ -185,11 +185,11 @@ export function SubscriptionsPanel({
       {trial.active && trial.planId && sub?.status !== "active" && (
         <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm">
           <p className="font-semibold text-emerald-700 dark:text-emerald-400">
-            {planById(trial.planId)?.label ?? trial.planId} 1-month free trial active &middot;{" "}
+            {planById(trial.planId)?.label ?? trial.planId} 1-year free trial active &middot;{" "}
             {trial.label} left
           </p>
           <p className="text-xs text-muted-foreground">
-            All perks in this plan are unlocked for 1 month.
+            All perks in this plan are unlocked for 1 year.
           </p>
         </div>
       )}
@@ -307,7 +307,7 @@ export function SubscriptionsPanel({
                       ? `Trial running \u00b7 ${planTrialLabel} left`
                       : trialSpent
                         ? "Free trial used"
-                        : "Start 1-month free trial"}
+                        : "Start 1-year free trial"}
                 </Button>
                 <Button
                   className="mt-2 w-full"

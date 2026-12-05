@@ -15,7 +15,7 @@ import { hasUsedTrial, saveAccountTrial } from "@/lib/trial";
 
 /**
  * Shown whenever a free account tries to turn on Offline Mode or download a
- * video. Nothing is downloaded until the plan or 1-month trial is active.
+ * video. Nothing is downloaded until the plan or 1-year trial is active.
  */
 export function OfflinePaywallDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const auth = useAuth();
@@ -35,7 +35,7 @@ export function OfflinePaywallDialog({ open, onClose }: { open: boolean; onClose
         return;
       }
       saveAccountTrial(auth.handle, result.trial);
-      toast.success(`1-month free ${plan.label} trial started`);
+      toast.success(`1-year free ${plan.label} trial started`);
       onClose();
     } catch {
       toast.error("Couldn't start your free trial. Try again.");
@@ -59,7 +59,7 @@ export function OfflinePaywallDialog({ open, onClose }: { open: boolean; onClose
           </DialogTitle>
           <DialogDescription className="text-center text-sm text-white/70">
             Offline Mode is included with every paid plan — Plus, Pro and VIP. Try it free for one
-            month or subscribe to download videos and watch them without a connection.
+            year or subscribe to download videos and watch them without a connection.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="mt-2 flex-col gap-2 sm:flex-col">
@@ -69,7 +69,7 @@ export function OfflinePaywallDialog({ open, onClose }: { open: boolean; onClose
               onClick={() => void startFreeTrial()}
               className="w-full rounded-md border border-white/25 bg-white/15 px-4 py-2 font-semibold text-white transition hover:bg-white/25"
             >
-              Start 1-month free trial ({plan.label})
+              Start 1-year free trial ({plan.label})
             </button>
           )}
           <button

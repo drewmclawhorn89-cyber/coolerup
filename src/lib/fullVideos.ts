@@ -356,11 +356,13 @@ export async function listMyFullVideos(userId: string): Promise<FullVideo[]> {
  * Fire-and-forget view bump. Uses a SECURITY DEFINER RPC so signed-out viewers
  * can increment the counter without being able to edit the row.
  */
-export async function incrementFullVideoViews(videoId: string): Promise<void> {
+export async function incrementFullVideoViews(videoId: string): Promise<boolean> {
   try {
-    await db.rpc("increment_full_video_views", { video_id: videoId });
+    const { error } = await db.rpc("increment_full_video_views", { video_id: videoId });
+    return !error;
   } catch {
     /* A missed view is not worth breaking the page for. */
+    return false;
   }
 }
 

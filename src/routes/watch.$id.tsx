@@ -20,6 +20,7 @@ import {
 import { toast } from "sonner";
 import { OfflinePaywallDialog } from "@/components/OfflinePaywallDialog";
 import { YouTubePlayer } from "@/components/YouTubePlayer";
+import { YouTubeEmbed } from "@/components/YouTubeEmbed";
 import { ReportButton } from "@/components/ReportButton";
 import { captureVideoScreenshot, resolveSafeHttpUrl } from "@/lib/reportScreenshot";
 import { FullVideoCard } from "@/components/FullVideoCard";
@@ -39,7 +40,7 @@ import { getPendingVideo } from "@/lib/pendingUploads";
 import { useFullVideoSave } from "@/lib/savedFullVideos";
 import { useFullVideoOffline } from "@/lib/useFullVideoOffline";
 import { formatBytes } from "@/lib/offline";
-import { createWatchDurationTracker, recordWatchHistory } from "@/lib/watchHistory";
+import { recordWatchHistory } from "@/lib/watchHistory";
 import {
   addComment,
   deleteFullVideo,
@@ -377,30 +378,6 @@ function WatchPage() {
     });
   }, [auth.user?.id, poster, video]);
 
-  // Embedded YouTube player has no native onPlay callback on the iframe; count
-  // >3 seconds while the tab is visible and the embed is on-screen.
-  useEffect(() => {
-    if (!auth.user?.id || !video?.is_youtube || !video.youtube_id) return;
-    const tracker = createWatchDurationTracker({
-      onTrigger: () => {
-        recordWatchedVideo();
-      },
-    });
-    const syncVisibility = () => {
-      if (typeof document === "undefined" || document.visibilityState === "visible") {
-        tracker.start();
-      } else {
-        tracker.pause();
-      }
-    };
-    syncVisibility();
-    document.addEventListener("visibilitychange", syncVisibility);
-    return () => {
-      document.removeEventListener("visibilitychange", syncVisibility);
-      tracker.dispose();
-    };
-  }, [auth.user?.id, video?.id, video?.is_youtube, video?.youtube_id, recordWatchedVideo]);
-
   /* ---------------- subscription / follow state ---------------- */
 
   useEffect(() => {
@@ -473,8 +450,9 @@ function WatchPage() {
     if (!video || viewCounted.current) return;
     viewCounted.current = true;
     if (auth.user?.id && video.user_id && auth.user.id === video.user_id) return;
-    void incrementFullVideoViews(video.id);
-    setVideo((v) => (v ? { ...v, views: Number(v.views) + 1 } : v));
+    void incrementFullVideoViews(video.id).then((saved) => {
+      if (saved) setVideo((v) => (v?.id === video.id ? { ...v, views: Number(v.views) + 1 } : v));
+    });
   }, [auth.user?.id, video]);
 
   const react = async (next: Reaction) => {
@@ -870,13 +848,12 @@ function WatchPage() {
                 <div className="aspect-video w-full overflow-hidden bg-background sm:rounded-lg">
                   {/* The official IFrame player, with YouTube's own branding and
                     logo kept in the control bar (modestbranding=0). */}
-                  <iframe
-                    className="h-full w-full"
+                  <YouTubeEmbed
+                    key={video.id}
+                    videoId={video.youtube_id}
                     title={video.title}
-                    src={`https://www.youtube.com/embed/${encodeURIComponent(video.youtube_id)}?rel=0&modestbranding=0&playsinline=1`}
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                    referrerPolicy="strict-origin-when-cross-origin"
-                    allowFullScreen
+                    onFirstPlay={countView}
+                    onWatchThreshold={recordWatchedVideo}
                   />
                 </div>
 

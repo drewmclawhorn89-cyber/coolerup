@@ -27,6 +27,7 @@ type YouTubeApi = {
       events?: {
         onReady?: () => void;
         onError?: () => void;
+        onStateChange?: (event: { data: number }) => void;
       };
     },
   ) => YouTubePlayer;
@@ -40,7 +41,7 @@ type YouTubeWindow = Window & {
 let apiPromise: Promise<YouTubeApi> | null = null;
 
 /** Inject https://www.youtube.com/iframe_api exactly once per page load. */
-function loadPlayerApi(): Promise<YouTubeApi> {
+export function loadPlayerApi(): Promise<YouTubeApi> {
   const scope = window as YouTubeWindow;
   if (scope.YT?.Player) return Promise.resolve(scope.YT);
   if (apiPromise) return apiPromise;

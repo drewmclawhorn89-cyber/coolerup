@@ -128,45 +128,45 @@ import {
   isGoLiveEligible,
 } from "@/lib/liveEligibility";
 
-describe("20k likes Go LIVE requirement", () => {
+describe("500 likes Go LIVE requirement", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("enforces exactly 20,000 likes threshold", () => {
-    expect(GO_LIVE_MIN_LIKES).toBe(20_000);
+  it("enforces exactly 500 likes threshold", () => {
+    expect(GO_LIVE_MIN_LIKES).toBe(500);
     expect(isGoLiveEligible(0)).toBe(false);
-    expect(isGoLiveEligible(19_999)).toBe(false);
-    expect(isGoLiveEligible(20_000)).toBe(true);
+    expect(isGoLiveEligible(499)).toBe(false);
+    expect(isGoLiveEligible(500)).toBe(true);
     expect(isGoLiveEligible(42_500)).toBe(true);
-    expect(goLiveGateMessage({ likesReceived: 1_234, requiredLikes: 20_000 })).toBe(
-      "You need 20,000 likes to go live (1,234 / 20,000 likes).",
+    expect(goLiveGateMessage({ likesReceived: 123, requiredLikes: 500 })).toBe(
+      "You need 500 likes to go live (123 / 500 likes).",
     );
   });
 
   it("reads likes total from get_go_live_eligibility RPC", async () => {
     rpcMock.mockResolvedValueOnce({
-      data: { ok: true, allowed: false, likes_received: 19_500, required_likes: 20_000 },
+      data: { ok: true, allowed: false, likes_received: 300, required_likes: 500 },
       error: null,
     });
     const under = await fetchGoLiveEligibility("user-1", "drew");
     expect(under.allowed).toBe(false);
-    expect(under.likesReceived).toBe(19_500);
-    expect(under.remainingLikes).toBe(500);
+    expect(under.likesReceived).toBe(300);
+    expect(under.remainingLikes).toBe(200);
 
     rpcMock.mockResolvedValueOnce({
-      data: { ok: true, allowed: true, likes_received: 20_000, required_likes: 20_000 },
+      data: { ok: true, allowed: true, likes_received: 500, required_likes: 500 },
       error: null,
     });
     const over = await fetchGoLiveEligibility("user-1", "drew");
     expect(over.allowed).toBe(true);
-    expect(over.likesReceived).toBe(20_000);
+    expect(over.likesReceived).toBe(500);
     expect(over.remainingLikes).toBe(0);
   });
 
-  it("blocks Go live in LiveStreamDialog when account has fewer than 20,000 likes", async () => {
+  it("blocks Go live in LiveStreamDialog when account has fewer than 500 likes", async () => {
     rpcMock.mockResolvedValue({
-      data: { ok: true, allowed: false, likes_received: 1_500, required_likes: 20_000 },
+      data: { ok: true, allowed: false, likes_received: 150, required_likes: 500 },
       error: null,
     });
     const onOpenChange = vi.fn();
@@ -184,19 +184,19 @@ describe("20k likes Go LIVE requirement", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Requires 20K likes (1,500 / 20,000)")).toBeTruthy();
+      expect(screen.getByText("Requires 500 likes (150 / 500)")).toBeTruthy();
     });
 
     fireEvent.click(screen.getByTestId("go-live-menu-button"));
     expect(toastMock.error).toHaveBeenCalledWith(
-      "You need 20,000 likes to go live (1,500 / 20,000 likes).",
+      "You need 500 likes to go live (150 / 500 likes).",
     );
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
   });
 
-  it("unlocks Go live in LiveStreamDialog once account reaches 20,000 likes", async () => {
+  it("unlocks Go live in LiveStreamDialog once account reaches 500 likes", async () => {
     rpcMock.mockResolvedValue({
-      data: { ok: true, allowed: true, likes_received: 20_000, required_likes: 20_000 },
+      data: { ok: true, allowed: true, likes_received: 500, required_likes: 500 },
       error: null,
     });
     const onOpenChange = vi.fn();
@@ -222,7 +222,7 @@ describe("20k likes Go LIVE requirement", () => {
     expect(toastMock.error).not.toHaveBeenCalled();
   });
 
-  it("ships SQL migration computing user_total_likes and 20,000 gate", () => {
+  it("ships SQL migration computing user_total_likes and 500 gate", () => {
     const sql = readFileSync(
       resolve(process.cwd(), "supabase/migrations/20261306000000_live_20k_likes_gate.sql"),
       "utf8",

@@ -1590,7 +1590,7 @@ function Index() {
                 )}
                 goLiveSubtitle={
                   auth.user && !liveEligibility.loading && !liveEligibility.allowed
-                    ? `${liveEligibility.likesReceived.toLocaleString()} / 20,000 likes`
+                    ? `${liveEligibility.likesReceived.toLocaleString()} / 500 likes`
                     : null
                 }
                 onGoLive={() =>

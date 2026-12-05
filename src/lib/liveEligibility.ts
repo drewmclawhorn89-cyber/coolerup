@@ -4,7 +4,7 @@ import { videoOwnerFilter } from "@/lib/profile";
 import { untypedDb } from "@/lib/untypedDb";
 
 /** Minimum total likes received on videos required to Go LIVE. */
-export const GO_LIVE_MIN_LIKES = 20_000;
+export const GO_LIVE_MIN_LIKES = 500;
 
 export type GoLiveEligibility = {
   allowed: boolean;
@@ -90,7 +90,7 @@ export async function fetchGoLiveEligibility(
       remainingLikes: Math.max(0, GO_LIVE_MIN_LIKES - likes),
     };
   } catch {
-    // Fail closed so a broken check cannot bypass the 20k requirement.
+    // Fail closed so a broken check cannot bypass the likes requirement.
     return {
       allowed: false,
       likesReceived: 0,

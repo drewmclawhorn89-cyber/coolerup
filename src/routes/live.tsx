@@ -113,7 +113,7 @@ function LivePage() {
           onGoLive={startLive}
           goLiveLocked={goLiveLocked}
           goLiveSubtitle={
-            goLiveLocked ? `${liveEligibility.likesReceived.toLocaleString()} / 20,000 likes` : null
+            goLiveLocked ? `${liveEligibility.likesReceived.toLocaleString()} / 500 likes` : null
           }
           className="-mx-5 mt-2 px-5"
         />
@@ -149,10 +149,10 @@ function LivePage() {
             >
               <div className="flex items-center justify-between text-xs font-bold text-white">
                 <span className="flex items-center gap-1.5">
-                  <Lock className="h-3.5 w-3.5 text-[#fe2c55]" /> 20,000 likes required to go LIVE
+                  <Lock className="h-3.5 w-3.5 text-[#fe2c55]" /> 500 likes required to go LIVE
                 </span>
                 <span className="tabular-nums text-white/75">
-                  {liveEligibility.likesReceived.toLocaleString()} / 20,000
+                  {liveEligibility.likesReceived.toLocaleString()} / 500
                 </span>
               </div>
               <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/10">

@@ -1239,7 +1239,7 @@ export function LiveStreamDialog({
                       ? "Checking likes…"
                       : liveEligibility.allowed
                         ? "Broadcast from your camera"
-                        : `Requires 20K likes (${liveEligibility.likesReceived.toLocaleString()} / 20,000)`}
+                        : `Requires 500 likes (${liveEligibility.likesReceived.toLocaleString()} / 500)`}
                 </span>
               </span>
               {userId && liveEligibility.allowed ? (

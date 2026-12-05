@@ -91,7 +91,7 @@ export function LiveNowList({
           className="mb-3 flex items-center gap-2 rounded-2xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-xs text-white/75"
         >
           <Lock className="h-3.5 w-3.5 shrink-0 text-white/60" />
-          <span>Requires 20,000 likes to go LIVE · {goLiveSubtitle}</span>
+          <span>Requires 500 likes to go LIVE · {goLiveSubtitle}</span>
         </p>
       )}
 

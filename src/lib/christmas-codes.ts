@@ -238,4 +238,10 @@ export const CHRISTMAS_CODE_HIGHLIGHTS: ChristmasCodeHighlight[] = [
     months: 1,
     note: "1,000 uses",
   },
+  { code: "SNOWDAY-2026", title: "Snow day", blurb: "A month of Basic for staying in and scrolling.", emoji: "❄️", plan: "basic", months: 1, note: "1,000 uses" },
+  { code: "JINGLE-2026", title: "Jingle all the way", blurb: "One month of Premium, every perk unlocked.", emoji: "🔔", plan: "premium", months: 1, note: "1,000 uses" },
+  { code: "SLEIGH-PRO", title: "Sleigh ride", blurb: "Three months of Pro for the season.", emoji: "🛷", plan: "pro", months: 3, note: "500 uses" },
+  { code: "MISTLETOE-2026", title: "Under the mistletoe", blurb: "Three months of Premium.", emoji: "🌿", plan: "premium", months: 3, note: "500 uses" },
+  { code: "COCOA-BASIC", title: "Hot cocoa", blurb: "Three cozy months of Basic.", emoji: "☕", plan: "basic", months: 3, note: "1,000 uses" },
+  { code: "NEWYEAR-VIP", title: "New Year VIP", blurb: "A full year of Premium. Only 100 available.", emoji: "🎆", plan: "premium", months: 12, note: "100 uses" },
 ];

@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Search, Upload, WifiOff, Plus, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useYouTubeDurations, withYouTubeDurations } from "@/lib/useYouTubeDurations";
@@ -24,6 +24,9 @@ import {
   type OfflineUsage,
 } from "@/lib/offline";
 import { useIsOnline } from "@/lib/offlineMode";
+import { VideoAdBreak } from "@/components/VideoAdBreak";
+import { AdTile } from "@/components/AdTile";
+import { markPreRoll, recordVideoWatch, resetAdCounter } from "@/lib/adBreaks";
 
 const AddYouTubeModal = lazy(() =>
   import("@/components/AddYouTubeModal").then((m) => ({ default: m.AddYouTubeModal })),
@@ -78,6 +81,9 @@ function VideosPage() {
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<FullVideo | null>(null);
   const [addingYouTube, setAddingYouTube] = useState(false);
+  // The video waiting behind an ad break: every 5 videos opened here, one ad
+  // has to be watched before the next one plays.
+  const [pendingWatch, setPendingWatch] = useState<string | null>(null);
   /** When true the grid shows only videos downloaded for offline viewing. */
   const [offlineOnly, setOfflineOnly] = useState(false);
   const [savedVideos, setSavedVideos] = useState<FullVideo[]>([]);
@@ -523,14 +529,38 @@ function VideosPage() {
         </div>
       ) : (
         /* Two columns on phones, more as the screen grows — like YouTube's grid. */
-        <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-4">
-          {videos.map((v) => (
-            <FullVideoCard
-              key={v.id}
-              video={v}
-              showBadge={false}
-              onEdit={auth.user && v.user_id === auth.user.id ? setEditing : undefined}
-            />
+        <div
+          className="mt-3 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-4"
+          onClickCapture={(e) => {
+            // Count the video being opened; on every 5th one, stop the
+            // navigation before the card's link can run and make the ad play
+            // first. Capture phase matters: the link decides to navigate in its
+            // own handler, so this has to speak before it does.
+            const anchor = (e.target as HTMLElement)?.closest?.(
+              "a[href*='/watch/']",
+            ) as HTMLAnchorElement | null;
+            if (!anchor) return;
+            const id = (anchor.getAttribute("href") ?? "").split("/watch/")[1];
+            if (!id) return;
+            // Every video opened from this tab plays a short ad first, the way
+            // YouTube does it; the watch page picks the note up.
+            markPreRoll(id);
+            if (recordVideoWatch()) {
+              e.preventDefault();
+              setPendingWatch(decodeURIComponent(id));
+            }
+          }}
+        >
+          {videos.map((v, i) => (
+            <Fragment key={v.id}>
+              <FullVideoCard
+                video={v}
+                showBadge={false}
+                onEdit={auth.user && v.user_id === auth.user.id ? setEditing : undefined}
+              />
+              {/* A sponsored card between the results, like YouTube's grid. */}
+              {i === 2 && <AdTile />}
+            </Fragment>
           ))}
         </div>
       )}
@@ -579,6 +609,16 @@ function VideosPage() {
             onDeleted={(id) => setVideos((prev) => prev.filter((v) => v.id !== id))}
           />
         </Suspense>
+      )}
+      {pendingWatch && (
+        <VideoAdBreak
+          onDone={() => {
+            const id = pendingWatch;
+            setPendingWatch(null);
+            resetAdCounter();
+            void navigate({ to: "/watch/$id", params: { id } });
+          }}
+        />
       )}
       {showOfflinePaywall && (
         <Suspense fallback={null}>

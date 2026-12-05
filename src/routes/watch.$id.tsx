@@ -26,6 +26,8 @@ import { FullVideoCard } from "@/components/FullVideoCard";
 import { PaidVideoGate } from "@/components/PaidVideoGate";
 import { useVideoOwnership } from "@/lib/paidVideos";
 import { MATURE_LABEL, useMatureGate } from "@/lib/matureVideos";
+import { PreRollAd } from "@/components/PreRollAd";
+import { takePreRoll } from "@/lib/adBreaks";
 import { GifGridSkeleton, ListRowSkeleton } from "@/components/Skeletons";
 import { useYouTubeDurations, withYouTubeDurations } from "@/lib/useYouTubeDurations";
 import { useAuth } from "@/hooks/useAuth";
@@ -101,6 +103,20 @@ function WatchPage() {
   const auth = useAuth();
   const navigate = useNavigate();
   const playerWrapRef = useRef<HTMLDivElement>(null);
+
+  // A video opened from the Videos tab plays a short ad first. The note is read
+  // after mount so the server render and the first client render agree, and it
+  // is read only once per video: the note is consumed on the way out, so a
+  // second read (dev's double effect run) would silently cancel the ad.
+  const [preRoll, setPreRoll] = useState(false);
+  const [adChecked, setAdChecked] = useState(false);
+  const adCheckedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (adCheckedFor.current === id) return;
+    adCheckedFor.current = id;
+    setPreRoll(takePreRoll(id));
+    setAdChecked(true);
+  }, [id]);
 
   const [video, setVideo] = useState<FullVideo | null>(null);
   const [related, setRelated] = useState<FullVideo[]>([]);
@@ -644,7 +660,9 @@ function WatchPage() {
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-6">
         <div className="min-w-0">
           <div ref={playerWrapRef} className="relative">
-            {privateLocked ? (
+            {!adChecked ? null : preRoll ? (
+              <PreRollAd onDone={() => setPreRoll(false)} />
+            ) : privateLocked ? (
               <div className="mx-3 mt-2 flex aspect-video flex-col items-center justify-center gap-3 rounded-xl border border-white/15 bg-black text-center text-white sm:mx-0">
                 <span className="flex h-14 w-14 items-center justify-center rounded-full border border-white/25 bg-white/10">
                   <Lock className="h-6 w-6" />

@@ -19,7 +19,11 @@
 - [x] Open the sign-in dialog automatically on app launch for signed-out users.
 - [ ] Smart video downloads: detect existing social watermarks, preserve marked originals, and verify mandatory moving Coolerup marks on clean videos.
 - [x] Fix preview type errors in TikTok linking and age verification, then verify app loading.
-- [ ] Add YouTube links to Videos with embedded playback and verify saving.
+- [x] Add YouTube links to Videos with embedded playback and verify saving.
+- [x] Mark a YouTube video added from the Videos tab as 18+ (is_mature) and verify it.
+- [ ] FaceTime-style video calls with Coolerup AI in Messages, VIP only.
+- [x] Watch an ad every 5 videos in the Videos tab, with the ad required before the next video plays.
+- [x] YouTube-style ads in the Videos tab only: a short ad before a video with a skip button, plus a sponsored tile in the grid.
 - [ ] Review the three currently flagged public comment-like and live-mute read policies (access decision required).
 - [x] Offline viewing: save/remove in Share menu, Saved tab, offline banner
 - [x] Profile pages (/u/$username) showing all of a user's videos, linked from avatars/usernames

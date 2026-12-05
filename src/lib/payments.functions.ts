@@ -597,12 +597,16 @@ export const chargeVideoWithGooglePay = createServerFn({ method: "POST" })
       });
 
       const status = String(intent["status"]);
-      if (status !== "succeeded" && status !== "processing") {
+      if (status !== "succeeded") {
         const lastError = intent["last_payment_error"] as Record<string, unknown> | undefined;
         return {
           ok: false,
           configured: true,
-          message: String(lastError?.["message"] ?? `Payment ${status}`),
+          // Only a settled charge unlocks a paid video; "processing" waits.
+          message:
+            status === "processing"
+              ? "Your payment is still processing. The video unlocks once it clears."
+              : String(lastError?.["message"] ?? `Payment ${status}`),
         };
       }
 

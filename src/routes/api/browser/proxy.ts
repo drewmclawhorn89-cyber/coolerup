@@ -13,6 +13,7 @@ import {
   readRequestCookie,
   readSetCookieHeaders,
 } from "@/lib/proxyCookies";
+import { PROXY_PASS_COOKIE, verifyProxyPass } from "@/lib/browserProxyAuth.server";
 
 /**
  * Coolerup Browser reverse proxy.
@@ -50,6 +51,12 @@ async function handle(request: Request): Promise<Response> {
       target ?? "",
       400,
     );
+  }
+
+  // Only signed-in Coolerup accounts may make the server fetch other sites.
+  const pass = readRequestCookie(request.headers.get("cookie"), PROXY_PASS_COOKIE);
+  if (!(await verifyProxyPass(pass))) {
+    return errorResponse("Sign in to Coolerup to use the built-in browser.", target, 401);
   }
 
   const targetUrl = new URL(target);

@@ -129,8 +129,12 @@ export async function resolveProfileCoverUrl(
 
   if (raw.startsWith(VIDEO_COVER_PREFIX)) {
     const path = raw.slice(VIDEO_COVER_PREFIX.length);
-    const { data } = supabase.storage.from(COVER_FALLBACK_VIDEOS).getPublicUrl(path);
-    return data?.publicUrl ?? null;
+    const { data } = await supabase.storage
+      .from(COVER_FALLBACK_VIDEOS)
+      .createSignedUrl(path, 60 * 60 * 6);
+    if (data?.signedUrl) return data.signedUrl;
+    const pub = supabase.storage.from(COVER_FALLBACK_VIDEOS).getPublicUrl(path);
+    return pub.data?.publicUrl ?? null;
   }
 
   return raw;

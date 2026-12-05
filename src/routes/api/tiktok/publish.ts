@@ -11,6 +11,30 @@ import { withTikTokSchema } from "@/lib/tiktokDatabase";
  * publish is logged to `tiktok_publishes` either way, so a failure is visible in
  * Settings instead of vanishing into the console.
  */
+/** A short-lived URL for a file in this app's own video storage, or null. */
+async function ownStorageFileUrl(url: string | null | undefined): Promise<string | null> {
+  if (!url) return null;
+  if (url.startsWith("storage:")) {
+    const { data } = await supabaseAdmin.storage
+      .from("videos")
+      .createSignedUrl(url.slice("storage:".length), 60 * 10);
+    return data?.signedUrl ?? null;
+  }
+  const base = process.env["SUPABASE_URL"];
+  if (!base) return null;
+  try {
+    const target = new URL(url);
+    const own = new URL(base);
+    const ok =
+      target.protocol === "https:" &&
+      target.host === own.host &&
+      target.pathname.startsWith("/storage/v1/object/");
+    return ok ? target.href : null;
+  } catch {
+    return null;
+  }
+}
+
 export const Route = createFileRoute("/api/tiktok/publish")({
   staticData: { sitemap: false },
   server: {
@@ -47,10 +71,17 @@ export const Route = createFileRoute("/api/tiktok/publish")({
 
         if (readError || !video) return jsonError("That video isn't yours.", 403);
 
+        // Only publish files that live in this app's own storage; never let a
+        // row's URL pick where the server connects.
+        const fileUrl = await ownStorageFileUrl(video.video_url);
+        if (!fileUrl) {
+          return jsonError("Only videos uploaded to Coolerup can be posted to TikTok.", 400);
+        }
+
         const caption = (body.caption ?? video.caption ?? "").toString();
         const result = await publishVideo({
           accessToken: auth.token,
-          videoUrl: video.video_url,
+          videoUrl: fileUrl,
           caption,
           privacyLevel: body.privacyLevel,
         });

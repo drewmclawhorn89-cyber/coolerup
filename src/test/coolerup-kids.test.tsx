@@ -158,7 +158,43 @@ describe("Coolerup Kids", () => {
     mockVideosSelect.mockReset();
     mockVideosSelect.mockImplementation(async () => ({ data: [], error: null }));
     mockRpc.mockReset();
+    // In-memory stand-in for the server that owns the Parent PIN and Kids Mode.
+    const server = { pin: null as string | null, active: false, controls: {} as Record<string, unknown> };
     mockRpc.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
+      if (fn === "parent_pin_set") {
+        if (server.pin && args["p_current_pin"] !== server.pin) {
+          return { data: null, error: { message: "Current Parent PIN is incorrect." } };
+        }
+        server.pin = String(args["p_new_pin"]);
+        return { data: true, error: null };
+      }
+      if (fn === "parent_pin_check") return { data: server.pin !== null && args["p_pin"] === server.pin, error: null };
+      if (fn === "kids_mode_set") {
+        if (!server.pin || args["p_pin"] !== server.pin) return { data: null, error: { message: "Wrong Parent PIN." } };
+        server.active = Boolean(args["p_active"]);
+        return { data: server.active, error: null };
+      }
+      if (fn === "parent_controls_update") {
+        if (server.active) return { data: null, error: { message: "Exit Kids Mode first." } };
+        server.controls = { ...args };
+        return { data: true, error: null };
+      }
+      if (fn === "parent_controls_get") {
+        return {
+          data: [
+            {
+              has_pin: server.pin !== null,
+              age_group: server.controls["p_age_group"] ?? null,
+              time_limit_minutes: server.controls["p_time_limit_minutes"] ?? null,
+              blocked_video_ids: server.controls["p_blocked_video_ids"] ?? [],
+              blocked_creators: server.controls["p_blocked_creators"] ?? [],
+              kids_mode_active: server.active,
+              updated_at: null,
+            },
+          ],
+          error: null,
+        };
+      }
       if (fn === "admin_list_videos_for_kids") {
         return { data: [...mockVideoRows], error: null };
       }
@@ -587,5 +623,20 @@ describe("Coolerup Kids", () => {
     render(<KidsModeHome initialVideos={[brokenClip]} />);
     expect(await screen.findByText(/Couldn't play this video right now/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Try Again/i })).toBeInTheDocument();
+  });
+
+  it("Kids Mode stays on when browser storage is cleared, and the PIN changes only with the current PIN", async () => {
+    const kids = await import("@/lib/kidsMode");
+    expect((await kids.setupParentPin("1357")).ok).toBe(true);
+    expect((await kids.enterKidsModeWithPin("1357")).ok).toBe(true);
+    localStorage.clear();
+    expect(kids.isKidsModeActive()).toBe(true);
+    expect((await kids.exitKidsModeWithPin("0000")).ok).toBe(false);
+    expect(kids.isKidsModeActive()).toBe(true);
+    expect((await kids.exitKidsModeWithPin("1357")).ok).toBe(true);
+    expect(kids.isKidsModeActive()).toBe(false);
+    expect((await kids.setupParentPin("2222")).ok).toBe(false);
+    expect((await kids.changeParentPin("9999", "2222")).ok).toBe(false);
+    expect((await kids.changeParentPin("1357", "2222")).ok).toBe(true);
   });
 });

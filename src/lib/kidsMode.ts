@@ -279,6 +279,34 @@ function writeParentControlsLocal(next: ParentControlsState): void {
   emitKidsStateChanged();
 }
 
+/** Marker kept locally when the real PIN hash lives only on the server. */
+const SERVER_PIN_MARKER = "server";
+/** Last Kids Mode state the server reported for the signed-in account. */
+let serverKidsActive: boolean | null = null;
+
+type KidsRpc = (fn: string, args?: Record<string, unknown>) => Promise<{ data: unknown; error: { message?: string } | null }>;
+const kidsRpc: KidsRpc = (fn, args) =>
+  (supabase.rpc as unknown as KidsRpc)(fn, args);
+
+/** Signed-in account whose Parent PIN and Kids Mode state the server enforces. */
+async function serverUserId(): Promise<string | null> {
+  if (isMockSupabaseClient(supabase)) return null;
+  try {
+    return (await supabase.auth.getSession()).data.session?.user?.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function setLocalKidsActive(active: boolean): void {
+  try {
+    if (active) window.localStorage.setItem(KIDS_ACTIVE_KEY, "1");
+    else window.localStorage.removeItem(KIDS_ACTIVE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
 async function syncParentControlsToSupabase(
   controls: ParentControlsState,
   userId?: string | null,
@@ -286,18 +314,28 @@ async function syncParentControlsToSupabase(
   try {
     const uid = userId || (await supabase.auth.getSession()).data.session?.user?.id || null;
     if (!uid) return;
-    await untypedDb.from("parent_controls").upsert(
-      {
-        user_id: uid,
-        pin_hash: controls.pinHash,
-        age_group: controls.ageGroup,
-        time_limit_minutes: controls.timeLimitMinutes,
-        blocked_video_ids: controls.blockedVideoIds,
-        blocked_creators: controls.blockedCreators,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: "user_id" },
-    );
+    if (isMockSupabaseClient(supabase)) {
+      await untypedDb.from("parent_controls").upsert(
+        {
+          user_id: uid,
+          pin_hash: controls.pinHash,
+          age_group: controls.ageGroup,
+          time_limit_minutes: controls.timeLimitMinutes,
+          blocked_video_ids: controls.blockedVideoIds,
+          blocked_creators: controls.blockedCreators,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "user_id" },
+      );
+      return;
+    }
+    // The PIN is never sent here; the server refuses changes while Kids Mode is on.
+    await kidsRpc("parent_controls_update", {
+      p_age_group: controls.ageGroup,
+      p_time_limit_minutes: controls.timeLimitMinutes,
+      p_blocked_video_ids: controls.blockedVideoIds,
+      p_blocked_creators: controls.blockedCreators,
+    });
   } catch {
     // Offline or migration not yet run: local controls remain intact.
   }
@@ -306,6 +344,42 @@ async function syncParentControlsToSupabase(
 export async function hydrateParentControls(userId?: string | null): Promise<ParentControlsState> {
   const local = readParentControls();
   if (!userId) return local;
+  if (!isMockSupabaseClient(supabase)) {
+    try {
+      const { data, error } = await kidsRpc("parent_controls_get");
+      if (error) return local;
+      const row = (Array.isArray(data) ? data[0] : data) as
+        | {
+            has_pin?: boolean;
+            age_group?: string | null;
+            time_limit_minutes?: number | null;
+            blocked_video_ids?: string[] | null;
+            blocked_creators?: string[] | null;
+            kids_mode_active?: boolean;
+            updated_at?: string | null;
+          }
+        | undefined;
+      const merged: ParentControlsState = {
+        pinHash: row?.has_pin ? SERVER_PIN_MARKER : null,
+        ageGroup:
+          row?.age_group === "younger" || row?.age_group === "older" || row?.age_group === "tween"
+            ? row.age_group
+            : local.ageGroup,
+        timeLimitMinutes: row ? (row.time_limit_minutes ?? null) : local.timeLimitMinutes,
+        blockedVideoIds: Array.isArray(row?.blocked_video_ids) ? row.blocked_video_ids : [],
+        blockedCreators: Array.isArray(row?.blocked_creators)
+          ? row.blocked_creators.map((c) => normaliseHandle(c)).filter(Boolean)
+          : [],
+        updatedAt: row?.updated_at ? Date.parse(row.updated_at) : 0,
+      };
+      serverKidsActive = Boolean(row?.kids_mode_active);
+      setLocalKidsActive(serverKidsActive);
+      writeParentControlsLocal(merged);
+      return merged;
+    } catch {
+      return local;
+    }
+  }
   try {
     const { data, error } = await untypedDb
       .from("parent_controls")
@@ -388,12 +462,24 @@ export async function setupParentPin(
   if (!isValidPinFormat(clean)) {
     return { ok: false, error: "Enter a 4-digit Parent PIN (numbers 0–9 only)." };
   }
+  if (!isMockSupabaseClient(supabase)) {
+    const uid = await serverUserId();
+    if (!uid) return { ok: false, error: "Sign in to set a Parent PIN." };
+    const { error } = await kidsRpc("parent_pin_set", { p_current_pin: null, p_new_pin: clean });
+    if (error) return { ok: false, error: error.message || "Couldn't save the Parent PIN." };
+    writeParentControlsLocal({ ...readParentControls(), pinHash: SERVER_PIN_MARKER, updatedAt: Date.now() });
+    return { ok: true };
+  }
   const hash = await hashParentPin(clean);
   await updateParentControls({ pinHash: hash }, userId);
   return { ok: true };
 }
 
 export async function checkParentPin(pin: string): Promise<boolean> {
+  if (await serverUserId()) {
+    const { data, error } = await kidsRpc("parent_pin_check", { p_pin: pin.trim() });
+    return !error && data === true;
+  }
   const controls = readParentControls();
   return verifyParentPin(pin, controls.pinHash);
 }
@@ -403,6 +489,17 @@ export async function changeParentPin(
   nextPin: string,
   userId?: string | null,
 ): Promise<{ ok: boolean; error?: string }> {
+  if (await serverUserId()) {
+    if (!isValidPinFormat(nextPin.trim())) {
+      return { ok: false, error: "Enter a 4-digit Parent PIN (numbers 0–9 only)." };
+    }
+    const { error } = await kidsRpc("parent_pin_set", {
+      p_current_pin: currentPin.trim(),
+      p_new_pin: nextPin.trim(),
+    });
+    if (error) return { ok: false, error: error.message || "Current Parent PIN is incorrect." };
+    return { ok: true };
+  }
   const validCurrent = await checkParentPin(currentPin);
   if (!validCurrent) {
     return { ok: false, error: "Current Parent PIN is incorrect." };
@@ -413,7 +510,9 @@ export async function changeParentPin(
 export function isKidsModeActive(): boolean {
   if (typeof window === "undefined") return false;
   try {
-    return window.localStorage.getItem(KIDS_ACTIVE_KEY) === "1";
+    // The server's state wins for signed-in accounts, so clearing browser
+    // storage can't drop Kids Mode.
+    return serverKidsActive === true || window.localStorage.getItem(KIDS_ACTIVE_KEY) === "1";
   } catch {
     return false;
   }
@@ -462,6 +561,17 @@ export function isKidsTimeLimitExpired(
 }
 
 export async function enterKidsModeWithPin(pin: string): Promise<{ ok: boolean; error?: string }> {
+  if (await serverUserId()) {
+    const { error } = await kidsRpc("kids_mode_set", { p_pin: pin.trim(), p_active: true });
+    if (error) return { ok: false, error: "Wrong Parent PIN. Cannot enter Kids Mode." };
+    serverKidsActive = true;
+    setLocalKidsActive(true);
+    emitKidsStateChanged();
+    return { ok: true };
+  }
+  if (!isMockSupabaseClient(supabase)) {
+    return { ok: false, error: "Sign in to use Kids Mode." };
+  }
   const controls = readParentControls();
   if (!controls.pinHash) {
     return { ok: false, error: "Set a 4-digit Parent PIN first." };
@@ -480,6 +590,14 @@ export async function enterKidsModeWithPin(pin: string): Promise<{ ok: boolean; 
 }
 
 export async function exitKidsModeWithPin(pin: string): Promise<{ ok: boolean; error?: string }> {
+  if (await serverUserId()) {
+    const { error } = await kidsRpc("kids_mode_set", { p_pin: pin.trim(), p_active: false });
+    if (error) return { ok: false, error: "Wrong Parent PIN. Coolerup Kids stays locked." };
+    serverKidsActive = false;
+    setLocalKidsActive(false);
+    emitKidsStateChanged();
+    return { ok: true };
+  }
   const controls = readParentControls();
   if (!controls.pinHash) {
     return { ok: false, error: "Parent PIN is required to exit Kids Mode." };
@@ -1098,7 +1216,15 @@ export function useKidsModeState() {
     };
     window.addEventListener(KIDS_STATE_EVENT, reload);
     window.addEventListener("storage", onStorage);
+    const refresh = () => {
+      void serverUserId().then((uid) => {
+        if (uid) void hydrateParentControls(uid);
+      });
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
     return () => {
+      window.removeEventListener("focus", refresh);
       window.removeEventListener(KIDS_STATE_EVENT, reload);
       window.removeEventListener("storage", onStorage);
     };

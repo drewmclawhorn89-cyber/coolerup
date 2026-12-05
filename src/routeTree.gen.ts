@@ -53,6 +53,7 @@ import { Route as WatchIndexRouteImport } from './routes/watch.index'
 import { Route as WatchIdRouteImport } from './routes/watch.$id'
 import { Route as ApiAiChatRouteImport } from './routes/api/ai/chat'
 import { Route as ApiBrowserProxyRouteImport } from './routes/api/browser/proxy'
+import { Route as ApiBrowserSessionRouteImport } from './routes/api/browser/session'
 import { Route as ApiFacebookResolveRouteImport } from './routes/api/facebook/resolve'
 import { Route as ApiModerationScanRouteImport } from './routes/api/moderation/scan'
 import { Route as ApiPexelsHeartbeatRouteImport } from './routes/api/pexels/heartbeat'
@@ -294,6 +295,11 @@ const ApiBrowserProxyRoute = ApiBrowserProxyRouteImport.update({
   path: '/api/browser/proxy',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiBrowserSessionRoute = ApiBrowserSessionRouteImport.update({
+  id: '/api/browser/session',
+  path: '/api/browser/session',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiFacebookResolveRoute = ApiFacebookResolveRouteImport.update({
   id: '/api/facebook/resolve',
   path: '/api/facebook/resolve',
@@ -442,6 +448,7 @@ export interface FileRoutesByFullPath {
   '/watch/': typeof WatchIndexRoute
   '/api/ai/chat': typeof ApiAiChatRoute
   '/api/browser/proxy': typeof ApiBrowserProxyRoute
+  '/api/browser/session': typeof ApiBrowserSessionRoute
   '/api/facebook/resolve': typeof ApiFacebookResolveRoute
   '/api/moderation/scan': typeof ApiModerationScanRoute
   '/api/pexels/heartbeat': typeof ApiPexelsHeartbeatRoute
@@ -505,6 +512,7 @@ export interface FileRoutesByTo {
   '/watch': typeof WatchIndexRoute
   '/api/ai/chat': typeof ApiAiChatRoute
   '/api/browser/proxy': typeof ApiBrowserProxyRoute
+  '/api/browser/session': typeof ApiBrowserSessionRoute
   '/api/facebook/resolve': typeof ApiFacebookResolveRoute
   '/api/moderation/scan': typeof ApiModerationScanRoute
   '/api/pexels/heartbeat': typeof ApiPexelsHeartbeatRoute
@@ -572,6 +580,7 @@ export interface FileRoutesById {
   '/watch/': typeof WatchIndexRoute
   '/api/ai/chat': typeof ApiAiChatRoute
   '/api/browser/proxy': typeof ApiBrowserProxyRoute
+  '/api/browser/session': typeof ApiBrowserSessionRoute
   '/api/facebook/resolve': typeof ApiFacebookResolveRoute
   '/api/moderation/scan': typeof ApiModerationScanRoute
   '/api/pexels/heartbeat': typeof ApiPexelsHeartbeatRoute
@@ -640,6 +649,7 @@ export interface FileRouteTypes {
     | '/watch/'
     | '/api/ai/chat'
     | '/api/browser/proxy'
+    | '/api/browser/session'
     | '/api/facebook/resolve'
     | '/api/moderation/scan'
     | '/api/pexels/heartbeat'
@@ -703,6 +713,7 @@ export interface FileRouteTypes {
     | '/watch'
     | '/api/ai/chat'
     | '/api/browser/proxy'
+    | '/api/browser/session'
     | '/api/facebook/resolve'
     | '/api/moderation/scan'
     | '/api/pexels/heartbeat'
@@ -769,6 +780,7 @@ export interface FileRouteTypes {
     | '/watch/'
     | '/api/ai/chat'
     | '/api/browser/proxy'
+    | '/api/browser/session'
     | '/api/facebook/resolve'
     | '/api/moderation/scan'
     | '/api/pexels/heartbeat'
@@ -828,6 +840,7 @@ export interface RootRouteChildren {
   WatchIndexRoute: typeof WatchIndexRoute
   ApiAiChatRoute: typeof ApiAiChatRoute
   ApiBrowserProxyRoute: typeof ApiBrowserProxyRoute
+  ApiBrowserSessionRoute: typeof ApiBrowserSessionRoute
   ApiFacebookResolveRoute: typeof ApiFacebookResolveRoute
   ApiModerationScanRoute: typeof ApiModerationScanRoute
   ApiPexelsHeartbeatRoute: typeof ApiPexelsHeartbeatRoute
@@ -1160,6 +1173,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiBrowserProxyRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/browser/session': {
+      id: '/api/browser/session'
+      path: '/api/browser/session'
+      fullPath: '/api/browser/session'
+      preLoaderRoute: typeof ApiBrowserSessionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/facebook/resolve': {
       id: '/api/facebook/resolve'
       path: '/api/facebook/resolve'
@@ -1390,6 +1410,7 @@ const rootRouteChildren: RootRouteChildren = {
   WatchIndexRoute: WatchIndexRoute,
   ApiAiChatRoute: ApiAiChatRoute,
   ApiBrowserProxyRoute: ApiBrowserProxyRoute,
+  ApiBrowserSessionRoute: ApiBrowserSessionRoute,
   ApiFacebookResolveRoute: ApiFacebookResolveRoute,
   ApiModerationScanRoute: ApiModerationScanRoute,
   ApiPexelsHeartbeatRoute: ApiPexelsHeartbeatRoute,

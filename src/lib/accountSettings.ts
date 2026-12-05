@@ -60,7 +60,11 @@ export async function settingsFor(userIds: string[]): Promise<Map<string, Settin
   const ids = [...new Set(userIds.filter(Boolean))];
   const map = new Map<string, Settings>();
   if (!ids.length) return map;
-  const { data } = await supabase.from("user_settings").select("user_id, settings").in("user_id", ids);
-  for (const row of data ?? []) map.set(row.user_id, (row.settings ?? {}) as Settings);
+  // Other accounts' rows are private; this returns only the public choices
+  // (allow-download, suggest-account).
+  const { data } = await supabase.rpc("public_account_settings", { p_ids: ids });
+  for (const row of (data ?? []) as Array<{ user_id: string; settings: unknown }>) {
+    map.set(row.user_id, (row.settings ?? {}) as Settings);
+  }
   return map;
 }

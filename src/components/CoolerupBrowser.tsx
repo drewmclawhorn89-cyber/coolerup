@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
+import { supabase } from "@/integrations/supabase/client";
 import { BrowserHome } from "@/components/BrowserHome";
 import {
   COOLERUP_TABS,
@@ -957,6 +958,20 @@ function BlockedView({ url }: { url: string }) {
  * real web apps — React, Vue, Angular, Next — actually run instead of showing
  * a static summary.
  */
+let proxyPassAt = 0;
+async function ensureProxyPass(): Promise<void> {
+  if (Date.now() - proxyPassAt < 6 * 60 * 60 * 1000) return;
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) return;
+  const res = await fetch("/api/browser/session", {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}` },
+    credentials: "same-origin",
+  }).catch(() => null);
+  if (res?.ok) proxyPassAt = Date.now();
+}
+
 function SiteView({
   url,
   reloadKey,
@@ -971,6 +986,18 @@ function SiteView({
   const frameRef = useRef<HTMLIFrameElement>(null);
   const lastTarget = useRef<string>(url);
   const [status, setStatus] = useState<"loading" | "ready">("loading");
+  const [passReady, setPassReady] = useState(false);
+
+  // The proxy only serves signed-in accounts: get a browser pass first.
+  useEffect(() => {
+    let cancelled = false;
+    void ensureProxyPass().finally(() => {
+      if (!cancelled) setPassReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [reloadKey]);
 
   useEffect(() => {
     if (lastTarget.current === url) return;
@@ -1057,7 +1084,7 @@ function SiteView({
             <p className="text-xs text-white/60">Opening {hostLabel(url)} in Coolerup…</p>
           </div>
         )}
-        <iframe
+        {passReady && <iframe
           ref={frameRef}
           key={reloadKey}
           src={proxyUrlFor(url)}
@@ -1068,7 +1095,7 @@ function SiteView({
           allow="clipboard-write; encrypted-media; picture-in-picture; fullscreen; autoplay"
           allowFullScreen
           onLoad={onLoad}
-        />
+        />}
       </div>
     </div>
   );

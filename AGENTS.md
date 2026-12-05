@@ -43,3 +43,4 @@
 - Bot accounts are listed in public.bot_accounts (server-written, public read) and the hourly bot-activity App Workflow creates them and has them follow/comment/repost; VerifiedBadge shows the Bot badge from that table so bots are never mistaken for people.
 - Account verification and creator subscriptions require 10,000 followers (admin exempt); enforced by DB triggers via public.follower_count, mirrored in src/lib/followerRequirement.ts.
 - Coolerup AI daily text limits (free 20, Plus 100, Pro 200, VIP 300) are enforced in /api/ai/chat by counting server-saved user messages since UTC midnight; values live in src/lib/aiMessageLimits.ts.
+- The AI video-call face is two stills of the same portrait (mouth closed / mouth open) cross-faded by src/components/AiFace.tsx, driven by src/lib/aiSpeaking.ts reading the playback audio element; the live model has no video input, so never claim the AI sees the caller's camera.

@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, CameraOff, Mic, MicOff, Phone, PhoneOff } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { AiAvatar } from "@/components/AiAvatar";
+import { AiFace } from "@/components/AiFace";
+import { useAiSpeaking } from "@/lib/aiSpeaking";
 import { useLiveVoice, type LiveEvent } from "@/hooks/use-live-voice";
 
 /**
  * FaceTime-style video call with Coolerup AI.
  *
  * The caller's camera runs for their own picture-in-picture view; the Live
- * model has no video input, so the AI side is its avatar while the spoken
+ * model has no video input, so the AI side is its face — two stills of the
+ * same person cross-faded while its voice is audible — while the spoken
  * conversation and captions run over the same relay as the voice call.
  *
  * VIP only, and not just in the interface: the relay refuses a call from an
@@ -31,6 +33,7 @@ export function AiVideoCall({ onClose }: { onClose: () => void }) {
     },
   });
   const idle = voice.status === "idle" || voice.status === "closed";
+  const speaking = useAiSpeaking(voice.audioRef, voice.status === "connected");
 
   // The camera belongs to this component only: it is the caller's preview, and
   // the tracks are released the moment the call screen goes away.
@@ -98,7 +101,10 @@ export function AiVideoCall({ onClose }: { onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center justify-between bg-black px-6 pb-[calc(env(safe-area-inset-bottom)+2rem)] pt-[calc(env(safe-area-inset-top)+3rem)] text-white">
       <div className="flex flex-col items-center gap-4 text-center">
-        <AiAvatar size={112} />
+        <AiFace
+          speaking={speaking}
+          className="h-[42vh] w-full max-w-sm ring-1 ring-white/10"
+        />
         <p className="text-xl font-bold">Coolerup AI</p>
         <p role="status" className="text-sm text-white/60">{label}</p>
         {voice.error && <p role="alert" className="max-w-xs text-sm text-red-400">{voice.error}</p>}

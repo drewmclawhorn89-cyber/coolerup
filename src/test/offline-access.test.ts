@@ -228,9 +228,9 @@ describe("pricing", () => {
     expect(pro.price).toBeLessThan(vip.price);
   });
 
-  it("prices Plus at 7.99, Pro at 14.99 and VIP at 29.99", () => {
-    expect(PLANS.find((p) => p.id === "plus")!.price).toBe(7.99);
-    expect(PLANS.find((p) => p.id === "pro")!.price).toBe(14.99);
-    expect(PLANS.find((p) => p.id === "vip")!.price).toBe(29.99);
+  it("prices Plus at 2, Pro at 4 and VIP at 6", () => {
+    expect(PLANS.find((p) => p.id === "plus")!.price).toBe(2);
+    expect(PLANS.find((p) => p.id === "pro")!.price).toBe(4);
+    expect(PLANS.find((p) => p.id === "vip")!.price).toBe(6);
   });
 });

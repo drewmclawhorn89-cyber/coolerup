@@ -5,7 +5,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Compass,
+  ChevronDown,
   Download,
+  Ellipsis,
   Gift,
   Globe,
   Heart,
@@ -25,6 +27,12 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { ProfileBannerBackdrop } from "@/components/ProfileCover";
 import { VideoCard } from "@/components/VideoCard";
 import { SantaHat } from "@/components/SantaHat";
@@ -168,6 +176,8 @@ type TopTabItem = {
   icon?: React.ReactNode;
   onClick: () => void;
   active: boolean;
+  /** When set, this tab opens a menu of these tabs instead. */
+  children?: TopTabItem[];
 };
 
 type TopTabsCtx = {
@@ -284,7 +294,39 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
         style={{ maskImage: mask, WebkitMaskImage: mask }}
         className="no-scrollbar flex min-w-0 flex-1 items-center gap-2 overflow-x-auto touch-pan-x"
       >
-        {items.map((item, index) => (
+        {items.map((item, index) =>
+          item.children ? (
+            <DropdownMenu key={item.key}>
+              <DropdownMenuTrigger asChild>
+                <button
+                  ref={(node) => {
+                    btnRefs.current[index] = node;
+                  }}
+                  type="button"
+                  aria-current={item.active ? "page" : undefined}
+                  className={`flex shrink-0 items-center gap-1 whitespace-nowrap border-b-2 pb-0.5 text-[13px] ${
+                    item.active ? "border-white font-bold text-white" : "border-transparent text-white"
+                  }`}
+                >
+                  {item.icon}
+                  {item.children.find((c) => c.active)?.label ?? item.label}
+                  <ChevronDown className="size-3.5" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-44">
+                {item.children.map((child) => (
+                  <DropdownMenuItem
+                    key={child.key}
+                    onSelect={child.onClick}
+                    className={child.active ? "font-bold" : ""}
+                  >
+                    {child.icon}
+                    {child.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
           <button
             key={item.key}
             ref={(node) => {
@@ -300,7 +342,8 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
             {item.icon}
             {item.label}
           </button>
-        ))}
+          ),
+        )}
       </div>
       <button
         type="button"
@@ -1230,36 +1273,8 @@ function Index() {
   // One shared top tab bar (Home | Following | For You | Videos | Music | Browser | Marketplace | Groups | LIVE | Codes | Explore).
   // It renders on every screen and at every breakpoint, scrolls smoothly with touch/wheel,
   // and steps left/right with the always-visible arrows so no tab is ever unreachable.
-  const topTabItems: TopTabItem[] = [
-    { key: "home", label: "Home", onClick: () => pickFeedTab("home"), active: topTab === "home" },
-    {
-      key: "following",
-      label: "Following",
-      onClick: () => pickFeedTab("following"),
-      active: topTab === "following",
-    },
-    {
-      key: "foryou",
-      label: "For You",
-      onClick: () => pickFeedTab("foryou"),
-      active: topTab === "foryou",
-    },
-    {
-      // Full-length videos live on their own YouTube-style page, not in the feed.
-      key: "videos",
-      label: "Videos",
-      icon: <Play className="size-3.5 fill-current" />,
-      onClick: () => void navigate({ to: "/videos" }),
-      active: false,
-    },
-    {
-      // Music lives on its own page so the song keeps playing while you browse.
-      key: "music",
-      label: "Music",
-      icon: <Music className="size-3.5" />,
-      onClick: () => void navigate({ to: "/music" }),
-      active: false,
-    },
+  // Browser, Marketplace, Groups, Dating, LIVE, Codes and Explore sit inside one "More" menu.
+  const moreTabItems: TopTabItem[] = [
     {
       key: "browser",
       label: "Browser",
@@ -1312,6 +1327,45 @@ function Index() {
       icon: <Compass className="size-3.5" />,
       onClick: () => pickFeedTab("explore"),
       active: topTab === "explore",
+    },
+  ];
+  const topTabItems: TopTabItem[] = [
+    { key: "home", label: "Home", onClick: () => pickFeedTab("home"), active: topTab === "home" },
+    {
+      key: "following",
+      label: "Following",
+      onClick: () => pickFeedTab("following"),
+      active: topTab === "following",
+    },
+    {
+      key: "foryou",
+      label: "For You",
+      onClick: () => pickFeedTab("foryou"),
+      active: topTab === "foryou",
+    },
+    {
+      // Full-length videos live on their own YouTube-style page, not in the feed.
+      key: "videos",
+      label: "Videos",
+      icon: <Play className="size-3.5 fill-current" />,
+      onClick: () => void navigate({ to: "/videos" }),
+      active: false,
+    },
+    {
+      // Music lives on its own page so the song keeps playing while you browse.
+      key: "music",
+      label: "Music",
+      icon: <Music className="size-3.5" />,
+      onClick: () => void navigate({ to: "/music" }),
+      active: false,
+    },
+    {
+      key: "more",
+      label: "More",
+      icon: <Ellipsis className="size-3.5" />,
+      onClick: () => {},
+      active: moreTabItems.some((t) => t.active),
+      children: moreTabItems,
     },
   ];
 

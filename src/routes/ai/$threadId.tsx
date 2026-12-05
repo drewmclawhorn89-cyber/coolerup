@@ -41,7 +41,9 @@ function ChatWindow({ threadId }: { threadId: string }) {
     })();
   }, [threadId]);
 
-  useEffect(() => endRef.current?.scrollIntoView({ block: "end" }), [messages, busy]);
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [messages, busy]);
 
   async function send() {
     const body = text.trim();

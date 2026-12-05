@@ -14,6 +14,8 @@ import {
   MAX_SONG_UPLOAD_BYTES,
   audioExtension,
   describeUploadError,
+  isMissingBucketError,
+  songObjectRef,
   isUploadedSong,
   songObjectPath,
   songTitleFromFileName,
@@ -172,7 +174,7 @@ describe("uploadSong source contract", () => {
     expect(src).toContain('export const SONG_BUCKET = "sounds"');
     // Object ids come from newObjectId(), which degrades gracefully when
     // crypto.randomUUID is unavailable (non-secure contexts).
-    expect(src).toContain("`${user.id}/${newObjectId()}.${ext}`");
+    expect(src).toContain("let audioPath = `${user.id}/${objectId}.${ext}`");
   });
 
   it("stamps user_id and source=own on the inserted row", () => {
@@ -183,6 +185,13 @@ describe("uploadSong source contract", () => {
 
   it("cleans up orphaned objects when the row insert fails", () => {
     expect(src).toContain(".remove(orphans)");
+  });
+
+  it("falls back to the videos bucket when sounds does not exist", () => {
+    expect(src).toContain('export const FALLBACK_SONG_BUCKET = "videos"');
+    expect(src).toContain("isMissingBucketError(uploadError.message)");
+    // uid stays the first segment so a stricter uid-folder policy also passes.
+    expect(src).toContain("`${user.id}/${FALLBACK_FOLDER}/${objectId}.${ext}`");
   });
 });
 
@@ -216,5 +225,47 @@ describe("describeUploadError", () => {
   it("uses the plain fallback when there is no message", () => {
     expect(describeUploadError(null, fallback)).toBe(fallback);
     expect(describeUploadError("   ", fallback)).toBe(fallback);
+  });
+});
+
+describe("isMissingBucketError", () => {
+  it("recognises a missing bucket", () => {
+    expect(isMissingBucketError("Bucket not found")).toBe(true);
+    expect(isMissingBucketError('{"code":"NoSuchBucket"}')).toBe(true);
+  });
+
+  it("ignores other failures", () => {
+    expect(isMissingBucketError("Payload too large")).toBe(false);
+    expect(isMissingBucketError(null)).toBe(false);
+  });
+});
+
+describe("songObjectRef", () => {
+  it("resolves a song in the sounds bucket", () => {
+    expect(
+      songObjectRef("https://x.supabase.co/storage/v1/object/public/sounds/user-1/a.mp3"),
+    ).toEqual({ bucket: "sounds", path: "user-1/a.mp3" });
+  });
+
+  it("resolves a song parked in the fallback videos bucket", () => {
+    expect(
+      songObjectRef("https://x.supabase.co/storage/v1/object/public/videos/user-1/songs/a.mp3"),
+    ).toEqual({ bucket: "videos", path: "user-1/songs/a.mp3" });
+    // Older shape, kept readable so previously stored songs still resolve.
+    expect(
+      songObjectRef("https://x.supabase.co/storage/v1/object/public/videos/songs/user-1/a.mp3"),
+    ).toEqual({ bucket: "videos", path: "songs/user-1/a.mp3" });
+  });
+
+  it("returns null for unrelated URLs", () => {
+    expect(songObjectRef("storage:user-1/a.mp3")).toBeNull();
+    expect(songObjectRef(null)).toBeNull();
+  });
+
+  it("never treats a video file as a song", () => {
+    // A plain video object must not be deleted by deleteUploadedSong.
+    expect(
+      songObjectPath("https://x.supabase.co/storage/v1/object/public/videos/abc.mp4"),
+    ).toBeNull();
   });
 });

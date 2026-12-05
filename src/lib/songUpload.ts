@@ -19,6 +19,36 @@ import { cacheSound, type Sound } from "@/lib/sounds";
 export const SONG_BUCKET = "sounds";
 
 /**
+ * Fallback bucket.
+ *
+ * The dedicated `sounds` bucket has to be created on the Supabase project
+ * (bucket row + object policies). When that step was missed, every upload died
+ * with "Bucket not found" and the Music tab was unusable. The `videos` bucket
+ * already exists on every deployment, is public, and accepts authenticated
+ * writes, so songs go there under `songs/{user_id}/...` until `sounds` exists.
+ *
+ * The URL still carries the real bucket name, so `songObjectRef()` can work out
+ * which bucket an existing song lives in and delete it from the right place.
+ */
+export const FALLBACK_SONG_BUCKET = "videos";
+
+/**
+ * Sub-folder inside the fallback bucket that marks an object as a song.
+ *
+ * The path is `{user_id}/songs/{id}.{ext}` rather than `songs/{user_id}/...`
+ * on purpose: the first path segment stays the caller's uid, so the upload also
+ * satisfies a stricter `(storage.foldername(name))[1] = auth.uid()::text` policy
+ * if the project has one.
+ */
+const FALLBACK_FOLDER = "songs";
+
+/** True when a storage error means the bucket itself is absent. */
+export function isMissingBucketError(message: string | null | undefined): boolean {
+  const text = (message ?? "").toLowerCase();
+  return text.includes("bucket not found") || text.includes("nosuchbucket");
+}
+
+/**
  * Per-file cap. Keep in sync with the `sounds` bucket's `file_size_limit`
  * (26214400 bytes) set in `20261203000000_fix_sounds_rls.sql`.
  */
@@ -211,23 +241,62 @@ export function isUploadedSong(
   );
 }
 
-/** Pull the object path back out of a public `sounds` bucket URL. */
-export function songObjectPath(url: string | null | undefined): string | null {
+/**
+ * True for `{uid}/songs/{file}` (and the older `songs/{uid}/{file}` shape) in
+ * the fallback bucket. Anything else in `videos` is a video, not a song.
+ */
+function isFallbackSongPath(path: string): boolean {
+  const parts = path.split("/").filter(Boolean);
+  if (parts.length < 3) return false;
+  return parts[1] === FALLBACK_FOLDER || parts[0] === FALLBACK_FOLDER;
+}
+
+/** Bucket + object path for a stored song URL. */
+export type SongObjectRef = { bucket: string; path: string };
+
+/**
+ * Work out which bucket and object path a public URL points at.
+ *
+ * Songs normally live in `sounds`, but an upload made while that bucket was
+ * missing went to `videos` instead, so both are recognised.
+ */
+export function songObjectRef(url: string | null | undefined): SongObjectRef | null {
   if (!url) return null;
-  const marker = `/storage/v1/object/public/${SONG_BUCKET}/`;
-  const at = url.indexOf(marker);
-  if (at === -1) return null;
-  const raw =
-    url
-      .slice(at + marker.length)
-      .split("?")[0]
-      ?.split("#")[0] ?? "";
-  if (!raw) return null;
-  try {
-    return decodeURIComponent(raw);
-  } catch {
-    return raw;
+  for (const bucket of [SONG_BUCKET, FALLBACK_SONG_BUCKET]) {
+    const marker = `/storage/v1/object/public/${bucket}/`;
+    const at = url.indexOf(marker);
+    if (at === -1) continue;
+    const raw =
+      url
+        .slice(at + marker.length)
+        .split("?")[0]
+        ?.split("#")[0] ?? "";
+    if (!raw) return null;
+    try {
+      return { bucket, path: decodeURIComponent(raw) };
+    } catch {
+      return { bucket, path: raw };
+    }
   }
+  return null;
+}
+
+/**
+ * Pull the object path back out of a public song URL.
+ *
+ * Kept for callers that only need the path; `songObjectRef` is what deletion
+ * uses, because it also says which bucket to remove the object from.
+ */
+export function songObjectPath(url: string | null | undefined): string | null {
+  const ref = songObjectRef(url);
+  if (!ref) return null;
+  // A song parked in the fallback bucket is only a song when it sits in the
+  // `{uid}/songs/` folder; anything else there is a video and must not be
+  // deleted by the song cleanup path.
+  if (ref.bucket === FALLBACK_SONG_BUCKET && !isFallbackSongPath(ref.path)) {
+    return null;
+  }
+  return ref.path;
 }
 
 export type UploadSongInput = {
@@ -269,13 +338,34 @@ export async function uploadSong({ file, title, cover }: UploadSongInput): Promi
     "you";
 
   const ext = audioExtension(file);
-  const audioPath = `${user.id}/${newObjectId()}.${ext}`;
+  const objectId = newObjectId();
 
-  const { error: uploadError } = await supabase.storage.from(SONG_BUCKET).upload(audioPath, file, {
-    contentType: file.type || "audio/mpeg",
-    cacheControl: "31536000",
-    upsert: false,
-  });
+  // Try the dedicated bucket first, then fall back to the `videos` bucket when
+  // `sounds` has not been created on the project yet. Without the fallback a
+  // missing bucket made every upload fail with a message that blamed the
+  // user's connection.
+  let audioBucket = SONG_BUCKET;
+  let audioPath = `${user.id}/${objectId}.${ext}`;
+  let uploadError = (
+    await supabase.storage.from(SONG_BUCKET).upload(audioPath, file, {
+      contentType: file.type || "audio/mpeg",
+      cacheControl: "31536000",
+      upsert: false,
+    })
+  ).error;
+
+  if (uploadError && isMissingBucketError(uploadError.message)) {
+    audioBucket = FALLBACK_SONG_BUCKET;
+    audioPath = `${user.id}/${FALLBACK_FOLDER}/${objectId}.${ext}`;
+    uploadError = (
+      await supabase.storage.from(FALLBACK_SONG_BUCKET).upload(audioPath, file, {
+        contentType: file.type || "audio/mpeg",
+        cacheControl: "31536000",
+        upsert: false,
+      })
+    ).error;
+  }
+
   if (uploadError) {
     throw new Error(
       describeUploadError(
@@ -285,7 +375,7 @@ export async function uploadSong({ file, title, cover }: UploadSongInput): Promi
     );
   }
 
-  const audioUrl = supabase.storage.from(SONG_BUCKET).getPublicUrl(audioPath).data.publicUrl;
+  const audioUrl = supabase.storage.from(audioBucket).getPublicUrl(audioPath).data.publicUrl;
 
   let coverUrl: string | null = null;
   let coverPath: string | null = null;
@@ -293,14 +383,14 @@ export async function uploadSong({ file, title, cover }: UploadSongInput): Promi
     const coverExt = coverExtension(cover) ?? "jpg";
     coverPath = `${user.id}/covers/${newObjectId()}.${coverExt}`;
     const { error: coverError } = await supabase.storage
-      .from(SONG_BUCKET)
+      .from(audioBucket)
       .upload(coverPath, cover, {
         contentType: cover.type || `image/${coverExt}`,
         cacheControl: "31536000",
         upsert: false,
       });
     if (!coverError) {
-      coverUrl = supabase.storage.from(SONG_BUCKET).getPublicUrl(coverPath).data.publicUrl;
+      coverUrl = supabase.storage.from(audioBucket).getPublicUrl(coverPath).data.publicUrl;
     } else {
       // A missing cover shouldn't sink the upload — the gradient stands in.
       coverPath = null;
@@ -329,7 +419,7 @@ export async function uploadSong({ file, title, cover }: UploadSongInput): Promi
     // Don't leave orphaned objects in storage when the row is rejected.
     const orphans = [audioPath, coverPath].filter((p): p is string => Boolean(p));
     await supabase.storage
-      .from(SONG_BUCKET)
+      .from(audioBucket)
       .remove(orphans)
       .catch(() => undefined);
     throw new Error(
@@ -346,12 +436,21 @@ export async function uploadSong({ file, title, cover }: UploadSongInput): Promi
 export async function deleteUploadedSong(
   sound: Pick<Sound, "id" | "audio_url" | "cover_url">,
 ): Promise<void> {
-  const paths = [songObjectPath(sound.audio_url), songObjectPath(sound.cover_url)].filter(
-    (p): p is string => Boolean(p),
-  );
-  if (paths.length) {
+  // A song's audio and cover can sit in different buckets (see
+  // FALLBACK_SONG_BUCKET), so remove each object from the bucket it lives in.
+  const byBucket = new Map<string, string[]>();
+  for (const url of [sound.audio_url, sound.cover_url]) {
+    const ref = songObjectRef(url);
+    if (!ref) continue;
+    if (ref.bucket === FALLBACK_SONG_BUCKET && !isFallbackSongPath(ref.path)) {
+      // Not a song object — never delete a video file.
+      continue;
+    }
+    byBucket.set(ref.bucket, [...(byBucket.get(ref.bucket) ?? []), ref.path]);
+  }
+  for (const [bucket, paths] of byBucket) {
     await supabase.storage
-      .from(SONG_BUCKET)
+      .from(bucket)
       .remove(paths)
       .catch(() => undefined);
   }

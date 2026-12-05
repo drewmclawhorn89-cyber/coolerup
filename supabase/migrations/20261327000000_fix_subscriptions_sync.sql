@@ -166,3 +166,5 @@ order by
   case c.plan when 'premium' then 'vip' when 'pro' then 'pro' else 'plus' end,
   r.redeemed_at desc
 on conflict (user_id, plan_id) do nothing;
+
+notify pgrst, 'reload schema';

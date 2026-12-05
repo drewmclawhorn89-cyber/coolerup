@@ -2,6 +2,17 @@ import type Stripe from "stripe";
 import { createStripeClient, type StripeEnv } from "@/lib/stripe.server";
 import { planById } from "@/lib/plans";
 
+function isMissingColumnError(
+  error: { code?: string; message?: string } | null | undefined,
+): boolean {
+  if (!error) return false;
+  if (error.code === "42703" || error.code === "PGRST204") return true;
+  const msg = (error.message ?? "").toLowerCase();
+  return (
+    msg.includes("does not exist") || msg.includes("schema cache") || msg.includes("could not find")
+  );
+}
+
 export async function persistServerAppSubscription(opts: {
   userId: string;
   planId: string;
@@ -57,11 +68,30 @@ export async function persistServerAppSubscription(opts: {
     .from("user_subscriptions")
     .upsert(extendedRow, { onConflict: "user_id,plan_id" });
 
-  // Graceful fallback if optional tracking columns haven't been migrated yet.
-  if (error && (error.code === "42703" || error.message?.includes("does not exist"))) {
-    ({ error } = await admin
-      .from("user_subscriptions")
-      .upsert(baseRow, { onConflict: "user_id,plan_id" }));
+  // Graceful fallback if optional tracking columns haven't been migrated yet or
+  // PostgREST hasn't picked them up in its schema cache (PGRST204 / 42703).
+  if (isMissingColumnError(error)) {
+    const hasStripeFields =
+      opts.stripeSubscriptionId !== undefined || opts.stripeCustomerId !== undefined;
+    if (hasStripeFields && opts.source !== undefined) {
+      const stripeOnlyRow = {
+        ...baseRow,
+        ...(opts.stripeSubscriptionId !== undefined
+          ? { stripe_subscription_id: opts.stripeSubscriptionId }
+          : {}),
+        ...(opts.stripeCustomerId !== undefined
+          ? { stripe_customer_id: opts.stripeCustomerId }
+          : {}),
+      };
+      ({ error } = await admin
+        .from("user_subscriptions")
+        .upsert(stripeOnlyRow, { onConflict: "user_id,plan_id" }));
+    }
+    if (isMissingColumnError(error)) {
+      ({ error } = await admin
+        .from("user_subscriptions")
+        .upsert(baseRow, { onConflict: "user_id,plan_id" }));
+    }
   }
   if (error) {
     throw new Error(error.message ?? "Failed to save subscription");

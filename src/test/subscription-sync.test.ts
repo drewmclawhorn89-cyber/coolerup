@@ -204,3 +204,64 @@ describe("creator membership environment & Stripe configuration detection", () =
     expect(stripeServer.isStripeEnvConfigured("live")).toBe(false);
   });
 });
+
+describe("persistServerAppSubscription schema-cache fallback", () => {
+  it("falls back to base user_subscriptions columns when PostgREST reports PGRST204 on 'source'", async () => {
+    vi.resetModules();
+    const upsertCalls: Array<Record<string, unknown>> = [];
+    const cancelNeq = vi.fn().mockResolvedValue({ error: null });
+    const cancelEq = vi.fn().mockReturnValue({ neq: cancelNeq });
+    const cancelUpdate = vi.fn().mockReturnValue({ eq: cancelEq });
+
+    vi.doMock("@/integrations/supabase/client.server", () => ({
+      supabaseAdmin: {
+        from: () => ({
+          upsert: vi.fn(async (values: Record<string, unknown>) => {
+            upsertCalls.push(values);
+            if ("source" in values || "stripe_subscription_id" in values) {
+              return {
+                error: {
+                  code: "PGRST204",
+                  message:
+                    "Could not find the 'source' column of 'user_subscriptions' in the schema cache",
+                },
+              };
+            }
+            return { error: null };
+          }),
+          update: cancelUpdate,
+        }),
+      },
+    }));
+
+    const { persistServerAppSubscription } = await import("@/lib/appSubscription.server");
+
+    await expect(
+      persistServerAppSubscription({
+        userId: "user-123",
+        planId: "vip",
+        planName: "VIP",
+        status: "active",
+        startedAt: "2026-12-04T00:00:00.000Z",
+        expiresAt: "2027-01-04T00:00:00.000Z",
+        autoRenew: true,
+        source: "payment",
+        stripeSubscriptionId: "sub_123",
+        stripeCustomerId: "cus_123",
+      }),
+    ).resolves.toBeUndefined();
+
+    expect(upsertCalls.length).toBe(3);
+    expect(upsertCalls[0]).toHaveProperty("source", "payment");
+    expect(upsertCalls[1]).not.toHaveProperty("source");
+    expect(upsertCalls[1]).toHaveProperty("stripe_subscription_id", "sub_123");
+    expect(upsertCalls[2]).not.toHaveProperty("source");
+    expect(upsertCalls[2]).not.toHaveProperty("stripe_subscription_id");
+    expect(upsertCalls[2]).toMatchObject({
+      user_id: "user-123",
+      plan_id: "vip",
+      status: "active",
+    });
+    expect(cancelUpdate).toHaveBeenCalledTimes(1);
+  });
+});

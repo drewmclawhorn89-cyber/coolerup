@@ -46,6 +46,7 @@ export const addYouTubeVideo = createServerFn({ method: "POST" })
     isPaid?: boolean;
     priceCents?: number | null;
     isMature?: boolean;
+    adVideoUrl?: string | null;
   }) => {
     if (typeof input?.url !== "string" || input.url.length > 2048)
       throw new Error("Paste a valid YouTube link.");
@@ -71,7 +72,11 @@ export const addYouTubeVideo = createServerFn({ method: "POST" })
 
     // 18+ is the creator's own call, exactly like the upload flows: off unless
     // they deliberately turn it on. Nothing else about the row changes.
-    return { id, isPaid, priceCents, isMature: input?.isMature === true };
+    const adVideoUrl = input.adVideoUrl ?? null;
+    if (adVideoUrl !== null && (typeof adVideoUrl !== "string" || adVideoUrl.length > 256 || !/^storage:[a-f0-9-]+\/full-ads\/[a-f0-9-]+\.(mp4|webm|ogg)$/.test(adVideoUrl))) {
+      throw new Error("Upload a valid video ad first.");
+    }
+    return { id, isPaid, priceCents, isMature: input?.isMature === true, adVideoUrl };
   })
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
@@ -133,6 +138,7 @@ export const addYouTubeVideo = createServerFn({ method: "POST" })
     if (data.isMature) {
       payload["is_mature"] = true;
     }
+    if (data.adVideoUrl) payload["ad_video_url"] = data.adVideoUrl;
 
     let { data: row, error } = await supabase
       .from("full_videos")

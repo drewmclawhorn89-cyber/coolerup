@@ -1261,6 +1261,8 @@ export type CreateFullVideoInput = {
   isMature?: boolean;
   /** True when upload detection found a TikTok/Instagram/YouTube watermark. */
   hasExternalWatermark?: boolean;
+  /** Uploaded and validated before the initial post is created. */
+  adVideoUrl?: string | null;
 };
 
 export async function createFullVideo(input: CreateFullVideoInput): Promise<FullVideo> {
@@ -1288,6 +1290,7 @@ export async function createFullVideo(input: CreateFullVideoInput): Promise<Full
   // Same rule for 18+: only write the column when the creator opted in.
   if (input.isMature) payload["is_mature"] = true;
   if (input.hasExternalWatermark) payload["has_external_watermark"] = true;
+  if (input.adVideoUrl) payload["ad_video_url"] = input.adVideoUrl;
 
   // Retry without any column this database doesn't have yet, so posting still
   // works before the migrations are run.

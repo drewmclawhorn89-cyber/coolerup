@@ -46,3 +46,4 @@
 - The AI video-call face is two stills of the same portrait (mouth closed / mouth open) cross-faded by src/components/AiFace.tsx, driven by src/lib/aiSpeaking.ts reading the playback audio element; the live model has no video input, so never claim the AI sees the caller's camera.
 - New account trials and local trial helpers share TRIAL_MS in src/lib/trial.ts; preserve stored expiry dates so duration changes never restart canceled or used grants.
 - Creator video ads use full_videos.ad_video_url with database-checked creator-owned storage refs; play them only for Videos-tab visits and never for viewers with ad-free access.
+- Video and YouTube posting forms use CreatorAdPicker and finish any selected ad upload before inserting the post, so its initial row already contains the ad ref.

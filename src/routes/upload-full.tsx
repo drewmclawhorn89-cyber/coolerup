@@ -23,6 +23,8 @@ import {
 import { clearPendingVideo, registerPendingVideo } from "@/lib/pendingUploads";
 import { PaidVideoFields, paidSelectionInvalid } from "@/components/PaidVideoFields";
 import { MatureVideoFields } from "@/components/MatureVideoFields";
+import { CreatorAdPicker } from "@/components/CreatorAdPicker";
+import { uploadCreatorAd } from "@/lib/creatorVideoAds";
 import {
   cancelCompression,
   compressVideoTo720p,
@@ -42,6 +44,7 @@ export const Route = createFileRoute("/upload-full")({
           "Upload full-length videos up to 60 minutes to Coolerup — title, description, thumbnail, category and tags.",
       },
       { property: "og:title", content: "Upload a full video — Coolerup" },
+      { property: "og:description", content: "Post full-length videos on Coolerup with an optional creator video ad." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -103,6 +106,8 @@ function UploadFullPage() {
   const [priceCents, setPriceCents] = useState<number | null>(null);
   // 18+ Mature: OFF by default. Only the creator can mark their own video.
   const [isMature, setIsMature] = useState(false);
+  const [adFile, setAdFile] = useState<File | null>(null);
+  const [adProgress, setAdProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   /** 720p re-encode progress, shown before the bytes start moving. */
@@ -352,6 +357,7 @@ function UploadFullPage() {
   }
 
   async function submit() {
+    if (publishing) return;
     if (!auth.user) {
       toast.error("Sign in to upload a video.");
       return;
@@ -376,6 +382,7 @@ function UploadFullPage() {
       // video is visible in the grid and playable from local disk within a
       // second, while the bytes keep moving in the background.
       setStage("saving");
+      const adVideoUrl = adFile ? await uploadCreatorAd(adFile, auth.user.id, setAdProgress) : null;
       const hasExternalWatermark = externalWatermarkRef.current
         ? await externalWatermarkRef.current.catch(() => false)
         : false;
@@ -398,6 +405,7 @@ function UploadFullPage() {
         priceCents,
         isMature,
         hasExternalWatermark,
+        adVideoUrl,
       });
 
       // Let the watch page read straight off the user's disk until the real
@@ -431,6 +439,7 @@ function UploadFullPage() {
       );
     } finally {
       setPublishing(false);
+      setAdProgress(null);
     }
   }
 
@@ -741,6 +750,7 @@ function UploadFullPage() {
         )}
 
         <MatureVideoFields enabled={isMature} onEnabledChange={setIsMature} />
+        <CreatorAdPicker file={adFile} onChange={setAdFile} disabled={publishing} progress={adProgress} />
         <PaidVideoFields
           enabled={isPaid}
           onEnabledChange={setIsPaid}

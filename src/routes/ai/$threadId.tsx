@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { ArrowLeft, SendHorizontal } from "lucide-react";
+import { ArrowLeft, Phone, SendHorizontal } from "lucide-react";
+import { AiVoiceCall } from "@/components/AiVoiceCall";
 import { supabase } from "@/integrations/supabase/client";
 import { AiAvatar } from "@/components/AiAvatar";
 
@@ -23,6 +24,7 @@ function ChatWindow({ threadId }: { threadId: string }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [calling, setCalling] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -84,13 +86,17 @@ function ChatWindow({ threadId }: { threadId: string }) {
   return (
     <div className="flex h-dvh w-full flex-col bg-black text-white pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
       <div className="mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col">
-        <div className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-3 border-b border-white/15 p-4">
+        {calling && <AiVoiceCall onClose={() => setCalling(false)} />}
+        <div className="grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-3 border-b border-white/15 p-4">
           <Link to="/ai" aria-label="Back to Coolerup AI chats"><ArrowLeft className="h-5 w-5" /></Link>
           <AiAvatar size={36} />
           <div className="min-w-0">
             <p className="truncate text-sm font-bold">Coolerup AI</p>
             <p className="truncate text-xs text-white/50">{title}</p>
           </div>
+          <button aria-label="Call Coolerup AI" onClick={() => setCalling(true)} className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10">
+            <Phone className="h-5 w-5" />
+          </button>
         </div>
 
         <div className="flex-1 space-y-3 overflow-y-auto p-4">

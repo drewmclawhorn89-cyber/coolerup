@@ -37,6 +37,13 @@ export type Plan = {
    * once the app is hidden.
    */
   backgroundPlay: boolean;
+  /**
+   * Whether the plan unlocks voice calls with Coolerup AI.
+   *
+   * Calling is a VIP-only perk (plus the lifetime "all access" grant). Plus
+   * and Pro keep their daily text-message allowance but cannot call.
+   */
+  aiCall: boolean;
 };
 
 export const PLANS: Plan[] = [
@@ -49,6 +56,7 @@ export const PLANS: Plan[] = [
     offline: true,
     musicOffline: false,
     backgroundPlay: false,
+    aiCall: false,
   },
   {
     id: "pro",
@@ -65,6 +73,7 @@ export const PLANS: Plan[] = [
     offline: true,
     musicOffline: false,
     backgroundPlay: false,
+    aiCall: false,
   },
   {
     id: "vip",
@@ -74,6 +83,7 @@ export const PLANS: Plan[] = [
     perks: [
       "Everything in Pro",
       "300 Coolerup AI messages a day",
+      "AI voice calls with Coolerup AI",
       "Offline video downloads",
       "Offline music downloads",
       "Background play",
@@ -83,6 +93,7 @@ export const PLANS: Plan[] = [
     offline: true,
     musicOffline: true,
     backgroundPlay: true,
+    aiCall: true,
   },
 ];
 
@@ -104,11 +115,13 @@ export const LIFETIME_PLAN: Plan = {
     "Offline video downloads",
     "Offline music downloads",
     "Background play",
+    "AI voice calls with Coolerup AI",
     "Beta features",
   ],
   offline: true,
   musicOffline: true,
   backgroundPlay: true,
+  aiCall: true,
 };
 
 export function planById(id?: string | null): Plan | undefined {
@@ -176,6 +189,27 @@ export function musicOfflinePlan(): Plan {
  */
 export function backgroundPlayPlan(): Plan {
   return PLANS.find((p) => p.backgroundPlay) ?? PLANS[PLANS.length - 1]!;
+}
+
+/**
+ * True when the plan unlocks voice calls with Coolerup AI.
+ *
+ * Calling is deliberately gated at VIP so Plus and Pro keep their text
+ * allowance without getting the live voice model. The lifetime "all access"
+ * plan includes it.
+ */
+export function planIncludesAiCall(id?: string | null): boolean {
+  return Boolean(planById(id)?.aiCall);
+}
+
+/**
+ * The cheapest plan that includes AI voice calls — VIP.
+ *
+ * Used by the upsell copy so the prompt always names the plan a caller would
+ * actually have to buy.
+ */
+export function aiCallPlan(): Plan {
+  return PLANS.find((p) => p.aiCall) ?? PLANS[PLANS.length - 1]!;
 }
 
 /** Authoritative price in cents, or null when the plan id is unknown. */

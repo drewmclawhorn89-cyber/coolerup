@@ -10,12 +10,57 @@ import {
   type ResponsesResponse,
 } from "@lovable.dev/ai-gateway";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { aiCallPlan, planIncludesAiCall } from "@/lib/plans";
 
-/** Only signed-in Coolerup accounts can call the AI. */
-async function verifyCaller(token: unknown): Promise<boolean> {
-  if (typeof token !== "string" || !token) return false;
+/** Only signed-in Coolerup accounts with a VIP plan can call the AI. */
+async function verifyCaller(token: unknown): Promise<string | null> {
+  if (typeof token !== "string" || !token) return null;
   const { data, error } = await supabaseAdmin.auth.getUser(token);
-  return !error && Boolean(data?.user);
+  return error ? null : (data?.user?.id ?? null);
+}
+
+/** Copy shown when someone without VIP tries to call Coolerup AI. */
+export function aiCallUpgradeMessage(): string {
+  const plan = aiCallPlan();
+  return `Calling Coolerup AI is a ${plan.label} perk. Upgrade for $${plan.price.toFixed(2)}/mo.`;
+}
+
+/**
+ * The caller's live plan, or null.
+ *
+ * Reads the same account rows the text-chat limit uses: an active
+ * `user_subscriptions` row, then a lifetime grant in `subscriptions`. The
+ * browser is never asked which plan it has.
+ */
+async function callerPlanId(userId: string): Promise<string | null> {
+  try {
+    const nowIso = new Date().toISOString();
+    const { data: subRow } = await supabaseAdmin
+      .from("user_subscriptions")
+      .select("plan_id")
+      .eq("user_id", userId)
+      .in("status", ["active", "trialing"])
+      .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (subRow?.plan_id && planIncludesAiCall(String(subRow.plan_id))) return String(subRow.plan_id);
+
+    const { data: lifetime } = await supabaseAdmin
+      .from("subscriptions")
+      .select("plan")
+      .eq("user_id", userId)
+      .eq("is_lifetime", true)
+      .eq("status", "active")
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (lifetime?.plan && planIncludesAiCall(String(lifetime.plan))) return String(lifetime.plan);
+    return null;
+  } catch {
+    // A lookup failure must not hand out a paid perk.
+    return null;
+  }
 }
 
 export type LiveConfig = {
@@ -500,7 +545,9 @@ export function bindLiveConnection(
 
   async function startSession(sdp: string, token: unknown) {
     if (closing || browser.readyState !== 1) return;
-    if (!(await verifyCaller(token))) throw new Error("Sign in to call Coolerup AI.");
+    const callerId = await verifyCaller(token);
+    if (!callerId) throw new Error("Sign in to call Coolerup AI.");
+    if (!planIncludesAiCall(await callerPlanId(callerId))) throw new Error(aiCallUpgradeMessage());
     if (closing || browser.readyState !== 1) return;
     clearTimeout(startTimer);
     const accepted = await connectLive(

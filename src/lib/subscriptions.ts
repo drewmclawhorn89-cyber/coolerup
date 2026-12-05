@@ -3,10 +3,12 @@ import { useEffect, useState } from "react";
 import {
   LIFETIME_PLAN,
   PLANS,
+  aiCallPlan,
   backgroundPlayPlan,
   musicOfflinePlan,
   offlinePlan,
   planById,
+  planIncludesAiCall,
   planIncludesBackgroundPlay,
   planIncludesMusicOffline,
   planIncludesOffline,
@@ -37,9 +39,11 @@ export {
   LIFETIME_PLAN,
   PLANS,
   planById,
+  planIncludesAiCall,
   planIncludesBackgroundPlay,
   planIncludesMusicOffline,
   planIncludesOffline,
+  aiCallPlan,
   backgroundPlayPlan,
   musicOfflinePlan,
   offlinePlan,
@@ -522,6 +526,14 @@ export function hasBackgroundPlayAccess(handle?: string | null): boolean {
   const sub = getSubscription(handle);
   if (!isActive(sub)) return false;
   return planIncludesBackgroundPlay(sub?.planId);
+}
+
+/** True when VIP (or lifetime All Access) is live: paid, code, lifetime, or trial. */
+export function hasAiCallAccess(handle?: string | null): boolean {
+  if (activeTrials(handle).some((trial) => planIncludesAiCall(trial.planId))) return true;
+  const sub = getSubscription(handle);
+  if (!isActive(sub)) return false;
+  return planIncludesAiCall(sub?.planId);
 }
 
 /** True when Pro, VIP, or lifetime All Access is live (paid, code, lifetime, or 1-month trial). */

@@ -1,10 +1,13 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
-import { ArrowLeft, Phone, SendHorizontal } from "lucide-react";
+import { ArrowLeft, Lock, Phone, SendHorizontal } from "lucide-react";
+import { toast } from "sonner";
 import { AiVoiceCall } from "@/components/AiVoiceCall";
 import { supabase } from "@/integrations/supabase/client";
 import { AiAvatar } from "@/components/AiAvatar";
+import { useAuth } from "@/hooks/useAuth";
+import { aiCallPlan, hasAiCallAccess } from "@/lib/subscriptions";
 
 export const Route = createFileRoute("/ai/$threadId")({
   staticData: { sitemap: false },
@@ -19,6 +22,9 @@ function AiThread() {
 }
 
 function ChatWindow({ threadId }: { threadId: string }) {
+  const auth = useAuth();
+  const navigate = useNavigate();
+  const canCall = hasAiCallAccess(auth.handle);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [title, setTitle] = useState("Coolerup AI");
   const [text, setText] = useState("");
@@ -96,8 +102,18 @@ function ChatWindow({ threadId }: { threadId: string }) {
             <p className="truncate text-sm font-bold">Coolerup AI</p>
             <p className="truncate text-xs text-white/50">{title}</p>
           </div>
-          <button aria-label="Call Coolerup AI" onClick={() => setCalling(true)} className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10">
-            <Phone className="h-5 w-5" />
+          <button
+            aria-label={canCall ? "Call Coolerup AI" : `Call Coolerup AI — ${aiCallPlan().label} perk`}
+            onClick={() => {
+              if (canCall) return setCalling(true);
+              toast.error(`Calling Coolerup AI is a ${aiCallPlan().label} perk.`, {
+                action: { label: "Upgrade", onClick: () => void navigate({ to: "/paywall" }) },
+              });
+              return undefined;
+            }}
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/10"
+          >
+            {canCall ? <Phone className="h-5 w-5" /> : <Lock className="h-4 w-4" />}
           </button>
         </div>
 

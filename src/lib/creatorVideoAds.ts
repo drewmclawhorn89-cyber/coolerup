@@ -1,0 +1,38 @@
+import { supabase } from "@/integrations/supabase/client";
+import { FULL_VIDEO_BUCKET, probeVideo, uploadWithProgress } from "@/lib/fullVideos";
+
+export const MAX_AD_BYTES = 50 * 1024 * 1024;
+export const MAX_AD_SECONDS = 15;
+const AD_FORMATS: Record<string, string> = {
+  "video/mp4": "mp4",
+  "video/webm": "webm",
+  "video/ogg": "ogg",
+};
+
+export function validateCreatorAd(file: File): string | null {
+  if (!AD_FORMATS[file.type]) return "Choose an MP4, WebM or Ogg video.";
+  if (!file.size) return "This video file is empty.";
+  if (file.size > MAX_AD_BYTES) return "Choose an ad video smaller than 50 MB.";
+  return null;
+}
+
+export function videoPreRollKind(fromVideos: boolean, adFree: boolean, adUrl?: string | null): "creator" | "app" | "none" {
+  if (!fromVideos || adFree) return "none";
+  return adUrl ? "creator" : "app";
+}
+
+export async function uploadCreatorAd(file: File, userId: string, onProgress: (percent: number) => void): Promise<string> {
+  const error = validateCreatorAd(file);
+  if (error) throw new Error(error);
+  const { data } = await supabase.auth.getUser();
+  if (data.user?.id !== userId) throw new Error("Sign in to upload your ad.");
+  const { duration } = await probeVideo(file);
+  if (!Number.isFinite(duration) || duration <= 0 || duration > MAX_AD_SECONDS) {
+    throw new Error("Choose an ad video up to 15 seconds long.");
+  }
+  const extension = AD_FORMATS[file.type];
+  if (!extension) throw new Error("Choose a supported video file.");
+  const path = `${userId}/full-ads/${crypto.randomUUID()}.${extension}`;
+  await uploadWithProgress(FULL_VIDEO_BUCKET, path, file, onProgress);
+  return `storage:${path}`;
+}

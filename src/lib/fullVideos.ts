@@ -92,6 +92,8 @@ export type FullVideo = {
   tiktok_author?: string | null;
   /** True when the creator marked this video 18+ (mature). */
   is_mature?: boolean | null;
+  /** Creator-uploaded pre-roll, shown only when opened from Videos. */
+  ad_video_url?: string | null;
   /** True when the creator is selling this video. */
   is_paid?: boolean | null;
   /** Price in cents when `is_paid`; null/undefined for a free video. */
@@ -557,6 +559,7 @@ export type FullVideoEdit = {
   tags: string[];
   /** New `storage:` ref (or plain URL) when the thumbnail was replaced. */
   thumbnailUrl?: string | null;
+  adVideoUrl?: string | null;
   /**
    * The paid switch. Omitted means "don't touch the price" — which is what
    * every caller did before paid videos existed. `false` clears the price.
@@ -589,6 +592,7 @@ export async function updateFullVideo(
     tags: patch.tags.slice(0, 8),
   };
   if (patch.thumbnailUrl !== undefined) row["thumbnail_url"] = patch.thumbnailUrl;
+  if (patch.adVideoUrl !== undefined) row["ad_video_url"] = patch.adVideoUrl;
 
   if (patch.isPaid !== undefined) {
     if (patch.isPaid) {

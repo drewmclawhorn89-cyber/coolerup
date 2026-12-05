@@ -1416,6 +1416,7 @@ export type Database = {
       }
       full_videos: {
         Row: {
+          ad_video_url: string | null
           banned_by: string | null
           category: string
           created_at: string
@@ -1445,6 +1446,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          ad_video_url?: string | null
           banned_by?: string | null
           category?: string
           created_at?: string
@@ -1473,6 +1475,7 @@ export type Database = {
           youtube_id?: string | null
         }
         Update: {
+          ad_video_url?: string | null
           banned_by?: string | null
           category?: string
           created_at?: string

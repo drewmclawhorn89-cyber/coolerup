@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Let creators upload their own ad video in the Videos-tab editor and play it before their video; preserve Pro/VIP ad-free access.
+- [x] Keep the existing Videos-tab ads when a creator has not attached their own ad.
+
 - [x] Stop automatic app-plan subscription grants and reset every account to free; cancellation only, no refunds.
 - [x] Make the built-in browser load complex sites reliably, support normal navigation/forms, and use a black bar and page edges with white text.
 - [x] Add subtle TikTok-style blue and orange side accents to the create/plus button while keeping its pink center.

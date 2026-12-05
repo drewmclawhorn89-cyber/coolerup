@@ -8,6 +8,7 @@ import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 import { loadEnv } from "vite";
 import path from "node:path";
 import { liveVoiceDev } from "./live-vite-plugin";
+import { workflowsPlugin } from "@lovable.dev/workflows-sdk/vite";
 
 /**
  * A production build with no Supabase publishable key silently ships the
@@ -72,7 +73,7 @@ export default defineConfig({
     server: { entry: "server" },
   },
   vite: {
-    plugins: [loadServerEnv(), warnOnMissingSupabaseEnv(), liveVoiceDev()],
+    plugins: [loadServerEnv(), warnOnMissingSupabaseEnv(), liveVoiceDev(), workflowsPlugin()],
     resolve: {
       alias: [
         { find: "entities/lib/decode.js", replacement: path.resolve("node_modules/entities/lib/decode.js") },

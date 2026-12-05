@@ -197,6 +197,20 @@
       "when": 1796434378180,
       "tag": "0027_security_hardening_dec5",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796434852549,
+      "tag": "0028_bot_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796434885072,
+      "tag": "0029_restore_likes_read",
+      "breakpoints": true
     }
   ]
 }

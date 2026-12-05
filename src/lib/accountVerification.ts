@@ -31,3 +31,13 @@ export const verifiedAccountsOptions = queryOptions({
   },
   staleTime: 30_000,
 });
+/** Handles of clearly labeled bot accounts (public list). */
+export const botAccountsOptions = queryOptions({
+  queryKey: ["bot-accounts"],
+  queryFn: async () => {
+    const { data, error } = await supabase.from("bot_accounts").select("handle");
+    if (error) throw error;
+    return new Set((data ?? []).map((row) => row.handle.toLowerCase()));
+  },
+  staleTime: 60_000,
+});

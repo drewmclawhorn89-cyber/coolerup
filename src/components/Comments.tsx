@@ -10,6 +10,7 @@ import { findHighlightedCommentId, type HighlightCommentTarget } from "@/lib/inb
 import { GifGridSkeleton, ListRowSkeleton } from "@/components/Skeletons";
 import { closeCommentsOverlay, openCommentsOverlay } from "@/lib/commentsOverlay";
 import { isVideoOwnerPrivateAndLocked } from "@/lib/privateAccount";
+import { VerifiedBadge } from "@/components/VerifiedBadge";
 
 const GifPicker = lazy(() =>
   import("@/components/GifPicker").then((m) => ({ default: m.GifPicker })),
@@ -676,6 +677,7 @@ function CommentRow({
         ) : (
           <p className="text-xs font-bold text-white/80">@{c.username}</p>
         )}
+        <VerifiedBadge username={c.username.replace(/^@+/, "")} />
         {c.body && <p className="mt-0.5 text-sm leading-snug text-white">{c.body}</p>}
         {c.gif_url && (
           <>

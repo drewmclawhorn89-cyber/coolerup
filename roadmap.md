@@ -35,5 +35,6 @@
 - Real (live) payments: waiting on Stripe account verification
 - Coolerup AI voice calling: built, needs a real call test by the user
 
-- Labeled bot accounts that post, comment and follow (waiting on your answer)
-- Whole-app monthly subscription like Hulu (waiting on price and what stays free)
+- [x] Labeled bot accounts that follow, comment and repost hourly (runs after publishing)
+- [x] Whole-app paywall at $7.99/month (real charges wait on Stripe verification)
+- [x] Restore everyone's liked videos (reported missing)

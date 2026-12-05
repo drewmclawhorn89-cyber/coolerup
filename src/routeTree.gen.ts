@@ -73,6 +73,7 @@ import { Route as ApiTiktokAuthCallbackRouteImport } from './routes/api/tiktok/a
 import { Route as ApiTiktokAuthUrlRouteImport } from './routes/api/tiktok/auth/url'
 import { Route as ApiTwitchAuthCallbackRouteImport } from './routes/api/twitch/auth/callback'
 import { Route as ApiTwitchAuthUrlRouteImport } from './routes/api/twitch/auth/url'
+import { Route as ApiWorkflowsWorkflowIdStepsRouteImport } from './routes/api/workflows/$workflowId/steps'
 import { Route as LovableEmailTransactionalPreviewRouteImport } from './routes/lovable/email/transactional/preview'
 
 const IndexRoute = IndexRouteImport.update({
@@ -396,6 +397,12 @@ const ApiTwitchAuthUrlRoute = ApiTwitchAuthUrlRouteImport.update({
   path: '/api/twitch/auth/url',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiWorkflowsWorkflowIdStepsRoute =
+  ApiWorkflowsWorkflowIdStepsRouteImport.update({
+    id: '/api/workflows/$workflowId/steps',
+    path: '/api/workflows/$workflowId/steps',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const LovableEmailTransactionalPreviewRoute =
   LovableEmailTransactionalPreviewRouteImport.update({
     id: '/lovable/email/transactional/preview',
@@ -468,6 +475,7 @@ export interface FileRoutesByFullPath {
   '/api/tiktok/auth/url': typeof ApiTiktokAuthUrlRoute
   '/api/twitch/auth/callback': typeof ApiTwitchAuthCallbackRoute
   '/api/twitch/auth/url': typeof ApiTwitchAuthUrlRoute
+  '/api/workflows/$workflowId/steps': typeof ApiWorkflowsWorkflowIdStepsRoute
   '/lovable/email/transactional/preview': typeof LovableEmailTransactionalPreviewRoute
 }
 export interface FileRoutesByTo {
@@ -532,6 +540,7 @@ export interface FileRoutesByTo {
   '/api/tiktok/auth/url': typeof ApiTiktokAuthUrlRoute
   '/api/twitch/auth/callback': typeof ApiTwitchAuthCallbackRoute
   '/api/twitch/auth/url': typeof ApiTwitchAuthUrlRoute
+  '/api/workflows/$workflowId/steps': typeof ApiWorkflowsWorkflowIdStepsRoute
   '/lovable/email/transactional/preview': typeof LovableEmailTransactionalPreviewRoute
 }
 export interface FileRoutesById {
@@ -600,6 +609,7 @@ export interface FileRoutesById {
   '/api/tiktok/auth/url': typeof ApiTiktokAuthUrlRoute
   '/api/twitch/auth/callback': typeof ApiTwitchAuthCallbackRoute
   '/api/twitch/auth/url': typeof ApiTwitchAuthUrlRoute
+  '/api/workflows/$workflowId/steps': typeof ApiWorkflowsWorkflowIdStepsRoute
   '/lovable/email/transactional/preview': typeof LovableEmailTransactionalPreviewRoute
 }
 export interface FileRouteTypes {
@@ -669,6 +679,7 @@ export interface FileRouteTypes {
     | '/api/tiktok/auth/url'
     | '/api/twitch/auth/callback'
     | '/api/twitch/auth/url'
+    | '/api/workflows/$workflowId/steps'
     | '/lovable/email/transactional/preview'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -733,6 +744,7 @@ export interface FileRouteTypes {
     | '/api/tiktok/auth/url'
     | '/api/twitch/auth/callback'
     | '/api/twitch/auth/url'
+    | '/api/workflows/$workflowId/steps'
     | '/lovable/email/transactional/preview'
   id:
     | '__root__'
@@ -800,6 +812,7 @@ export interface FileRouteTypes {
     | '/api/tiktok/auth/url'
     | '/api/twitch/auth/callback'
     | '/api/twitch/auth/url'
+    | '/api/workflows/$workflowId/steps'
     | '/lovable/email/transactional/preview'
   fileRoutesById: FileRoutesById
 }
@@ -860,6 +873,7 @@ export interface RootRouteChildren {
   ApiTiktokAuthUrlRoute: typeof ApiTiktokAuthUrlRoute
   ApiTwitchAuthCallbackRoute: typeof ApiTwitchAuthCallbackRoute
   ApiTwitchAuthUrlRoute: typeof ApiTwitchAuthUrlRoute
+  ApiWorkflowsWorkflowIdStepsRoute: typeof ApiWorkflowsWorkflowIdStepsRoute
   LovableEmailTransactionalPreviewRoute: typeof LovableEmailTransactionalPreviewRoute
 }
 
@@ -1313,6 +1327,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiTwitchAuthUrlRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/workflows/$workflowId/steps': {
+      id: '/api/workflows/$workflowId/steps'
+      path: '/api/workflows/$workflowId/steps'
+      fullPath: '/api/workflows/$workflowId/steps'
+      preLoaderRoute: typeof ApiWorkflowsWorkflowIdStepsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/lovable/email/transactional/preview': {
       id: '/lovable/email/transactional/preview'
       path: '/lovable/email/transactional/preview'
@@ -1430,6 +1451,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiTiktokAuthUrlRoute: ApiTiktokAuthUrlRoute,
   ApiTwitchAuthCallbackRoute: ApiTwitchAuthCallbackRoute,
   ApiTwitchAuthUrlRoute: ApiTwitchAuthUrlRoute,
+  ApiWorkflowsWorkflowIdStepsRoute: ApiWorkflowsWorkflowIdStepsRoute,
   LovableEmailTransactionalPreviewRoute: LovableEmailTransactionalPreviewRoute,
 }
 export const routeTree = rootRouteImport

@@ -1,3 +1,4 @@
+import { AppPaywallGate } from "@/components/AppPaywallGate";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MessageCircle } from "lucide-react";
 import {
@@ -364,7 +365,9 @@ function AppShellWithKidsLock() {
             build has shipped, it unmounts the entire app — BanGate included. */}
         <UpdateGate>
           <BanGate>
-            <Outlet />
+            <AppPaywallGate>
+              <Outlet />
+            </AppPaywallGate>
           </BanGate>
         </UpdateGate>
         <Suspense fallback={null}>

@@ -34,3 +34,6 @@
 - [x] Phone number saves to account, not device
 - Real (live) payments: waiting on Stripe account verification
 - Coolerup AI voice calling: built, needs a real call test by the user
+
+- Labeled bot accounts that post, comment and follow (waiting on your answer)
+- Whole-app monthly subscription like Hulu (waiting on price and what stays free)

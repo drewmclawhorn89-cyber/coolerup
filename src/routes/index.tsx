@@ -17,7 +17,6 @@ import {
   Plus,
   Radio,
   Search,
-  ShoppingBag,
   Store,
   User,
   Users,
@@ -42,9 +41,6 @@ import { SHOW_MATURE_PREF } from "@/lib/matureVideos";
 // Heavy, interaction-only surfaces are split out so the initial feed bundle stays small.
 const UploadDialog = lazy(() =>
   import("@/components/UploadDialog").then((m) => ({ default: m.UploadDialog })),
-);
-const ShopPanel = lazy(() =>
-  import("@/components/ShopPanel").then((m) => ({ default: m.ShopPanel })),
 );
 const SubscriptionsPanel = lazy(() =>
   import("@/components/SubscriptionsPanel").then((m) => ({ default: m.SubscriptionsPanel })),
@@ -152,7 +148,7 @@ export const Route = createFileRoute("/")({
 });
 
 type Tab =
-  "foryou" | "explore" | "following" | "liked" | "saved" | "inbox" | "shop" | "subscriptions";
+  "foryou" | "explore" | "following" | "liked" | "saved" | "inbox" | "subscriptions";
 type FeedTab =
   | "home"
   | "following"
@@ -341,7 +337,6 @@ const NAV: { id: Tab; label: string; icon: typeof Home }[] = [
   { id: "explore", label: "Explore", icon: Users },
   { id: "following", label: "Following", icon: Users },
   { id: "inbox", label: "Inbox", icon: Bell },
-  { id: "shop", label: "Shop", icon: ShoppingBag },
 ];
 
 const HEADERS: Record<Tab, [string, string]> = {
@@ -351,7 +346,6 @@ const HEADERS: Record<Tab, [string, string]> = {
   liked: ["Liked", "Everything you've hearted"],
   saved: ["Offline", "Watch anytime, even without a connection"],
   inbox: ["Inbox", "All your notifications"],
-  shop: ["Shop", "Unlock tops and names"],
   subscriptions: ["Subscriptions", "Paid plans and perks"],
 };
 
@@ -421,7 +415,7 @@ function Index() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const wantedTab = params.get("tab");
-    if (wantedTab === "subscriptions" || wantedTab === "shop") setTab(wantedTab);
+    if (wantedTab === "subscriptions") setTab(wantedTab);
 
     const wantedFeed = params.get("feed");
     if (
@@ -1208,10 +1202,10 @@ function Index() {
   });
 
   // The top tab bar is the home menu's primary navigation, so keep it on every
-  // screen (feed, inbox, shop, subscriptions, offline) and at every breakpoint.
+  // screen (feed, inbox, subscriptions, offline) and at every breakpoint.
   const showTopTabs = true;
   const topTab =
-    activeTab === "shop" || activeTab === "subscriptions"
+    activeTab === "subscriptions"
       ? activeTab
       : activeTab === "following" || activeTab === "explore"
         ? activeTab
@@ -1233,7 +1227,7 @@ function Index() {
     }
   }, [codesSeason, feedTab]);
 
-  // One shared top tab bar (Home | Following | For You | Videos | Music | Browser | Marketplace | Groups | LIVE | Codes | Explore | Shop).
+  // One shared top tab bar (Home | Following | For You | Videos | Music | Browser | Marketplace | Groups | LIVE | Codes | Explore).
   // It renders on every screen and at every breakpoint, scrolls smoothly with touch/wheel,
   // and steps left/right with the always-visible arrows so no tab is ever unreachable.
   const topTabItems: TopTabItem[] = [
@@ -1319,13 +1313,6 @@ function Index() {
       onClick: () => pickFeedTab("explore"),
       active: topTab === "explore",
     },
-    {
-      key: "shop",
-      label: "Shop",
-      icon: <ShoppingBag className="size-3.5" />,
-      onClick: () => setTab("shop"),
-      active: topTab === "shop",
-    },
   ];
 
   // Props for the shared (module-level) top-tabs bar. Passing one object keeps
@@ -1351,7 +1338,7 @@ function Index() {
     (christmas
       ? "pt-[calc(max(0.5rem,env(safe-area-inset-top))+0.65rem)]"
       : "pt-[max(0.5rem,env(safe-area-inset-top))]");
-  // Non-feed screens (Inbox, Shop, Subscriptions) use the same solid bar.
+  // Non-feed screens (Inbox, Subscriptions) use the same solid bar.
   const topTabsStaticClass =
     "relative z-30 flex shrink-0 items-center gap-1 border-b border-white/10 bg-background px-2 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)] md:gap-2 md:px-4 md:pb-2 md:pt-2";
   const isFeedView =
@@ -1361,7 +1348,6 @@ function Index() {
       activeTab === "foryou" &&
       (feedTab === "marketplace" || feedTab === "groups" || feedTab === "dating")
     ) &&
-    activeTab !== "shop" &&
     activeTab !== "subscriptions" &&
     activeTab !== "inbox";
 
@@ -1628,19 +1614,13 @@ function Index() {
               <Marketplace />
             </Suspense>
           </div>
-        ) : activeTab === "shop" || activeTab === "subscriptions" ? (
+        ) : activeTab === "subscriptions" ? (
           <div className="flex min-h-0 flex-1 flex-col bg-background">
             <TopTabs className={topTabsStaticClass} ctx={topTabsCtx} />
             <div className="min-h-0 flex-1 overflow-y-auto">
-              {activeTab === "subscriptions" ? (
-                <Suspense fallback={<PanelSkeleton />}>
-                  <SubscriptionsPanel handle={me} onSignIn={auth.signIn} />
-                </Suspense>
-              ) : (
-                <Suspense fallback={<PanelSkeleton />}>
-                  <ShopPanel handle={me} posts={myPostCount} />
-                </Suspense>
-              )}
+              <Suspense fallback={<PanelSkeleton />}>
+                <SubscriptionsPanel handle={me} onSignIn={auth.signIn} />
+              </Suspense>
             </div>
           </div>
         ) : activeTab === "foryou" && feedTab === "groups" && !offlineMode ? (

@@ -9,7 +9,6 @@ import {
   Radio,
   Settings,
   ShieldCheck,
-  ShoppingBag,
   Store,
   Users,
 } from "lucide-react";
@@ -55,7 +54,7 @@ function openInApp(app: SocialApp) {
  * re-uploaded or handed off to a browser.
  *
  * The optional handlers keep the destinations that used to sit in the top tab
- * row (Browser, Marketplace, Groups, LIVE, Codes, Explore, Shop, Settings)
+ * row (Browser, Marketplace, Groups, LIVE, Codes, Explore, Settings)
  * reachable from the same page.
  */
 type MorePanelProps = {
@@ -66,7 +65,6 @@ type MorePanelProps = {
   onSelectLive?: () => void;
   onSelectCodes?: () => void;
   onSelectExplore?: () => void;
-  onSelectShop?: () => void;
   onOpenSettings?: () => void;
 };
 
@@ -78,7 +76,6 @@ export function MorePanel({
   onSelectLive,
   onSelectCodes,
   onSelectExplore,
-  onSelectShop,
   onOpenSettings,
 }: MorePanelProps = {}) {
   const [openId, setOpenId] = useState<SocialAppId | null>(null);
@@ -93,7 +90,6 @@ export function MorePanel({
     { key: "live", label: "LIVE", icon: Radio, onClick: onSelectLive },
     ...(codesSeason ? [{ key: "codes", label: "Codes", icon: Gift, onClick: onSelectCodes }] : []),
     { key: "explore", label: "Explore", icon: Compass, onClick: onSelectExplore },
-    { key: "shop", label: "Shop", icon: ShoppingBag, onClick: onSelectShop },
     { key: "settings", label: "Settings", icon: Settings, onClick: onOpenSettings },
   ].filter(
     (item): item is typeof item & { onClick: () => void } => typeof item.onClick === "function",

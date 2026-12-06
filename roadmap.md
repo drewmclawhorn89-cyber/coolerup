@@ -1,7 +1,5 @@
 # Roadmap
 
-- [x] Show short-form posts immediately after storage and database save, without waiting for sound creation, later batch uploads, or a stale feed request.
-
 - [x] Attach optional creator ads before publishing uploads and YouTube videos from Videos; verify initial post playback and default ads without an attachment.
 
 - [x] Let creators upload their own ad video in the Videos-tab editor and play it before their video; preserve Pro/VIP ad-free access.

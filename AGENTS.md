@@ -9,8 +9,6 @@
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
 
-- Short-feed uploads promote saved IDs into the session feed order and queue refreshes during active loads; optional sound creation never delays publishing, while fingerprint, watermark and database safety checks remain before insertion.
-
 - Keep phone navigation and video sizing responsive within the existing feed components; use dynamic viewport height and safe-area insets so installed apps and browser controls do not hide actions.
 - Account verification uses separate requests and badge tables with database-enforced admin review; never trust editable profile fields for badges, and keep age verification independent.
 - The root sign-in dialog prompts once per launch after session hydration for signed-out visitors; keep dismissal and public browsing available without automatic re-prompting on navigation.

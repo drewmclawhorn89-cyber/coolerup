@@ -297,12 +297,6 @@ function shuffle<T>(list: T[]): T[] {
  */
 let feedOrder: string[] | null = null;
 let feedOrderPromise: Promise<string[]> | null = null;
-// Saved posts must not disappear behind the session's cached random queue.
-let newlyPostedIds: string[] = [];
-
-function promotePostedVideo(id: string) {
-  newlyPostedIds = [id, ...newlyPostedIds.filter((value) => value !== id)];
-}
 
 const ID_PAGE_SIZE = 1000;
 
@@ -326,9 +320,7 @@ async function loadVideoIds(): Promise<string[]> {
 }
 
 async function getFeedOrder(): Promise<string[]> {
-  if (feedOrder) {
-    return [...newlyPostedIds, ...feedOrder.filter((id) => !newlyPostedIds.includes(id))];
-  }
+  if (feedOrder) return feedOrder;
   if (!feedOrderPromise) {
     feedOrderPromise = loadVideoIds()
       .then((ids) => {
@@ -339,15 +331,13 @@ async function getFeedOrder(): Promise<string[]> {
         feedOrderPromise = null;
       });
   }
-  const ids = await feedOrderPromise;
-  return [...newlyPostedIds, ...ids.filter((id) => !newlyPostedIds.includes(id))];
+  return feedOrderPromise;
 }
 
 /** Forget the current shuffle so the next fetch builds a new random order. */
 export function resetFeedOrder() {
   feedOrder = null;
   feedOrderPromise = null;
-  newlyPostedIds = [];
 }
 
 export async function fetchVideos(page = 0, pageSize = 20) {
@@ -690,14 +680,9 @@ export async function uploadVideo(
   } = await supabase.auth.getUser();
   if (!uploader) throw new Error("Sign in to upload");
   const path = `${uploader.id}/${crypto.randomUUID()}.${ext}`;
-  // Inspect the local bytes while storage uploads them, not afterwards.
-  // Keep the fingerprint and watermark checks before the database insert.
-  const [uploadResult, externalWatermark, fingerprint] = await Promise.all([
-    supabase.storage.from("videos").upload(path, file, { contentType: file.type }),
-    detectExternalWatermark({ blob: file, filename: file.name }).catch(() => ({ detected: false })),
-    fileFingerprint(file),
-  ]);
-  const upErr = uploadResult.error;
+  const { error: upErr } = await supabase.storage
+    .from("videos")
+    .upload(path, file, { contentType: file.type });
   if (upErr) throw upErr;
   const isVideo =
     file.type.startsWith("video/") ||
@@ -705,6 +690,14 @@ export async function uploadVideo(
   // The upload is the 1080p rendition. Lower qualities reuse it until the
   // transcode-video Edge Function exists, so the selector works today.
   const renditions = isVideo ? await createQualityVersions(STORAGE_PREFIX + path) : null;
+  const externalWatermark = await detectExternalWatermark({
+    blob: file,
+    filename: file.name,
+  }).catch(() => ({ detected: false }));
+
+  // Fingerprint before the row is written: the database uses it to hide a
+  // re-upload of a file that was already removed.
+  const fingerprint = await fileFingerprint(file);
 
   const { isKidsTextSafe } = await import("./kidsMode");
   const allowKidSafe = Boolean(
@@ -788,8 +781,7 @@ export async function uploadVideo(
     );
   }
   const id = savedRow?.id ?? null;
-  if (id) promotePostedVideo(id);
-  if (id && isVideo) void ensureOriginalSound(id);
+  if (id && isVideo) await ensureOriginalSound(id);
   if (id) void kickMediaScan(id);
   return id;
 }
@@ -870,8 +862,7 @@ export async function uploadRecording(
     );
   }
   const id = savedRow?.id ?? null;
-  if (id) promotePostedVideo(id);
-  if (id) void ensureOriginalSound(id);
+  if (id) await ensureOriginalSound(id);
   if (id) void kickMediaScan(id);
   return id;
 }

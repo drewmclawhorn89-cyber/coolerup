@@ -27,12 +27,58 @@ import {
   daysLeftInSeason,
   type ChristmasCodeHighlight,
 } from "@/lib/christmas-codes";
+import { isChristmasVipOver, isChristmasVipWindow } from "@/lib/christmas-vip";
 
 const PLAN_STYLES: Record<ChristmasCodeHighlight["plan"], string> = {
   basic: "from-sky-500/20 to-sky-500/5 border-sky-400/30 text-sky-200",
   pro: "from-emerald-500/20 to-emerald-500/5 border-emerald-400/30 text-emerald-200",
   premium: "from-amber-500/20 to-amber-500/5 border-amber-400/30 text-amber-200",
 };
+
+/**
+ * The Christmas Day VIP drop, as a banner.
+ *
+ * The grant itself is automatic — `SubscriptionSync` claims it on load — so this
+ * only ever reports status: counting down before Dec 25, celebrating while the
+ * free month runs, and disappearing once the drop is over.
+ */
+function ChristmasVipBanner({ handle }: { handle?: string | null | undefined }) {
+  const [state, setState] = useState<"before" | "open" | "over">("over");
+
+  useEffect(() => {
+    const read = () => {
+      if (isChristmasVipWindow()) setState("open");
+      else if (isChristmasVipOver()) setState("over");
+      else setState("before");
+    };
+    read();
+    const timer = window.setInterval(read, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  if (state === "over") return null;
+
+  return (
+    <div className="mt-4 rounded-2xl border border-amber-400/40 bg-gradient-to-br from-amber-500/25 via-red-500/10 to-transparent p-4">
+      <p className="flex items-center gap-2 text-sm font-bold text-white">
+        <span aria-hidden className="text-base leading-none">
+          👑
+        </span>
+        {state === "open" ? "Merry Christmas — VIP is on us" : "VIP for everyone on Dec 25"}
+      </p>
+      <p className="mt-1 text-xs leading-relaxed text-white/75">
+        {state === "open"
+          ? "One month of VIP has been added to your account automatically. Nothing to redeem — every perk is already unlocked."
+          : "One free month of VIP lands on every account on Christmas Day. No code, no card, nothing to tap."}
+      </p>
+      {state === "open" && !handle && (
+        <p className="mt-2 text-[11px] font-semibold text-amber-200">
+          Sign in and your month is added the moment the app loads.
+        </p>
+      )}
+    </div>
+  );
+}
 
 function monthsText(months: number): string {
   if (months === 1) return "1 month";
@@ -169,6 +215,9 @@ export function ChristmasCodesPanel({
             {activeSummary}
           </div>
         )}
+
+        {/* Christmas Day VIP — automatic, no code to type. */}
+        <ChristmasVipBanner handle={handle} />
 
         {/* Redeem */}
         <div className="mt-4">

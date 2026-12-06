@@ -40,7 +40,14 @@ export type SubscriptionCode = {
 };
 
 export type RedeemError =
-  "invalid" | "inactive" | "expired" | "used_up" | "already_used" | "not_signed_in" | "unknown";
+  | "invalid"
+  | "inactive"
+  | "not_started"
+  | "expired"
+  | "used_up"
+  | "already_used"
+  | "not_signed_in"
+  | "unknown";
 
 export type RedeemResult =
   | {
@@ -65,6 +72,7 @@ export type CodeSubscription = {
 const ERROR_MESSAGES: Record<RedeemError, string> = {
   invalid: "Invalid code",
   inactive: "This code is no longer active",
+  not_started: "This code isn't open yet",
   expired: "Code expired",
   used_up: "Code already used",
   already_used: "Code already used",

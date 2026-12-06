@@ -1,0 +1,48 @@
+==============================================================================
+1) FRESH DATABASE — the script applies cleanly
+==============================================================================
+  slug           | month | start_day | end_day | opens    | closes   | recurs
+  ---------------+-------+-----------+---------+----------+----------+-------
+  christmas-live | 12    | 25        | 27      | 18:00:00 | 18:00:00 | true  
+  PASS: exactly one Christmas event row
+  PASS: starts Dec 25
+  PASS: ends Dec 27
+  PASS: 6 PM -> 6 PM
+  PASS: recurs_yearly = true
+  PASS: 3 seed singers (got 3)
+  PASS: one stage_state row
+
+  published tables: stage_performers, stage_state
+  PASS: stage tables added to realtime
+==============================================================================
+2) RUN IT AGAIN — a second paste must be a no-op, not an error
+==============================================================================
+  PASS: the script runs a second time without throwing
+  PASS: still exactly one event (got [object Object])
+  PASS: still 3 singers, not 6 (got 3)
+  PASS: still one stage_state row (got 1)
+==============================================================================
+3) NO REALTIME PUBLICATION — must not abort the rest of the script
+==============================================================================
+  PASS: script completes even with no supabase_realtime publication
+  PASS: event row still created
+  PASS: seed singers still created
+  PASS: stage_state still created
+==============================================================================
+3b) THE OLD FILE — reproduce the failure that broke the SQL editor
+==============================================================================
+  old file failed with: publication "supabase_realtime" does not exist
+  PASS: reproduced: the old file aborts when the publication is missing
+==============================================================================
+4) ADMIN RPCs still work after the paste
+==============================================================================
+  is_live | username   | status  
+  --------+------------+---------
+  true    | maya_sings | on_stage
+  PASS: stage_bring_on puts singer 1 live
+  PASS: singer 1 marked on_stage
+==============================================================================
+RESULT
+==============================================================================
+  All checks passed. The file is safe to paste into the SQL editor,
+  and safe to paste again if it was already run.

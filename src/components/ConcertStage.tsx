@@ -635,7 +635,7 @@ export function ConcertStage({ open, onClose, userId, username, isAdmin, phase, 
           <div className="flex flex-col items-center gap-3 px-6 text-center">
             <Sparkles className="h-10 w-10 text-amber-200" />
             <p className="text-lg font-black">
-              {phase === "live" ? "The stage is warming up" : "The stage opens Dec 25 at 12 PM"}
+              {phase === "live" ? "The stage is warming up" : "The stage opens Dec 25 at 6 PM"}
             </p>
             <p className="max-w-sm text-sm text-white/60">
               {upNext

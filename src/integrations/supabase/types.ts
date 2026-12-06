@@ -415,6 +415,7 @@ export type Database = {
           created_at: string
           ends_at_time: string
           event_day: number
+          event_end_day: number
           event_month: number
           id: string
           recurs_yearly: boolean
@@ -429,6 +430,7 @@ export type Database = {
           created_at?: string
           ends_at_time?: string
           event_day?: number
+          event_end_day?: number
           event_month?: number
           id?: string
           recurs_yearly?: boolean
@@ -442,6 +444,7 @@ export type Database = {
           created_at?: string
           ends_at_time?: string
           event_day?: number
+          event_end_day?: number
           event_month?: number
           id?: string
           recurs_yearly?: boolean

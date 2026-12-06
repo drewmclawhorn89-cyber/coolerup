@@ -3,16 +3,17 @@
 RUNNING THE REAL MIGRATION
 ==============================================================================
   applied supabase/migrations/20261331000000_christmas_live_event.sql (493 lines) with no errors
+  applied supabase/migrations/20261332000000_christmas_live_two_day_window.sql (44 lines) with no errors
 
 ==============================================================================
 PROOF 1 — exactly ONE Christmas event, Dec 25, recurring yearly
 ==============================================================================
-  slug           | title                   | month | day | opens    | closes   | recurs
-  ---------------+-------------------------+-------+-----+----------+----------+-------
-  christmas-live | Coolerup Christmas Live | 12    | 25  | 12:00:00 | 23:59:00 | true  
+  slug           | title                   | month | day | end_day | opens    | closes   | recurs
+  ---------------+-------------------------+-------+-----+---------+----------+----------+-------
+  christmas-live | Coolerup Christmas Live | 12    | 25  | 27      | 18:00:00 | 18:00:00 | true  
 
   total christmas events in the database: 1
-  PASS: one row, Dec 25, 12:00 -> 23:59, recurs_yearly = true
+  PASS: one row, Dec 25 18:00 -> Dec 27 18:00, recurs_yearly = true
 
 ==============================================================================
 PROOF 2 — Singer Queue on the event page (3 test usernames)
@@ -87,20 +88,24 @@ PROOF 4 — Admin taps Bring on Stage -> singer 1, then Next Singer -> singer 2
   PASS: stage goes dark, nobody on stage
 
 ==============================================================================
-PROOF 5 — the recurring date math (Dec 26 2026 -> "Dec 25, 2027")
+PROOF 5 — the 48-hour window and the recurring date math
 ==============================================================================
   label             | phase  | next_year
   ------------------+--------+----------
   Dec 24 2026 18:00 | before | 2026     
-  Dec 25 2026 11:30 | before | 2026     
-  Dec 25 2026 11:59 | before | 2026     
-  Dec 25 2026 12:00 | live   | 2027     
-  Dec 25 2026 23:59 | live   | 2027     
-  Dec 26 2026 12:00 | after  | 2027     
+  Dec 25 2026 17:30 | before | 2026     
+  Dec 25 2026 17:59 | before | 2026     
+  Dec 25 2026 18:00 | live   | 2027     
+  Dec 26 2026 12:00 | live   | 2027     
+  Dec 27 2026 17:59 | live   | 2027     
+  Dec 27 2026 18:00 | live   | 2027     
+  Dec 28 2026 12:00 | after  | 2027     
   Jul 04 2027 12:00 | before | 2027     
 
-  Dec 26 2026 banner: "See you next Christmas Dec 25, 2027"
-  PASS: after the show the banner reads "See you next Christmas Dec 25, 2027"
+  Dec 26 2026 (mid-event) banner: stage live, next year 2027
+  Dec 28 2026 banner: "See you next Christmas Dec 25, 2027"
+  PASS: the stage stays live across Dec 26 and Dec 27 until 6 PM
+  PASS: after Dec 27 6 PM the banner reads "See you next Christmas Dec 25, 2027"
 
 ==============================================================================
 REMINDERS — Set Reminder + Going saved to event_reminders

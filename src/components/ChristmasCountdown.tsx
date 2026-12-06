@@ -16,8 +16,8 @@ import {
  *
  *   before Nov 15 2026  -> "Christmas Update in 3d 4h 5m 6s — Nov 15!"
  *   Nov 15 -> Dec 25    -> "Coolerup Christmas Live — Dec 25, in 12d 3h"
- *   Dec 25, 12:00–23:59 -> "Coolerup Christmas Live is on now — Join the stage"
- *   Dec 26 -> Jan 1     -> "See you next Christmas Dec 25, 2027"
+ *   Dec 25 18:00 -> Dec 27 18:00 -> "Coolerup Christmas Live is on now — Join the stage"
+ *   Dec 27 18:00 -> Jan 1        -> "See you next Christmas Dec 25, 2027"
  *   after Jan 1         -> hidden
  *
  * It reads the shared Christmas Live clock, so the owner's test clock
@@ -96,7 +96,7 @@ export const ChristmasCountdown = () => {
     );
   }
 
-  // 4) Nov 15 -> Dec 25 12:00 PM: count down to the stage.
+  // 4) Nov 15 -> Dec 25 6:00 PM: count down to the stage.
   const left = christmasLiveCountdown(now);
   return (
     <a

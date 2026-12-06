@@ -9,9 +9,9 @@
  * Everything here is a plain date calculation, so the event comes back on its
  * own every year with no deploy, no flag and no admin action:
  *
- *   Dec 25, 12:00 PM  -> stage opens
- *   Dec 25, 11:59 PM  -> stage closes
- *   Dec 26            -> "See you next Christmas Dec 25, <next year>"
+ *   Dec 25, 6:00 PM   -> stage opens
+ *   Dec 27, 6:00 PM   -> stage closes (48 hours later, Sunday)
+ *   Dec 27, 6:00 PM+  -> "See you next Christmas Dec 25, <next year>"
  *
  * Keep this file free of React APIs at module scope. The hook is at the bottom.
  */
@@ -23,13 +23,18 @@ export const CHRISTMAS_LIVE_SLUG = "christmas-live";
 /** Title shown on the event page and the stage. */
 export const CHRISTMAS_LIVE_TITLE = "Coolerup Christmas Live";
 
-/** The stage opens at 12:00 PM local time on Dec 25. */
-export const CHRISTMAS_LIVE_START_HOUR = 12;
+/** The stage opens at 6:00 PM local time on Dec 25. */
+export const CHRISTMAS_LIVE_START_HOUR = 18;
 export const CHRISTMAS_LIVE_START_MINUTE = 0;
 
-/** The stage closes at 11:59 PM local time on Dec 25. */
-export const CHRISTMAS_LIVE_END_HOUR = 23;
-export const CHRISTMAS_LIVE_END_MINUTE = 59;
+/**
+ * The stage closes at 6:00 PM local time on Dec 27 — two full days after it
+ * opens. The end lands on a different calendar day than the start, which is
+ * why there is an end *day* and not just an end time.
+ */
+export const CHRISTMAS_LIVE_END_DAY = 27;
+export const CHRISTMAS_LIVE_END_HOUR = 18;
+export const CHRISTMAS_LIVE_END_MINUTE = 0;
 
 /** Dec is month 11 in JavaScript dates. */
 export const CHRISTMAS_LIVE_MONTH = 11;
@@ -92,7 +97,7 @@ export function hasChristmasLiveTestClock(): boolean {
 
 export type ChristmasLiveWindow = { start: Date; end: Date };
 
-/** The Dec 25 window for a given calendar year, in the viewer's local time. */
+/** The Dec 25 -> Dec 27 window for a given calendar year, in local time. */
 export function christmasLiveWindow(year: number): ChristmasLiveWindow {
   return {
     start: new Date(
@@ -107,11 +112,11 @@ export function christmasLiveWindow(year: number): ChristmasLiveWindow {
     end: new Date(
       year,
       CHRISTMAS_LIVE_MONTH,
-      CHRISTMAS_LIVE_DAY,
+      CHRISTMAS_LIVE_END_DAY,
       CHRISTMAS_LIVE_END_HOUR,
       CHRISTMAS_LIVE_END_MINUTE,
-      59,
-      999,
+      0,
+      0,
     ),
   };
 }
@@ -119,9 +124,9 @@ export function christmasLiveWindow(year: number): ChristmasLiveWindow {
 /**
  * Where we are relative to this year's stage.
  *
- *   "before" — any time up to Dec 25 11:59:59 AM
- *   "live"   — Dec 25 12:00 PM through 11:59:59 PM
- *   "after"  — Dec 26 onward, until next December
+ *   "before" — any time up to Dec 25 5:59:59 PM
+ *   "live"   — Dec 25 6:00 PM through Dec 27 6:00 PM (48 hours)
+ *   "after"  — after Dec 27 6:00 PM, until next December
  */
 export type ChristmasLivePhase = "before" | "live" | "after";
 
@@ -135,8 +140,8 @@ export function christmasLivePhase(now: Date = christmasLiveNow()): ChristmasLiv
 /**
  * The year of the next time the stage opens.
  *
- * On Dec 26 2026 this is 2027, which is what the "see you next Christmas"
- * banner prints.
+ * After the stage closes on Dec 27 2026 this is 2027, which is what the
+ * "see you next Christmas" banner prints.
  */
 export function nextChristmasLiveYear(now: Date = christmasLiveNow()): number {
   const year = now.getFullYear();
@@ -173,17 +178,18 @@ export function christmasLiveCountdown(now: Date = christmasLiveNow()): Countdow
   };
 }
 
-/** "Dec 25 · 12:00 PM – 11:59 PM" */
+/** "Dec 25, 6:00 PM – Dec 27, 6:00 PM" */
 export function christmasLiveDateLabel(now: Date = christmasLiveNow()): string {
   const year = nextChristmasLiveYear(now);
   const { start, end } = christmasLiveWindow(year);
   const day = start.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const endDay = end.toLocaleDateString(undefined, { month: "short", day: "numeric" });
   const from = start.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   const to = end.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  return `${day} · ${from} – ${to}`;
+  return `${day}, ${from} – ${endDay}, ${to}`;
 }
 
-/** "See you next Christmas Dec 25, 2027" — the Dec 26+ state. */
+/** "See you next Christmas Dec 25, 2027" — the after-the-stage state. */
 export function seeYouNextChristmasLabel(now: Date = christmasLiveNow()): string {
   const year = nextChristmasLiveYear(now);
   return `See you next Christmas Dec 25, ${year}`;

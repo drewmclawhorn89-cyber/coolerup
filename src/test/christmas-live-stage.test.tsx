@@ -80,8 +80,9 @@ const data: StageData = {
     tagline: "Singers from the Coolerup community, live on one stage.",
     event_month: 12,
     event_day: 25,
-    starts_at_time: "12:00:00",
-    ends_at_time: "23:59:00",
+    event_end_day: 27,
+    starts_at_time: "18:00:00",
+    ends_at_time: "18:00:00",
     recurs_yearly: true,
   },
   performers,
@@ -89,7 +90,7 @@ const data: StageData = {
     event_id: "e1",
     current_performer_id: "p1",
     is_live: true,
-    started_at: "2026-12-25T12:00:00Z",
+    started_at: "2026-12-25T18:00:00Z",
   },
   loading: false,
   error: null,
@@ -170,7 +171,7 @@ describe("ConcertStage — the Dec 25 stage", () => {
         data={{ ...data, state: { ...data.state!, current_performer_id: null, is_live: false } }}
       />,
     );
-    expect(screen.getByText("The stage opens Dec 25 at 12 PM")).toBeTruthy();
+    expect(screen.getByText("The stage opens Dec 25 at 6 PM")).toBeTruthy();
     expect(screen.getByText(/Up first: @jordanlive/)).toBeTruthy();
   });
 });

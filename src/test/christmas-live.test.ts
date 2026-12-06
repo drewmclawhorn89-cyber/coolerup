@@ -19,15 +19,27 @@ import {
 const at = (iso: string) => new Date(iso);
 
 describe("christmasLiveWindow", () => {
-  it("opens Dec 25 at 12:00 PM and closes at 11:59 PM", () => {
+  it("opens Dec 25 at 6:00 PM and closes Sun Dec 27 at 6:00 PM", () => {
     const { start, end } = christmasLiveWindow(2026);
     expect(start.getFullYear()).toBe(2026);
     expect(start.getMonth()).toBe(11);
     expect(start.getDate()).toBe(25);
-    expect(start.getHours()).toBe(12);
+    expect(start.getHours()).toBe(18);
     expect(start.getMinutes()).toBe(0);
-    expect(end.getHours()).toBe(23);
-    expect(end.getMinutes()).toBe(59);
+    expect(end.getFullYear()).toBe(2026);
+    expect(end.getMonth()).toBe(11);
+    expect(end.getDate()).toBe(27);
+    expect(end.getHours()).toBe(18);
+    expect(end.getMinutes()).toBe(0);
+  });
+
+  it("is exactly 48 hours long", () => {
+    const { start, end } = christmasLiveWindow(2026);
+    expect(end.getTime() - start.getTime()).toBe(48 * 60 * 60 * 1000);
+  });
+
+  it("ends on a Sunday", () => {
+    expect(christmasLiveWindow(2026).end.getDay()).toBe(0);
   });
 
   it("is the same date every year, so the event recurs by itself", () => {
@@ -35,26 +47,39 @@ describe("christmasLiveWindow", () => {
       const { start } = christmasLiveWindow(year);
       expect(start.getMonth()).toBe(11);
       expect(start.getDate()).toBe(25);
-      expect(start.getHours()).toBe(12);
+      expect(start.getHours()).toBe(18);
+      expect(christmasLiveWindow(year).end.getDate()).toBe(27);
     }
   });
 });
 
 describe("christmasLivePhase", () => {
-  it("is before on Dec 25 at 11:59:59 AM", () => {
-    expect(christmasLivePhase(at("2026-12-25T11:59:59"))).toBe("before");
+  it("is before on Dec 25 at 5:59:59 PM", () => {
+    expect(christmasLivePhase(at("2026-12-25T17:59:59"))).toBe("before");
   });
 
-  it("is live on Dec 25 at 12:00:00 PM", () => {
-    expect(christmasLivePhase(at("2026-12-25T12:00:00"))).toBe("live");
+  it("is live on Dec 25 at 6:00:00 PM", () => {
+    expect(christmasLivePhase(at("2026-12-25T18:00:00"))).toBe("live");
   });
 
-  it("is still live at 11:59:59 PM", () => {
+  it("is still live late on Dec 25", () => {
     expect(christmasLivePhase(at("2026-12-25T23:59:59"))).toBe("live");
   });
 
-  it("is after on Dec 26", () => {
-    expect(christmasLivePhase(at("2026-12-26T00:00:00"))).toBe("after");
+  it("is still live all through Dec 26", () => {
+    expect(christmasLivePhase(at("2026-12-26T00:00:00"))).toBe("live");
+    expect(christmasLivePhase(at("2026-12-26T12:00:00"))).toBe("live");
+    expect(christmasLivePhase(at("2026-12-26T23:59:59"))).toBe("live");
+  });
+
+  it("is still live on Sunday Dec 27 until 6 PM", () => {
+    expect(christmasLivePhase(at("2026-12-27T00:00:00"))).toBe("live");
+    expect(christmasLivePhase(at("2026-12-27T17:59:59"))).toBe("live");
+  });
+
+  it("is after Dec 27 at 6:00 PM", () => {
+    expect(christmasLivePhase(at("2026-12-27T18:00:01"))).toBe("after");
+    expect(christmasLivePhase(at("2026-12-28T00:00:00"))).toBe("after");
   });
 
   it("is before in the middle of summer", () => {
@@ -63,57 +88,59 @@ describe("christmasLivePhase", () => {
 });
 
 describe("isChristmasLiveOpen", () => {
-  it("only true inside the Dec 25 window", () => {
-    expect(isChristmasLiveOpen(at("2026-12-25T11:59:59"))).toBe(false);
-    expect(isChristmasLiveOpen(at("2026-12-25T12:00:00"))).toBe(true);
-    expect(isChristmasLiveOpen(at("2026-12-25T23:59:59"))).toBe(true);
-    expect(isChristmasLiveOpen(at("2026-12-26T00:00:01"))).toBe(false);
+  it("only true inside the Dec 25 -> Dec 27 window", () => {
+    expect(isChristmasLiveOpen(at("2026-12-25T17:59:59"))).toBe(false);
+    expect(isChristmasLiveOpen(at("2026-12-25T18:00:00"))).toBe(true);
+    expect(isChristmasLiveOpen(at("2026-12-26T12:00:00"))).toBe(true);
+    expect(isChristmasLiveOpen(at("2026-12-27T17:59:59"))).toBe(true);
+    expect(isChristmasLiveOpen(at("2026-12-27T18:00:01"))).toBe(false);
   });
 });
 
 describe("nextChristmasLiveYear", () => {
   it("is this year before the stage opens", () => {
     expect(nextChristmasLiveYear(at("2026-01-01T00:00:00"))).toBe(2026);
-    expect(nextChristmasLiveYear(at("2026-12-25T11:59:59"))).toBe(2026);
+    expect(nextChristmasLiveYear(at("2026-12-25T17:59:59"))).toBe(2026);
   });
 
   it("rolls to 2027 the moment the stage opens", () => {
-    expect(nextChristmasLiveYear(at("2026-12-25T12:00:00"))).toBe(2027);
+    expect(nextChristmasLiveYear(at("2026-12-25T18:00:00"))).toBe(2027);
   });
 
-  it("is 2027 on Dec 26 2026", () => {
+  it("is 2027 mid-event and after the event", () => {
     expect(nextChristmasLiveYear(at("2026-12-26T12:00:00"))).toBe(2027);
+    expect(nextChristmasLiveYear(at("2026-12-27T18:00:01"))).toBe(2027);
   });
 });
 
 describe("nextChristmasLiveStart", () => {
-  it("points at Dec 25 12:00 PM of the next year", () => {
-    const next = nextChristmasLiveStart(at("2026-12-26T09:00:00"));
+  it("points at Dec 25 6:00 PM of the next year", () => {
+    const next = nextChristmasLiveStart(at("2026-12-27T19:00:00"));
     expect(next.getFullYear()).toBe(2027);
     expect(next.getMonth()).toBe(11);
     expect(next.getDate()).toBe(25);
-    expect(next.getHours()).toBe(12);
+    expect(next.getHours()).toBe(18);
   });
 });
 
 describe("christmasLiveCountdown", () => {
-  it("counts 1 day to Dec 25 12:00 PM from Dec 24 12:00 PM", () => {
-    const left = christmasLiveCountdown(at("2026-12-24T12:00:00"));
+  it("counts 1 day to Dec 25 6:00 PM from Dec 24 6:00 PM", () => {
+    const left = christmasLiveCountdown(at("2026-12-24T18:00:00"));
     expect(left.days).toBe(1);
     expect(left.hours).toBe(0);
     expect(left.minutes).toBe(0);
     expect(left.seconds).toBe(0);
   });
 
-  it("counts 30 minutes from 11:30 AM on Dec 25", () => {
-    const left = christmasLiveCountdown(at("2026-12-25T11:30:00"));
+  it("counts 30 minutes from 5:30 PM on Dec 25", () => {
+    const left = christmasLiveCountdown(at("2026-12-25T17:30:00"));
     expect(left.days).toBe(0);
     expect(left.hours).toBe(0);
     expect(left.minutes).toBe(30);
   });
 
   it("is exactly zero at the moment the stage opens", () => {
-    const left = christmasLiveCountdown(at("2026-12-25T12:00:00"));
+    const left = christmasLiveCountdown(at("2026-12-25T18:00:00"));
     expect(left.ms).toBe(0);
     expect(left.days).toBe(0);
     expect(left.hours).toBe(0);
@@ -121,29 +148,32 @@ describe("christmasLiveCountdown", () => {
     expect(left.seconds).toBe(0);
   });
 
-  it("stays at zero for the whole Dec 25 window", () => {
-    const left = christmasLiveCountdown(at("2026-12-25T18:00:00"));
-    expect(left.ms).toBe(0);
-    expect(left.days).toBe(0);
+  it("stays at zero for the whole 48-hour window", () => {
+    for (const iso of ["2026-12-25T18:00:00", "2026-12-26T12:00:00", "2026-12-27T17:59:59"]) {
+      const left = christmasLiveCountdown(at(iso));
+      expect(left.ms).toBe(0);
+      expect(left.days).toBe(0);
+    }
   });
 
-  it("starts counting to next year on Dec 26", () => {
-    const left = christmasLiveCountdown(at("2026-12-26T12:00:00"));
-    expect(left.days).toBe(364);
-    expect(left.hours).toBe(0);
+  it("starts counting to next year after Dec 27 6 PM", () => {
+    const left = christmasLiveCountdown(at("2026-12-27T18:00:01"));
+    expect(left.days).toBe(362);
+    expect(left.hours).toBe(23);
+    expect(left.minutes).toBe(59);
   });
 });
 
 describe("labels", () => {
-  it("prints the Dec 25 date and hours", () => {
+  it("prints the Dec 25 -> Dec 27 range and hours", () => {
     const label = christmasLiveDateLabel(at("2026-11-20T00:00:00"));
     expect(label).toContain("Dec 25");
-    expect(label).toContain("12:00");
-    expect(label).toContain("11:59");
+    expect(label).toContain("Dec 27");
+    expect(label).toContain("6:00");
   });
 
-  it("says see you next Christmas on Dec 26 2026", () => {
-    expect(seeYouNextChristmasLabel(at("2026-12-26T12:00:00"))).toBe(
+  it("says see you next Christmas after Dec 27 2026", () => {
+    expect(seeYouNextChristmasLabel(at("2026-12-27T18:00:01"))).toBe(
       "See you next Christmas Dec 25, 2027",
     );
   });

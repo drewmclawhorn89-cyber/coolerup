@@ -360,47 +360,6 @@ export type Database = {
           },
         ]
       }
-      christmas_live_event: {
-        Row: {
-          id: string
-          slug: string
-          title: string
-          tagline: string
-          event_month: number
-          event_day: number
-          starts_at_time: string
-          ends_at_time: string
-          recurs_yearly: boolean
-          created_at: string
-          updated_at: string
-        }
-        ComputedFields: never
-        Insert: {
-          id?: string
-          tagline?: string
-          event_month?: number
-          event_day?: number
-          starts_at_time?: string
-          ends_at_time?: string
-          recurs_yearly?: boolean
-          created_at?: string
-          updated_at?: string
-        }
-        Update: {
-          id?: string
-          slug?: string
-          title?: string
-          tagline?: string
-          event_month?: number
-          event_day?: number
-          starts_at_time?: string
-          ends_at_time?: string
-          recurs_yearly?: boolean
-          created_at?: string
-          updated_at?: string
-        }
-        Relationships: []
-      }
       browser_bookmarks: {
         Row: {
           created_at: string
@@ -448,6 +407,49 @@ export type Database = {
           query?: string | null
           url?: string | null
           user_id?: string
+        }
+        Relationships: []
+      }
+      christmas_live_event: {
+        Row: {
+          created_at: string
+          ends_at_time: string
+          event_day: number
+          event_month: number
+          id: string
+          recurs_yearly: boolean
+          slug: string
+          starts_at_time: string
+          tagline: string
+          title: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          ends_at_time?: string
+          event_day?: number
+          event_month?: number
+          id?: string
+          recurs_yearly?: boolean
+          slug: string
+          starts_at_time?: string
+          tagline?: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          ends_at_time?: string
+          event_day?: number
+          event_month?: number
+          id?: string
+          recurs_yearly?: boolean
+          slug?: string
+          starts_at_time?: string
+          tagline?: string
+          title?: string
+          updated_at?: string
         }
         Relationships: []
       }
@@ -1200,38 +1202,48 @@ export type Database = {
       }
       event_reminders: {
         Row: {
-          id: string
+          created_at: string
           event_id: string
-          user_id: string
-          remind: boolean
           going: boolean
+          id: string
+          remind: boolean
           reminded_day_before: boolean
           reminded_half_hour: boolean
-          created_at: string
           updated_at: string
+          user_id: string
         }
         ComputedFields: never
         Insert: {
+          created_at?: string
+          event_id: string
+          going?: boolean
           id?: string
           remind?: boolean
-          going?: boolean
           reminded_day_before?: boolean
           reminded_half_hour?: boolean
-          created_at?: string
           updated_at?: string
+          user_id: string
         }
         Update: {
-          id?: string
+          created_at?: string
           event_id?: string
-          user_id?: string
-          remind?: boolean
           going?: boolean
+          id?: string
+          remind?: boolean
           reminded_day_before?: boolean
           reminded_half_hour?: boolean
-          created_at?: string
           updated_at?: string
+          user_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "event_reminders_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "christmas_live_event"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       follow_requests: {
         Row: {
@@ -3447,47 +3459,59 @@ export type Database = {
       }
       stage_performers: {
         Row: {
-          id: string
+          created_at: string
           event_id: string
+          id: string
+          position: number
+          rights_note: string | null
+          song_kind: string
+          song_title: string
+          status: string
+          updated_at: string
           user_id: string | null
           username: string
-          song_title: string
-          song_kind: string
-          rights_note: string | null
-          position: number
-          status: string
-          created_at: string
-          updated_at: string
         }
         ComputedFields: never
         Insert: {
-          id?: string
-          user_id?: string | null
-          song_kind?: string
-          rights_note?: string | null
-          status?: string
           created_at?: string
+          event_id: string
+          id?: string
+          position: number
+          rights_note?: string | null
+          song_kind?: string
+          song_title: string
+          status?: string
           updated_at?: string
+          user_id?: string | null
+          username: string
         }
         Update: {
-          id?: string
+          created_at?: string
           event_id?: string
+          id?: string
+          position?: number
+          rights_note?: string | null
+          song_kind?: string
+          song_title?: string
+          status?: string
+          updated_at?: string
           user_id?: string | null
           username?: string
-          song_title?: string
-          song_kind?: string
-          rights_note?: string | null
-          position?: number
-          status?: string
-          created_at?: string
-          updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "stage_performers_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "christmas_live_event"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       stage_state: {
         Row: {
-          event_id: string
           current_performer_id: string | null
+          event_id: string
           is_live: boolean
           started_at: string | null
           updated_at: string
@@ -3495,18 +3519,34 @@ export type Database = {
         ComputedFields: never
         Insert: {
           current_performer_id?: string | null
+          event_id: string
           is_live?: boolean
           started_at?: string | null
           updated_at?: string
         }
         Update: {
-          event_id?: string
           current_performer_id?: string | null
+          event_id?: string
           is_live?: boolean
           started_at?: string | null
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "stage_state_current_performer_id_fkey"
+            columns: ["current_performer_id"]
+            isOneToOne: false
+            referencedRelation: "stage_performers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "stage_state_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: true
+            referencedRelation: "christmas_live_event"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       stories: {
         Row: {
@@ -5220,36 +5260,6 @@ export type Database = {
         }
         Returns: string
       }
-      set_event_reminder: {
-        Args: { _event_slug?: string; _going: boolean; _remind: boolean }
-        Returns: Json
-      }
-      stage_add_performer: {
-        Args: {
-          _event_slug?: string
-          _rights_note?: string
-          _song_kind?: string
-          _song_title: string
-          _username: string
-        }
-        Returns: Json
-      }
-      stage_bring_on: {
-        Args: { _id: string }
-        Returns: Json
-      }
-      stage_end: {
-        Args: { _event_slug?: string }
-        Returns: Json
-      }
-      stage_next_singer: {
-        Args: { _event_slug?: string }
-        Returns: Json
-      }
-      stage_remove_performer: {
-        Args: { _id: string }
-        Returns: undefined
-      }
       safety_classify: {
         Args: { _scope?: string; _text: string }
         Returns: string
@@ -5356,6 +5366,26 @@ export type Database = {
         Args: { _maintenance: boolean; _message?: string }
         Returns: undefined
       }
+      set_event_reminder: {
+        Args: { _event_slug?: string; _going: boolean; _remind: boolean }
+        Returns: {
+          created_at: string
+          event_id: string
+          going: boolean
+          id: string
+          remind: boolean
+          reminded_day_before: boolean
+          reminded_half_hour: boolean
+          updated_at: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "event_reminders"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       set_live_comments: {
         Args: { p_live_id: string; p_off: boolean }
         Returns: boolean
@@ -5371,6 +5401,83 @@ export type Database = {
         Args: { _caption: string; _username: string }
         Returns: string
       }
+      stage_add_performer: {
+        Args: {
+          _event_slug?: string
+          _rights_note?: string
+          _song_kind?: string
+          _song_title: string
+          _username: string
+        }
+        Returns: {
+          created_at: string
+          event_id: string
+          id: string
+          position: number
+          rights_note: string | null
+          song_kind: string
+          song_title: string
+          status: string
+          updated_at: string
+          user_id: string | null
+          username: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "stage_performers"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      stage_bring_on: {
+        Args: { _id: string }
+        Returns: {
+          current_performer_id: string | null
+          event_id: string
+          is_live: boolean
+          started_at: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "stage_state"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      stage_end: {
+        Args: { _event_slug?: string }
+        Returns: {
+          current_performer_id: string | null
+          event_id: string
+          is_live: boolean
+          started_at: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "stage_state"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      stage_next_singer: {
+        Args: { _event_slug?: string }
+        Returns: {
+          current_performer_id: string | null
+          event_id: string
+          is_live: boolean
+          started_at: string | null
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "stage_state"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      stage_remove_performer: { Args: { _id: string }; Returns: undefined }
       submit_account_verification: {
         Args: { _category: string; _evidence_url: string; _explanation: string }
         Returns: undefined

@@ -1280,8 +1280,15 @@ function Index() {
   // One shared top tab bar (Home | Following | For You | Videos | Music | Browser | Marketplace | Groups | LIVE | Codes | Explore).
   // It renders on every screen and at every breakpoint, scrolls smoothly with touch/wheel,
   // and steps left/right with the always-visible arrows so no tab is ever unreachable.
-  // Browser, Marketplace, Groups, Dating, LIVE, Codes and Explore sit inside one "More" menu.
+  // Browser, Shop, Marketplace, Groups, Dating, LIVE, Codes and Explore sit inside one "More" menu.
   const moreTabItems: TopTabItem[] = [
+    {
+      key: "shop",
+      label: "Shop",
+      icon: <ShoppingBag className="size-3.5" />,
+      onClick: () => setTab("shop"),
+      active: topTab === "shop",
+    },
     {
       key: "browser",
       label: "Browser",
@@ -1365,13 +1372,6 @@ function Index() {
       icon: <Music className="size-3.5" />,
       onClick: () => void navigate({ to: "/music" }),
       active: false,
-    },
-    {
-      key: "shop",
-      label: "Shop",
-      icon: <ShoppingBag className="size-3.5" />,
-      onClick: () => setTab("shop"),
-      active: topTab === "shop",
     },
     {
       key: "more",

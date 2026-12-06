@@ -282,7 +282,41 @@ export async function importedTikTokIds(): Promise<Set<string>> {
 // Post to TikTok
 // ---------------------------------------------------------------------------
 
+export type TikTokPrivacy =
+  | "PUBLIC_TO_EVERYONE"
+  | "MUTUAL_FOLLOW_FRIENDS"
+  | "SELF_ONLY";
+
 export type PublishOutcome = { ok: boolean; mode: "direct" | "inbox"; message: string };
+
+export type TikTokPublishRecord = {
+  id: string;
+  videoId: string | null;
+  status: string;
+  mode: string;
+  caption: string | null;
+  error: string | null;
+  createdAt: string;
+};
+
+/** Reads the caller's recent TikTok cross-post attempts (owner RLS enforced). */
+export async function fetchRecentTikTokPublishes(limit = 5): Promise<TikTokPublishRecord[]> {
+  const { data, error } = await tiktokDatabase
+    .from("tiktok_publishes")
+    .select("id, video_id, status, mode, caption, error, created_at")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error || !data) return [];
+  return data.map((row) => ({
+    id: row.id,
+    videoId: row.video_id,
+    status: row.status,
+    mode: row.mode,
+    caption: row.caption,
+    error: row.error,
+    createdAt: row.created_at,
+  }));
+}
 
 /**
  * Sends an already-uploaded Coolerup video to the linked TikTok account.
@@ -293,6 +327,8 @@ export type PublishOutcome = { ok: boolean; mode: "direct" | "inbox"; message: s
 export async function publishVideoToTikTok(input: {
   videoId: string;
   caption: string;
+  source?: "videos" | "full_videos";
+  privacyLevel?: TikTokPrivacy;
 }): Promise<PublishOutcome> {
   return postJson<PublishOutcome>("/api/tiktok/publish", input);
 }

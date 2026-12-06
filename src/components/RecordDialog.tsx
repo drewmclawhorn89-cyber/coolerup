@@ -19,7 +19,15 @@ import { FilterBar } from "@/components/FilterBar";
 import { AnimalOverlay } from "@/components/AnimalOverlay";
 import { ChristmasOverlay } from "@/components/ChristmasOverlay";
 import { KidsVideoFields } from "@/components/KidsVideoFields";
+import { TikTokPostFields } from "@/components/TikTokPostFields";
 import { isKidsTextSafe, type VideoKidAgeGroup } from "@/lib/kidsMode";
+import {
+  publishVideoToTikTok,
+  useTikTokAccount,
+  type LinkedTikTok,
+  type TikTokPrivacy,
+} from "@/lib/tiktokLink";
+import { useAuth } from "@/hooks/useAuth";
 import { getAnimal, drawAnimal } from "@/lib/animals";
 import { useFaceTracker } from "@/lib/face";
 import { canBakeFilters, filterById } from "@/lib/filters";
@@ -103,9 +111,15 @@ export function RecordDialog({
     (!!animal || (!!christmasEffect && needsFace(christmasEffect.id))) && open && !recordedBlob,
   );
   const [previewUrl, setPreviewUrl] = useState("");
+  const auth = useAuth();
   const [caption, setCaption] = useState("");
   const [kidSafe, setKidSafe] = useState(false);
   const [kidAgeGroup, setKidAgeGroup] = useState<VideoKidAgeGroup>("all");
+  const [alsoPostToTikTok, setAlsoPostToTikTok] = useState(false);
+  const [tiktokPrivacy, setTiktokPrivacy] = useState<TikTokPrivacy>("PUBLIC_TO_EVERYONE");
+  const [linkedOverride, setLinkedOverride] = useState<LinkedTikTok | null>(null);
+  const tiktok = useTikTokAccount(open && !!auth.user);
+  const activeTikTok = linkedOverride ?? tiktok.account;
   const [posting, setPosting] = useState(false);
   const [chosenSound, setChosenSound] = useState<Sound | null>(sound ?? null);
   const [soundPickerOpen, setSoundPickerOpen] = useState(false);
@@ -344,6 +358,7 @@ export function RecordDialog({
     setCaption("");
     setKidSafe(false);
     setKidAgeGroup("all");
+    setAlsoPostToTikTok(false);
     setPosting(false);
     setFilterId("none");
     setAnimalId("");
@@ -379,9 +394,11 @@ export function RecordDialog({
       toast.error("Remove adult words or links from your caption before sending to Coolerup Kids.");
       return;
     }
+    const crossPost = alsoPostToTikTok && Boolean(activeTikTok);
+    const privacyForTikTok = tiktokPrivacy;
     setPosting(true);
     try {
-      await withUploadRetry(() =>
+      const videoId = await withUploadRetry(() =>
         uploadRecording(
           recordedBlob,
           username,
@@ -395,6 +412,25 @@ export function RecordDialog({
       reset();
       onOpenChange(false);
       onPosted?.();
+
+      // Cross-post after the Coolerup recording is safely saved.
+      if (crossPost && videoId) {
+        void publishVideoToTikTok({
+          videoId,
+          caption: finalCaption,
+          privacyLevel: privacyForTikTok,
+        })
+          .then((result) => {
+            toast.success(result.message);
+          })
+          .catch((error) => {
+            toast.error(
+              error instanceof Error
+                ? `Saved to Coolerup, but TikTok failed: ${error.message}`
+                : "Saved to Coolerup, but the TikTok post failed.",
+            );
+          });
+      }
     } catch (error) {
       toast.error(describeUploadError(error));
       setPosting(false);
@@ -706,6 +742,19 @@ export function RecordDialog({
                     onAgeGroupChange={setKidAgeGroup}
                     caption={caption}
                     username={username}
+                  />
+                  <TikTokPostFields
+                    enabled={alsoPostToTikTok}
+                    onEnabledChange={setAlsoPostToTikTok}
+                    linkedUsername={activeTikTok?.username ?? null}
+                    checking={tiktok.loading && !tiktok.checked && !linkedOverride}
+                    signedIn={!!auth.user}
+                    privacyLevel={tiktokPrivacy}
+                    onPrivacyLevelChange={setTiktokPrivacy}
+                    onLinked={(acc) => {
+                      setLinkedOverride(acc);
+                      void tiktok.refresh();
+                    }}
                   />
                   <label className="sr-only" htmlFor="record-caption">
                     Caption

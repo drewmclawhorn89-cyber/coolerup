@@ -386,6 +386,66 @@ export function tiktokCaption(caption: string): string {
   return `${trimmed}\n\n${TIKTOK_POSTED_FROM}`;
 }
 
+const ALLOWED_PRIVACY_LEVELS = new Set([
+  "PUBLIC_TO_EVERYONE",
+  "MUTUAL_FOLLOW_FRIENDS",
+  "FOLLOWER_OF_CREATOR",
+  "SELF_ONLY",
+]);
+
+export type TikTokPrivacyLevel =
+  | "PUBLIC_TO_EVERYONE"
+  | "MUTUAL_FOLLOW_FRIENDS"
+  | "FOLLOWER_OF_CREATOR"
+  | "SELF_ONLY";
+
+export function normalizeTikTokPrivacy(level?: string | null): TikTokPrivacyLevel {
+  if (level && ALLOWED_PRIVACY_LEVELS.has(level)) return level as TikTokPrivacyLevel;
+  return "SELF_ONLY";
+}
+
+const SINGLE_CHUNK_MAX_BYTES = 64 * 1024 * 1024;
+const MULTI_CHUNK_BYTES = 10 * 1024 * 1024;
+
+/**
+ * TikTok requires 1 chunk when <= 64 MB; for larger videos, chunks must be
+ * 5–64 MB with the final chunk absorbing any trailing remainder (< chunkSize)
+ * so every chunk is at least 5 MB and at most 128 MB.
+ */
+export function tiktokUploadPlan(totalBytes: number): {
+  chunkSize: number;
+  totalChunkCount: number;
+  ranges: Array<{ start: number; end: number }>;
+} {
+  if (totalBytes <= SINGLE_CHUNK_MAX_BYTES) {
+    return {
+      chunkSize: totalBytes,
+      totalChunkCount: 1,
+      ranges: [{ start: 0, end: totalBytes - 1 }],
+    };
+  }
+  const chunkSize = MULTI_CHUNK_BYTES;
+  const totalChunkCount = Math.floor(totalBytes / chunkSize);
+  const ranges: Array<{ start: number; end: number }> = [];
+  for (let i = 0; i < totalChunkCount; i += 1) {
+    const start = i * chunkSize;
+    const isLast = i === totalChunkCount - 1;
+    const end = isLast ? totalBytes - 1 : start + chunkSize - 1;
+    ranges.push({ start, end });
+  }
+  return { chunkSize, totalChunkCount, ranges };
+}
+
+function detectVideoContentType(header: string | null, url: string): string {
+  const lower = (header ?? "").toLowerCase().split(";")[0]?.trim() ?? "";
+  if (lower === "video/mp4" || lower === "video/webm" || lower === "video/quicktime") {
+    return lower;
+  }
+  if (/\.webm(\?|$)/i.test(url)) return "video/webm";
+  if (/\.mov(\?|$)/i.test(url)) return "video/quicktime";
+  return "video/mp4";
+}
+
 /**
  * Posts a video to the authorised account.
  *
@@ -402,11 +462,13 @@ export async function publishVideo(input: {
   privacyLevel?: string | undefined;
 }): Promise<PublishResult> {
   let bytes: ArrayBuffer;
+  let contentType = "video/mp4";
   try {
     const res = await fetch(input.videoUrl);
     if (!res.ok) {
       return { ok: false, mode: "direct", error: `Could not read the video file (${res.status}).` };
     }
+    contentType = detectVideoContentType(res.headers.get("content-type"), input.videoUrl);
     bytes = await res.arrayBuffer();
   } catch {
     return { ok: false, mode: "direct", error: "Could not download the video to send to TikTok." };
@@ -415,9 +477,19 @@ export async function publishVideo(input: {
     return { ok: false, mode: "direct", error: "The video file is empty." };
   }
 
-  const direct = await initDirectPost(input.accessToken, bytes.byteLength, input.caption, input.privacyLevel);
+  const plan = tiktokUploadPlan(bytes.byteLength);
+  const privacyLevel = normalizeTikTokPrivacy(input.privacyLevel);
+
+  const direct = await initDirectPost(
+    input.accessToken,
+    bytes.byteLength,
+    plan.chunkSize,
+    plan.totalChunkCount,
+    input.caption,
+    privacyLevel,
+  );
   if (direct.ok && direct.uploadUrl) {
-    const uploaded = await putBytes(direct.uploadUrl, bytes);
+    const uploaded = await putBytes(direct.uploadUrl, bytes, plan.ranges, contentType);
     if (uploaded) return { ok: true, mode: "direct", publishId: direct.publishId };
     return {
       ok: false,
@@ -426,9 +498,14 @@ export async function publishVideo(input: {
     };
   }
 
-  const inbox = await initInboxUpload(input.accessToken, bytes.byteLength);
+  const inbox = await initInboxUpload(
+    input.accessToken,
+    bytes.byteLength,
+    plan.chunkSize,
+    plan.totalChunkCount,
+  );
   if (inbox.ok && inbox.uploadUrl) {
-    const uploaded = await putBytes(inbox.uploadUrl, bytes);
+    const uploaded = await putBytes(inbox.uploadUrl, bytes, plan.ranges, contentType);
     if (uploaded) return { ok: true, mode: "inbox", publishId: inbox.publishId };
     return { ok: false, mode: "inbox", error: "TikTok accepted the upload slot but the file transfer failed." };
   }
@@ -439,17 +516,18 @@ export async function publishVideo(input: {
 async function initDirectPost(
   accessToken: string,
   size: number,
+  chunkSize: number,
+  totalChunkCount: number,
   caption: string,
-  privacyLevel?: string | undefined,
+  privacyLevel: TikTokPrivacyLevel,
 ): Promise<{ ok: boolean; uploadUrl?: string | undefined; publishId?: string | undefined; error?: string | undefined }> {
-  const chunkSize = size;
   const res = await fetch(`${TIKTOK_API}/post/publish/video/init/`, {
     method: "POST",
     headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
     body: JSON.stringify({
       post_info: {
         title: tiktokCaption(caption),
-        privacy_level: privacyLevel ?? "SELF_ONLY",
+        privacy_level: privacyLevel,
         disable_duet: false,
         disable_comment: false,
         disable_stitch: false,
@@ -458,7 +536,7 @@ async function initDirectPost(
         source: "FILE_UPLOAD",
         video_size: size,
         chunk_size: chunkSize,
-        total_chunk_count: 1,
+        total_chunk_count: totalChunkCount,
       },
     }),
   });
@@ -479,12 +557,19 @@ async function initDirectPost(
 async function initInboxUpload(
   accessToken: string,
   size: number,
+  chunkSize: number,
+  totalChunkCount: number,
 ): Promise<{ ok: boolean; uploadUrl?: string | undefined; publishId?: string | undefined; error?: string | undefined }> {
   const res = await fetch(`${TIKTOK_API}/post/publish/inbox/video/init/`, {
     method: "POST",
     headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
     body: JSON.stringify({
-      source_info: { source: "FILE_UPLOAD", video_size: size, chunk_size: size, total_chunk_count: 1 },
+      source_info: {
+        source: "FILE_UPLOAD",
+        video_size: size,
+        chunk_size: chunkSize,
+        total_chunk_count: totalChunkCount,
+      },
     }),
   });
   const json = (await res.json().catch(() => ({}))) as {
@@ -497,15 +582,25 @@ async function initInboxUpload(
   return { ok: true, uploadUrl: json.data.upload_url, publishId: json.data.publish_id };
 }
 
-async function putBytes(uploadUrl: string, bytes: ArrayBuffer): Promise<boolean> {
-  const res = await fetch(uploadUrl, {
-    method: "PUT",
-    headers: {
-      "content-type": "video/mp4",
-      "content-length": String(bytes.byteLength),
-      "content-range": `bytes 0-${bytes.byteLength - 1}/${bytes.byteLength}`,
-    },
-    body: bytes,
-  });
-  return res.ok;
+async function putBytes(
+  uploadUrl: string,
+  bytes: ArrayBuffer,
+  ranges: Array<{ start: number; end: number }>,
+  contentType: string,
+): Promise<boolean> {
+  const total = bytes.byteLength;
+  for (const { start, end } of ranges) {
+    const slice = bytes.slice(start, end + 1);
+    const res = await fetch(uploadUrl, {
+      method: "PUT",
+      headers: {
+        "content-type": contentType,
+        "content-length": String(slice.byteLength),
+        "content-range": `bytes ${start}-${end}/${total}`,
+      },
+      body: slice,
+    });
+    if (!res.ok) return false;
+  }
+  return true;
 }

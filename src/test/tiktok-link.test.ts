@@ -7,9 +7,11 @@ import {
   TIKTOK_POSTED_FROM,
   TIKTOK_SCOPES,
   buildAuthorizeUrl,
+  normalizeTikTokPrivacy,
   openState,
   sealState,
   tiktokCaption,
+  tiktokUploadPlan,
 } from "@/lib/tiktokLink.server";
 
 /**
@@ -48,6 +50,34 @@ describe("tiktokCaption", () => {
   it("names Coolerup exactly once", () => {
     const out = tiktokCaption("hello");
     expect(out.match(/Posted from Coolerup/g)).toHaveLength(1);
+  });
+});
+
+describe("tiktokUploadPlan & normalizeTikTokPrivacy", () => {
+  it("uses a single chunk for videos up to 64 MB", () => {
+    const size = 12 * 1024 * 1024;
+    const plan = tiktokUploadPlan(size);
+    expect(plan.totalChunkCount).toBe(1);
+    expect(plan.chunkSize).toBe(size);
+    expect(plan.ranges).toEqual([{ start: 0, end: size - 1 }]);
+  });
+
+  it("splits videos over 64 MB into 10 MB chunks with trailing bytes in the final chunk", () => {
+    const size = 75 * 1024 * 1024;
+    const plan = tiktokUploadPlan(size);
+    expect(plan.chunkSize).toBe(10 * 1024 * 1024);
+    expect(plan.totalChunkCount).toBe(7);
+    expect(plan.ranges).toHaveLength(7);
+    expect(plan.ranges[0]).toEqual({ start: 0, end: 10 * 1024 * 1024 - 1 });
+    expect(plan.ranges[6]).toEqual({ start: 60 * 1024 * 1024, end: size - 1 });
+  });
+
+  it("accepts allowed TikTok privacy levels and falls back to SELF_ONLY", () => {
+    expect(normalizeTikTokPrivacy("PUBLIC_TO_EVERYONE")).toBe("PUBLIC_TO_EVERYONE");
+    expect(normalizeTikTokPrivacy("MUTUAL_FOLLOW_FRIENDS")).toBe("MUTUAL_FOLLOW_FRIENDS");
+    expect(normalizeTikTokPrivacy("SELF_ONLY")).toBe("SELF_ONLY");
+    expect(normalizeTikTokPrivacy("INVALID_VALUE")).toBe("SELF_ONLY");
+    expect(normalizeTikTokPrivacy(undefined)).toBe("SELF_ONLY");
   });
 });
 
@@ -230,10 +260,17 @@ describe("UI wiring", () => {
     expect(importer).toContain("listMyTikTokVideos");
   });
 
-  it("adds the Also post to TikTok toggle to the composer", () => {
+  it("adds the Also post to TikTok toggle to all video composers", () => {
+    const record = read("src/components/RecordDialog.tsx");
+    const uploadFull = read("src/routes/upload-full.tsx");
     expect(upload).toContain("TikTokPostFields");
     expect(upload).toContain("publishVideoToTikTok");
+    expect(record).toContain("TikTokPostFields");
+    expect(record).toContain("publishVideoToTikTok");
+    expect(uploadFull).toContain("TikTokPostFields");
+    expect(uploadFull).toContain("publishVideoToTikTok");
     expect(toggle).toContain("Also post to TikTok");
+    expect(toggle).toContain("Link TikTok");
     expect(toggle).toContain('role="switch"');
   });
 

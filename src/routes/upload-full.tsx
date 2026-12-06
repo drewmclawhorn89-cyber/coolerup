@@ -23,8 +23,15 @@ import {
 import { clearPendingVideo, registerPendingVideo } from "@/lib/pendingUploads";
 import { PaidVideoFields, paidSelectionInvalid } from "@/components/PaidVideoFields";
 import { MatureVideoFields } from "@/components/MatureVideoFields";
+import { TikTokPostFields } from "@/components/TikTokPostFields";
 import { CreatorAdPicker } from "@/components/CreatorAdPicker";
 import { uploadCreatorAd } from "@/lib/creatorVideoAds";
+import {
+  publishVideoToTikTok,
+  useTikTokAccount,
+  type LinkedTikTok,
+  type TikTokPrivacy,
+} from "@/lib/tiktokLink";
 import {
   cancelCompression,
   compressVideoTo720p,
@@ -110,6 +117,11 @@ function UploadFullPage() {
   const [priceCents, setPriceCents] = useState<number | null>(null);
   // 18+ Mature: OFF by default. Only the creator can mark their own video.
   const [isMature, setIsMature] = useState(false);
+  const [alsoPostToTikTok, setAlsoPostToTikTok] = useState(false);
+  const [tiktokPrivacy, setTiktokPrivacy] = useState<TikTokPrivacy>("PUBLIC_TO_EVERYONE");
+  const [linkedOverride, setLinkedOverride] = useState<LinkedTikTok | null>(null);
+  const tiktok = useTikTokAccount(!!auth.user);
+  const activeTikTok = linkedOverride ?? tiktok.account;
   const [adFile, setAdFile] = useState<File | null>(null);
   const [adProgress, setAdProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -416,11 +428,31 @@ function UploadFullPage() {
       // object exists.
       registerPendingVideo(created.id, file, thumbPreview || null);
 
+      const crossPost = alsoPostToTikTok && Boolean(activeTikTok);
+      const privacyForTikTok = tiktokPrivacy;
+      const tiktokText = [title.trim(), description.trim()].filter(Boolean).join("\n\n");
       const pending = uploadRef.current?.promise ?? beginUpload(file, duration);
       void pending
         .then(async ({ videoUrl, thumbnailUrl }) => {
           await finalizeFullVideo(created.id, { videoUrl, thumbnailUrl });
           clearPendingVideo(created.id);
+          if (crossPost) {
+            try {
+              const result = await publishVideoToTikTok({
+                videoId: created.id,
+                source: "full_videos",
+                caption: tiktokText,
+                privacyLevel: privacyForTikTok,
+              });
+              toast.success(result.message);
+            } catch (error) {
+              toast.error(
+                error instanceof Error
+                  ? `Saved to Coolerup, but TikTok failed: ${error.message}`
+                  : "Saved to Coolerup, but the TikTok post failed.",
+              );
+            }
+          }
         })
         .catch((err) => {
           // Don't leave the row stuck on `processing` forever — that is a
@@ -754,6 +786,19 @@ function UploadFullPage() {
         )}
 
         <MatureVideoFields enabled={isMature} onEnabledChange={setIsMature} />
+        <TikTokPostFields
+          enabled={alsoPostToTikTok}
+          onEnabledChange={setAlsoPostToTikTok}
+          linkedUsername={activeTikTok?.username ?? null}
+          checking={tiktok.loading && !tiktok.checked && !linkedOverride}
+          signedIn={!!auth.user}
+          privacyLevel={tiktokPrivacy}
+          onPrivacyLevelChange={setTiktokPrivacy}
+          onLinked={(acc) => {
+            setLinkedOverride(acc);
+            void tiktok.refresh();
+          }}
+        />
         <CreatorAdPicker
           file={adFile}
           onChange={setAdFile}

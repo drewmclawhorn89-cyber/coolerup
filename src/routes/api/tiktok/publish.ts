@@ -43,7 +43,12 @@ export const Route = createFileRoute("/api/tiktok/publish")({
         const caller = await callerFromRequest(request);
         if (!caller) return jsonError("Sign in to post to TikTok.", 401);
 
-        let body: { videoId?: string; caption?: string; privacyLevel?: string };
+        let body: {
+          videoId?: string;
+          source?: "videos" | "full_videos";
+          caption?: string;
+          privacyLevel?: string;
+        };
         try {
           body = (await request.json()) as typeof body;
         } catch {
@@ -62,14 +67,32 @@ export const Route = createFileRoute("/api/tiktok/publish")({
         }
 
         // Read the row through the service role, but only if this user owns it.
-        const { data: video, error: readError } = await supabaseAdmin
-          .from("videos")
-          .select("id, user_id, caption, video_url")
-          .eq("id", videoId)
-          .eq("user_id", caller.userId)
-          .maybeSingle();
+        const source = body.source === "full_videos" ? "full_videos" : "videos";
+        let video: { id: string; caption: string | null; video_url: string | null } | null = null;
+        if (source === "full_videos") {
+          const { data, error: readError } = await supabaseAdmin
+            .from("full_videos")
+            .select("id, user_id, title, description, video_url")
+            .eq("id", videoId)
+            .eq("user_id", caller.userId)
+            .maybeSingle();
+          if (!readError && data) {
+            const combined = [data.title, data.description].filter(Boolean).join("\n\n");
+            video = { id: data.id, caption: combined || null, video_url: data.video_url };
+          }
+        } else {
+          const { data, error: readError } = await supabaseAdmin
+            .from("videos")
+            .select("id, user_id, caption, video_url")
+            .eq("id", videoId)
+            .eq("user_id", caller.userId)
+            .maybeSingle();
+          if (!readError && data) {
+            video = { id: data.id, caption: data.caption, video_url: data.video_url };
+          }
+        }
 
-        if (readError || !video) return jsonError("That video isn't yours.", 403);
+        if (!video) return jsonError("That video isn't yours.", 403);
 
         // Only publish files that live in this app's own storage; never let a
         // row's URL pick where the server connects.

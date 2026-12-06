@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import { Link2, Loader2, Unlink } from "lucide-react";
 import { toast } from "sonner";
 import {
+  fetchRecentTikTokPublishes,
   linkTikTokAccount,
   unlinkTikTokAccount,
   useTikTokAccount,
   type LinkedTikTok,
+  type TikTokPublishRecord,
 } from "@/lib/tiktokLink";
 import { ImportFromTikTok } from "@/components/ImportFromTikTok";
 
@@ -28,12 +30,27 @@ export function TikTokLinkedAccounts({ enabled = true }: { enabled?: boolean }) 
   const [busy, setBusy] = useState(false);
   const [local, setLocal] = useState<LinkedTikTok | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [publishes, setPublishes] = useState<TikTokPublishRecord[]>([]);
 
   useEffect(() => {
     setLocal(account);
   }, [account]);
 
   const shown = local ?? account;
+
+  useEffect(() => {
+    if (!enabled || !shown) {
+      setPublishes([]);
+      return;
+    }
+    let alive = true;
+    void fetchRecentTikTokPublishes(5).then((rows) => {
+      if (alive) setPublishes(rows);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [enabled, shown?.openId]);
 
   const handleLink = async () => {
     setBusy(true);
@@ -153,6 +170,51 @@ export function TikTokLinkedAccounts({ enabled = true }: { enabled?: boolean }) 
           >
             Import from TikTok
           </button>
+        )}
+
+        {shown && publishes.length > 0 && (
+          <div className="mt-3 border-t pt-3" style={{ borderColor: "#222" }}>
+            <p className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "#9ca3af" }}>
+              Recent TikTok Cross-Posts
+            </p>
+            <ul className="mt-2 space-y-1.5">
+              {publishes.map((item) => {
+                const label =
+                  item.status === "posted"
+                    ? "Posted"
+                    : item.status === "inbox"
+                      ? "In TikTok Drafts"
+                      : "Failed";
+                const statusColor =
+                  item.status === "posted"
+                    ? "#4ade80"
+                    : item.status === "inbox"
+                      ? "#facc15"
+                      : "#f87171";
+                return (
+                  <li
+                    key={item.id}
+                    className="rounded-md px-2.5 py-2 text-xs"
+                    style={{ backgroundColor: "black", border: "1px solid #222" }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="min-w-0 truncate" style={{ color: "white" }}>
+                        {item.caption?.split("\n")[0] || "Video post"}
+                      </span>
+                      <span className="shrink-0 font-semibold" style={{ color: statusColor }}>
+                        {label}
+                      </span>
+                    </div>
+                    {item.error && (
+                      <p className="mt-1 text-[11px]" style={{ color: "#fca5a5" }}>
+                        {item.error}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         )}
       </div>
 

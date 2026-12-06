@@ -56,7 +56,7 @@ export const Route = createFileRoute("/api/tiktok/auth/callback")({
             page({
               title: "TikTok sign-in did not complete",
               detail: "You can close this window and try again.",
-              script: `if (window.opener) { window.opener.postMessage({ type: "TIKTOK_LINK_ERROR", error: ${message} }, "*"); window.close(); }`,
+              script: `if (window.opener) { window.opener.postMessage({ type: "TIKTOK_LINK_ERROR", error: ${message} }, window.location.origin); window.close(); }`,
             }),
             400,
           );
@@ -68,7 +68,7 @@ export const Route = createFileRoute("/api/tiktok/auth/callback")({
             page({
               title: "Couldn't verify your TikTok login",
               detail: "Close this window and try again.",
-              script: `if (window.opener) { window.opener.postMessage({ type: "TIKTOK_LINK_ERROR", error: "TikTok rejected the authorization code." }, "*"); window.close(); }`,
+              script: `if (window.opener) { window.opener.postMessage({ type: "TIKTOK_LINK_ERROR", error: "TikTok rejected the authorization code." }, window.location.origin); window.close(); }`,
             }),
             502,
           );
@@ -80,7 +80,7 @@ export const Route = createFileRoute("/api/tiktok/auth/callback")({
             page({
               title: "Couldn't read your TikTok profile",
               detail: "Check that the app has the user.info.basic scope, then try again.",
-              script: `if (window.opener) { window.opener.postMessage({ type: "TIKTOK_LINK_ERROR", error: "TikTok did not return the account profile." }, "*"); window.close(); }`,
+              script: `if (window.opener) { window.opener.postMessage({ type: "TIKTOK_LINK_ERROR", error: "TikTok did not return the account profile." }, window.location.origin); window.close(); }`,
             }),
             502,
           );
@@ -98,7 +98,7 @@ export const Route = createFileRoute("/api/tiktok/auth/callback")({
           page({
             title: "TikTok connected",
             detail: "Returning to Coolerup...",
-            script: `if (window.opener) { window.opener.postMessage({ type: "TIKTOK_LINK_SUCCESS", account: ${safe} }, "*"); window.close(); } else { window.location.href = "/settings"; }`,
+            script: `if (window.opener) { window.opener.postMessage({ type: "TIKTOK_LINK_SUCCESS", account: ${safe} }, window.location.origin); window.close(); } else { window.location.href = "/settings"; }`,
           }),
         );
       },

@@ -13,7 +13,12 @@ import { MatureVideoFields } from "@/components/MatureVideoFields";
 import { KidsVideoFields } from "@/components/KidsVideoFields";
 import { TikTokPostFields } from "@/components/TikTokPostFields";
 import { isKidsTextSafe, type VideoKidAgeGroup } from "@/lib/kidsMode";
-import { publishVideoToTikTok, useTikTokAccount } from "@/lib/tiktokLink";
+import {
+  publishVideoToTikTok,
+  useTikTokAccount,
+  type LinkedTikTok,
+  type TikTokPrivacy,
+} from "@/lib/tiktokLink";
 import { useAuth } from "@/hooks/useAuth";
 
 export function UploadDialog({
@@ -58,7 +63,10 @@ export function UploadDialog({
   const [kidSafe, setKidSafe] = useState(false);
   const [kidAgeGroup, setKidAgeGroup] = useState<VideoKidAgeGroup>("all");
   const [alsoPostToTikTok, setAlsoPostToTikTok] = useState(false);
+  const [tiktokPrivacy, setTiktokPrivacy] = useState<TikTokPrivacy>("PUBLIC_TO_EVERYONE");
+  const [linkedOverride, setLinkedOverride] = useState<LinkedTikTok | null>(null);
   const tiktok = useTikTokAccount(!!auth.user);
+  const activeTikTok = linkedOverride ?? tiktok.account;
 
   const findSongs = async () => {
     setSearching(true);
@@ -182,7 +190,8 @@ export function UploadDialog({
     const chosenSong = song;
     // TikTok cross-posting only applies to videos, and only when the creator
     // has a linked account to post to.
-    const crossPost = !isPhoto && alsoPostToTikTok && Boolean(tiktok.account);
+    const crossPost = !isPhoto && alsoPostToTikTok && Boolean(activeTikTok);
+    const privacyForTikTok = tiktokPrivacy;
     // Close immediately and upload in the background so posting feels instant.
     onClose();
     toast.promise(
@@ -210,7 +219,11 @@ export function UploadDialog({
         if (crossPost) {
           for (const id of postedIds) {
             try {
-              const result = await publishVideoToTikTok({ videoId: id, caption: cap });
+              const result = await publishVideoToTikTok({
+                videoId: id,
+                caption: cap,
+                privacyLevel: privacyForTikTok,
+              });
               toast.success(result.message);
             } catch (error) {
               toast.error(
@@ -420,8 +433,15 @@ export function UploadDialog({
               <TikTokPostFields
                 enabled={alsoPostToTikTok}
                 onEnabledChange={setAlsoPostToTikTok}
-                linkedUsername={tiktok.account?.username ?? null}
-                checking={tiktok.loading && !tiktok.checked}
+                linkedUsername={activeTikTok?.username ?? null}
+                checking={tiktok.loading && !tiktok.checked && !linkedOverride}
+                signedIn={!!auth.user}
+                privacyLevel={tiktokPrivacy}
+                onPrivacyLevelChange={setTiktokPrivacy}
+                onLinked={(acc) => {
+                  setLinkedOverride(acc);
+                  void tiktok.refresh();
+                }}
               />
             )}
             {!isPhoto && (

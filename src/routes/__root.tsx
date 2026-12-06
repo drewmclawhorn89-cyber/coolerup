@@ -33,6 +33,7 @@ import { resolveSupabaseUrl } from "../integrations/supabase/project";
 import { SnowEffect } from "../components/SnowEffect";
 import { LovableBadgeGuard } from "../components/LovableBadgeGuard";
 import { SubscriptionSync } from "../components/SubscriptionSync";
+import { ChristmasLiveAlerts } from "../components/ChristmasLiveAlerts";
 import { ThemeSync } from "../components/ThemeSync";
 import { MiniPlayer } from "../components/MiniPlayer";
 import { hydrateParentControls, useKidsModeState } from "../lib/kidsMode";
@@ -392,6 +393,8 @@ function AppShellWithKidsLock() {
       <MiniPlayer />
       <UseSoundHandler />
       <SubscriptionSync />
+      {/* Dec 24 6PM + Dec 25 11:30AM alerts for people who set a reminder. */}
+      <ChristmasLiveAlerts userId={auth.user?.id} />
       <ThemeSync />
       <LovableBadgeGuard />
     </>

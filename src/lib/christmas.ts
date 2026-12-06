@@ -31,12 +31,21 @@ export const CHRISTMAS_END = new Date(CHRISTMAS_END_ISO);
  * Dates are intentionally local-time `new Date("YYYY-MM-DDTHH:mm:ss")` strings
  * (not UTC) so the update flips at midnight where the user actually is.
  */
-/** Pure date-window check (safe across SSR/client without reading localStorage). */
-function isChristmasDateActive(): boolean {
-  const now = new Date();
-  const start = new Date("2026-11-15T00:00:00");
-  const end = new Date("2027-01-01T23:59:59");
-  return now >= start && now <= end;
+/**
+ * Pure date-window check (safe across SSR/client without reading localStorage).
+ *
+ * The window repeats every year — Nov 15 through Jan 1 — so the Christmas
+ * update and the Dec 25 live stage come back on their own without a deploy.
+ * The 2026/2027 constants above are the first occurrence, kept for tests and
+ * for anything that needs a fixed reference date.
+ */
+function isChristmasDateActive(now: Date = new Date()): boolean {
+  const year = now.getFullYear();
+  const startThisYear = new Date(year, 10, 15, 0, 0, 0, 0); // Nov 15
+  const endThisYear = new Date(year + 1, 0, 1, 23, 59, 59, 999); // Jan 1 next year
+  if (now >= startThisYear) return now <= endThisYear;
+  // January: still inside last year's window.
+  return now <= new Date(year, 0, 1, 23, 59, 59, 999);
 }
 
 export const isChristmasMode = () => {

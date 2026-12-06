@@ -1,0 +1,116 @@
+
+==============================================================================
+RUNNING THE REAL MIGRATION
+==============================================================================
+  applied supabase/migrations/20261331000000_christmas_live_event.sql (493 lines) with no errors
+
+==============================================================================
+PROOF 1 — exactly ONE Christmas event, Dec 25, recurring yearly
+==============================================================================
+  slug           | title                   | month | day | opens    | closes   | recurs
+  ---------------+-------------------------+-------+-----+----------+----------+-------
+  christmas-live | Coolerup Christmas Live | 12    | 25  | 12:00:00 | 23:59:00 | true  
+
+  total christmas events in the database: 1
+  PASS: one row, Dec 25, 12:00 -> 23:59, recurs_yearly = true
+
+==============================================================================
+PROOF 2 — Singer Queue on the event page (3 test usernames)
+==============================================================================
+  pos | username   | song                | kind          | rights                                                         | status
+  ----+------------+---------------------+---------------+----------------------------------------------------------------+-------
+  1   | maya_sings | Snow on the Rooftop | original      | Original song, written and owned by maya_sings                 | queued
+  2   | jordanlive | O Holy Night        | public_domain | Public-domain carol, sung live with a royalty-free piano track | queued
+  3   | calebmusic | December Lights     | original      | Original song, written and owned by calebmusic                 | queued
+
+  event page line: Singers: @maya_sings, @jordanlive, @calebmusic
+  queue length: 3 (cap 10)
+
+  after trying to add 8 more singers: 10 rows, error = The stage holds 10 singers. Remove one first.
+  PASS: 10 max, 11th rejected by the database
+
+  after removing the fillers (positions renumbered with no holes):
+  pos | username   | song               
+  ----+------------+--------------------
+  1   | maya_sings | Snow on the Rooftop
+  2   | jordanlive | O Holy Night       
+  3   | calebmusic | December Lights    
+
+==============================================================================
+PROOF 3 — audience can watch/chat/gift, but cannot run the stage
+==============================================================================
+  audience -> stage_bring_on       : Only admins can manage the stage
+  audience -> stage_next_singer    : Only admins can manage the stage
+  audience -> stage_end            : Only admins can manage the stage
+  audience -> stage_add_performer  : Only admins can manage the stage
+  PASS: every stage control is admin-only inside the database
+
+==============================================================================
+PROOF 4 — Admin taps Bring on Stage -> singer 1, then Next Singer -> singer 2
+==============================================================================
+
+  before the show:
+  pos | username   | song                | status | is_live | on_stage
+  ----+------------+---------------------+--------+---------+---------
+  1   | maya_sings | Snow on the Rooftop | queued | false   | ∅       
+  2   | jordanlive | O Holy Night        | queued | false   | ∅       
+  3   | calebmusic | December Lights     | queued | false   | ∅       
+
+  admin tapped "Bring on stage" for @maya_sings:
+  pos | username   | song                | status   | is_live | on_stage
+  ----+------------+---------------------+----------+---------+---------
+  1   | maya_sings | Snow on the Rooftop | on_stage | true    | true    
+  2   | jordanlive | O Holy Night        | queued   | true    | false   
+  3   | calebmusic | December Lights     | queued   | true    | false   
+
+  PASS: @maya_sings is on stage and stage_state.is_live = true
+
+  admin tapped "Next Singer":
+  pos | username   | song                | status   | is_live | on_stage
+  ----+------------+---------------------+----------+---------+---------
+  1   | maya_sings | Snow on the Rooftop | done     | true    | false   
+  2   | jordanlive | O Holy Night        | on_stage | true    | true    
+  3   | calebmusic | December Lights     | queued   | true    | false   
+
+  PASS: singer 1 is done, @jordanlive (position 2) is now on stage
+
+  after Next Singer again:
+  pos | username   | song                | status   | is_live | on_stage
+  ----+------------+---------------------+----------+---------+---------
+  1   | maya_sings | Snow on the Rooftop | done     | true    | false   
+  2   | jordanlive | O Holy Night        | done     | true    | false   
+  3   | calebmusic | December Lights     | on_stage | true    | true    
+
+  PASS: queue walks in order -> @calebmusic (position 3)
+
+  after "End show": is_live = false, current = nobody
+  PASS: stage goes dark, nobody on stage
+
+==============================================================================
+PROOF 5 — the recurring date math (Dec 26 2026 -> "Dec 25, 2027")
+==============================================================================
+  label             | phase  | next_year
+  ------------------+--------+----------
+  Dec 24 2026 18:00 | before | 2026     
+  Dec 25 2026 11:30 | before | 2026     
+  Dec 25 2026 11:59 | before | 2026     
+  Dec 25 2026 12:00 | live   | 2027     
+  Dec 25 2026 23:59 | live   | 2027     
+  Dec 26 2026 12:00 | after  | 2027     
+  Jul 04 2027 12:00 | before | 2027     
+
+  Dec 26 2026 banner: "See you next Christmas Dec 25, 2027"
+  PASS: after the show the banner reads "See you next Christmas Dec 25, 2027"
+
+==============================================================================
+REMINDERS — Set Reminder + Going saved to event_reminders
+==============================================================================
+  remind | going | reminded_day_before | reminded_half_hour | slug          
+  -------+-------+---------------------+--------------------+---------------
+  true   | true  | false               | false              | christmas-live
+  PASS: remind = true, going = true, both alert flags start false
+
+==============================================================================
+RESULT
+==============================================================================
+  All five proof items passed against a real Postgres running the real migration.

@@ -15,6 +15,7 @@ import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AiRouteImport } from './routes/ai'
 import { Route as BetaRouteImport } from './routes/beta'
 import { Route as BrowserRouteImport } from './routes/browser'
+import { Route as ChristmasLiveRouteImport } from './routes/christmas-live'
 import { Route as CreatorRouteImport } from './routes/creator'
 import { Route as GroupsRouteImport } from './routes/groups'
 import { Route as LiveRouteImport } from './routes/live'
@@ -105,6 +106,11 @@ const BetaRoute = BetaRouteImport.update({
 const BrowserRoute = BrowserRouteImport.update({
   id: '/browser',
   path: '/browser',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ChristmasLiveRoute = ChristmasLiveRouteImport.update({
+  id: '/christmas-live',
+  path: '/christmas-live',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CreatorRoute = CreatorRouteImport.update({
@@ -424,6 +430,7 @@ export interface FileRoutesByFullPath {
   '/ai': typeof AiRouteWithChildren
   '/beta': typeof BetaRoute
   '/browser': typeof BrowserRouteWithChildren
+  '/christmas-live': typeof ChristmasLiveRoute
   '/creator': typeof CreatorRoute
   '/groups': typeof GroupsRouteWithChildren
   '/live': typeof LiveRouteWithChildren
@@ -491,6 +498,7 @@ export interface FileRoutesByTo {
   '/about': typeof AboutRoute
   '/admin': typeof AdminRoute
   '/beta': typeof BetaRoute
+  '/christmas-live': typeof ChristmasLiveRoute
   '/creator': typeof CreatorRoute
   '/live': typeof LiveRouteWithChildren
   '/make-gif': typeof MakeGifRoute
@@ -560,6 +568,7 @@ export interface FileRoutesById {
   '/ai': typeof AiRouteWithChildren
   '/beta': typeof BetaRoute
   '/browser': typeof BrowserRouteWithChildren
+  '/christmas-live': typeof ChristmasLiveRoute
   '/creator': typeof CreatorRoute
   '/groups': typeof GroupsRouteWithChildren
   '/live': typeof LiveRouteWithChildren
@@ -631,6 +640,7 @@ export interface FileRouteTypes {
     | '/ai'
     | '/beta'
     | '/browser'
+    | '/christmas-live'
     | '/creator'
     | '/groups'
     | '/live'
@@ -698,6 +708,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/admin'
     | '/beta'
+    | '/christmas-live'
     | '/creator'
     | '/live'
     | '/make-gif'
@@ -766,6 +777,7 @@ export interface FileRouteTypes {
     | '/ai'
     | '/beta'
     | '/browser'
+    | '/christmas-live'
     | '/creator'
     | '/groups'
     | '/live'
@@ -836,6 +848,7 @@ export interface RootRouteChildren {
   AiRoute: typeof AiRouteWithChildren
   BetaRoute: typeof BetaRoute
   BrowserRoute: typeof BrowserRouteWithChildren
+  ChristmasLiveRoute: typeof ChristmasLiveRoute
   CreatorRoute: typeof CreatorRoute
   GroupsRoute: typeof GroupsRouteWithChildren
   LiveRoute: typeof LiveRouteWithChildren
@@ -933,6 +946,13 @@ declare module '@tanstack/react-router' {
       path: '/browser'
       fullPath: '/browser'
       preLoaderRoute: typeof BrowserRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/christmas-live': {
+      id: '/christmas-live'
+      path: '/christmas-live'
+      fullPath: '/christmas-live'
+      preLoaderRoute: typeof ChristmasLiveRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/creator': {
@@ -1422,6 +1442,7 @@ const rootRouteChildren: RootRouteChildren = {
   AiRoute: AiRouteWithChildren,
   BetaRoute: BetaRoute,
   BrowserRoute: BrowserRouteWithChildren,
+  ChristmasLiveRoute: ChristmasLiveRoute,
   CreatorRoute: CreatorRoute,
   GroupsRoute: GroupsRouteWithChildren,
   LiveRoute: LiveRouteWithChildren,

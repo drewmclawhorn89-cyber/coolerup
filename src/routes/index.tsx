@@ -413,7 +413,10 @@ function Index() {
   // Pre-launch banner: only until Nov 15 2026, then it hides itself for good.
   // `!christmas` makes the wrapper disappear the moment the update goes live,
   // even if this component hasn't re-rendered for another reason.
-  const showCountdown = isChristmasCountdownVisible() && !christmas;
+  // The one Christmas banner. Before Nov 15 it counts down to the update; from
+  // Nov 15 through Jan 1 it points at the Dec 25 Christmas Live stage. It is
+  // never duplicated — the same strip changes what it says.
+  const showCountdown = isChristmasCountdownVisible() || christmas;
 
   // Ban enforcement now lives in <BanGate /> (mounted in __root.tsx), which
   // covers every route and shows a proper blocked screen instead of an alert.

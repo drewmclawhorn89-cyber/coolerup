@@ -16,6 +16,17 @@ import {
   setChristmasTestMode,
   useChristmasTestMode,
 } from "@/lib/christmas-test";
+import {
+  CHRISTMAS_LIVE_TEST_PRESETS,
+  CHRISTMAS_LIVE_TITLE,
+  activeChristmasLiveTestPreset,
+  christmasLiveTestPresetIso,
+  christmasLiveTestStateLabel,
+  setChristmasLiveTestClock,
+  useChristmasLiveClock,
+  useChristmasLiveTestClock,
+  type ChristmasLiveTestPresetId,
+} from "@/lib/christmasLive";
 
 function Toggle({
   id,
@@ -176,6 +187,97 @@ function ChristmasTestCard() {
   );
 }
 
+/**
+ * Owner-only test mode for the Christmas Live event.
+ *
+ * The stage is date-gated (Dec 25 18:00 -> Dec 27 18:00), so for most of the
+ * year there is no way to look at the "stage open" or "stage closed" states.
+ * These buttons pin the shared Christmas Live clock to one moment in each
+ * state, which moves the banner, the event page and the stage together.
+ *
+ * The pin is local to this browser, never reaches the database and never
+ * changes what any other account sees.
+ */
+export function ChristmasLiveTestCard() {
+  const pinned = useChristmasLiveTestClock();
+  const now = useChristmasLiveClock();
+  const active = activeChristmasLiveTestPreset(pinned);
+  const state = christmasLiveTestStateLabel(now);
+
+  const pick = (id: ChristmasLiveTestPresetId, label: string) => {
+    setChristmasLiveTestClock(christmasLiveTestPresetIso(id));
+    toast.success(`Clock pinned to ${label}`);
+  };
+
+  const reset = () => {
+    setChristmasLiveTestClock(null);
+    toast.success("Back to the real clock");
+  };
+
+  return (
+    <Card title="Christmas live event (owner)">
+      <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+        <span className="font-medium">Clock</span>
+        <span
+          className={
+            pinned
+              ? "rounded-full bg-amber-500 px-2 py-0.5 text-xs font-semibold text-white"
+              : "rounded-full bg-muted px-2 py-0.5 text-xs font-semibold"
+          }
+        >
+          {pinned ? "pinned" : "real time"}
+        </span>
+        <span className="text-muted-foreground">{now.toLocaleString()}</span>
+        <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-semibold text-white">
+          {state}
+        </span>
+      </div>
+
+      <p className="mb-3 text-sm text-muted-foreground">
+        Jump {CHRISTMAS_LIVE_TITLE} to any moment in its year so you can check the banner, the event
+        page and the stage out of season. Only you see this switch, it only changes this browser,
+        and it never touches the database or anyone else&apos;s account.
+      </p>
+
+      <div className="grid gap-2">
+        {CHRISTMAS_LIVE_TEST_PRESETS.map((preset) => {
+          const selected = active?.id === preset.id;
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => pick(preset.id, preset.label)}
+              aria-pressed={selected}
+              className={
+                selected
+                  ? "rounded-md border border-red-600 bg-red-600/10 px-3 py-2 text-left"
+                  : "rounded-md border px-3 py-2 text-left transition hover:bg-muted"
+              }
+            >
+              <span className="block text-sm font-medium">{preset.label}</span>
+              <span className="block text-xs text-muted-foreground">{preset.expect}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-4">
+        <button
+          type="button"
+          onClick={reset}
+          disabled={!pinned}
+          className="rounded-md border px-3 py-1.5 text-sm font-medium transition hover:bg-muted disabled:opacity-50"
+        >
+          Back to real time
+        </button>
+        <a href="/christmas-live" className="text-sm font-semibold text-red-600 underline">
+          Open the stage →
+        </a>
+      </div>
+    </Card>
+  );
+}
+
 const WHO = ["Everyone", "Friends", "Only me"];
 
 const INFO: Record<string, string[]> = {
@@ -311,7 +413,12 @@ export function MoreSettings() {
 
   return (
     <>
-      {isChristmasTestOwner(auth.handle) && <ChristmasTestCard />}
+      {isChristmasTestOwner(auth.handle) && (
+        <>
+          <ChristmasTestCard />
+          <ChristmasLiveTestCard />
+        </>
+      )}
       <Card title="Push notifications">
         <Toggle id="n-likes" label="Likes" def />
         <Toggle id="n-comments" label="Comments" def />
@@ -327,7 +434,12 @@ export function MoreSettings() {
       </Card>
       <Card title="Content preferences">
         <Row label="Watch History" desc="View or clear videos you've watched" to="/watch-history" />
-        <Toggle id="autoplay" label="Autoplay videos" desc="Start videos playing automatically as you scroll" def />
+        <Toggle
+          id="autoplay"
+          label="Autoplay videos"
+          desc="Start videos playing automatically as you scroll"
+          def
+        />
         <Toggle id="captions" label="Always show captions" />
         <Toggle
           id="restricted"

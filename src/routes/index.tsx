@@ -20,6 +20,7 @@ import {
   Plus,
   Radio,
   Search,
+  ShoppingBag,
   Store,
   User,
   Users,
@@ -55,6 +56,9 @@ const UploadDialog = lazy(() =>
 );
 const SubscriptionsPanel = lazy(() =>
   import("@/components/SubscriptionsPanel").then((m) => ({ default: m.SubscriptionsPanel })),
+);
+const ShopPanel = lazy(() =>
+  import("@/components/ShopPanel").then((m) => ({ default: m.ShopPanel })),
 );
 const Marketplace = lazy(() =>
   import("@/components/Marketplace").then((m) => ({ default: m.Marketplace })),
@@ -142,7 +146,15 @@ export const Route = createFileRoute("/")({
   component: Index,
 });
 
-type Tab = "foryou" | "explore" | "following" | "liked" | "saved" | "inbox" | "subscriptions";
+type Tab =
+  | "foryou"
+  | "explore"
+  | "following"
+  | "liked"
+  | "saved"
+  | "inbox"
+  | "subscriptions"
+  | "shop";
 type FeedTab =
   | "home"
   | "following"
@@ -367,6 +379,7 @@ const NAV: { id: Tab; label: string; icon: typeof Home }[] = [
   { id: "foryou", label: "Home", icon: Home },
   { id: "explore", label: "Explore", icon: Users },
   { id: "following", label: "Following", icon: Users },
+  { id: "shop", label: "Shop", icon: ShoppingBag },
   { id: "inbox", label: "Inbox", icon: Bell },
 ];
 
@@ -378,6 +391,7 @@ const HEADERS: Record<Tab, [string, string]> = {
   saved: ["Offline", "Watch anytime, even without a connection"],
   inbox: ["Inbox", "All your notifications"],
   subscriptions: ["Subscriptions", "Paid plans and perks"],
+  shop: ["Shop", "Real Visa gift cards, retailer gift cards & profile unlocks"],
 };
 
 function Index() {
@@ -449,10 +463,12 @@ function Index() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const wantedTab = params.get("tab");
-    if (wantedTab === "subscriptions") setTab(wantedTab);
+    if (wantedTab === "subscriptions" || wantedTab === "shop") setTab(wantedTab);
 
     const wantedFeed = params.get("feed");
-    if (
+    if (wantedFeed === "shop") {
+      setTab("shop");
+    } else if (
       wantedFeed === "home" ||
       wantedFeed === "following" ||
       wantedFeed === "foryou" ||
@@ -1239,7 +1255,7 @@ function Index() {
   // screen (feed, inbox, subscriptions, offline) and at every breakpoint.
   const showTopTabs = true;
   const topTab =
-    activeTab === "subscriptions"
+    activeTab === "subscriptions" || activeTab === "shop"
       ? activeTab
       : activeTab === "following" || activeTab === "explore"
         ? activeTab
@@ -1351,6 +1367,13 @@ function Index() {
       active: false,
     },
     {
+      key: "shop",
+      label: "Shop",
+      icon: <ShoppingBag className="size-3.5" />,
+      onClick: () => setTab("shop"),
+      active: topTab === "shop",
+    },
+    {
       key: "more",
       label: "More",
       icon: <Ellipsis className="size-3.5" />,
@@ -1394,6 +1417,7 @@ function Index() {
       (feedTab === "marketplace" || feedTab === "groups" || feedTab === "dating")
     ) &&
     activeTab !== "subscriptions" &&
+    activeTab !== "shop" &&
     activeTab !== "inbox";
 
   const [title, sub] = query
@@ -1658,6 +1682,15 @@ function Index() {
             <Suspense fallback={<PanelSkeleton />}>
               <Marketplace />
             </Suspense>
+          </div>
+        ) : activeTab === "shop" ? (
+          <div className="flex min-h-0 flex-1 flex-col bg-background">
+            <TopTabs className={topTabsStaticClass} ctx={topTabsCtx} />
+            <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              <Suspense fallback={<PanelSkeleton />}>
+                <ShopPanel handle={me} posts={myPostCount} onSignIn={auth.signIn} />
+              </Suspense>
+            </div>
           </div>
         ) : activeTab === "subscriptions" ? (
           <div className="flex min-h-0 flex-1 flex-col bg-background">

@@ -39,6 +39,14 @@ describe("GiftCardSheet", () => {
     expect(screen.getAllByText("$25.00").length).toBeGreaterThan(0);
   });
 
+  it("pre-selects the chosen Visa Prepaid denomination when initialAmount is passed", async () => {
+    const visa = giftCardById("visa-prepaid")!;
+    render(<GiftCardSheet card={visa} initialAmount={100} handle="drew" onClose={() => {}} />);
+
+    expect(await screen.findByText("Visa Prepaid gift card")).toBeInTheDocument();
+    expect(screen.getAllByText("$100.00").length).toBeGreaterThan(0);
+  });
+
   it("renders nothing when no card is selected", () => {
     const { container } = render(<GiftCardSheet card={null} handle="drew" onClose={() => {}} />);
     expect(container).toBeEmptyDOMElement();

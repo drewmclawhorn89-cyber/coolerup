@@ -42,6 +42,16 @@ export const GIFT_CARD_TAGS: { id: GiftCardTag; label: string }[] = [
 
 export const GIFT_CARDS: GiftCardBrand[] = [
   {
+    id: "visa-prepaid",
+    name: "Visa Prepaid",
+    blurb: "Real Virtual Visa — spend anywhere Visa is accepted",
+    emoji: "💳",
+    face: "from-indigo-600 via-blue-700 to-slate-900",
+    amounts: [10, 25, 50, 100, 200, 500],
+    tags: ["prepaid", "shopping"],
+    providerProductId: "Q24BD9EZ332JT",
+  },
+  {
     id: "amazon",
     name: "Amazon",
     blurb: "Millions of items, one code",
@@ -150,16 +160,6 @@ export const GIFT_CARDS: GiftCardBrand[] = [
     amounts: [15, 25, 50],
     tags: ["food"],
     providerProductId: "doordash-us",
-  },
-  {
-    id: "visa-prepaid",
-    name: "Visa Prepaid",
-    blurb: "Spend it anywhere Visa is accepted",
-    emoji: "💳",
-    face: "from-indigo-600 via-blue-700 to-slate-900",
-    amounts: [25, 50, 100, 200],
-    tags: ["prepaid", "shopping"],
-    providerProductId: "visa-prepaid-us",
   },
 ];
 

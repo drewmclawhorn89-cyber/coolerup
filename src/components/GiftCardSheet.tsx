@@ -29,6 +29,8 @@ import { toast } from "sonner";
 type Props = {
   /** The card being bought. `null` closes the sheet. */
   card: GiftCardBrand | null;
+  /** Optional pre-selected whole-dollar amount (falls back to the card's default). */
+  initialAmount?: number | null;
   handle?: string | null;
   onClose: () => void;
   onPurchased?: (order: GiftCardOrder) => void;
@@ -79,7 +81,14 @@ function gpayHint(reason: GooglePayReason): string {
  * a gateway token that the server exchanges for a real charge before the code
  * is requested from the fulfilment provider.
  */
-export function GiftCardSheet({ card, handle, onClose, onPurchased, onSignIn }: Props) {
+export function GiftCardSheet({
+  card,
+  initialAmount,
+  handle,
+  onClose,
+  onPurchased,
+  onSignIn,
+}: Props) {
   const open = Boolean(card);
   const [amount, setAmount] = useState<number>(0);
   const [email, setEmail] = useState("");
@@ -95,13 +104,17 @@ export function GiftCardSheet({ card, handle, onClose, onPurchased, onSignIn }: 
   // Reset for each new card.
   useEffect(() => {
     if (!open || !card) return;
-    setAmount(card.amounts[1] ?? card.amounts[0] ?? 25);
+    const preferred =
+      initialAmount && card.amounts.includes(initialAmount)
+        ? initialAmount
+        : (card.amounts[1] ?? card.amounts[0] ?? 25);
+    setAmount(preferred);
     setStage("choose");
     setError(null);
     setOrder(null);
     setBusy(false);
     setCopied(false);
-  }, [open, card]);
+  }, [open, card, initialAmount]);
 
   // Prefill the delivery email from the signed-in account.
   useEffect(() => {

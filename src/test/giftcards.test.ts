@@ -37,6 +37,9 @@ describe("gift card catalogue", () => {
 
   it("looks cards up by id", () => {
     expect(giftCardById("amazon")?.name).toBe("Amazon");
+    expect(giftCardById("visa-prepaid")?.name).toBe("Visa Prepaid");
+    expect(giftCardById("visa-prepaid")?.providerProductId).toBe("Q24BD9EZ332JT");
+    expect(giftCardById("visa-prepaid")?.amounts).toEqual([10, 25, 50, 100, 200, 500]);
     expect(giftCardById("not-a-card")).toBeUndefined();
   });
 });

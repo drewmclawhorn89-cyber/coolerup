@@ -140,7 +140,7 @@ async function issueWithTremendous(input: {
         value: { denomination: input.amount, currency_code: "USD" },
         delivery: { method: "EMAIL" },
         recipient: { name: input.recipientName, email: input.recipientEmail },
-        products: [{ id: input.productId }],
+        products: [input.productId],
         message: `Your ${input.cardName} gift card from Coolerup`,
       },
     }),
@@ -298,12 +298,12 @@ export const purchaseGiftCard = createServerFn({ method: "POST" })
       }
     }
 
-    // Fulfilment. Without a provider key the order stays pending — we never
-    // invent a code.
+    // Fulfilment. Only issue a real reward after payment has actually cleared,
+    // and never invent a code when the fulfilment provider is not configured.
     let issued: IssuedCard = { code: null, redemptionUrl: null, providerOrderId: null };
     let status: GiftCardOrderStatus = "pending";
 
-    if (giftCardProviderConfigured()) {
+    if (charged && giftCardProviderConfigured()) {
       try {
         issued = await issueWithTremendous({
           productId: card.providerProductId,

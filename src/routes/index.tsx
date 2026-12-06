@@ -619,8 +619,16 @@ function Index() {
   const inboxLoadingRef = useRef(false);
   const inboxHasMoreRef = useRef(true);
   const feedScrollRef = useRef<HTMLDivElement | null>(null);
+  const showPostedVideoRef = useRef(false);
   const scrollRafRef = useRef<number | null>(null);
   const [activeVideoIndex, setActiveVideoIndex] = useState(0);
+
+  useEffect(() => {
+    if (!showPostedVideoRef.current || !videos) return;
+    showPostedVideoRef.current = false;
+    setActiveVideoIndex(0);
+    if (feedScrollRef.current) feedScrollRef.current.scrollTop = 0;
+  }, [videos]);
 
   useEffect(() => {
     setActiveVideoIndex(0);
@@ -645,9 +653,13 @@ function Index() {
   // first page was still in flight, which left the previous session's cached
   // order on screen instead of the fresh shuffle.
   const loadingRef = useRef(false);
+  const refreshQueuedRef = useRef(false);
 
-  const load = useCallback((pageNum = 0, append = false) => {
-    if (loadingRef.current) return;
+  const load = useCallback(function load(pageNum = 0, append = false): void {
+    if (loadingRef.current) {
+      if (!append) refreshQueuedRef.current = true;
+      return;
+    }
     loadingRef.current = true;
     setLoadingMore(true);
 
@@ -689,6 +701,10 @@ function Index() {
         clearTimeout(watchdog);
         loadingRef.current = false;
         setLoadingMore(false);
+        if (refreshQueuedRef.current) {
+          refreshQueuedRef.current = false;
+          load(0, false);
+        }
       });
   }, []);
 
@@ -2115,6 +2131,7 @@ function Index() {
             full={uploadFull}
             onClose={() => setUploading(false)}
             onDone={() => {
+              showPostedVideoRef.current = true;
               setUploading(false);
               setTab("foryou");
               load();
@@ -2130,6 +2147,7 @@ function Index() {
             onOpenChange={setPhotoOpen}
             username={auth.handle}
             onPosted={() => {
+              showPostedVideoRef.current = true;
               setTab("foryou");
               load();
             }}
@@ -2145,6 +2163,7 @@ function Index() {
             username={auth.handle}
             onUploadInstead={() => setUploading(true)}
             onPosted={() => {
+              showPostedVideoRef.current = true;
               setTab("foryou");
               load();
             }}

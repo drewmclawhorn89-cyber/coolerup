@@ -201,9 +201,12 @@ export function UploadDialog({
             matureForPost,
             kidsForPost && isVid ? { kidSafe: true, kidAgeGroup } : null,
           );
-          if (newId) postedIds.push(newId);
+          if (newId) {
+            postedIds.push(newId);
+            // Show each saved post immediately, without waiting for the batch.
+            onDone();
+          }
         }
-        onDone();
 
         // Cross-post after the Coolerup post is safely saved, so a TikTok
         // failure can never cost the creator their upload.

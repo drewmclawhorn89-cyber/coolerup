@@ -185,6 +185,42 @@ describe("labels", () => {
   });
 });
 
+describe("recurrence", () => {
+  it("opens the same 48-hour window in every future year", () => {
+    for (const year of [2027, 2028, 2030, 2044]) {
+      const { start, end } = christmasLiveWindow(year);
+      expect(start.getFullYear()).toBe(year);
+      expect(start.getMonth()).toBe(11);
+      expect(start.getDate()).toBe(25);
+      expect(start.getHours()).toBe(18);
+      expect(end.getFullYear()).toBe(year);
+      expect(end.getDate()).toBe(27);
+      expect(end.getHours()).toBe(18);
+      expect(christmasLivePhase(new Date(year, 11, 26, 12, 0, 0))).toBe("live");
+    }
+  });
+
+  it("counts down to the next year's stage, never to a past one", () => {
+    for (const year of [2027, 2028, 2030]) {
+      const now = new Date(year, 11, 28, 12, 0, 0); // after the stage closes
+      expect(nextChristmasLiveYear(now)).toBe(year + 1);
+      expect(nextChristmasLiveStart(now).getFullYear()).toBe(year + 1);
+      expect(seeYouNextChristmasLabel(now)).toBe(
+        `See you next Christmas Dec 25, ${year + 1}`,
+      );
+    }
+  });
+
+  it("is not pinned to 2026 anywhere", () => {
+    // A window in 2031 must behave exactly like one in 2026.
+    const { start, end } = christmasLiveWindow(2031);
+    expect(end.getTime() - start.getTime()).toBe(48 * 60 * 60 * 1000);
+    expect(christmasLivePhase(new Date(2031, 11, 25, 17, 59, 59))).toBe("before");
+    expect(christmasLivePhase(new Date(2031, 11, 25, 18, 0, 0))).toBe("live");
+    expect(christmasLivePhase(new Date(2031, 11, 27, 18, 0, 1))).toBe("after");
+  });
+});
+
 describe("event constants", () => {
   it("is one titled event with a ten singer cap", () => {
     expect(CHRISTMAS_LIVE_TITLE).toBe("Coolerup Christmas Live");

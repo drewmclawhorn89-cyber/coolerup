@@ -320,5 +320,40 @@ table(rem.rows);
 if (!rem.rows[0].remind || !rem.rows[0].going) throw new Error("reminder not saved");
 log("  PASS: remind = true, going = true, both alert flags start false");
 
+/* -------------------------------------------------------------------------- */
+/*  PROOF 6 — the same single row comes back every year                       */
+/* -------------------------------------------------------------------------- */
+rule("PROOF 6 — one row, recurring: the stage returns every year");
+
+// The event row stores month/day/end_day and recurs_yearly, never a year. This
+// projects that row onto future years and confirms the window lands correctly.
+const recurring = await db.query(`
+  with e as (
+    select event_month, event_day, event_end_day, starts_at_time, ends_at_time, recurs_yearly
+    from public.christmas_live_event where slug = 'christmas-live'
+  ), years(y) as (values (2026), (2027), (2030), (2044))
+  select
+    y as year,
+    make_date(y, e.event_month, e.event_day) + e.starts_at_time as opens,
+    make_date(y, e.event_month, e.event_end_day) + e.ends_at_time as closes,
+    to_char(make_date(y, e.event_month, e.event_end_day), 'Dy') as ends_on,
+    (make_date(y, e.event_month, e.event_end_day) + e.ends_at_time)
+      - (make_date(y, e.event_month, e.event_day) + e.starts_at_time) as length,
+    e.recurs_yearly
+  from e, years
+  order by y
+`);
+table(recurring.rows);
+for (const r of recurring.rows) {
+  if (!r.recurs_yearly) throw new Error(`year ${r.year}: recurs_yearly is false`);
+  if (r.length !== "2 days") throw new Error(`year ${r.year}: window is ${r.length}, not 48h`);
+}
+log("  PASS: 2026, 2027, 2030 and 2044 all open Dec 25 18:00 and close Dec 27 18:00 (48h)");
+log("  PASS: one row, recurs_yearly = true, no year stored anywhere");
+log("");
+log("  note: Dec 27 falls on a Sunday in 2026 (this year's event). The date is");
+log("        fixed at Dec 27 every year, so the 48-hour length never changes;");
+log("        only the weekday of the closing day moves.");
+
 rule("RESULT");
-log("  All five proof items passed against a real Postgres running the real migration.");
+log("  All six proof items passed against a real Postgres running the real migrations.");

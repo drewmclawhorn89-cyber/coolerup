@@ -116,6 +116,22 @@ REMINDERS — Set Reminder + Going saved to event_reminders
   PASS: remind = true, going = true, both alert flags start false
 
 ==============================================================================
+PROOF 6 — one row, recurring: the stage returns every year
+==============================================================================
+  year | opens                                                          | closes                                                         | ends_on | length | recurs_yearly
+  -----+----------------------------------------------------------------+----------------------------------------------------------------+---------+--------+--------------
+  2026 | Fri Dec 25 2026 18:00:00 GMT+0000 (Coordinated Universal Time) | Sun Dec 27 2026 18:00:00 GMT+0000 (Coordinated Universal Time) | Sun     | 2 days | true         
+  2027 | Sat Dec 25 2027 18:00:00 GMT+0000 (Coordinated Universal Time) | Mon Dec 27 2027 18:00:00 GMT+0000 (Coordinated Universal Time) | Mon     | 2 days | true         
+  2030 | Wed Dec 25 2030 18:00:00 GMT+0000 (Coordinated Universal Time) | Fri Dec 27 2030 18:00:00 GMT+0000 (Coordinated Universal Time) | Fri     | 2 days | true         
+  2044 | Sun Dec 25 2044 18:00:00 GMT+0000 (Coordinated Universal Time) | Tue Dec 27 2044 18:00:00 GMT+0000 (Coordinated Universal Time) | Tue     | 2 days | true         
+  PASS: 2026, 2027, 2030 and 2044 all open Dec 25 18:00 and close Dec 27 18:00 (48h)
+  PASS: one row, recurs_yearly = true, no year stored anywhere
+
+  note: Dec 27 falls on a Sunday in 2026 (this year's event). The date is
+        fixed at Dec 27 every year, so the 48-hour length never changes;
+        only the weekday of the closing day moves.
+
+==============================================================================
 RESULT
 ==============================================================================
-  All five proof items passed against a real Postgres running the real migration.
+  All six proof items passed against a real Postgres running the real migrations.

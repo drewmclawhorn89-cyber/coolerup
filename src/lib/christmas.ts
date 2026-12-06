@@ -54,20 +54,37 @@ export const isChristmasMode = () => {
   return isChristmasDateActive();
 };
 
+/** Nov 1 of the given year: the earliest the Christmas strip appears. */
+function christmasSeasonStart(year: number): Date {
+  return new Date(year, 10, 1, 0, 0, 0, 0);
+}
+
+/** Nov 15 of the given year: the update itself goes live. */
+function christmasUpdateLaunch(year: number): Date {
+  return new Date(year, 10, 15, 0, 0, 0, 0);
+}
+
 /**
- * True while the pre-launch countdown banner should be visible: any time before
- * the update opens, and never after Jan 1 2027. The countdown itself hides on
- * Nov 15, so this is really just "are we still waiting?".
+ * True while the pre-launch countdown banner should be visible.
+ *
+ * This repeats every year with no terminal date: the strip appears on Nov 1,
+ * counts down to Nov 15, and then hands over to the Christmas Live states. It
+ * is deliberately year-relative so the countdown comes back in 2027, 2028 and
+ * every year after, instead of stopping once the first season ends.
  */
 export function isChristmasCountdownVisible(now: Date = new Date()): boolean {
-  return now < CHRISTMAS_START && now <= new Date("2027-01-01T23:59:59");
+  const year = now.getFullYear();
+  if (now >= christmasUpdateLaunch(year)) return false;
+  return now >= christmasSeasonStart(year);
 }
 
 /** Whole days until the update starts (0 once it's live). Handy for banners. */
 export function daysUntilChristmas(from: Date = new Date()): number {
-  if (from >= CHRISTMAS_START) return 0;
-  const ms = CHRISTMAS_START.getTime() - from.getTime();
-  return Math.ceil(ms / 86_400_000);
+  if (isChristmasDateActive(from)) return 0;
+  const year = from.getFullYear();
+  let launch = christmasUpdateLaunch(year);
+  if (from >= launch) launch = christmasUpdateLaunch(year + 1);
+  return Math.ceil((launch.getTime() - from.getTime()) / 86_400_000);
 }
 
 /**

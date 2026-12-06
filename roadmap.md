@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Make public profiles Google-readable with account-private data excluded; verified public SSR names, canonical URLs, indexing rules and 53 sitemap profile links. Live changes require publishing; Search Console currently reports no verified property covering the domain.
+
 - [x] Attach optional creator ads before publishing uploads and YouTube videos from Videos; verify initial post playback and default ads without an attachment.
 
 - [x] Let creators upload their own ad video in the Videos-tab editor and play it before their video; preserve Pro/VIP ad-free access.

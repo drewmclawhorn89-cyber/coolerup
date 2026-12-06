@@ -96,27 +96,24 @@ import { planById, useSubscription } from "@/lib/subscriptions";
 import { useTrial } from "@/lib/trial";
 import { FeedLoadingSpinner } from "@/components/FeedLoadingSpinner";
 import { ListRowSkeleton, VideoGridSkeleton } from "@/components/Skeletons";
+import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
+import { getPublicProfileSummary } from "@/lib/publicProfile.functions";
+import { profileSearchHead } from "@/lib/profileSeo";
+
+const publicProfileOptions = (handle: string) => queryOptions({
+  queryKey: ["public-profile-search", handle],
+  queryFn: () => getPublicProfileSummary({ data: handle }),
+  staleTime: 0,
+});
 
 const FOLLOW_PAGE_SIZE = 10;
 
 export const Route = createFileRoute("/u/$username")({
   staticData: { sitemap: true },
-  head: ({ params }) => ({
-    meta: [
-      { title: `@${params.username} — Coolerup` },
-      {
-        name: "description",
-        content: `Watch videos and discover @${params.username} on Coolerup.`,
-      },
-      { property: "og:title", content: `@${params.username} — Coolerup` },
-      {
-        property: "og:description",
-        content: `Watch videos and discover @${params.username} on Coolerup.`,
-      },
-      { property: "og:type", content: "profile" },
-      { name: "twitter:card", content: "summary" },
-    ],
-  }),
+  loader: ({ params, context }) => context.queryClient.ensureQueryData(publicProfileOptions(params.username)),
+  head: ({ params, loaderData }) => profileSearchHead(params.username, loaderData ?? null),
+  errorComponent: () => <p role="alert">Unable to load this profile. Please try again.</p>,
+  notFoundComponent: () => <p>Profile not found.</p>,
   component: Profile,
 });
 
@@ -348,6 +345,7 @@ function PaidShelf({
 
 function Profile() {
   const { username } = Route.useParams();
+  const { data: publicSummary } = useSuspenseQuery(publicProfileOptions(username));
   const navigate = useNavigate();
   // A banned account keeps no public profile: no grid, no counts, no videos.
   const banned = useIsBanned(username);
@@ -1017,7 +1015,8 @@ function Profile() {
             ? (likedVideos ?? [])
             : []
           : videos;
-  const displayName = profile?.display_name || username;
+  const displayName = profile?.display_name || publicSummary?.display_name || username;
+  const shownBio = profile ? profile.bio : publicSummary?.bio;
   const rawAvatar = avatar;
   const shownAvatar = useCompressedThumbnail(rawAvatar, { maxDim: 200 }) ?? rawAvatar;
   const total = shownVideos?.length ?? 0;
@@ -1171,8 +1170,8 @@ function Profile() {
               </div>
             )}
           </div>
-          {profile?.bio && (
-            <p className="max-w-lg break-words text-sm text-white/80">{profile.bio}</p>
+          {shownBio && (
+            <p className="max-w-lg break-words text-sm text-white/80">{shownBio}</p>
           )}
           {profile?.links && Object.keys(profile.links).length > 0 && (
             <div className="flex flex-wrap justify-start gap-2">

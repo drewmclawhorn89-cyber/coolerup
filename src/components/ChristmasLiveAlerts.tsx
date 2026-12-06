@@ -12,7 +12,7 @@ import {
  * The two in-app alerts for Christmas Live.
  *
  *   Dec 24, 6:00 PM  -> "Christmas Live tomorrow!"
- *   Dec 25, 11:30 AM -> "Christmas Live in 30 min!"
+ *   Dec 25, 5:30 PM  -> "Christmas Live in 30 min!"
  *
  * Only fires for people who tapped "Set reminder", and each alert is written
  * back to `event_reminders` so it can never fire twice on the same account.
@@ -27,18 +27,18 @@ const ALERTS = [
     matches: (now: Date) =>
       now.getMonth() === 11 && now.getDate() === 24 && now.getHours() >= 18,
     title: "Christmas Live tomorrow! 🎄",
-    body: "Coolerup Christmas Live starts Dec 25 at 12 PM.",
+    body: "Coolerup Christmas Live starts Dec 25 at 6 PM.",
   },
   {
     id: "half-hour",
     column: "reminded_half_hour" as const,
-    // Dec 25 11:30 -> Dec 25 12:00
+    // Dec 25 17:30 -> Dec 25 18:00
     matches: (now: Date) =>
       now.getMonth() === 11 &&
       now.getDate() === 25 &&
-      (now.getHours() === 11 ? now.getMinutes() >= 30 : false),
+      (now.getHours() === 17 ? now.getMinutes() >= 30 : false),
     title: "Christmas Live in 30 min! 🎤",
-    body: "The stage opens at 12 PM. Tap to join.",
+    body: "The stage opens at 6 PM. Tap to join.",
   },
 ];
 

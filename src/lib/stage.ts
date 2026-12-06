@@ -17,6 +17,8 @@ export type ChristmasLiveEvent = {
   tagline: string;
   event_month: number;
   event_day: number;
+  /** Day of month the stage closes; lets the window span several days. */
+  event_end_day: number;
   starts_at_time: string;
   ends_at_time: string;
   recurs_yearly: boolean;

@@ -1,7 +1,8 @@
 /**
  * Proof harness for Coolerup Christmas Live.
  *
- * Runs the real migration `supabase/migrations/20261331000000_christmas_live_event.sql`
+ * Runs the real migrations `supabase/migrations/20261331000000_christmas_live_event.sql`
+ * and `supabase/migrations/20261332000000_christmas_live_two_day_window.sql`
  * against a real Postgres (PGlite, Postgres 19 compiled to WASM) with the tiny
  * bit of Supabase scaffolding it depends on (`auth.users`, `auth.uid()`,
  * `public.profiles`, `public.is_admin()`, the `supabase_realtime` publication).
@@ -13,7 +14,10 @@
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 
-const MIGRATION = "supabase/migrations/20261331000000_christmas_live_event.sql";
+const MIGRATIONS = [
+  "supabase/migrations/20261331000000_christmas_live_event.sql",
+  "supabase/migrations/20261332000000_christmas_live_two_day_window.sql",
+];
 
 const ADMIN = "11111111-1111-1111-1111-111111111111";
 const AUDIENCE = "22222222-2222-2222-2222-222222222222";
@@ -98,9 +102,11 @@ await db.exec(`
 /*  The real migration                                                        */
 /* -------------------------------------------------------------------------- */
 rule("RUNNING THE REAL MIGRATION");
-const sql = readFileSync(MIGRATION, "utf8");
-await db.exec(sql);
-log(`  applied ${MIGRATION} (${sql.split("\n").length} lines) with no errors`);
+for (const migration of MIGRATIONS) {
+  const sql = readFileSync(migration, "utf8");
+  await db.exec(sql);
+  log(`  applied ${migration} (${sql.split("\n").length} lines) with no errors`);
+}
 
 const asAdmin = async (fn) => {
   await db.exec(`select set_config('test.uid', '${ADMIN}', false)`);
@@ -117,6 +123,7 @@ const asAudience = async (fn) => {
 rule("PROOF 1 — exactly ONE Christmas event, Dec 25, recurring yearly");
 const events = await db.query(`
   select slug, title, event_month as month, event_day as day,
+         event_end_day as end_day,
          starts_at_time::text as opens, ends_at_time::text as closes,
          recurs_yearly as recurs
   from public.christmas_live_event
@@ -127,8 +134,9 @@ const count = await db.query(`select count(*)::int as n from public.christmas_li
 log(`\n  total christmas events in the database: ${count.rows[0].n}`);
 if (count.rows[0].n !== 1) throw new Error("expected exactly one Christmas event");
 const e = events.rows[0];
-if (e.month !== 12 || e.day !== 25 || !e.recurs) throw new Error("event is not Dec 25 recurring");
-log("  PASS: one row, Dec 25, 12:00 -> 23:59, recurs_yearly = true");
+if (e.month !== 12 || e.day !== 25 || e.end_day !== 27 || !e.recurs)
+  throw new Error("event is not the Dec 25 -> Dec 27 recurring window");
+log("  PASS: one row, Dec 25 18:00 -> Dec 27 18:00, recurs_yearly = true");
 
 /* -------------------------------------------------------------------------- */
 /*  PROOF 2 — event page singer queue with three real usernames               */
@@ -256,39 +264,46 @@ if (ended.rows[0].is_live !== false) throw new Error("stage_end did not close th
 log("  PASS: stage goes dark, nobody on stage");
 
 /* -------------------------------------------------------------------------- */
-/*  PROOF 5 — Dec 26 says "See you next Christmas Dec 25, 2027"               */
+/*  PROOF 5 — 48h window, then "See you next Christmas Dec 25, 2027"          */
 /* -------------------------------------------------------------------------- */
-rule('PROOF 5 — the recurring date math (Dec 26 2026 -> "Dec 25, 2027")');
+rule('PROOF 5 — the 48-hour window and the recurring date math');
 
 // The same logic the UI uses, evaluated in the database so it is real SQL.
 const dates = await db.query(`
   with probe(label, ts) as (
     values
       ('Dec 24 2026 18:00', timestamptz '2026-12-24 18:00:00'),
-      ('Dec 25 2026 11:30', timestamptz '2026-12-25 11:30:00'),
-      ('Dec 25 2026 11:59', timestamptz '2026-12-25 11:59:59'),
-      ('Dec 25 2026 12:00', timestamptz '2026-12-25 12:00:00'),
-      ('Dec 25 2026 23:59', timestamptz '2026-12-25 23:59:59'),
+      ('Dec 25 2026 17:30', timestamptz '2026-12-25 17:30:00'),
+      ('Dec 25 2026 17:59', timestamptz '2026-12-25 17:59:59'),
+      ('Dec 25 2026 18:00', timestamptz '2026-12-25 18:00:00'),
       ('Dec 26 2026 12:00', timestamptz '2026-12-26 12:00:00'),
+      ('Dec 27 2026 17:59', timestamptz '2026-12-27 17:59:59'),
+      ('Dec 27 2026 18:00', timestamptz '2026-12-27 18:00:00'),
+      ('Dec 28 2026 12:00', timestamptz '2026-12-28 12:00:00'),
       ('Jul 04 2027 12:00', timestamptz '2027-07-04 12:00:00')
   )
   select
     label,
     case
-      when ts <  date_trunc('year', ts) + interval '11 months 24 days 12 hours' then 'before'
-      when ts <= date_trunc('year', ts) + interval '11 months 24 days 23 hours 59 minutes 59 seconds' then 'live'
+      when ts <  date_trunc('year', ts) + interval '11 months 24 days 18 hours' then 'before'
+      when ts <= date_trunc('year', ts) + interval '11 months 26 days 18 hours' then 'live'
       else 'after'
     end as phase,
     extract(year from ts)::int
-      + case when ts < date_trunc('year', ts) + interval '11 months 24 days 12 hours' then 0 else 1 end
+      + case when ts < date_trunc('year', ts) + interval '11 months 24 days 18 hours' then 0 else 1 end
       as next_year
   from probe
 `);
 table(dates.rows);
 const dec26 = dates.rows.find((r) => r.label === "Dec 26 2026 12:00");
-log(`\n  Dec 26 2026 banner: "See you next Christmas Dec 25, ${dec26.next_year}"`);
-if (dec26.phase !== "after" || dec26.next_year !== 2027) throw new Error("Dec 26 math wrong");
-log('  PASS: after the show the banner reads "See you next Christmas Dec 25, 2027"');
+const dec27 = dates.rows.find((r) => r.label === "Dec 27 2026 17:59");
+const dec28 = dates.rows.find((r) => r.label === "Dec 28 2026 12:00");
+log(`\n  Dec 26 2026 (mid-event) banner: stage ${dec26.phase}, next year ${dec26.next_year}`);
+log(`  Dec 28 2026 banner: "See you next Christmas Dec 25, ${dec28.next_year}"`);
+if (dec26.phase !== "live" || dec27.phase !== "live") throw new Error("48-hour window wrong");
+if (dec28.phase !== "after" || dec28.next_year !== 2027) throw new Error("Dec 28 math wrong");
+log('  PASS: the stage stays live across Dec 26 and Dec 27 until 6 PM');
+log('  PASS: after Dec 27 6 PM the banner reads "See you next Christmas Dec 25, 2027"');
 
 /* -------------------------------------------------------------------------- */
 /*  Reminders                                                                 */
@@ -305,5 +320,40 @@ table(rem.rows);
 if (!rem.rows[0].remind || !rem.rows[0].going) throw new Error("reminder not saved");
 log("  PASS: remind = true, going = true, both alert flags start false");
 
+/* -------------------------------------------------------------------------- */
+/*  PROOF 6 — the same single row comes back every year                       */
+/* -------------------------------------------------------------------------- */
+rule("PROOF 6 — one row, recurring: the stage returns every year");
+
+// The event row stores month/day/end_day and recurs_yearly, never a year. This
+// projects that row onto future years and confirms the window lands correctly.
+const recurring = await db.query(`
+  with e as (
+    select event_month, event_day, event_end_day, starts_at_time, ends_at_time, recurs_yearly
+    from public.christmas_live_event where slug = 'christmas-live'
+  ), years(y) as (values (2026), (2027), (2030), (2044))
+  select
+    y as year,
+    make_date(y, e.event_month, e.event_day) + e.starts_at_time as opens,
+    make_date(y, e.event_month, e.event_end_day) + e.ends_at_time as closes,
+    to_char(make_date(y, e.event_month, e.event_end_day), 'Dy') as ends_on,
+    (make_date(y, e.event_month, e.event_end_day) + e.ends_at_time)
+      - (make_date(y, e.event_month, e.event_day) + e.starts_at_time) as length,
+    e.recurs_yearly
+  from e, years
+  order by y
+`);
+table(recurring.rows);
+for (const r of recurring.rows) {
+  if (!r.recurs_yearly) throw new Error(`year ${r.year}: recurs_yearly is false`);
+  if (r.length !== "2 days") throw new Error(`year ${r.year}: window is ${r.length}, not 48h`);
+}
+log("  PASS: 2026, 2027, 2030 and 2044 all open Dec 25 18:00 and close Dec 27 18:00 (48h)");
+log("  PASS: one row, recurs_yearly = true, no year stored anywhere");
+log("");
+log("  note: Dec 27 falls on a Sunday in 2026 (this year's event). The date is");
+log("        fixed at Dec 27 every year, so the 48-hour length never changes;");
+log("        only the weekday of the closing day moves.");
+
 rule("RESULT");
-log("  All five proof items passed against a real Postgres running the real migration.");
+log("  All six proof items passed against a real Postgres running the real migrations.");

@@ -3,16 +3,17 @@
 RUNNING THE REAL MIGRATION
 ==============================================================================
   applied supabase/migrations/20261331000000_christmas_live_event.sql (493 lines) with no errors
+  applied supabase/migrations/20261332000000_christmas_live_two_day_window.sql (44 lines) with no errors
 
 ==============================================================================
 PROOF 1 — exactly ONE Christmas event, Dec 25, recurring yearly
 ==============================================================================
-  slug           | title                   | month | day | opens    | closes   | recurs
-  ---------------+-------------------------+-------+-----+----------+----------+-------
-  christmas-live | Coolerup Christmas Live | 12    | 25  | 12:00:00 | 23:59:00 | true  
+  slug           | title                   | month | day | end_day | opens    | closes   | recurs
+  ---------------+-------------------------+-------+-----+---------+----------+----------+-------
+  christmas-live | Coolerup Christmas Live | 12    | 25  | 27      | 18:00:00 | 18:00:00 | true  
 
   total christmas events in the database: 1
-  PASS: one row, Dec 25, 12:00 -> 23:59, recurs_yearly = true
+  PASS: one row, Dec 25 18:00 -> Dec 27 18:00, recurs_yearly = true
 
 ==============================================================================
 PROOF 2 — Singer Queue on the event page (3 test usernames)
@@ -87,20 +88,24 @@ PROOF 4 — Admin taps Bring on Stage -> singer 1, then Next Singer -> singer 2
   PASS: stage goes dark, nobody on stage
 
 ==============================================================================
-PROOF 5 — the recurring date math (Dec 26 2026 -> "Dec 25, 2027")
+PROOF 5 — the 48-hour window and the recurring date math
 ==============================================================================
   label             | phase  | next_year
   ------------------+--------+----------
   Dec 24 2026 18:00 | before | 2026     
-  Dec 25 2026 11:30 | before | 2026     
-  Dec 25 2026 11:59 | before | 2026     
-  Dec 25 2026 12:00 | live   | 2027     
-  Dec 25 2026 23:59 | live   | 2027     
-  Dec 26 2026 12:00 | after  | 2027     
+  Dec 25 2026 17:30 | before | 2026     
+  Dec 25 2026 17:59 | before | 2026     
+  Dec 25 2026 18:00 | live   | 2027     
+  Dec 26 2026 12:00 | live   | 2027     
+  Dec 27 2026 17:59 | live   | 2027     
+  Dec 27 2026 18:00 | live   | 2027     
+  Dec 28 2026 12:00 | after  | 2027     
   Jul 04 2027 12:00 | before | 2027     
 
-  Dec 26 2026 banner: "See you next Christmas Dec 25, 2027"
-  PASS: after the show the banner reads "See you next Christmas Dec 25, 2027"
+  Dec 26 2026 (mid-event) banner: stage live, next year 2027
+  Dec 28 2026 banner: "See you next Christmas Dec 25, 2027"
+  PASS: the stage stays live across Dec 26 and Dec 27 until 6 PM
+  PASS: after Dec 27 6 PM the banner reads "See you next Christmas Dec 25, 2027"
 
 ==============================================================================
 REMINDERS — Set Reminder + Going saved to event_reminders
@@ -111,6 +116,22 @@ REMINDERS — Set Reminder + Going saved to event_reminders
   PASS: remind = true, going = true, both alert flags start false
 
 ==============================================================================
+PROOF 6 — one row, recurring: the stage returns every year
+==============================================================================
+  year | opens                                                          | closes                                                         | ends_on | length | recurs_yearly
+  -----+----------------------------------------------------------------+----------------------------------------------------------------+---------+--------+--------------
+  2026 | Fri Dec 25 2026 18:00:00 GMT+0000 (Coordinated Universal Time) | Sun Dec 27 2026 18:00:00 GMT+0000 (Coordinated Universal Time) | Sun     | 2 days | true         
+  2027 | Sat Dec 25 2027 18:00:00 GMT+0000 (Coordinated Universal Time) | Mon Dec 27 2027 18:00:00 GMT+0000 (Coordinated Universal Time) | Mon     | 2 days | true         
+  2030 | Wed Dec 25 2030 18:00:00 GMT+0000 (Coordinated Universal Time) | Fri Dec 27 2030 18:00:00 GMT+0000 (Coordinated Universal Time) | Fri     | 2 days | true         
+  2044 | Sun Dec 25 2044 18:00:00 GMT+0000 (Coordinated Universal Time) | Tue Dec 27 2044 18:00:00 GMT+0000 (Coordinated Universal Time) | Tue     | 2 days | true         
+  PASS: 2026, 2027, 2030 and 2044 all open Dec 25 18:00 and close Dec 27 18:00 (48h)
+  PASS: one row, recurs_yearly = true, no year stored anywhere
+
+  note: Dec 27 falls on a Sunday in 2026 (this year's event). The date is
+        fixed at Dec 27 every year, so the 48-hour length never changes;
+        only the weekday of the closing day moves.
+
+==============================================================================
 RESULT
 ==============================================================================
-  All five proof items passed against a real Postgres running the real migration.
+  All six proof items passed against a real Postgres running the real migrations.

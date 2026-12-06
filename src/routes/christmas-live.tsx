@@ -64,7 +64,7 @@ export const Route = createFileRoute("/christmas-live")({
       {
         name: "description",
         content:
-          "Coolerup Christmas Live: singers from the community, live on one stage, Dec 25 from 12 PM to 11:59 PM. Set a reminder and join the stage.",
+          "Coolerup Christmas Live: singers from the community, live on one stage, Dec 25 at 6 PM through Dec 27 at 6 PM. Set a reminder and join the stage.",
       },
       { property: "og:title", content: "Coolerup Christmas Live \u2014 Dec 25" },
       {
@@ -97,7 +97,7 @@ function ChristmasLivePage() {
   const [savingReminder, setSavingReminder] = useState(false);
   const [testClockOn, setTestClockOn] = useState(false);
 
-  // Owner-only test clock, so the Dec 26 state can be seen off-season.
+  // Owner-only test clock, so the after-the-stage state can be seen off-season.
   useEffect(() => {
     if (!testNow) return;
     if (!isChristmasTestOwner(auth.handle)) return;
@@ -167,7 +167,7 @@ function ChristmasLivePage() {
         </Link>
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-base font-black">{CHRISTMAS_LIVE_TITLE}</h1>
-          <p className="text-[11px] font-bold text-white/50">Dec 25 · every year</p>
+          <p className="text-[11px] font-bold text-white/50">Dec 25–27 · every year</p>
         </div>
         {phase === "live" && (
           <span className="flex items-center gap-1 rounded-full bg-red-600 px-2.5 py-1 text-[10px] font-black uppercase tracking-widest">
@@ -243,14 +243,14 @@ function ChristmasLivePage() {
                     <span className="text-2xl text-white/60">{countdown.seconds}s</span>
                   </div>
                   <p className="mt-1 text-[11px] text-white/50">
-                    Dec 25, 12:00 PM – 11:59 PM. It comes back every year by itself.
+                    Dec 25, 6:00 PM – Dec 27, 6:00 PM. It comes back every year by itself.
                   </p>
                 </div>
               ) : (
                 <div className="rounded-2xl border border-white/10 bg-black/40 p-4">
                   <p className="text-sm font-black">{seeYouNextChristmasLabel(now)}</p>
                   <p className="mt-1 text-[11px] text-white/50">
-                    The stage closed at 11:59 PM. Next one opens in {countdown.days} days.
+                    The stage closed Dec 27 at 6:00 PM. Next one opens in {countdown.days} days.
                   </p>
                 </div>
               )}

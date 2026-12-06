@@ -22,6 +22,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { ConcertStage } from "@/components/ConcertStage";
+import { StageLand } from "@/components/StageLand";
 import { useAuth } from "@/hooks/useAuth";
 import {
   CHRISTMAS_LIVE_TITLE,
@@ -178,7 +179,12 @@ function ChristmasLivePage() {
 
       <main className="mx-auto w-full max-w-2xl px-4 pb-28 pt-4">
         {/* Hero */}
-        <section className="relative overflow-hidden rounded-3xl border border-white/10 bg-[radial-gradient(ellipse_at_50%_-20%,#1e3a5f_0%,#0b1220_55%,#000000_100%)] p-5">
+        <section className="relative overflow-hidden rounded-3xl border border-white/10 bg-black p-5">
+          {/* The land itself, so arriving here puts you in the place. */}
+          <div className="absolute inset-0">
+            <StageLand live={phase === "live"} />
+          </div>
+          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/45 to-black/25" />
           <div className="absolute inset-x-0 top-0 flex justify-between px-2 pt-2">
             {Array.from({ length: 14 }).map((_, index) => (
               <span

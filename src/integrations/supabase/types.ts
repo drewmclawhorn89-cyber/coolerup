@@ -360,6 +360,47 @@ export type Database = {
           },
         ]
       }
+      christmas_live_event: {
+        Row: {
+          id: string
+          slug: string
+          title: string
+          tagline: string
+          event_month: number
+          event_day: number
+          starts_at_time: string
+          ends_at_time: string
+          recurs_yearly: boolean
+          created_at: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          tagline?: string
+          event_month?: number
+          event_day?: number
+          starts_at_time?: string
+          ends_at_time?: string
+          recurs_yearly?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          slug?: string
+          title?: string
+          tagline?: string
+          event_month?: number
+          event_day?: number
+          starts_at_time?: string
+          ends_at_time?: string
+          recurs_yearly?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       browser_bookmarks: {
         Row: {
           created_at: string
@@ -1154,6 +1195,41 @@ export type Database = {
           view_once?: boolean | null
           view_once_expires_at?: string | null
           view_once_opened_at?: string | null
+        }
+        Relationships: []
+      }
+      event_reminders: {
+        Row: {
+          id: string
+          event_id: string
+          user_id: string
+          remind: boolean
+          going: boolean
+          reminded_day_before: boolean
+          reminded_half_hour: boolean
+          created_at: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          remind?: boolean
+          going?: boolean
+          reminded_day_before?: boolean
+          reminded_half_hour?: boolean
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          event_id?: string
+          user_id?: string
+          remind?: boolean
+          going?: boolean
+          reminded_day_before?: boolean
+          reminded_half_hour?: boolean
+          created_at?: string
+          updated_at?: string
         }
         Relationships: []
       }
@@ -3369,6 +3445,69 @@ export type Database = {
           },
         ]
       }
+      stage_performers: {
+        Row: {
+          id: string
+          event_id: string
+          user_id: string | null
+          username: string
+          song_title: string
+          song_kind: string
+          rights_note: string | null
+          position: number
+          status: string
+          created_at: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          user_id?: string | null
+          song_kind?: string
+          rights_note?: string | null
+          status?: string
+          created_at?: string
+          updated_at?: string
+        }
+        Update: {
+          id?: string
+          event_id?: string
+          user_id?: string | null
+          username?: string
+          song_title?: string
+          song_kind?: string
+          rights_note?: string | null
+          position?: number
+          status?: string
+          created_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      stage_state: {
+        Row: {
+          event_id: string
+          current_performer_id: string | null
+          is_live: boolean
+          started_at: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          current_performer_id?: string | null
+          is_live?: boolean
+          started_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          event_id?: string
+          current_performer_id?: string | null
+          is_live?: boolean
+          started_at?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
       stories: {
         Row: {
           banned_by: string | null
@@ -5080,6 +5219,36 @@ export type Database = {
           _type: string
         }
         Returns: string
+      }
+      set_event_reminder: {
+        Args: { _event_slug?: string; _going: boolean; _remind: boolean }
+        Returns: Json
+      }
+      stage_add_performer: {
+        Args: {
+          _event_slug?: string
+          _rights_note?: string
+          _song_kind?: string
+          _song_title: string
+          _username: string
+        }
+        Returns: Json
+      }
+      stage_bring_on: {
+        Args: { _id: string }
+        Returns: Json
+      }
+      stage_end: {
+        Args: { _event_slug?: string }
+        Returns: Json
+      }
+      stage_next_singer: {
+        Args: { _event_slug?: string }
+        Returns: Json
+      }
+      stage_remove_performer: {
+        Args: { _id: string }
+        Returns: undefined
       }
       safety_classify: {
         Args: { _scope?: string; _text: string }

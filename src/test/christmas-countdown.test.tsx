@@ -46,14 +46,31 @@ describe("ChristmasCountdown", () => {
     expect(screen.getByText(/Christmas Update in 4d 23h 59m 57s/)).toBeTruthy();
   });
 
-  it("hides itself once the update goes live", () => {
+  it("switches to the Christmas Live countdown once the update goes live", () => {
     vi.setSystemTime(new Date("2026-11-14T23:59:58"));
     const { container } = render(<ChristmasCountdown />);
     expect(container.textContent).toContain("Christmas Update in");
     act(() => {
       vi.advanceTimersByTime(3000);
     });
-    expect(container.textContent).toBe("");
+    // One banner, not two: the same strip now points at the Dec 25 stage.
+    expect(container.textContent).toContain("Coolerup Christmas Live");
+    expect(container.textContent).toContain("Dec 25");
+    expect(container.textContent).toContain("Set reminder");
+    expect(container.textContent).not.toContain("Christmas Update in");
+  });
+
+  it("says the stage is on now during the Dec 25 window", () => {
+    vi.setSystemTime(new Date("2026-12-25T13:00:00"));
+    const { container } = render(<ChristmasCountdown />);
+    expect(container.textContent).toContain("Coolerup Christmas Live is on now");
+    expect(container.textContent).toContain("Join the stage");
+  });
+
+  it("says see you next Christmas on Dec 26 2026", () => {
+    vi.setSystemTime(new Date("2026-12-26T12:00:00"));
+    const { container } = render(<ChristmasCountdown />);
+    expect(container.textContent).toContain("See you next Christmas Dec 25, 2027");
   });
 
   it("renders nothing after Jan 1 2027", () => {

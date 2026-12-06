@@ -44,6 +44,8 @@ import { useLiveDirectory, type LiveHost } from "@/lib/liveDirectory";
 import { goLiveGateMessage, useGoLiveEligibility } from "@/lib/liveEligibility";
 import { OnboardingBanner, useOnboardingGuard } from "@/components/OnboardingBanner";
 import { isChristmasCountdownVisible, useChristmasMode } from "@/lib/christmas";
+import { isChristmasTestOwner } from "@/lib/christmas-test";
+import { useChristmasLiveTestClock } from "@/lib/christmasLive";
 import { useChristmasCodesSeason } from "@/lib/christmas-codes";
 import { matchesKeyword, readBool } from "@/lib/prefs";
 import { SHOW_MATURE_PREF } from "@/lib/matureVideos";

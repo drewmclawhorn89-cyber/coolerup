@@ -216,13 +216,170 @@ export const STAGE_SINGING_RULES: string[] = [
 export const SONG_KINDS = [
   { id: "original", label: "Original song", hint: "Written or owned by the singer" },
   { id: "cover", label: "Cover, sung live", hint: "Their own voice, no original backing track" },
-  { id: "public_domain", label: "Public domain / royalty-free", hint: "Carol or licensed backing track" },
+  {
+    id: "public_domain",
+    label: "Public domain / royalty-free",
+    hint: "Carol or licensed backing track",
+  },
 ] as const;
 
 export type SongKind = (typeof SONG_KINDS)[number]["id"];
 
 export function songKindLabel(kind: string): string {
   return SONG_KINDS.find((k) => k.id === kind)?.label ?? "Original song";
+}
+
+/* ------------------------------------------------------------------------- *
+ * Owner-only live event test mode
+ *
+ * The real stage opens on a plain date check (Dec 25 18:00 -> Dec 27 18:00),
+ * which is correct for shipping but means the owner can only look at the
+ * "before" state for 11 months of the year. These presets pin the shared
+ * Christmas Live clock to a moment inside each state so the banner, the event
+ * page and the stage can all be checked from Settings without waiting.
+ *
+ * The pin lives in `localStorage` (see `setChristmasLiveTestClock`), so it is
+ * per-device, never reaches the database and never affects another account.
+ * ------------------------------------------------------------------------- */
+
+export type ChristmasLiveTestPresetId = "prelaunch" | "before" | "live-open" | "live-mid" | "after";
+
+export type ChristmasLiveTestPreset = {
+  id: ChristmasLiveTestPresetId;
+  /** Button label in Settings. */
+  label: string;
+  /** What the owner should see once the clock is pinned here. */
+  expect: string;
+  /** The banner/stage state this moment lands in. */
+  phase: ChristmasLivePhase | "prelaunch";
+};
+
+/**
+ * The five moments worth looking at, in the order they happen.
+ *
+ * "prelaunch" is the Nov 1 -> Nov 15 strip that counts down to the update
+ * itself; the rest are the three states of the live event plus the two ends of
+ * the 48-hour window.
+ */
+export const CHRISTMAS_LIVE_TEST_PRESETS: ChristmasLiveTestPreset[] = [
+  {
+    id: "prelaunch",
+    label: "Nov 5 — counting down to the update",
+    expect: "Strip reads “Christmas Update in … — Nov 15!”",
+    phase: "prelaunch",
+  },
+  {
+    id: "before",
+    label: "Nov 20 — counting down to the stage",
+    expect: "Strip counts down to Dec 25, 6:00 PM",
+    phase: "before",
+  },
+  {
+    id: "live-open",
+    label: "Dec 25, 6:00 PM — stage opens",
+    expect: "Red “is on now” strip, and the stage is joinable",
+    phase: "live",
+  },
+  {
+    id: "live-mid",
+    label: "Dec 26, 8:00 PM — mid-event",
+    expect: "Still live: day two of the 48-hour window",
+    phase: "live",
+  },
+  {
+    id: "after",
+    label: "Dec 27, 6:00 PM — stage closes",
+    expect: "Strip reads “See you next Christmas …”",
+    phase: "after",
+  },
+];
+
+/**
+ * The exact instant a preset pins the clock to, as an ISO string.
+ *
+ * Everything is built from local-time `new Date(year, month, day, h, m)` so the
+ * pinned moment lands on the same wall-clock time the real event uses. The year
+ * is the current one, which keeps the presets useful in any season.
+ */
+export function christmasLiveTestPresetIso(
+  id: ChristmasLiveTestPresetId,
+  now: Date = new Date(),
+): string {
+  const year = now.getFullYear();
+  switch (id) {
+    case "prelaunch":
+      return new Date(year, 10, 5, 12, 0, 0, 0).toISOString();
+    case "before":
+      return new Date(year, 10, 20, 12, 0, 0, 0).toISOString();
+    case "live-open":
+      // One minute after the doors open, so the stage is unambiguously live.
+      return new Date(year, 11, 25, 18, 1, 0, 0).toISOString();
+    case "live-mid":
+      return new Date(year, 11, 26, 20, 0, 0, 0).toISOString();
+    case "after":
+      // One minute after the doors close.
+      return new Date(year, 11, 27, 18, 1, 0, 0).toISOString();
+  }
+}
+
+/** The preset whose pinned moment is currently active, if any. */
+export function activeChristmasLiveTestPreset(iso: string | null): ChristmasLiveTestPreset | null {
+  if (!iso) return null;
+  const pinned = new Date(iso);
+  if (Number.isNaN(pinned.getTime())) return null;
+  const year = pinned.getFullYear();
+  return (
+    CHRISTMAS_LIVE_TEST_PRESETS.find((preset) => {
+      const at = new Date(christmasLiveTestPresetIso(preset.id, new Date(year, 0, 1, 0, 0, 0, 0)));
+      return at.getTime() === pinned.getTime();
+    }) ?? null
+  );
+}
+
+/** Human label for the state the pinned clock lands in. */
+export function christmasLiveTestStateLabel(now: Date = christmasLiveNow()): string {
+  const year = now.getFullYear();
+  if (now < new Date(year, 10, 15, 0, 0, 0, 0)) return "Update countdown";
+  const phase = christmasLivePhase(now);
+  if (phase === "live") return "Stage open";
+  if (phase === "after") return "Stage closed";
+  return "Counting down to the stage";
+}
+
+/**
+ * React binding for the pinned test clock.
+ *
+ * Returns the raw ISO string (or null when the real clock is in use) and
+ * re-reads on the clock event, on cross-tab storage writes and on focus.
+ */
+export function useChristmasLiveTestClock(): string | null {
+  const [iso, setIso] = useState<string | null>(null);
+
+  useEffect(() => {
+    const refresh = () => {
+      try {
+        setIso(window.localStorage.getItem(CHRISTMAS_LIVE_TEST_CLOCK_KEY));
+      } catch {
+        setIso(null);
+      }
+    };
+    refresh();
+
+    window.addEventListener(CHRISTMAS_LIVE_CLOCK_EVENT, refresh);
+    window.addEventListener("storage", refresh);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      window.removeEventListener(CHRISTMAS_LIVE_CLOCK_EVENT, refresh);
+      window.removeEventListener("storage", refresh);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
+
+  return iso;
 }
 
 /**

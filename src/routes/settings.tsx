@@ -125,6 +125,7 @@ export const Route = createFileRoute("/settings")({
       { property: "og:description", content: "Manage your Coolerup profile and account settings." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
+      { name: "robots", content: "noindex, follow" },
     ],
   }),
   component: Settings,

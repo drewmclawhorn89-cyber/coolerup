@@ -66,7 +66,16 @@ export const Route = createFileRoute("/christmas-live")({
         content:
           "Coolerup Christmas Live: singers from the community, live on one stage, Dec 25 from 12 PM to 11:59 PM. Set a reminder and join the stage.",
       },
+      { property: "og:title", content: "Coolerup Christmas Live \u2014 Dec 25" },
+      {
+        property: "og:description",
+        content:
+          "Coolerup Christmas Live: singers from the community, live on one stage, Dec 25 from 12 PM to 11:59 PM. Set a reminder and join the stage.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
+    links: [{ rel: "canonical", href: "https://coolerloop.app/christmas-live" }],
   }),
   component: ChristmasLivePage,
 });
@@ -514,7 +523,9 @@ function AdminQueue({ data }: { data: StageData }) {
             <button
               type="button"
               disabled={busy}
-              onClick={() => void run(() => removeStagePerformer(singer.id), "Removed from the queue")}
+              onClick={() =>
+                void run(() => removeStagePerformer(singer.id), "Removed from the queue")
+              }
               aria-label={`Remove @${singer.username}`}
               className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-white/60 hover:text-white"
             >

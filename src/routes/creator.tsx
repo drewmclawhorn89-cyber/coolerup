@@ -40,6 +40,12 @@ export const Route = createFileRoute("/creator")({
       { property: "og:title", content: "Creator dashboard — Coolerup" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
+      {
+        property: "og:description",
+        content:
+          "Track your views, followers and creator-fund earnings, and see how close you are to the next milestone.",
+      },
+      { name: "robots", content: "noindex, follow" },
     ],
   }),
   component: CreatorPage,

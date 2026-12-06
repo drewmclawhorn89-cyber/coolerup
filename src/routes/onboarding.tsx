@@ -23,6 +23,14 @@ export const Route = createFileRoute("/onboarding")({
     meta: [
       { title: "Finish your profile — Coolerup" },
       { name: "description", content: "Pick a username and add your birthday to start posting." },
+      { property: "og:title", content: "Finish your profile \u2014 Coolerup" },
+      {
+        property: "og:description",
+        content: "Pick a username and add your birthday to start posting.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+      { name: "robots", content: "noindex, follow" },
     ],
   }),
   component: OnboardingPage,

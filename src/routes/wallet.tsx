@@ -60,6 +60,12 @@ export const Route = createFileRoute("/wallet")({
       { property: "og:title", content: "Wallet — Coolerup" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
+      {
+        property: "og:description",
+        content:
+          "Your diamonds, real creator-fund balance, gift earnings and cashouts, all in one wallet.",
+      },
+      { name: "robots", content: "noindex, follow" },
     ],
   }),
   component: WalletPage,

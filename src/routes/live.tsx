@@ -27,7 +27,16 @@ export const Route = createFileRoute("/live")({
         content:
           "Watch everyone who is live on Coolerup right now, or go LIVE yourself with guests, gifts and mods.",
       },
+      { property: "og:title", content: "LIVE \u2014 Coolerup" },
+      {
+        property: "og:description",
+        content:
+          "Watch everyone who is live on Coolerup right now, or go LIVE yourself with guests, gifts and mods.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
+    links: [{ rel: "canonical", href: "https://coolerloop.app/live" }],
   }),
   component: LivePage,
 });

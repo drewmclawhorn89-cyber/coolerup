@@ -33,6 +33,11 @@ export const Route = createFileRoute("/coins/recharge")({
     meta: [
       { title: "Recharge coins — Coolerup" },
       { name: "description", content: "Buy Coolerup coins to send LIVE gifts." },
+      { property: "og:title", content: "Recharge coins \u2014 Coolerup" },
+      { property: "og:description", content: "Buy Coolerup coins to send LIVE gifts." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+      { name: "robots", content: "noindex, follow" },
     ],
   }),
   component: RechargePage,

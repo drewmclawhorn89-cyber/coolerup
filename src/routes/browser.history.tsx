@@ -16,6 +16,11 @@ export const Route = createFileRoute("/browser/history")({
     meta: [
       { title: "History — Coolerup Browser" },
       { name: "description", content: "Everything you searched in Coolerup Browser." },
+      { property: "og:title", content: "History \u2014 Coolerup Browser" },
+      { property: "og:description", content: "Everything you searched in Coolerup Browser." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+      { name: "robots", content: "noindex, follow" },
     ],
   }),
   component: BrowserHistoryPage,

@@ -15,6 +15,11 @@ export const Route = createFileRoute("/make-gif")({
       { property: "og:title", content: "Make a GIF — Coolerup" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
+      {
+        property: "og:description",
+        content:
+          "Turn your own videos into 3-second GIFs with text, stickers, speed and square crop \u2014 then use them in comments, LIVE chat and DMs.",
+      },
     ],
   }),
   component: MakeGifPage,

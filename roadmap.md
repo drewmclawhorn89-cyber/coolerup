@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Improve Coolerup's public search metadata, canonical links and structured identity; use the public domain for full-video shares. Verified 10 SSR pages and a real copied video link. Existing short-video links remain unchanged because /v has no route. Three focused test files pass; four pre-existing share-layout tests fail. Live metadata requires publishing.
+- [ ] Verify Coolerup's ownership in Google Search Console and submit its sitemap (no verified property currently covers the domain; requires owner Google access).
+
 - [x] Make public profiles Google-readable with account-private data excluded; verified public SSR names, canonical URLs, indexing rules and 53 sitemap profile links. Live changes require publishing; Search Console currently reports no verified property covering the domain.
 
 - [x] Attach optional creator ads before publishing uploads and YouTube videos from Videos; verify initial post playback and default ads without an attachment.
@@ -41,7 +44,7 @@
 - [ ] Edit your profile
 - [ ] Real calling from the Messages inbox
 - [x] Test the 3-strike auto-ban ladder end to end
-- [x] Finish Google Search Console setup (verify site, submit sitemap)
+- [ ] Finish Google Search Console setup (current diagnostic reports no verified property covering coolerloop.app; requires owner Google access).
 - [x] Switch account in Settings
 - [x] Add more login methods (Google, Apple, email) in Settings
 - [x] Phone number saves to account, not device

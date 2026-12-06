@@ -33,6 +33,11 @@ export const Route = createFileRoute("/watch-history")({
     meta: [
       { title: "Watch History — Coolerup" },
       { name: "description", content: "View and manage your Coolerup Watch History." },
+      { property: "og:title", content: "Watch History \u2014 Coolerup" },
+      { property: "og:description", content: "View and manage your Coolerup Watch History." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+      { name: "robots", content: "noindex, follow" },
     ],
   }),
   component: WatchHistoryPage,

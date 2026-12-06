@@ -8,7 +8,12 @@ export const Route = createFileRoute("/groups/")({
     meta: [
       { title: "Groups — Coolerup" },
       { name: "description", content: "Create and join groups on Coolerup." },
+      { property: "og:title", content: "Groups \u2014 Coolerup" },
+      { property: "og:description", content: "Create and join groups on Coolerup." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
+    links: [{ rel: "canonical", href: "https://coolerloop.app/groups" }],
   }),
   component: GroupsIndex,
 });

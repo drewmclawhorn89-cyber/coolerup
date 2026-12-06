@@ -18,6 +18,7 @@ export const Route = createFileRoute("/redeem")({
       { property: "og:title", content: "Redeem a code — Coolerup" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
+      { property: "og:description", content: "Redeem a Coolerup gift card or promo code." },
     ],
   }),
   component: RedeemPage,

@@ -49,3 +49,4 @@
 - Video and YouTube posting forms use CreatorAdPicker and finish any selected ad upload before inserting the post, so its initial row already contains the ad ref.
 - YouTube watch pages use the official IFrame API through YouTubeEmbed to count first playback and track watch history; iframe loads, pauses and pre-rolls must not count as watching.
 - Profile search metadata uses a public, publishable-key SSR query projecting only handle, display name and bio with sitemap visibility filters; nonpublic profiles are noindex and account-private data never enters search metadata.
+- Use src/lib/siteIdentity.ts for app identity and outbound public URLs; leaf routes own canonical metadata, while private account screens remain noindex, so preview links and private screens are not promoted to search engines.

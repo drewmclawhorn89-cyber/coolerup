@@ -19,11 +19,8 @@ export const Route = createFileRoute("/about")({
           "Made by Drew McLawhorn (@drewmclawhorn3). Last Update: Nov 15, 2026 — Christmas Update — Music + Browser.",
       },
       { property: "og:type", content: "website" },
-      { property: "og:url", content: "https://coolerup.lovable.app/about" },
-      { property: "og:image", content: "https://coolerup.lovable.app/og-cover.png" },
-      { property: "og:image", content: "https://coolerup.lovable.app/screenshot-foryou.png" },
-      { property: "og:image", content: "https://coolerup.lovable.app/screenshot-music.png" },
-      { property: "og:image", content: "https://coolerup.lovable.app/screenshot-browser.png" },
+      { property: "og:url", content: "https://coolerloop.app/about" },
+
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:title", content: "About Coolerup — by Drew McLawhorn" },
       {
@@ -31,9 +28,8 @@ export const Route = createFileRoute("/about")({
         content:
           "Shorts + Full Songs + Coolerup Browser — by Drew McLawhorn — Last update Nov 15 2026",
       },
-      { name: "twitter:image", content: "https://coolerup.lovable.app/og-cover.png" },
     ],
-    links: [{ rel: "canonical", href: "https://coolerup.lovable.app/about" }],
+    links: [{ rel: "canonical", href: "https://coolerloop.app/about" }],
   }),
   component: AboutPage,
 });

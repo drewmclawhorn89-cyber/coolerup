@@ -92,9 +92,13 @@ export const Route = createFileRoute("/admin")({
       { title: "Moderation — Coolerup" },
       { name: "description", content: "Review reports and manage bans." },
       { property: "og:title", content: "Moderation — Coolerup" },
-      { property: "og:description", content: "Review reports, verification requests, and manage bans on Coolerup." },
+      {
+        property: "og:description",
+        content: "Review reports, verification requests, and manage bans on Coolerup.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
+      { name: "robots", content: "noindex, follow" },
     ],
   }),
   component: AdminPage,
@@ -763,16 +767,12 @@ function AdminPage() {
         <section className="space-y-3">
           <h2 className="text-sm font-semibold">Review Queue</h2>
           <p className="text-xs text-muted-foreground">
-            Borderline content Auto Moderation was not sure about. It is still up right now.
-            Approve keeps it up. Hide moves it to Hidden / Taken Down. Aim to clear these within
-            24 hours.
+            Borderline content Auto Moderation was not sure about. It is still up right now. Approve
+            keeps it up. Hide moves it to Hidden / Taken Down. Aim to clear these within 24 hours.
           </p>
           {reviewItems.length === 0 && <Empty text="Nothing needs review. Nice." />}
           {reviewItems.map((r) => (
-            <article
-              key={r.id}
-              className="rounded-xl border border-border bg-card p-3"
-            >
+            <article key={r.id} className="rounded-xl border border-border bg-card p-3">
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">
@@ -852,10 +852,7 @@ function AdminPage() {
           </p>
           {warningRows.length === 0 && <Empty text="No warnings handed out yet." />}
           {warningTally(warningRows).map((t) => (
-            <article
-              key={t.username}
-              className="rounded-xl border border-border bg-card p-3"
-            >
+            <article key={t.username} className="rounded-xl border border-border bg-card p-3">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 text-sm font-semibold">

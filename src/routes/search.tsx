@@ -45,7 +45,16 @@ export const Route = createFileRoute("/search")({
         content:
           "Search Coolerup for videos, creators, sounds, hashtags and LIVE streams — all in one place.",
       },
+      { property: "og:title", content: "Search \u2014 Coolerup" },
+      {
+        property: "og:description",
+        content:
+          "Search Coolerup for videos, creators, sounds, hashtags and LIVE streams \u2014 all in one place.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
+    links: [{ rel: "canonical", href: "https://coolerloop.app/search" }],
   }),
   component: SearchPage,
 });

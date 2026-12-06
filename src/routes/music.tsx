@@ -100,12 +100,19 @@ export const Route = createFileRoute("/music")({
   head: () => ({
     meta: [
       { title: "Music — Coolerup" },
-      { name: "description", content: "Find songs and sounds on Coolerup and manage your saved music." },
+      {
+        name: "description",
+        content: "Find songs and sounds on Coolerup and manage your saved music.",
+      },
       { property: "og:title", content: "Music — Coolerup" },
-      { property: "og:description", content: "Find songs and sounds on Coolerup and manage your saved music." },
+      {
+        property: "og:description",
+        content: "Find songs and sounds on Coolerup and manage your saved music.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
+    links: [{ rel: "canonical", href: "https://coolerloop.app/music" }],
   }),
   component: MusicPage,
 });

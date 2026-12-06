@@ -31,6 +31,14 @@ export const Route = createFileRoute("/live/dashboard")({
     meta: [
       { title: "Gift dashboard — Coolerup" },
       { name: "description", content: "See the coins and diamonds you earned from LIVE gifts." },
+      { property: "og:title", content: "Gift dashboard \u2014 Coolerup" },
+      {
+        property: "og:description",
+        content: "See the coins and diamonds you earned from LIVE gifts.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+      { name: "robots", content: "noindex, follow" },
     ],
   }),
   component: LiveDashboardPage,

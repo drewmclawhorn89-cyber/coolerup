@@ -6,6 +6,17 @@ import { AiAvatar } from "@/components/AiAvatar";
 
 export const Route = createFileRoute("/ai/")({
   staticData: { sitemap: false },
+  head: () => ({
+    meta: [
+      { title: "AI conversations \u2014 Coolerup" },
+      { name: "description", content: "Your saved Coolerup AI conversations." },
+      { property: "og:title", content: "AI conversations \\u2014 Coolerup" },
+      { property: "og:description", content: "Your saved Coolerup AI conversations." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+      { name: "robots", content: "noindex, follow" },
+    ],
+  }),
   component: AiThreads,
 });
 
@@ -50,11 +61,17 @@ function AiThreads() {
     <div className="flex h-dvh w-full flex-col bg-black text-white pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
       <div className="mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col">
         <div className="flex items-center gap-3 border-b border-white/15 p-4">
-          <Link to="/messages" aria-label="Back to Messages"><ArrowLeft className="h-5 w-5" /></Link>
+          <Link to="/messages" aria-label="Back to Messages">
+            <ArrowLeft className="h-5 w-5" />
+          </Link>
           <AiAvatar size={36} />
           <h1 className="min-w-0 flex-1 truncate font-display text-xl">Coolerup AI</h1>
           {signedIn && (
-            <button type="button" onClick={() => void newChat()} className="flex items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-sm font-bold text-primary-foreground">
+            <button
+              type="button"
+              onClick={() => void newChat()}
+              className="flex items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-sm font-bold text-primary-foreground"
+            >
               <Plus className="h-4 w-4" /> New chat
             </button>
           )}
@@ -68,7 +85,13 @@ function AiThreads() {
           ) : threads.length === 0 ? (
             <div className="mt-20 text-center text-white/60">
               <p>No chats yet.</p>
-              <button type="button" onClick={() => void newChat()} className="mt-3 text-primary font-bold">Start your first chat</button>
+              <button
+                type="button"
+                onClick={() => void newChat()}
+                className="mt-3 text-primary font-bold"
+              >
+                Start your first chat
+              </button>
             </div>
           ) : (
             threads.map((t) => (
@@ -77,7 +100,12 @@ function AiThreads() {
                   <p className="truncate text-sm font-bold">{t.title}</p>
                   <p className="text-xs text-white/50">{new Date(t.updated_at).toLocaleString()}</p>
                 </Link>
-                <button type="button" onClick={() => void remove(t.id)} aria-label={`Delete chat ${t.title}`} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white/45 hover:text-[#FE2C55]">
+                <button
+                  type="button"
+                  onClick={() => void remove(t.id)}
+                  aria-label={`Delete chat ${t.title}`}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white/45 hover:text-[#FE2C55]"
+                >
                   <Trash2 className="h-4 w-4" />
                 </button>
               </div>

@@ -16,6 +16,7 @@ export const Route = createFileRoute("/paywall")({
       { property: "og:title", content: "Plans — Coolerup" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
+      { property: "og:description", content: "Pick a Coolerup plan or redeem a gift card code." },
     ],
   }),
   component: PaywallPage,

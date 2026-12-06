@@ -44,9 +44,13 @@ export const Route = createFileRoute("/upload-full")({
           "Upload full-length videos up to 60 minutes to Coolerup — title, description, thumbnail, category and tags.",
       },
       { property: "og:title", content: "Upload a full video — Coolerup" },
-      { property: "og:description", content: "Post full-length videos on Coolerup with an optional creator video ad." },
+      {
+        property: "og:description",
+        content: "Post full-length videos on Coolerup with an optional creator video ad.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
+      { name: "robots", content: "noindex, follow" },
     ],
   }),
   component: UploadFullPage,
@@ -750,7 +754,12 @@ function UploadFullPage() {
         )}
 
         <MatureVideoFields enabled={isMature} onEnabledChange={setIsMature} />
-        <CreatorAdPicker file={adFile} onChange={setAdFile} disabled={publishing} progress={adProgress} />
+        <CreatorAdPicker
+          file={adFile}
+          onChange={setAdFile}
+          disabled={publishing}
+          progress={adProgress}
+        />
         <PaidVideoFields
           enabled={isPaid}
           onEnabledChange={setIsPaid}

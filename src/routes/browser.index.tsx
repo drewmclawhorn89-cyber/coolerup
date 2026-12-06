@@ -24,6 +24,7 @@ export const Route = createFileRoute("/browser/")({
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
+    links: [{ rel: "canonical", href: "https://coolerloop.app/browser" }],
   }),
   component: CoolerupBrowser,
 });

@@ -9,6 +9,16 @@ import { createFileRoute, Outlet } from "@tanstack/react-router";
  */
 export const Route = createFileRoute("/browser")({
   staticData: { sitemap: false },
+  head: () => ({
+    meta: [
+      { title: "Web browser \u2014 Coolerup" },
+      { name: "description", content: "Browse the web with Coolerup." },
+      { property: "og:title", content: "Web browser \\u2014 Coolerup" },
+      { property: "og:description", content: "Browse the web with Coolerup." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
   component: BrowserLayout,
 });
 

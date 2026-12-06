@@ -13,6 +13,7 @@ import {
 import { Suspense, lazy, useEffect, useState, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
+import { SITE_SCHEMA, SITE_TITLE, SITE_DESCRIPTION } from "@/lib/siteIdentity";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { pingTikTokSync } from "../lib/tiktokHeartbeat";
 import { restoreTakenDownContent } from "../lib/restoreContent";
@@ -168,27 +169,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   );
 }
 
-const COOLERUP_JSON_LD = JSON.stringify({
-  "@context": "https://schema.org",
-  "@type": "MobileApplication",
-  name: "Coolerup",
-  author: {
-    "@type": "Person",
-    name: "Drew McLawhorn",
-    url: "https://coolerup.lovable.app/about",
-  },
-  datePublished: "2026-10-01",
-  dateModified: "2026-11-15",
-  version: "2.0 — Christmas Update",
-  applicationCategory: "SocialNetworkingApplication",
-  operatingSystem: "Web, Android, iOS",
-  screenshot: [
-    "https://coolerup.lovable.app/screenshot-foryou.png",
-    "https://coolerup.lovable.app/screenshot-music.png",
-    "https://coolerup.lovable.app/screenshot-browser.png",
-  ],
-  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
-});
+const COOLERUP_JSON_LD = JSON.stringify(SITE_SCHEMA);
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   staticData: { sitemap: false },
@@ -206,33 +187,27 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
           name: "google-site-verification",
           content: "J_3w6vyGOcsOQG9x7ajibFfeVElsQD8rh-oSn4lvZcY",
         },
-        { title: "Coolerup — Short Videos, Full Songs & Browser by Drew McLawhorn" },
+        { title: SITE_TITLE },
         {
           name: "description",
-          content:
-            "Coolerup by Drew McLawhorn (@drewmclawhorn3). Watch Shorts, play full songs, use Coolerup Browser. Last update Nov 15 2026 — Christmas Update. Released Oct 2026.",
+          content: SITE_DESCRIPTION,
         },
         { name: "author", content: "Drew McLawhorn" },
         { property: "og:type", content: "website" },
         { property: "og:site_name", content: "Coolerup" },
-        { property: "og:title", content: "Coolerup by Drew McLawhorn" },
+        { property: "og:title", content: SITE_TITLE },
         {
           property: "og:description",
-          content:
-            "Shorts + Full Songs + Coolerup Browser — by Drew McLawhorn — Last update Nov 15 2026",
+          content: SITE_DESCRIPTION,
         },
-        { property: "og:image", content: "https://coolerup.lovable.app/og-cover.png" },
-        { property: "og:image", content: "https://coolerup.lovable.app/screenshot-foryou.png" },
-        { property: "og:image", content: "https://coolerup.lovable.app/screenshot-music.png" },
-        { property: "og:image", content: "https://coolerup.lovable.app/screenshot-browser.png" },
+
         { name: "twitter:card", content: "summary_large_image" },
-        { name: "twitter:title", content: "Coolerup by Drew McLawhorn" },
+        { name: "twitter:title", content: SITE_TITLE },
         {
           name: "twitter:description",
-          content:
-            "Shorts + Full Songs + Coolerup Browser — by Drew McLawhorn — Last update Nov 15 2026",
+          content: SITE_DESCRIPTION,
         },
-        { name: "twitter:image", content: "https://coolerup.lovable.app/og-cover.png" },
+
         { name: "theme-color", content: "#000000" },
         { name: "mobile-web-app-capable", content: "yes" },
         { name: "apple-mobile-web-app-capable", content: "yes" },

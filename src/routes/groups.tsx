@@ -8,6 +8,16 @@ import { createFileRoute, Outlet } from "@tanstack/react-router";
  */
 export const Route = createFileRoute("/groups")({
   staticData: { sitemap: false },
+  head: () => ({
+    meta: [
+      { title: "Community \u2014 Coolerup" },
+      { name: "description", content: "Discover communities on Coolerup." },
+      { property: "og:title", content: "Community \\u2014 Coolerup" },
+      { property: "og:description", content: "Discover communities on Coolerup." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
   component: GroupsLayout,
 });
 

@@ -1,3 +1,4 @@
+import { SITE_TITLE, SITE_DESCRIPTION, publicUrl } from "@/lib/siteIdentity";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -122,41 +123,24 @@ export const Route = createFileRoute("/")({
   staticData: { sitemap: true },
   head: () => ({
     meta: [
-      { title: "Coolerup — Short Videos, Full Songs & Browser by Drew McLawhorn" },
-      {
-        name: "description",
-        content:
-          "Coolerup by Drew McLawhorn (@drewmclawhorn3). Watch Shorts, play full songs, use Coolerup Browser. Last update Nov 15 2026 — Christmas Update. Released Oct 2026.",
-      },
+      { title: SITE_TITLE },
+      { name: "description", content: SITE_DESCRIPTION },
       { name: "author", content: "Drew McLawhorn" },
-      { property: "og:title", content: "Coolerup by Drew McLawhorn" },
-      {
-        property: "og:description",
-        content:
-          "Shorts + Full Songs + Coolerup Browser — by Drew McLawhorn — Last update Nov 15 2026",
-      },
+      { name: "robots", content: "index, follow, max-image-preview:large" },
+      { property: "og:title", content: SITE_TITLE },
+      { property: "og:description", content: SITE_DESCRIPTION },
       { property: "og:type", content: "website" },
-      { property: "og:url", content: "https://coolerup.lovable.app/" },
-      { property: "og:image", content: "https://coolerup.lovable.app/og-cover.png" },
-      { property: "og:image", content: "https://coolerup.lovable.app/screenshot-foryou.png" },
-      { property: "og:image", content: "https://coolerup.lovable.app/screenshot-music.png" },
-      { property: "og:image", content: "https://coolerup.lovable.app/screenshot-browser.png" },
+      { property: "og:url", content: publicUrl("/") },
       { name: "twitter:card", content: "summary_large_image" },
-      { name: "twitter:title", content: "Coolerup by Drew McLawhorn" },
-      {
-        name: "twitter:description",
-        content:
-          "Shorts + Full Songs + Coolerup Browser — by Drew McLawhorn — Last update Nov 15 2026",
-      },
-      { name: "twitter:image", content: "https://coolerup.lovable.app/og-cover.png" },
+      { name: "twitter:title", content: SITE_TITLE },
+      { name: "twitter:description", content: SITE_DESCRIPTION },
     ],
-    links: [{ rel: "canonical", href: "https://coolerup.lovable.app/" }],
+    links: [{ rel: "canonical", href: publicUrl("/") }],
   }),
   component: Index,
 });
 
-type Tab =
-  "foryou" | "explore" | "following" | "liked" | "saved" | "inbox" | "subscriptions";
+type Tab = "foryou" | "explore" | "following" | "liked" | "saved" | "inbox" | "subscriptions";
 type FeedTab =
   | "home"
   | "following"
@@ -305,7 +289,9 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
                   type="button"
                   aria-current={item.active ? "page" : undefined}
                   className={`flex shrink-0 items-center gap-1 whitespace-nowrap border-b-2 pb-0.5 text-[13px] ${
-                    item.active ? "border-white font-bold text-white" : "border-transparent text-white"
+                    item.active
+                      ? "border-white font-bold text-white"
+                      : "border-transparent text-white"
                   }`}
                 >
                   {item.icon}
@@ -327,21 +313,21 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
               </DropdownMenuContent>
             </DropdownMenu>
           ) : (
-          <button
-            key={item.key}
-            ref={(node) => {
-              btnRefs.current[index] = node;
-            }}
-            type="button"
-            onClick={item.onClick}
-            aria-current={item.active ? "page" : undefined}
-            className={`flex shrink-0 items-center gap-1 whitespace-nowrap border-b-2 pb-0.5 text-[13px] ${
-              item.active ? "border-white font-bold text-white" : "border-transparent text-white"
-            }`}
-          >
-            {item.icon}
-            {item.label}
-          </button>
+            <button
+              key={item.key}
+              ref={(node) => {
+                btnRefs.current[index] = node;
+              }}
+              type="button"
+              onClick={item.onClick}
+              aria-current={item.active ? "page" : undefined}
+              className={`flex shrink-0 items-center gap-1 whitespace-nowrap border-b-2 pb-0.5 text-[13px] ${
+                item.active ? "border-white font-bold text-white" : "border-transparent text-white"
+              }`}
+            >
+              {item.icon}
+              {item.label}
+            </button>
           ),
         )}
       </div>

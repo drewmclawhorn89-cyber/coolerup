@@ -1,3 +1,4 @@
+import { publicUrl } from "@/lib/siteIdentity";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy, Download, Loader2, Lock, Share2, Trash2, WifiOff, X } from "lucide-react";
@@ -33,7 +34,7 @@ export function FullVideoShareMenu({
   const { savedSize, progress, isSaved, offlineUnlocked, paywallOpen, closePaywall, toggle } =
     useFullVideoOffline(video);
 
-  const url = typeof window !== "undefined" ? `${window.location.origin}/watch/${video.id}` : "";
+  const url = publicUrl(`/watch/${encodeURIComponent(video.id)}`);
 
   useEffect(() => {
     openBottomSheetOverlay();

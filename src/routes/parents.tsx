@@ -7,8 +7,19 @@ export const Route = createFileRoute("/parents")({
   head: () => ({
     meta: [
       { title: "Parent Controls — Coolerup Kids" },
-      { name: "description", content: "Manage Coolerup Kids age group, time limits, and watch history." },
+      {
+        name: "description",
+        content: "Manage Coolerup Kids age group, time limits, and watch history.",
+      },
+      { property: "og:title", content: "Parent Controls \u2014 Coolerup Kids" },
+      {
+        property: "og:description",
+        content: "Manage Coolerup Kids age group, time limits, and watch history.",
+      },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
+    links: [{ rel: "canonical", href: "https://coolerloop.app/parents" }],
   }),
   component: ParentsRoutePage,
 });

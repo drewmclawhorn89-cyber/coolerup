@@ -17,6 +17,16 @@ import { formatUses, getSound, getSoundVideos, type Sound } from "@/lib/sounds";
 
 export const Route = createFileRoute("/sound/$soundId")({
   staticData: { sitemap: false },
+  head: () => ({
+    meta: [
+      { title: "Sound \u2014 Coolerup" },
+      { name: "description", content: "Discover videos using this sound on Coolerup." },
+      { property: "og:title", content: "Sound \\u2014 Coolerup" },
+      { property: "og:description", content: "Discover videos using this sound on Coolerup." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
   component: SoundPage,
 });
 

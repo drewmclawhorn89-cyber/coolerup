@@ -86,8 +86,15 @@ const WATCH_COMMENTS_PAGE_SIZE = 10;
 
 export const Route = createFileRoute("/watch/$id")({
   staticData: { sitemap: true },
-  head: () => ({
+  head: ({ params }) => ({
+    links: [
+      { rel: "canonical", href: `https://coolerloop.app/watch/${encodeURIComponent(params.id)}` },
+    ],
     meta: [
+      {
+        property: "og:url",
+        content: `https://coolerloop.app/watch/${encodeURIComponent(params.id)}`,
+      },
       { title: "Watch — Coolerup" },
       { name: "description", content: "Watch full-length videos on Coolerup." },
       { property: "og:title", content: "Watch — Coolerup" },
@@ -489,7 +496,10 @@ function WatchPage() {
 
     if (followStatus === "following") {
       setFollowStatus("none");
-      const res = await unfollowUser({ followerId: auth.user.id, followingUsername: video.username });
+      const res = await unfollowUser({
+        followerId: auth.user.id,
+        followingUsername: video.username,
+      });
       if (!res.ok) {
         setFollowStatus("following");
         toast.error(res.error ?? "Could not unfollow.");
@@ -646,10 +656,21 @@ function WatchPage() {
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-6">
         <div className="min-w-0">
           <div ref={playerWrapRef} className="relative">
-            {!adChecked ? null : preRoll && !adFree && !privateLocked && !matureLocked && !showPaidLock ? (
-              videoPreRollKind(preRoll, adFree, video.ad_video_url) === "creator" && video.ad_video_url ? (
-                <CreatorPreRollAd key={`${id}:${video.ad_video_url}`} adUrl={video.ad_video_url} onDone={() => setPreRoll(false)} />
-              ) : <PreRollAd onDone={() => setPreRoll(false)} />
+            {!adChecked ? null : preRoll &&
+              !adFree &&
+              !privateLocked &&
+              !matureLocked &&
+              !showPaidLock ? (
+              videoPreRollKind(preRoll, adFree, video.ad_video_url) === "creator" &&
+              video.ad_video_url ? (
+                <CreatorPreRollAd
+                  key={`${id}:${video.ad_video_url}`}
+                  adUrl={video.ad_video_url}
+                  onDone={() => setPreRoll(false)}
+                />
+              ) : (
+                <PreRollAd onDone={() => setPreRoll(false)} />
+              )
             ) : privateLocked ? (
               <div className="mx-3 mt-2 flex aspect-video flex-col items-center justify-center gap-3 rounded-xl border border-white/15 bg-black text-center text-white sm:mx-0">
                 <span className="flex h-14 w-14 items-center justify-center rounded-full border border-white/25 bg-white/10">

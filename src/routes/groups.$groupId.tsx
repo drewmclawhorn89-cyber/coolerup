@@ -52,7 +52,16 @@ import { errorText } from "@/lib/uploadErrors";
 
 export const Route = createFileRoute("/groups/$groupId")({
   staticData: { sitemap: false },
-  head: () => ({ meta: [{ title: "Group — Coolerup" }] }),
+  head: () => ({
+    meta: [
+      { title: "Group — Coolerup" },
+      { name: "description", content: "Community posts and conversations on Coolerup." },
+      { property: "og:title", content: "Group \u2014 Coolerup" },
+      { property: "og:description", content: "Community posts and conversations on Coolerup." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+    ],
+  }),
   component: GroupPage,
 });
 

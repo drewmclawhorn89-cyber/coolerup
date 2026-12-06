@@ -25,7 +25,17 @@ import {
 
 export const Route = createFileRoute("/offline")({
   staticData: { sitemap: false },
-  head: () => ({ meta: [{ title: "Offline videos — Coolerup" }] }),
+  head: () => ({
+    meta: [
+      { title: "Offline videos — Coolerup" },
+      { name: "description", content: "Your saved videos for offline viewing on Coolerup." },
+      { property: "og:title", content: "Offline videos \u2014 Coolerup" },
+      { property: "og:description", content: "Your saved videos for offline viewing on Coolerup." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+      { name: "robots", content: "noindex, follow" },
+    ],
+  }),
   component: OfflinePage,
 });
 

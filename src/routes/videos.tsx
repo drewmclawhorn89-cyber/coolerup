@@ -60,6 +60,7 @@ export const Route = createFileRoute("/videos")({
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
+    links: [{ rel: "canonical", href: "https://coolerloop.app/videos" }],
   }),
   component: VideosPage,
 });

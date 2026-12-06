@@ -12,6 +12,17 @@ import { aiCallPlan, hasAiCallAccess, useSubscription } from "@/lib/subscription
 
 export const Route = createFileRoute("/ai/$threadId")({
   staticData: { sitemap: false },
+  head: () => ({
+    meta: [
+      { title: "AI conversation \u2014 Coolerup" },
+      { name: "description", content: "Your conversation with Coolerup AI." },
+      { property: "og:title", content: "AI conversation \\u2014 Coolerup" },
+      { property: "og:description", content: "Your conversation with Coolerup AI." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
+      { name: "robots", content: "noindex, follow" },
+    ],
+  }),
   component: AiThread,
 });
 
@@ -44,7 +55,11 @@ function ChatWindow({ threadId }: { threadId: string }) {
     void (async () => {
       const [{ data: t }, { data, error }] = await Promise.all([
         supabase.from("ai_threads").select("title").eq("id", threadId).maybeSingle(),
-        supabase.from("ai_messages").select("id, role, content").eq("thread_id", threadId).order("created_at"),
+        supabase
+          .from("ai_messages")
+          .select("id, role, content")
+          .eq("thread_id", threadId)
+          .order("created_at"),
       ]);
       if (t) setTitle(t.title);
       if (error) setError("Couldn't load this chat.");
@@ -69,7 +84,10 @@ function ChatWindow({ threadId }: { threadId: string }) {
       const { data: s } = await supabase.auth.getSession();
       const res = await fetch("/api/ai/chat", {
         method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${s.session?.access_token ?? ""}` },
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${s.session?.access_token ?? ""}`,
+        },
         body: JSON.stringify({ threadId, text: body }),
       });
       if (!res.ok || !res.body) {
@@ -83,7 +101,9 @@ function ChatWindow({ threadId }: { threadId: string }) {
         const { value, done } = await reader.read();
         if (done) break;
         const chunk = dec.decode(value, { stream: true });
-        setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, content: x.content + chunk } : x)));
+        setMessages((m) =>
+          m.map((x) => (x.id === replyId ? { ...x, content: x.content + chunk } : x)),
+        );
       }
       if (title === "New chat") setTitle(body.length > 40 ? `${body.slice(0, 40)}…` : body);
     } catch (e) {
@@ -103,7 +123,9 @@ function ChatWindow({ threadId }: { threadId: string }) {
         {calling && <AiVoiceCall onClose={() => setCalling(false)} />}
         {videoCalling && <AiVideoCall onClose={() => setVideoCalling(false)} />}
         <div className="grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-3 border-b border-white/15 p-4">
-          <Link to="/ai" aria-label="Back to Coolerup AI chats"><ArrowLeft className="h-5 w-5" /></Link>
+          <Link to="/ai" aria-label="Back to Coolerup AI chats">
+            <ArrowLeft className="h-5 w-5" />
+          </Link>
           <AiAvatar size={36} />
           <div className="min-w-0">
             <p className="truncate text-sm font-bold">Coolerup AI</p>
@@ -111,7 +133,11 @@ function ChatWindow({ threadId }: { threadId: string }) {
           </div>
           <div className="flex items-center gap-2">
             <button
-              aria-label={canCall ? "FaceTime Coolerup AI" : `FaceTime Coolerup AI — ${aiCallPlan().label} perk`}
+              aria-label={
+                canCall
+                  ? "FaceTime Coolerup AI"
+                  : `FaceTime Coolerup AI — ${aiCallPlan().label} perk`
+              }
               onClick={() => {
                 if (canCall) return setVideoCalling(true);
                 toast.error(`FaceTime with Coolerup AI is a ${aiCallPlan().label} perk.`, {
@@ -124,7 +150,9 @@ function ChatWindow({ threadId }: { threadId: string }) {
               {canCall ? <Video className="h-5 w-5" /> : <Lock className="h-4 w-4" />}
             </button>
             <button
-              aria-label={canCall ? "Call Coolerup AI" : `Call Coolerup AI — ${aiCallPlan().label} perk`}
+              aria-label={
+                canCall ? "Call Coolerup AI" : `Call Coolerup AI — ${aiCallPlan().label} perk`
+              }
               onClick={() => {
                 if (canCall) return setCalling(true);
                 toast.error(`Calling Coolerup AI is a ${aiCallPlan().label} perk.`, {
@@ -148,7 +176,10 @@ function ChatWindow({ threadId }: { threadId: string }) {
           )}
           {messages.map((m) =>
             m.role === "user" ? (
-              <div key={m.id} className="ml-auto w-fit max-w-[80%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-primary px-3 py-2 text-sm text-primary-foreground">
+              <div
+                key={m.id}
+                className="ml-auto w-fit max-w-[80%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-primary px-3 py-2 text-sm text-primary-foreground"
+              >
                 {m.content}
               </div>
             ) : (
@@ -157,7 +188,11 @@ function ChatWindow({ threadId }: { threadId: string }) {
               </div>
             ),
           )}
-          {waiting && <p className="text-sm text-white/50" aria-live="polite">Coolerup AI is typing…</p>}
+          {waiting && (
+            <p className="text-sm text-white/50" aria-live="polite">
+              Coolerup AI is typing…
+            </p>
+          )}
           {error && <p className="text-sm text-[#FE2C55]">{error}</p>}
           <div ref={endRef} />
         </div>
@@ -185,7 +220,12 @@ function ChatWindow({ threadId }: { threadId: string }) {
             aria-label="Message Coolerup AI"
             className="max-h-32 min-h-10 flex-1 resize-none rounded-2xl border border-white/20 bg-white/10 px-4 py-2 text-base text-white placeholder:text-white/50 outline-hidden focus:border-white sm:text-sm"
           />
-          <button type="submit" disabled={busy || !text.trim()} aria-label="Send" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-40">
+          <button
+            type="submit"
+            disabled={busy || !text.trim()}
+            aria-label="Send"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground disabled:opacity-40"
+          >
             <SendHorizontal className="h-5 w-5" />
           </button>
         </form>

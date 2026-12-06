@@ -16,6 +16,7 @@ import {
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import { StageLand } from "@/components/StageLand";
 import { supabase } from "@/integrations/supabase/client";
 import { CHRISTMAS_GIFTS, type ChristmasGift } from "@/lib/christmas";
 import {
@@ -78,24 +79,19 @@ const CHAT_LIMIT = 200;
 /*  Stage backdrop                                                            */
 /* -------------------------------------------------------------------------- */
 
-/** Dark stage, two spotlights and a string of Christmas lights. */
+/**
+ * The land the stage stands in, plus the string of lights along the top.
+ *
+ * `StageLand` draws the whole place — sky, moon, aurora, mountains, village,
+ * trees, snow and the stage structure itself. This wrapper only adds the row of
+ * lights pinned to the top edge of the screen and the dark gradient behind the
+ * header so the event name stays readable against the sky.
+ */
 function StageBackdrop({ live }: { live: boolean }) {
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_-10%,#1e3a5f_0%,#0b1220_45%,#000000_100%)]" />
-      <div
-        className={cn(
-          "absolute -top-24 left-[8%] h-[70%] w-[38%] -rotate-12 rounded-full bg-gradient-to-b from-amber-200/25 via-amber-100/5 to-transparent blur-2xl transition-opacity duration-700",
-          live ? "opacity-100" : "opacity-40",
-        )}
-      />
-      <div
-        className={cn(
-          "absolute -top-24 right-[8%] h-[70%] w-[38%] rotate-12 rounded-full bg-gradient-to-b from-sky-200/20 via-sky-100/5 to-transparent blur-2xl transition-opacity duration-700",
-          live ? "opacity-100" : "opacity-40",
-        )}
-      />
-      <div className="absolute bottom-0 left-0 right-0 h-24 bg-gradient-to-t from-black via-black/80 to-transparent" />
+      <StageLand live={live} />
+      <div className="absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/70 to-transparent" />
       <div className="absolute inset-x-0 top-0 flex justify-between px-1 pt-1">
         {Array.from({ length: 18 }).map((_, index) => (
           <span
@@ -267,7 +263,10 @@ export function ConcertStage({ open, onClose, userId, username, isAdmin, phase, 
         { event: "host-candidate" },
         async ({ payload }: { payload: { to: string; candidate: RTCIceCandidateInit } }) => {
           if (payload.to !== viewerToken.current) return;
-          await peers.current.get(hostId)?.addIceCandidate(payload.candidate).catch(() => {});
+          await peers.current
+            .get(hostId)
+            ?.addIceCandidate(payload.candidate)
+            .catch(() => {});
         },
       )
       .on("broadcast", { event: "host-ready" }, () => {
@@ -373,17 +372,29 @@ export function ConcertStage({ open, onClose, userId, username, isAdmin, phase, 
         };
         const offer = await peer.createOffer();
         await peer.setLocalDescription(offer);
-        void channel.send({ type: "broadcast", event: "host-offer", payload: { to: viewerId, sdp: offer } });
+        void channel.send({
+          type: "broadcast",
+          event: "host-offer",
+          payload: { to: viewerId, sdp: offer },
+        });
       };
 
       channel
-        .on("broadcast", { event: "viewer-join" }, ({ payload }: { payload: { viewerId: string } }) => {
-          if (payload?.viewerId) void createPeer(payload.viewerId);
-        })
+        .on(
+          "broadcast",
+          { event: "viewer-join" },
+          ({ payload }: { payload: { viewerId: string } }) => {
+            if (payload?.viewerId) void createPeer(payload.viewerId);
+          },
+        )
         .on(
           "broadcast",
           { event: "viewer-answer" },
-          async ({ payload }: { payload: { viewerId: string; sdp: RTCSessionDescriptionInit } }) => {
+          async ({
+            payload,
+          }: {
+            payload: { viewerId: string; sdp: RTCSessionDescriptionInit };
+          }) => {
             const peer = peers.current.get(payload.viewerId);
             if (peer && !peer.currentRemoteDescription)
               await peer.setRemoteDescription(payload.sdp).catch(() => {});
@@ -392,9 +403,14 @@ export function ConcertStage({ open, onClose, userId, username, isAdmin, phase, 
         .on(
           "broadcast",
           { event: "viewer-candidate" },
-          async ({ payload }: { payload: { viewerId: string; candidate: RTCIceCandidateInit } }) => {
+          async ({
+            payload,
+          }: {
+            payload: { viewerId: string; candidate: RTCIceCandidateInit };
+          }) => {
             const peer = peers.current.get(payload.viewerId);
-            if (peer?.remoteDescription) await peer.addIceCandidate(payload.candidate).catch(() => {});
+            if (peer?.remoteDescription)
+              await peer.addIceCandidate(payload.candidate).catch(() => {});
           },
         )
         .subscribe((status) => {
@@ -444,12 +460,13 @@ export function ConcertStage({ open, onClose, userId, username, isAdmin, phase, 
       drift: (index - 2) * 14,
     }));
     setHearts((current) => [...current.slice(-40), ...burst]);
-    burst.forEach((heart) =>
-      void room.current?.send({
-        type: "broadcast",
-        event: "stage-heart",
-        payload: { id: String(heart.id), drift: heart.drift, sender: username ?? "guest" },
-      }),
+    burst.forEach(
+      (heart) =>
+        void room.current?.send({
+          type: "broadcast",
+          event: "stage-heart",
+          payload: { id: String(heart.id), drift: heart.drift, sender: username ?? "guest" },
+        }),
     );
   }, [username]);
 
@@ -592,7 +609,8 @@ export function ConcertStage({ open, onClose, userId, username, isAdmin, phase, 
                 </Button>
                 {camError && <p className="max-w-xs text-xs text-red-300">{camError}</p>}
                 <p className="max-w-xs text-[11px] text-white/50">
-                  Sing live with your own voice. No lip-syncing, no famous recording in the background.
+                  Sing live with your own voice. No lip-syncing, no famous recording in the
+                  background.
                 </p>
               </div>
             )}
@@ -711,12 +729,16 @@ export function ConcertStage({ open, onClose, userId, username, isAdmin, phase, 
       {/* Admin controls */}
       {isAdmin && (
         <div className="relative z-20 flex flex-wrap items-center gap-2 border-t border-white/10 bg-black/50 px-3 py-2 backdrop-blur">
-          <span className="text-[10px] font-black uppercase tracking-widest text-white/40">Host</span>
+          <span className="text-[10px] font-black uppercase tracking-widest text-white/40">
+            Host
+          </span>
           {upNext && (
             <Button
               size="sm"
               disabled={busy}
-              onClick={() => void runAdmin(() => bringOnStage(upNext.id), `@${upNext.username} is on stage`)}
+              onClick={() =>
+                void runAdmin(() => bringOnStage(upNext.id), `@${upNext.username} is on stage`)
+              }
               className="h-8 gap-1 rounded-full bg-white text-black hover:bg-white/90"
             >
               <Mic className="h-3.5 w-3.5" /> Bring on stage: @{upNext.username}
@@ -793,7 +815,10 @@ export function ConcertStage({ open, onClose, userId, username, isAdmin, phase, 
 
       {/* Gift sheet */}
       {giftOpen && (
-        <div className="absolute inset-0 z-30 flex items-end bg-black/60" onClick={() => setGiftOpen(false)}>
+        <div
+          className="absolute inset-0 z-30 flex items-end bg-black/60"
+          onClick={() => setGiftOpen(false)}
+        >
           <div
             className="w-full rounded-t-3xl border-t border-white/15 bg-neutral-950 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
             onClick={(event) => event.stopPropagation()}

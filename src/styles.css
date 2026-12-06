@@ -769,3 +769,66 @@
   opacity: 0 !important;
   pointer-events: none !important;
 }
+
+/* ---------------------------------------------------------------------------
+   Christmas Land — the world the stage stands in.
+
+   The scene itself is static SVG (see StageLand.tsx). Only three things move:
+   the stars twinkle, the string lights blink, and the snow falls. All three are
+   transform/opacity only, so they stay on the compositor and cost nothing while
+   a singer is streaming.
+   --------------------------------------------------------------------------- */
+@keyframes stage-land-twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes stage-land-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@keyframes stage-land-fall {
+  0% {
+    transform: translate3d(0, -8vh, 0);
+  }
+  100% {
+    transform: translate3d(var(--drift, 0px), 108vh, 0);
+  }
+}
+
+.stage-land-twinkle {
+  animation: stage-land-twinkle 4s ease-in-out infinite;
+}
+
+.stage-land-blink {
+  animation: stage-land-blink 1.8s ease-in-out infinite;
+}
+
+.stage-land-snow {
+  animation-name: stage-land-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-land-twinkle,
+  .stage-land-blink,
+  .stage-land-snow {
+    animation: none;
+  }
+  .stage-land-snow {
+    transform: translate3d(0, 40vh, 0);
+  }
+}

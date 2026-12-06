@@ -270,8 +270,11 @@ export function ChristmasLiveTestCard() {
         >
           Back to real time
         </button>
-        <a href="/christmas-live" className="text-sm font-semibold text-red-600 underline">
-          Open the stage →
+        <a
+          href="/christmas-live"
+          className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-bold text-white transition hover:bg-red-500"
+        >
+          Enter Christmas Land →
         </a>
       </div>
     </Card>

@@ -1,5 +1,18 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, CreditCard, ExternalLink, Eye, EyeOff, Lock, ShieldCheck } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import {
+  Check,
+  Copy,
+  CreditCard,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  Loader2,
+  Lock,
+  ShieldCheck,
+  Sparkles,
+  Ticket,
+} from "lucide-react";
 import { toast } from "sonner";
 import { SHOP_ITEMS, equip, useEquipped, type ShopItem } from "@/lib/shop";
 import { useExclusiveShopUnlocked } from "@/lib/subscriptions";
@@ -13,7 +26,19 @@ import {
   type GiftCardOrder,
   type GiftCardTag,
 } from "@/lib/giftcards";
+import {
+  SUBSCRIPTION_GIFT_CARDS,
+  SUBSCRIPTION_GIFT_MONTHS,
+  isCoolerupSubGiftOrder,
+  subscriptionGiftCardById,
+  subscriptionGiftPriceCents,
+  type SubscriptionGiftCard,
+  type SubscriptionGiftMonths,
+} from "@/lib/subscriptionGiftCards";
+import { confirmSubscriptionGiftCheckout } from "@/lib/subscriptionGiftCards.functions";
+import { redeemCode } from "@/lib/codes";
 import { GiftCardSheet } from "@/components/GiftCardSheet";
+import { SubscriptionGiftCardSheet } from "@/components/SubscriptionGiftCardSheet";
 import { supabase } from "@/integrations/supabase/client";
 
 export function ShopPanel({
@@ -31,6 +56,11 @@ export function ShopPanel({
   const visaCard = giftCardById("visa-prepaid") ?? null;
   const [selectedCard, setSelectedCard] = useState<GiftCardBrand | null>(null);
   const [selectedAmount, setSelectedAmount] = useState<number | null>(null);
+  const [selectedSubCard, setSelectedSubCard] = useState<SubscriptionGiftCard | null>(null);
+  const [selectedSubMonths, setSelectedSubMonths] = useState<SubscriptionGiftMonths | null>(null);
+  const [completedSubOrder, setCompletedSubOrder] = useState<GiftCardOrder | null>(null);
+  const [confirmingSubGift, setConfirmingSubGift] = useState(false);
+  const [redeemingOrderId, setRedeemingOrderId] = useState<string | null>(null);
   const [tag, setTag] = useState<GiftCardTag>("all");
   const [orders, setOrders] = useState<GiftCardOrder[]>([]);
   const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
@@ -56,9 +86,92 @@ export function ShopPanel({
     };
   }, [handle]);
 
+  // Confirm Coolerup subscription gift card purchases returning from Stripe Checkout.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const sessionId = params.get("sub_gift_session");
+    const canceled = params.get("sub_gift_canceled");
+
+    if (canceled) {
+      params.delete("sub_gift_canceled");
+      const next = params.toString();
+      window.history.replaceState({}, "", next ? `${window.location.pathname}?${next}` : window.location.pathname);
+      toast.info("Gift card checkout canceled");
+      return;
+    }
+
+    if (!sessionId || !handle) return;
+    let alive = true;
+    setConfirmingSubGift(true);
+    confirmSubscriptionGiftCheckout({ data: { sessionId } })
+      .then((res) => {
+        if (!alive) return;
+        params.delete("sub_gift_session");
+        const next = params.toString();
+        window.history.replaceState({}, "", next ? `${window.location.pathname}?${next}` : window.location.pathname);
+
+        if (!res.ok) {
+          toast.error(res.message);
+          return;
+        }
+        if (res.status === "pending") {
+          toast.info("Payment is still confirming. Refresh in a moment to view your code.");
+          return;
+        }
+        const order = res.order;
+        setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]);
+        setRevealedIds((prev) => new Set(prev).add(order.id));
+        setSelectedSubCard(subscriptionGiftCardById(order.card_id) ?? null);
+        setCompletedSubOrder(order);
+        toast.success("Your Coolerup subscription code is ready!");
+      })
+      .catch((err) => {
+        if (!alive) return;
+        toast.error(err instanceof Error ? err.message : "Could not confirm your gift card purchase.");
+      })
+      .finally(() => {
+        if (alive) setConfirmingSubGift(false);
+      });
+
+    return () => {
+      alive = false;
+    };
+  }, [handle]);
+
   const openCheckout = (card: GiftCardBrand, amount?: number) => {
     setSelectedCard(card);
     setSelectedAmount(amount ?? null);
+  };
+
+  const openSubCheckout = (card: SubscriptionGiftCard, months?: SubscriptionGiftMonths) => {
+    setCompletedSubOrder(null);
+    setSelectedSubCard(card);
+    setSelectedSubMonths(months ?? 1);
+  };
+
+  const redeemPurchasedCode = async (order: GiftCardOrder) => {
+    if (!order.code) return;
+    if (!handle) {
+      toast.error("Sign in to redeem this code");
+      onSignIn?.();
+      return;
+    }
+    setRedeemingOrderId(order.id);
+    try {
+      const res = await redeemCode(order.code, handle);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(
+        `${res.planLabel} unlocked for ${res.months} ${res.months === 1 ? "month" : "months"}!`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't redeem code");
+    } finally {
+      setRedeemingOrderId(null);
+    }
   };
 
   const filteredGiftCards =
@@ -150,10 +263,113 @@ export function ShopPanel({
       <div>
         <h2 className="font-display text-2xl md:text-3xl">Shop</h2>
         <p className="text-sm text-muted-foreground">
-          Buy real Visa Prepaid gift cards and retailer gift cards delivered by email, or equip
-          profile unlocks from your {posts} video{posts === 1 ? "" : "s"}.
+          Buy Coolerup subscription gift cards, real Visa Prepaid gift cards, and retailer gift
+          cards — or equip profile unlocks from your {posts} video{posts === 1 ? "" : "s"}.
         </p>
       </div>
+
+      {confirmingSubGift && (
+        <div className="flex items-center gap-3 rounded-2xl border border-primary/40 bg-primary/10 px-4 py-3 text-sm">
+          <Loader2 className="h-4 w-4 animate-spin text-primary" />
+          <span className="font-medium">
+            Confirming your payment and generating your Coolerup subscription code…
+          </span>
+        </div>
+      )}
+
+      {/* Coolerup Subscription Gift Cards */}
+      <section aria-labelledby="coolerup-sub-gift-cards-heading" className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-primary">
+              <Ticket className="h-3.5 w-3.5" />
+              Coolerup Subscription Codes
+            </div>
+            <h3
+              id="coolerup-sub-gift-cards-heading"
+              className="mt-0.5 font-display text-xl font-bold sm:text-2xl"
+            >
+              Coolerup Subscription Gift Cards
+            </h3>
+            <p className="text-xs text-muted-foreground sm:text-sm">
+              Buy a single-use Plus, Pro, or VIP code for yourself or a friend. Instant code after
+              payment — no auto-renew.
+            </p>
+          </div>
+          <Link
+            to="/redeem"
+            className="inline-flex items-center gap-1.5 rounded-lg border bg-card px-3 py-1.5 text-xs font-semibold text-foreground transition hover:border-primary/60 hover:text-primary"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-primary" />
+            Redeem a Code
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          {SUBSCRIPTION_GIFT_CARDS.map((card) => (
+            <div
+              key={card.id}
+              className={`flex flex-col overflow-hidden rounded-3xl border bg-card shadow-sm transition hover:border-primary/60 ${card.borderClass}`}
+            >
+              <button
+                type="button"
+                onClick={() => openSubCheckout(card, 1)}
+                className={`bg-gradient-to-br ${card.face} p-4 text-left text-white`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-white/80">
+                      Gift Card Code
+                    </span>
+                    <p className="mt-0.5 font-display text-xl font-extrabold leading-tight">
+                      {card.name}
+                    </p>
+                  </div>
+                  <span className="text-3xl" aria-hidden>
+                    {card.emoji}
+                  </span>
+                </div>
+                <p className="mt-2 line-clamp-2 text-xs text-white/85">{card.tagline}</p>
+                <p className="mt-3 text-xs font-bold text-white/95">
+                  From ${card.monthlyPriceUsd} / month · $0 fees
+                </p>
+              </button>
+
+              <div className="flex flex-1 flex-col justify-between gap-3 p-3.5">
+                <ul className="space-y-1 text-xs text-muted-foreground">
+                  {card.perks.slice(0, 2).map((perk) => (
+                    <li key={perk} className="flex items-start gap-1.5">
+                      <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                      <span>{perk}</span>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  {SUBSCRIPTION_GIFT_MONTHS.map((m) => {
+                    const cents = subscriptionGiftPriceCents(card.planId, m) ?? 0;
+                    return (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => openSubCheckout(card, m)}
+                        className="rounded-xl border bg-secondary/50 px-1.5 py-2 text-center transition hover:border-primary hover:bg-primary/10"
+                      >
+                        <span className="block text-[10px] font-semibold text-muted-foreground">
+                          {m} mo
+                        </span>
+                        <span className="block font-display text-sm font-extrabold text-foreground">
+                          {formatUsd(cents)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
 
       {/* Featured Real Visa Prepaid Gift Cards */}
       {visaCard && (
@@ -288,18 +504,41 @@ export function ShopPanel({
                         )}
                         Copy
                       </button>
+                      {isCoolerupSubGiftOrder(order.card_id) && (
+                        <button
+                          type="button"
+                          disabled={redeemingOrderId === order.id}
+                          onClick={() => void redeemPurchasedCode(order)}
+                          className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+                        >
+                          {redeemingOrderId === order.id ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Sparkles className="h-3.5 w-3.5" />
+                          )}
+                          Redeem
+                        </button>
+                      )}
                     </div>
                   )}
-                  {order.redemption_url && (
-                    <a
-                      href={order.redemption_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-primary underline"
-                    >
-                      Open Visa / Gift Card Redemption Link <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
+                  {order.redemption_url &&
+                    (isCoolerupSubGiftOrder(order.card_id) ? (
+                      <Link
+                        to="/redeem"
+                        className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-primary underline"
+                      >
+                        Open Coolerup Redeem Page
+                      </Link>
+                    ) : (
+                      <a
+                        href={order.redemption_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-primary underline"
+                      >
+                        Open Visa / Gift Card Redemption Link <ExternalLink className="h-3 w-3" />
+                      </a>
+                    ))}
                 </div>
               );
             })}
@@ -382,6 +621,23 @@ export function ShopPanel({
         }}
         onPurchased={(newOrder) => {
           setOrders((prev) => [newOrder, ...prev.filter((o) => o.id !== newOrder.id)]);
+        }}
+        {...(onSignIn ? { onSignIn } : {})}
+      />
+
+      <SubscriptionGiftCardSheet
+        card={selectedSubCard}
+        initialMonths={selectedSubMonths}
+        completedOrder={completedSubOrder}
+        handle={handle}
+        onClose={() => {
+          setSelectedSubCard(null);
+          setSelectedSubMonths(null);
+          setCompletedSubOrder(null);
+        }}
+        onPurchased={(newOrder) => {
+          setOrders((prev) => [newOrder, ...prev.filter((o) => o.id !== newOrder.id)]);
+          setRevealedIds((prev) => new Set(prev).add(newOrder.id));
         }}
         {...(onSignIn ? { onSignIn } : {})}
       />

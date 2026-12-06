@@ -196,7 +196,8 @@ export function LiveCoinSheet({
 
           {!venmoReady && cardReady && (
             <p className="mt-4 flex items-center justify-center gap-1.5 text-xs text-white/50">
-              <CreditCard className="h-3.5 w-3.5" /> Card checkout is available on this deployment
+              <CreditCard className="h-3.5 w-3.5" /> Stripe checkout (Card &amp; Google Pay) is
+              available on this deployment
             </p>
           )}
 

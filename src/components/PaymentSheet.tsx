@@ -424,11 +424,7 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
               disabled={anyLoading}
               onClick={() => void payWithCardCheckout()}
             >
-              {cardBusy
-                ? "Opening checkout…"
-                : manage
-                  ? "Use a card instead"
-                  : `Pay $${amount.toFixed(2)} with card`}
+              {cardBusy ? "Opening…" : manage ? "Use a card instead" : "Pay"}
             </Button>
 
             {!manage && (

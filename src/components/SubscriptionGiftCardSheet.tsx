@@ -9,11 +9,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  googlePayDiagnose,
-  requestGooglePay,
-  type GooglePayReason,
-} from "@/lib/googlepay";
 import { formatUsd, isEmail, type GiftCardOrder } from "@/lib/giftcards";
 import { redeemCode } from "@/lib/codes";
 import {
@@ -25,7 +20,6 @@ import {
 } from "@/lib/subscriptionGiftCards";
 import {
   createSubscriptionGiftCheckout,
-  purchaseSubscriptionGiftWithGooglePay,
   subscriptionGiftCheckoutStatus,
 } from "@/lib/subscriptionGiftCards.functions";
 import { supabase } from "@/integrations/supabase/client";
@@ -44,58 +38,21 @@ type Props = {
   onSignIn?: () => void;
 };
 
-function GoogleG({ className = "" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
-      <path
-        fill="#4285F4"
-        d="M45.1 24.5c0-1.6-.1-2.8-.4-4.1H24v7.8h12c-.2 2-1.5 5-4.4 7l6.7 5.2c4-3.7 6.8-9.1 6.8-15.9z"
-      />
-      <path
-        fill="#34A853"
-        d="M24 46c5.9 0 10.9-1.9 14.5-5.3l-6.9-5.4c-1.9 1.3-4.4 2.2-7.6 2.2-5.8 0-10.7-3.8-12.5-9.1l-7.1 5.5C8 41.1 15.4 46 24 46z"
-      />
-      <path
-        fill="#FBBC05"
-        d="M11.5 28.4c-.5-1.4-.8-2.9-.8-4.4s.3-3 .7-4.4l-7.1-5.5C2.8 17 2 20.4 2 24s.8 7 2.3 9.9l7.2-5.5z"
-      />
-      <path
-        fill="#EA4335"
-        d="M24 10.5c4.1 0 6.9 1.8 8.5 3.3l6.1-6C34.9 4.3 29.9 2 24 2 15.4 2 8 6.9 4.3 14.1l7.1 5.5c1.8-5.3 6.7-9.1 12.6-9.1z"
-      />
-    </svg>
-  );
-}
-
-function gpayHint(reason: GooglePayReason): string {
-  switch (reason) {
-    case "script-blocked":
-      return "Google Pay couldn't load — an ad blocker may be blocking pay.google.com. Pay by card above instead.";
-    case "no-wallet":
-      return "No Google Pay wallet found on this device — pay by card above instead.";
-    default:
-      return "";
-  }
-}
-
 export function SubscriptionGiftCardSheet({
   card,
   initialMonths,
   completedOrder,
   handle,
   onClose,
-  onPurchased,
   onSignIn,
 }: Props) {
   const open = Boolean(card || completedOrder);
   const [months, setMonths] = useState<SubscriptionGiftMonths>(1);
   const [email, setEmail] = useState("");
-  const [busyMode, setBusyMode] = useState<"stripe" | "gpay" | "redeem" | null>(null);
+  const [busyMode, setBusyMode] = useState<"stripe" | "redeem" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<GiftCardOrder | null>(null);
   const [stripeLive, setStripeLive] = useState<boolean | null>(null);
-  const [gpayReady, setGpayReady] = useState(false);
-  const [gpayReason, setGpayReason] = useState<GooglePayReason>("no-api");
   const [copied, setCopied] = useState(false);
   const [redeemed, setRedeemed] = useState(false);
 
@@ -121,12 +78,6 @@ export function SubscriptionGiftCardSheet({
       })
       .catch(() => {});
 
-    googlePayDiagnose().then((d) => {
-      if (!alive) return;
-      setGpayReady(d.ready);
-      setGpayReason(d.reason);
-    });
-
     if (handle) {
       subscriptionGiftCheckoutStatus()
         .then((s) => {
@@ -146,7 +97,6 @@ export function SubscriptionGiftCardSheet({
 
   const activeCard = card;
   const priceCents = activeCard ? (subscriptionGiftPriceCents(activeCard.planId, months) ?? 0) : 0;
-  const priceUsd = priceCents / 100;
   const emailOk = isEmail(email);
   const busy = busyMode !== null;
 
@@ -179,56 +129,6 @@ export function SubscriptionGiftCardSheet({
       window.location.assign(res.url);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't start checkout.");
-    } finally {
-      setBusyMode(null);
-    }
-  };
-
-  const payWithGoogle = async () => {
-    if (!activeCard) return;
-    setError(null);
-    if (!handle) {
-      toast.error("Sign in to buy a Coolerup gift card");
-      onSignIn?.();
-      return;
-    }
-    if (!emailOk) {
-      setError("Enter a valid email address for your receipt.");
-      return;
-    }
-    setBusyMode("gpay");
-    try {
-      const result = await requestGooglePay(
-        priceUsd,
-        `${activeCard.name} Code (${subscriptionGiftDurationLabel(months)}) · Coolerup`,
-      );
-      if (!result.ok) {
-        if (result.reason === "cancelled") return;
-        if (result.reason === "unavailable") {
-          setError("Google Pay isn't available here — pay with Card instead.");
-          return;
-        }
-        setError(result.message ?? "Google Pay couldn't complete that payment.");
-        return;
-      }
-
-      const purchase = await purchaseSubscriptionGiftWithGooglePay({
-        data: {
-          planId: activeCard.planId,
-          months,
-          recipientEmail: email.trim(),
-          paymentToken: result.token,
-        },
-      });
-      if (!purchase.ok) {
-        setError(purchase.message);
-        return;
-      }
-      setOrder(purchase.order);
-      onPurchased?.(purchase.order);
-      toast.success(`${activeCard.name} code ready!`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "That payment couldn't be completed.");
     } finally {
       setBusyMode(null);
     }
@@ -274,8 +174,6 @@ export function SubscriptionGiftCardSheet({
       setBusyMode(null);
     }
   };
-
-  const hint = !gpayReady ? gpayHint(gpayReason) : "";
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
@@ -457,7 +355,7 @@ export function SubscriptionGiftCardSheet({
 
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
-            {/* Primary: Hosted Stripe Checkout */}
+            {/* Hosted Stripe Checkout (supports Card, Google Pay & Apple Pay inside Stripe) */}
             <Button
               type="button"
               className="h-12 w-full gap-2 text-sm font-bold"
@@ -469,31 +367,9 @@ export function SubscriptionGiftCardSheet({
               ) : (
                 <CreditCard className="h-4 w-4" />
               )}
-              {busyMode === "stripe"
-                ? "Opening checkout…"
-                : `Pay ${formatUsd(priceCents)} with Card`}
+              {busyMode === "stripe" ? "Opening…" : "Pay"}
             </Button>
 
-            {/* Secondary: Google Pay */}
-            <button
-              type="button"
-              onClick={() => void payWithGoogle()}
-              disabled={busy || !emailOk}
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-black text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {busyMode === "gpay" ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <GoogleG className="h-4 w-4" />
-              )}
-              <span>
-                {busyMode === "gpay"
-                  ? "Processing…"
-                  : `Pay ${formatUsd(priceCents)} with Google Pay`}
-              </span>
-            </button>
-
-            {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
             {stripeLive === false ? (
               <p className="text-xs text-muted-foreground">
                 Live payments aren&apos;t connected on this deployment yet, so codes can only be

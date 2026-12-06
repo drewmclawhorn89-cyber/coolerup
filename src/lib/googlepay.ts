@@ -18,15 +18,32 @@ import type { PaymentMethod } from "@/lib/subscriptions";
 
 type AnyRecord = Record<string, unknown>;
 
-const STRIPE_PUBLISHABLE_KEY: string =
-  (import.meta.env?.["VITE_STRIPE_PUBLISHABLE_KEY"] as string | undefined) ??
-  (import.meta.env?.["VITE_GOOGLE_PAY_STRIPE_PUBLISHABLE_KEY"] as string | undefined) ??
-  "";
+function resolveStripePublishableKey(): string {
+  const candidates = [
+    import.meta.env?.["VITE_PAYMENTS_CLIENT_TOKEN"],
+    import.meta.env?.["VITE_STRIPE_PUBLISHABLE_KEY"],
+    import.meta.env?.["VITE_GOOGLE_PAY_STRIPE_PUBLISHABLE_KEY"],
+  ];
+  for (const raw of candidates) {
+    if (typeof raw === "string" && raw.trim().startsWith("pk_")) {
+      return raw.trim();
+    }
+  }
+  return "";
+}
 
-/** Stripe is used whenever a publishable key is present. */
+const STRIPE_PUBLISHABLE_KEY: string = resolveStripePublishableKey();
+
+/** Stripe is used whenever a publishable key (`pk_test_` or `pk_live_`) is present. */
 export const HAS_STRIPE = STRIPE_PUBLISHABLE_KEY.startsWith("pk_");
 
-export const GOOGLE_PAY_ENV: "TEST" | "PRODUCTION" = HAS_STRIPE ? "PRODUCTION" : "TEST";
+/**
+ * Only `pk_live_` keys run in Google Pay PRODUCTION mode; `pk_test_` keys MUST
+ * use Google Pay TEST mode or Google rejects the test publishable key.
+ */
+export const GOOGLE_PAY_ENV: "TEST" | "PRODUCTION" = STRIPE_PUBLISHABLE_KEY.startsWith("pk_live_")
+  ? "PRODUCTION"
+  : "TEST";
 
 const GATEWAY = HAS_STRIPE ? "stripe" : "example";
 const GATEWAY_MERCHANT_ID = HAS_STRIPE ? "coolerup" : "exampleGatewayMerchantId";
@@ -121,7 +138,7 @@ function paymentsClient(): AnyRecord | null {
     environment: GOOGLE_PAY_ENV,
     merchantInfo: {
       merchantName: MERCHANT_NAME,
-      ...(HAS_STRIPE ? { merchantId: GATEWAY_MERCHANT_ID } : {}),
+      ...(GOOGLE_PAY_ENV === "PRODUCTION" ? { merchantId: GATEWAY_MERCHANT_ID } : {}),
     },
   });
 }
@@ -144,7 +161,7 @@ function tokenizationSpecification() {
       type: "PAYMENT_GATEWAY",
       parameters: {
         gateway: "stripe",
-        "stripe:version": "2020-08-27",
+        "stripe:version": "2024-06-20",
         "stripe:publishableKey": STRIPE_PUBLISHABLE_KEY,
       },
     };
@@ -328,7 +345,7 @@ export async function requestGooglePay(price: number, label: string): Promise<Go
     transactionInfo,
     merchantInfo: {
       merchantName: MERCHANT_NAME,
-      ...(HAS_STRIPE ? { merchantId: GATEWAY_MERCHANT_ID } : {}),
+      ...(GOOGLE_PAY_ENV === "PRODUCTION" ? { merchantId: GATEWAY_MERCHANT_ID } : {}),
     },
   };
 
@@ -339,7 +356,12 @@ export async function requestGooglePay(price: number, label: string): Promise<Go
     const paymentData = await loadPaymentData(request);
     if (!paymentData) return { ok: false, reason: "cancelled" };
 
-    const methodData = (paymentData["paymentMethodData"] as AnyRecord[] | undefined)?.[0] ?? {};
+    // Google Pay API v2 returns `paymentMethodData` as an object (legacy mocks may pass an array).
+    const rawMethodData = paymentData["paymentMethodData"];
+    const methodData =
+      (Array.isArray(rawMethodData)
+        ? (rawMethodData[0] as AnyRecord | undefined)
+        : (rawMethodData as AnyRecord | undefined)) ?? {};
     const tokenization = methodData["tokenizationData"] as AnyRecord | undefined;
     const rawToken = String(tokenization?.["token"] ?? "");
     if (!rawToken) return { ok: false, reason: "failed", message: "No payment token returned" };

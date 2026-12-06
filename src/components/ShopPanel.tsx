@@ -35,6 +35,7 @@ import {
   type SubscriptionGiftCard,
   type SubscriptionGiftMonths,
 } from "@/lib/subscriptionGiftCards";
+import { confirmGiftCardCheckout } from "@/lib/giftcards.functions";
 import { confirmSubscriptionGiftCheckout } from "@/lib/subscriptionGiftCards.functions";
 import { redeemCode } from "@/lib/codes";
 import { GiftCardSheet } from "@/components/GiftCardSheet";
@@ -86,57 +87,99 @@ export function ShopPanel({
     };
   }, [handle]);
 
-  // Confirm Coolerup subscription gift card purchases returning from Stripe Checkout.
+  // Confirm gift card purchases returning from Stripe Checkout (Coolerup codes + Visa/retailer cards).
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
-    const sessionId = params.get("sub_gift_session");
-    const canceled = params.get("sub_gift_canceled");
+    const subSessionId = params.get("sub_gift_session");
+    const subCanceled = params.get("sub_gift_canceled");
+    const giftSessionId = params.get("gift_session");
+    const giftCanceled = params.get("gift_canceled");
 
-    if (canceled) {
+    if (subCanceled || giftCanceled) {
       params.delete("sub_gift_canceled");
+      params.delete("gift_canceled");
       const next = params.toString();
       window.history.replaceState({}, "", next ? `${window.location.pathname}?${next}` : window.location.pathname);
       toast.info("Gift card checkout canceled");
       return;
     }
 
-    if (!sessionId || !handle) return;
-    let alive = true;
-    setConfirmingSubGift(true);
-    confirmSubscriptionGiftCheckout({ data: { sessionId } })
-      .then((res) => {
-        if (!alive) return;
-        params.delete("sub_gift_session");
-        const next = params.toString();
-        window.history.replaceState({}, "", next ? `${window.location.pathname}?${next}` : window.location.pathname);
+    if (subSessionId && handle) {
+      let alive = true;
+      setConfirmingSubGift(true);
+      confirmSubscriptionGiftCheckout({ data: { sessionId: subSessionId } })
+        .then((res) => {
+          if (!alive) return;
+          params.delete("sub_gift_session");
+          const next = params.toString();
+          window.history.replaceState({}, "", next ? `${window.location.pathname}?${next}` : window.location.pathname);
 
-        if (!res.ok) {
-          toast.error(res.message);
-          return;
-        }
-        if (res.status === "pending") {
-          toast.info("Payment is still confirming. Refresh in a moment to view your code.");
-          return;
-        }
-        const order = res.order;
-        setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]);
-        setRevealedIds((prev) => new Set(prev).add(order.id));
-        setSelectedSubCard(subscriptionGiftCardById(order.card_id) ?? null);
-        setCompletedSubOrder(order);
-        toast.success("Your Coolerup subscription code is ready!");
-      })
-      .catch((err) => {
-        if (!alive) return;
-        toast.error(err instanceof Error ? err.message : "Could not confirm your gift card purchase.");
-      })
-      .finally(() => {
-        if (alive) setConfirmingSubGift(false);
-      });
+          if (!res.ok) {
+            toast.error(res.message);
+            return;
+          }
+          if (res.status === "pending") {
+            toast.info("Payment is still confirming. Refresh in a moment to view your code.");
+            return;
+          }
+          const order = res.order;
+          setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]);
+          setRevealedIds((prev) => new Set(prev).add(order.id));
+          setSelectedSubCard(subscriptionGiftCardById(order.card_id) ?? null);
+          setCompletedSubOrder(order);
+          toast.success("Your Coolerup subscription code is ready!");
+        })
+        .catch((err) => {
+          if (!alive) return;
+          toast.error(err instanceof Error ? err.message : "Could not confirm your gift card purchase.");
+        })
+        .finally(() => {
+          if (alive) setConfirmingSubGift(false);
+        });
 
-    return () => {
-      alive = false;
-    };
+      return () => {
+        alive = false;
+      };
+    }
+
+    if (giftSessionId && handle) {
+      let alive = true;
+      setConfirmingSubGift(true);
+      confirmGiftCardCheckout({ data: { sessionId: giftSessionId } })
+        .then((res) => {
+          if (!alive) return;
+          params.delete("gift_session");
+          const next = params.toString();
+          window.history.replaceState({}, "", next ? `${window.location.pathname}?${next}` : window.location.pathname);
+
+          if (!res.ok) {
+            toast.error(res.message);
+            return;
+          }
+          const order = res.order;
+          setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]);
+          setRevealedIds((prev) => new Set(prev).add(order.id));
+          toast.success(
+            res.delivered
+              ? `${order.card_name} gift card is ready!`
+              : `${order.card_name} payment confirmed — delivery is on the way.`,
+          );
+        })
+        .catch((err) => {
+          if (!alive) return;
+          toast.error(err instanceof Error ? err.message : "Could not confirm your gift card purchase.");
+        })
+        .finally(() => {
+          if (alive) setConfirmingSubGift(false);
+        });
+
+      return () => {
+        alive = false;
+      };
+    }
+
+    return undefined;
   }, [handle]);
 
   const openCheckout = (card: GiftCardBrand, amount?: number) => {

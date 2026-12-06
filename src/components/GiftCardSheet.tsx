@@ -15,7 +15,12 @@ import {
   requestGooglePay,
   type GooglePayReason,
 } from "@/lib/googlepay";
-import { giftCardStatus, purchaseGiftCard, reserveGiftCardOrder } from "@/lib/giftcards.functions";
+import {
+  createGiftCardCheckout,
+  giftCardStatus,
+  purchaseGiftCard,
+  reserveGiftCardOrder,
+} from "@/lib/giftcards.functions";
 import {
   formatUsd,
   giftCardPriceCents,
@@ -99,6 +104,7 @@ export function GiftCardSheet({
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<GiftCardOrder | null>(null);
   const [providerLive, setProviderLive] = useState<boolean | null>(null);
+  const [stripeLive, setStripeLive] = useState<boolean | null>(null);
   const [copied, setCopied] = useState(false);
 
   // Reset for each new card.
@@ -143,10 +149,14 @@ export function GiftCardSheet({
     });
     giftCardStatus()
       .then((s) => {
-        if (alive) setProviderLive(s.providerConfigured);
+        if (!alive) return;
+        setProviderLive(s.providerConfigured);
+        setStripeLive(s.stripeConfigured);
       })
       .catch(() => {
-        if (alive) setProviderLive(null);
+        if (!alive) return;
+        setProviderLive(null);
+        setStripeLive(null);
       });
     return () => {
       alive = false;
@@ -211,10 +221,50 @@ export function GiftCardSheet({
   };
 
   /**
-   * Card entry without a gateway token can't be charged by us, so the order is
-   * recorded and the buyer is told exactly what happens next. Same convention
-   * the subscription sheet uses when Stripe isn't connected.
+   * Opens hosted Stripe Checkout (with Card & Google Pay) when Stripe is
+   * connected on the server; otherwise falls back to the manual reservation form.
    */
+  const openStripeOrCard = async () => {
+    setError(null);
+    if (!handle) {
+      onSignIn?.();
+      return;
+    }
+    if (!emailOk) {
+      setError("Enter a valid email so we know where to send the code.");
+      return;
+    }
+    if (!stripeLive) {
+      setStage("card");
+      return;
+    }
+    setBusy(true);
+    try {
+      const checkout = await createGiftCardCheckout({
+        data: {
+          cardId: card.id,
+          amount,
+          recipientEmail: email.trim(),
+          returnPath: "/?tab=shop",
+        },
+      });
+      if (!checkout.ok) {
+        if (!checkout.configured) {
+          setStripeLive(false);
+          setStage("card");
+          return;
+        }
+        setError(checkout.message);
+        return;
+      }
+      window.location.assign(checkout.url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't open Stripe checkout.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const payWithCard = async () => {
     setError(null);
     if (!handle) {
@@ -388,35 +438,49 @@ export function GiftCardSheet({
 
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
-            <button
-              type="button"
-              onClick={payWithGoogle}
-              disabled={busy || !emailOk}
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-black text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {busy ? (
-                <Loader2 className="h-5 w-5 animate-spin" />
-              ) : (
-                <GoogleG className="h-5 w-5" />
-              )}
-              <span>
-                {busy ? "Processing\u2026" : `Pay ${formatUsd(priceCents)} with Google Pay`}
-              </span>
-            </button>
+            {stripeLive ? (
+              <Button
+                type="button"
+                className="h-12 w-full gap-2 text-sm font-bold"
+                disabled={busy || !emailOk}
+                onClick={() => void openStripeOrCard()}
+              >
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                {busy ? "Opening…" : "Pay"}
+              </Button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={payWithGoogle}
+                  disabled={busy || !emailOk}
+                  className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-black text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {busy ? (
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                  ) : (
+                    <GoogleG className="h-5 w-5" />
+                  )}
+                  <span>
+                    {busy ? "Processing\u2026" : `Pay ${formatUsd(priceCents)} with Google Pay`}
+                  </span>
+                </button>
 
-            <Button
-              variant="outline"
-              className="w-full"
-              disabled={busy || !emailOk}
-              onClick={() => setStage("card")}
-            >
-              Pay with a card
-            </Button>
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  disabled={busy || !emailOk}
+                  onClick={() => void openStripeOrCard()}
+                >
+                  Pay with a card
+                </Button>
 
-            {!gpayReady ? (
-              <p className="text-xs text-muted-foreground">{gpayHint(gpayReason)}</p>
-            ) : null}
-            {!HAS_STRIPE ? (
+                {!gpayReady ? (
+                  <p className="text-xs text-muted-foreground">{gpayHint(gpayReason)}</p>
+                ) : null}
+              </>
+            )}
+            {!HAS_STRIPE && stripeLive === false ? (
               <p className="text-xs text-muted-foreground">
                 Live card charging isn't connected on this deployment yet \u2014 orders are recorded
                 and confirmed by the team.

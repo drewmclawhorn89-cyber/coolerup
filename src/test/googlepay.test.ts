@@ -129,6 +129,21 @@ describe("requestGooglePay", () => {
     expect(out.paymentMethod.expYear).toBe(2032);
   });
 
+  it("parses real Google Pay v2 object-shaped paymentMethodData", async () => {
+    installGooglePay({
+      paymentMethodData: { tokenizationData: { token: STRIPE_TOKEN }, info: { cardNetwork: "VISA" } },
+    });
+    const { requestGooglePay } = await import("@/lib/googlepay");
+
+    const out = await requestGooglePay(4.0, "Pro");
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+
+    expect(out.token).toBe("tok_1PxyzAbcDefGhiJkl");
+    expect(out.paymentMethod.brand).toBe("visa");
+    expect(out.paymentMethod.last4).toBe("4242");
+  });
+
   it("treats a dismissed sheet as cancelled, not failed", async () => {
     installGooglePay(null);
     const { requestGooglePay } = await import("@/lib/googlepay");

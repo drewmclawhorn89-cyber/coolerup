@@ -38,10 +38,23 @@ import {
  */
 
 const STRIPE_API = "https://api.stripe.com/v1";
+const GATEWAY_STRIPE_API = "https://connector-gateway.lovable.dev/stripe/v1";
 
 function stripeKey(): string | null {
   const key = process.env["STRIPE_SECRET_KEY"];
   return key && key.startsWith("sk_") ? key : null;
+}
+
+function gatewayAuth(): { connectionKey: string; lovableKey: string } | null {
+  const lovableKey = process.env["LOVABLE_API_KEY"];
+  if (!lovableKey) return null;
+  const connectionKey = process.env["STRIPE_SANDBOX_API_KEY"] || process.env["STRIPE_LIVE_API_KEY"];
+  if (!connectionKey) return null;
+  return { connectionKey, lovableKey };
+}
+
+function stripeConfigured(): boolean {
+  return Boolean(stripeKey() || gatewayAuth());
 }
 
 async function stripe(
@@ -49,19 +62,30 @@ async function stripe(
   params: Record<string, string>,
   method: "POST" | "GET" = "POST",
 ): Promise<Record<string, unknown>> {
-  const key = stripeKey();
-  if (!key) throw new Error("Stripe is not configured");
+  const directKey = stripeKey();
+  const gateway = directKey ? null : gatewayAuth();
+  if (!directKey && !gateway) throw new Error("Stripe is not configured");
 
   const body = new URLSearchParams(params).toString();
-  const url = method === "GET" ? `${STRIPE_API}/${path}?${body}` : `${STRIPE_API}/${path}`;
+  const base = directKey ? STRIPE_API : GATEWAY_STRIPE_API;
+  const url =
+    method === "GET" ? (body ? `${base}/${path}?${body}` : `${base}/${path}`) : `${base}/${path}`;
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Stripe-Version": "2024-06-20",
+  };
+  if (directKey) {
+    headers["Authorization"] = `Bearer ${directKey}`;
+  } else if (gateway) {
+    headers["Authorization"] = `Bearer ${gateway.connectionKey}`;
+    headers["X-Connection-Api-Key"] = gateway.connectionKey;
+    headers["Lovable-API-Key"] = gateway.lovableKey;
+  }
 
   const res = await fetch(url, {
     method,
-    headers: {
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/x-www-form-urlencoded",
-      "Stripe-Version": "2024-06-20",
-    },
+    headers,
     ...(method === "POST" ? { body } : {}),
   });
 
@@ -129,7 +153,7 @@ function venmoRecipient(): string | null {
 export const coinPaymentStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async (): Promise<CoinPaymentStatus> => ({
-    stripeConfigured: Boolean(stripeKey()),
+    stripeConfigured: stripeConfigured(),
     venmoConfigured: Boolean(venmoRecipient()),
     venmoRecipient: venmoRecipient(),
     packs: COIN_PACKS.map(({ id, coins, cents, label, badge }) => ({
@@ -157,7 +181,7 @@ export const createCoinCheckout = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<CoinCheckoutResult> => {
     const pack = packById(data.packId);
     if (!pack) return { ok: false, message: "That coin pack isn't available" };
-    if (!stripeKey()) {
+    if (!stripeConfigured()) {
       return { ok: false, message: "Card payments aren't set up yet — pay with Venmo instead" };
     }
 
@@ -185,7 +209,6 @@ export const createCoinCheckout = createServerFn({ method: "POST" })
     try {
       const session = await stripe("checkout/sessions", {
         mode: "payment",
-        "payment_method_types[0]": "card",
         client_reference_id: context.userId,
         "line_items[0][quantity]": "1",
         "line_items[0][price_data][currency]": "usd",
@@ -238,7 +261,7 @@ export const confirmCoinPurchase = createServerFn({ method: "POST" })
     return d;
   })
   .handler(async ({ data, context }): Promise<CoinConfirmResult> => {
-    if (!stripeKey()) return { ok: false, message: "Card payments aren't set up yet" };
+    if (!stripeConfigured()) return { ok: false, message: "Card payments aren't set up yet" };
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 

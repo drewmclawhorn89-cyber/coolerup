@@ -116,6 +116,7 @@ export const createCreatorCheckout = createServerFn({ method: "POST" })
                 : {
                     product_data: {
                       name: `@${creator.handle} Membership`,
+                      tax_code: "txcd_10103000",
                       metadata: {
                         creatorId: data.creatorId,
                         kind: "creator_membership",

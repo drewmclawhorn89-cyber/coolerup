@@ -1,9 +1,13 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CardElement, Elements, useElements, useStripe } from "@stripe/react-stripe-js";
 import type { StripeCardElementChangeEvent } from "@stripe/stripe-js";
 import { CreditCard, Loader2, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { getStripeJs } from "@/lib/stripeClient";
+import {
+  fetchStripePublicConfig,
+  getStripeJs,
+  type StripeRuntimeConfig,
+} from "@/lib/stripeClient";
 
 export type TokenizedCardResult = {
   token: string;
@@ -207,7 +211,79 @@ export function StripeCardForm({
   onToken,
   onCancel,
 }: InnerProps) {
-  const stripePromise = useMemo(() => getStripeJs(), []);
+  const [runtimeConfig, setRuntimeConfig] = useState<StripeRuntimeConfig | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void fetchStripePublicConfig().then((cfg) => {
+      if (alive) setRuntimeConfig(cfg);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const stripePromise = useMemo(
+    () => getStripeJs(runtimeConfig?.publishableKey || undefined),
+    [runtimeConfig?.publishableKey],
+  );
+
+  if (runtimeConfig && !runtimeConfig.configured) {
+    return (
+      <div className="space-y-3">
+        <div
+          className={`rounded-lg border p-3 text-xs ${
+            dark
+              ? "border-amber-400/30 bg-amber-500/10 text-amber-200"
+              : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200"
+          }`}
+        >
+          Card payments aren&apos;t connected to Stripe on this server yet. Add{" "}
+          <code className="font-mono">STRIPE_SECRET_KEY</code> in server environment settings, or
+          pay with Venmo instead.
+        </div>
+        {onCancel ? (
+          <Button
+            type="button"
+            variant={dark ? "ghost" : "outline"}
+            className={`w-full ${dark ? "text-white/80 hover:bg-white/10 hover:text-white" : ""}`}
+            onClick={onCancel}
+          >
+            Back
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
+
+  if (runtimeConfig?.keyModeMismatch) {
+    return (
+      <div className="space-y-3">
+        <div
+          className={`rounded-lg border p-3 text-xs ${
+            dark
+              ? "border-amber-400/30 bg-amber-500/10 text-amber-200"
+              : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200"
+          }`}
+        >
+          Stripe key mode mismatch: the server is running in{" "}
+          <span className="font-semibold">{runtimeConfig.mode}</span> mode while the browser
+          publishable key does not match. Update <code className="font-mono">STRIPE_PUBLISHABLE_KEY</code>{" "}
+          or <code className="font-mono">STRIPE_SECRET_KEY</code> so both use the same mode.
+        </div>
+        {onCancel ? (
+          <Button
+            type="button"
+            variant={dark ? "ghost" : "outline"}
+            className={`w-full ${dark ? "text-white/80 hover:bg-white/10 hover:text-white" : ""}`}
+            onClick={onCancel}
+          >
+            Back
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
 
   if (!stripePromise) {
     return (
@@ -237,7 +313,7 @@ export function StripeCardForm({
   }
 
   return (
-    <Elements stripe={stripePromise}>
+    <Elements key={runtimeConfig?.publishableKey ?? "default"} stripe={stripePromise}>
       <CardElementInner
         amountLabel={amountLabel}
         summaryText={summaryText}

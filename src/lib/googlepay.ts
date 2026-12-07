@@ -130,11 +130,11 @@ export function loadGooglePay(): Promise<boolean> {
   return scriptPromise;
 }
 
-function paymentsClient(): PaymentsClientInstance | null {
+function paymentsClient(envOverride?: "TEST" | "PRODUCTION"): PaymentsClientInstance | null {
   const Ctor = paymentsClientCtor();
   if (!Ctor) return null;
   return new Ctor({
-    environment: GOOGLE_PAY_ENV,
+    environment: envOverride ?? GOOGLE_PAY_ENV,
   });
 }
 
@@ -150,14 +150,17 @@ function baseCardPaymentMethod() {
 }
 
 /** Tokenization spec for the configured gateway. */
-function tokenizationSpecification() {
-  if (HAS_STRIPE) {
+function tokenizationSpecification(publishableKeyOverride?: string) {
+  const activeKey = publishableKeyOverride?.startsWith("pk_")
+    ? publishableKeyOverride
+    : STRIPE_PUBLISHABLE_KEY;
+  if (activeKey.startsWith("pk_")) {
     return {
       type: "PAYMENT_GATEWAY",
       parameters: {
         gateway: "stripe",
         "stripe:version": "2024-06-20",
-        "stripe:publishableKey": STRIPE_PUBLISHABLE_KEY,
+        "stripe:publishableKey": activeKey,
       },
     };
   }
@@ -297,9 +300,19 @@ export type GooglePayOutcome =
  * Google Pay refuses a FINAL total of 0.00, so that case uses
  * NOT_CURRENTLY_KNOWN instead.
  */
-export async function requestGooglePay(price: number, label: string): Promise<GooglePayOutcome> {
+export async function requestGooglePay(
+  price: number,
+  label: string,
+  publishableKeyOverride?: string,
+): Promise<GooglePayOutcome> {
+  const activeKey = publishableKeyOverride?.startsWith("pk_")
+    ? publishableKeyOverride
+    : STRIPE_PUBLISHABLE_KEY;
+  const activeEnv: "TEST" | "PRODUCTION" = activeKey.startsWith("pk_live_")
+    ? "PRODUCTION"
+    : "TEST";
   const ok = await loadGooglePay();
-  const client = ok ? paymentsClient() : null;
+  const client = ok ? paymentsClient(activeEnv) : null;
   if (!client) return { ok: false, reason: "unavailable" };
 
   const savingOnly = !(price > 0);
@@ -328,13 +341,13 @@ export async function requestGooglePay(price: number, label: string): Promise<Go
     allowedPaymentMethods: [
       {
         ...baseCardPaymentMethod(),
-        tokenizationSpecification: tokenizationSpecification(),
+        tokenizationSpecification: tokenizationSpecification(activeKey),
       },
     ],
     transactionInfo,
     merchantInfo: {
       merchantName: MERCHANT_NAME,
-      ...(GOOGLE_PAY_ENV === "PRODUCTION" && GATEWAY_MERCHANT_ID
+      ...(activeEnv === "PRODUCTION" && GATEWAY_MERCHANT_ID
         ? { merchantId: GATEWAY_MERCHANT_ID }
         : {}),
     },

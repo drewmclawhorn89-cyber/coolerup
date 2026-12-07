@@ -276,6 +276,7 @@ export const createAppSubscriptionCheckout = createServerFn({ method: "POST" })
 
       const params: Record<string, string> = {
         mode: "subscription",
+        "managed_payments[enabled]": "false",
         success_url: successUrl,
         cancel_url: cancelUrl,
         client_reference_id: context.userId,
@@ -570,8 +571,11 @@ export const paymentStatus = createServerFn({ method: "GET" })
 export const paymentDiagnostics = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async () => {
-    const { resolveActiveStripeCreds } = await import("@/lib/stripePayment.server");
+    const { resolveActiveStripeCreds, resolvePublicStripeConfig } = await import(
+      "@/lib/stripePayment.server"
+    );
     const creds = resolveActiveStripeCreds();
+    const pub = resolvePublicStripeConfig();
     const directKey = process.env["STRIPE_SECRET_KEY"]?.trim();
     const hasSecretKey = Boolean(directKey && directKey.startsWith("sk_"));
     const hasLovableGateway = Boolean(
@@ -587,12 +591,14 @@ export const paymentDiagnostics = createServerFn({ method: "GET" })
       mode,
       hasSecretKey,
       hasLovableGateway,
+      keyModeMismatch: pub.keyModeMismatch,
       hasLiveWebhookSecret: Boolean(process.env["PAYMENTS_LIVE_WEBHOOK_SECRET"]),
       hasSandboxWebhookSecret: Boolean(process.env["PAYMENTS_SANDBOX_WEBHOOK_SECRET"]),
       apiVersion: STRIPE_API_VERSION,
       /** What still needs to be set before live charges work end to end. */
       missing: [
-        ...(creds ? [] : ["STRIPE_LIVE_API_KEY"]),
+        ...(creds ? [] : ["STRIPE_SECRET_KEY"]),
+        ...(pub.publishableKey ? [] : ["STRIPE_PUBLISHABLE_KEY"]),
         ...(process.env["PAYMENTS_LIVE_WEBHOOK_SECRET"]
           ? []
           : ["PAYMENTS_LIVE_WEBHOOK_SECRET"]),

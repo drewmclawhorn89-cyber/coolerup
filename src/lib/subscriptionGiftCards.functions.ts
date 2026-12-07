@@ -216,7 +216,7 @@ async function mintPaidSubscriptionGiftCode(input: {
 export const subscriptionGiftCheckoutStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async () => {
-    return { stripeConfigured: false };
+    return { stripeConfigured: subscriptionGiftStripeConfigured() };
   });
 
 export type ReserveSubGiftOrderResult =
@@ -342,6 +342,7 @@ export const createSubscriptionGiftCheckout = createServerFn({ method: "POST" })
 
       const params: Record<string, string> = {
         mode: "payment",
+        "managed_payments[enabled]": "false",
         success_url: successUrl,
         cancel_url: cancelUrl,
         client_reference_id: context.userId,

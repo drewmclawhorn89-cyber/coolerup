@@ -526,6 +526,7 @@ export const createGiftCardCheckout = createServerFn({ method: "POST" })
 
       const params: Record<string, string> = {
         mode: "payment",
+        "managed_payments[enabled]": "false",
         success_url: successUrl,
         cancel_url: cancelUrl,
         client_reference_id: context.userId,

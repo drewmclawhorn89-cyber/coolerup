@@ -2,6 +2,7 @@ import type { PaymentMethod as StripeJsPaymentMethod } from "@stripe/stripe-js";
 import { requestGooglePay } from "@/lib/googlepay";
 import {
   completeStripeNextAction,
+  fetchStripePublicConfig,
   type PreparedWalletRequest,
 } from "@/lib/stripeClient";
 import type { CardBrand, PaymentMethod } from "@/lib/subscriptions";
@@ -183,8 +184,25 @@ export async function payWithGoogleWalletFlow<
     });
   }
 
+  // Verify Stripe readiness before opening pay.js so users aren't prompted when Stripe is unconfigured.
+  const runtimeConfig = await fetchStripePublicConfig();
+  if (!runtimeConfig.configured) {
+    return {
+      kind: "error",
+      message:
+        "Stripe isn't connected on this server yet. Add your Stripe secret key in server settings, or pay with Venmo.",
+    };
+  }
+  if (runtimeConfig.keyModeMismatch) {
+    return {
+      kind: "error",
+      message:
+        "Stripe publishable key does not match the server's Stripe secret key mode (live vs test).",
+    };
+  }
+
   // Fallback to Google Pay JS (`pay.js`), also used for $0 card saves & tests.
-  const outcome = await requestGooglePay(amountUsd, label);
+  const outcome = await requestGooglePay(amountUsd, label, runtimeConfig.publishableKey);
   if (!outcome.ok) {
     if (outcome.reason === "cancelled") return { kind: "cancelled" };
     return {

@@ -1,4 +1,5 @@
 import { STRIPE_API_VERSION } from "@/lib/stripeApiVersion";
+import { DEFAULT_STRIPE_PUBLISHABLE_KEY } from "@/lib/stripePublishableKey";
 
 const STRIPE_API = "https://api.stripe.com/v1";
 const GATEWAY_STRIPE_API = "https://connector-gateway.lovable.dev/stripe/v1";
@@ -7,27 +8,21 @@ export type ActiveStripeCreds =
   | { kind: "direct"; secretKey: string; mode: "live" | "sandbox" }
   | { kind: "gateway"; connectionKey: string; lovableKey: string; mode: "live" | "sandbox" };
 
-function browserPublishableKey(): string {
-  for (const keyName of [
-    "VITE_PAYMENTS_CLIENT_TOKEN",
-    "VITE_STRIPE_PUBLISHABLE_KEY",
-    "VITE_GOOGLE_PAY_STRIPE_PUBLISHABLE_KEY",
-  ]) {
-    const raw = process.env[keyName]?.trim();
-    if (raw && raw.startsWith("pk_")) return raw;
-  }
-  return "";
-}
+const PUBLISHABLE_ENV_NAMES = [
+  "STRIPE_PUBLISHABLE_KEY",
+  "PAYMENTS_CLIENT_TOKEN",
+  "VITE_PAYMENTS_CLIENT_TOKEN",
+  "VITE_STRIPE_PUBLISHABLE_KEY",
+  "VITE_GOOGLE_PAY_STRIPE_PUBLISHABLE_KEY",
+] as const;
 
-/**
- * Resolves whether this deployment expects sandbox (`pk_test_`) or real live
- * (`pk_live_`) Stripe transactions. Defaults to `"live"` because the default
- * browser publishable key in `stripePublishableKey.ts` is `pk_live_...`.
- */
-export function desiredStripeMode(): "live" | "sandbox" {
-  const pk = browserPublishableKey();
-  if (pk.startsWith("pk_test_")) return "sandbox";
-  return "live";
+function configuredPublishableKeys(): string[] {
+  const keys: string[] = [];
+  for (const keyName of PUBLISHABLE_ENV_NAMES) {
+    const raw = process.env[keyName]?.trim();
+    if (raw && raw.startsWith("pk_")) keys.push(raw);
+  }
+  return keys;
 }
 
 function stripeDirectKey(): { key: string; mode: "live" | "sandbox" } | null {
@@ -39,13 +34,60 @@ function stripeDirectKey(): { key: string; mode: "live" | "sandbox" } | null {
   };
 }
 
+function hasLiveServerCreds(): boolean {
+  const direct = stripeDirectKey();
+  if (direct?.mode === "live") return true;
+  return Boolean(process.env["LOVABLE_API_KEY"]?.trim() && process.env["STRIPE_LIVE_API_KEY"]?.trim());
+}
+
+function hasSandboxServerCreds(): boolean {
+  const direct = stripeDirectKey();
+  if (direct?.mode === "sandbox") return true;
+  return Boolean(
+    process.env["LOVABLE_API_KEY"]?.trim() && process.env["STRIPE_SANDBOX_API_KEY"]?.trim(),
+  );
+}
+
+/**
+ * Resolves whether this deployment expects sandbox (`pk_test_`) or real live
+ * (`pk_live_`) Stripe transactions. Honors an explicit `pk_test_`/`pk_live_`
+ * env var first; otherwise infers from whichever server Stripe key is configured.
+ */
+export function desiredStripeMode(): "live" | "sandbox" {
+  const configured = configuredPublishableKeys();
+  if (configured.some((k) => k.startsWith("pk_test_")) && !configured.some((k) => k.startsWith("pk_live_"))) {
+    return "sandbox";
+  }
+  if (configured.some((k) => k.startsWith("pk_live_"))) {
+    return "live";
+  }
+  if (hasLiveServerCreds()) return "live";
+  if (hasSandboxServerCreds()) return "sandbox";
+  return "live";
+}
+
+/**
+ * Resolves the best Stripe publishable key (`pk_...`) for the browser,
+ * preferring an explicit env var whose mode matches `preferredMode`.
+ */
+export function resolveRuntimePublishableKey(preferredMode?: "live" | "sandbox"): string {
+  const envKeys = configuredPublishableKeys();
+  if (preferredMode) {
+    const prefix = preferredMode === "live" ? "pk_live_" : "pk_test_";
+    const matched = envKeys.find((k) => k.startsWith(prefix));
+    if (matched) return matched;
+    if (preferredMode === "live" && DEFAULT_STRIPE_PUBLISHABLE_KEY.startsWith("pk_live_")) {
+      return DEFAULT_STRIPE_PUBLISHABLE_KEY;
+    }
+  }
+  return envKeys[0] ?? DEFAULT_STRIPE_PUBLISHABLE_KEY;
+}
+
 /**
  * Picks the active Stripe server credentials matching `desiredStripeMode()`.
  *
- * When in live mode (the default for real payments), ALWAYS prefers live keys
- * (`STRIPE_SECRET_KEY` `sk_live_...` or `STRIPE_LIVE_API_KEY`) BEFORE falling
- * back to sandbox keys — fixing the bug where sandbox was accidentally chosen
- * ahead of live.
+ * When in live mode, ALWAYS prefers live keys (`STRIPE_SECRET_KEY` `sk_live_...`
+ * or `STRIPE_LIVE_API_KEY`) BEFORE falling back to sandbox keys.
  */
 export function resolveActiveStripeCreds(): ActiveStripeCreds | null {
   const wanted = desiredStripeMode();
@@ -90,13 +132,47 @@ export function isServerStripeConfigured(): boolean {
   return Boolean(resolveActiveStripeCreds());
 }
 
+export type PublicStripeConfig = {
+  configured: boolean;
+  mode: "live" | "sandbox" | "none";
+  publishableKey: string;
+  keyModeMismatch: boolean;
+  venmoConfigured: boolean;
+};
+
+/** Safe public payment configuration returned to the browser (never contains secret keys). */
+export function resolvePublicStripeConfig(): PublicStripeConfig {
+  const creds = resolveActiveStripeCreds();
+  const mode = creds ? creds.mode : "none";
+  const publishableKey = creds ? resolveRuntimePublishableKey(creds.mode) : resolveRuntimePublishableKey();
+  const pkMode = publishableKey.startsWith("pk_test_")
+    ? "sandbox"
+    : publishableKey.startsWith("pk_live_")
+      ? "live"
+      : "none";
+  const keyModeMismatch = Boolean(creds && pkMode !== "none" && pkMode !== creds.mode);
+  const venmoRecipient = (process.env["VENMO_RECIPIENT"] || "Drew-McLawhorn-2").trim();
+
+  return {
+    configured: Boolean(creds),
+    mode,
+    publishableKey,
+    keyModeMismatch,
+    venmoConfigured: Boolean(venmoRecipient),
+  };
+}
+
 export async function stripeApi(
   path: string,
   params: Record<string, string>,
   method: "POST" | "GET" = "POST",
 ): Promise<Record<string, unknown>> {
   const creds = resolveActiveStripeCreds();
-  if (!creds) throw new Error("Stripe is not configured on this server.");
+  if (!creds) {
+    throw new Error(
+      "Stripe is not configured on this server. Set STRIPE_SECRET_KEY (sk_live_... or sk_test_...) in your server environment.",
+    );
+  }
 
   const body = new URLSearchParams(params).toString();
   const base = creds.kind === "direct" ? STRIPE_API : GATEWAY_STRIPE_API;
@@ -125,14 +201,24 @@ export async function stripeApi(
   if (!res.ok) {
     const error = json["error"] as Record<string, unknown> | undefined;
     const rawMsg = String(error?.["message"] ?? `Stripe error ${res.status}`);
+    if (/No such PaymentMethod|No such token/i.test(rawMsg)) {
+      const pk = resolveRuntimePublishableKey(creds.mode);
+      const pkMode = pk.startsWith("pk_test_") ? "sandbox" : "live";
+      if (creds.mode !== pkMode) {
+        throw new Error(
+          `Stripe key mode mismatch: server is using ${creds.mode} credentials while browser is using a ${pkMode} publishable key. Set matching STRIPE_SECRET_KEY and STRIPE_PUBLISHABLE_KEY.`,
+        );
+      }
+      throw new Error(
+        `Stripe account mismatch (${rawMsg}): the browser publishable key does not belong to the connected server Stripe account. Set STRIPE_PUBLISHABLE_KEY or VITE_STRIPE_PUBLISHABLE_KEY to match your server Stripe key.`,
+      );
+    }
     if (
       creds.mode !== desiredStripeMode() &&
-      /No such PaymentMethod|No such token|similar object exists in live mode|similar object exists in test mode/i.test(
-        rawMsg,
-      )
+      /similar object exists in live mode|similar object exists in test mode/i.test(rawMsg)
     ) {
       throw new Error(
-        `Server Stripe credentials are in ${creds.mode} mode while checkout is in ${desiredStripeMode()} mode. Set STRIPE_LIVE_API_KEY or STRIPE_SECRET_KEY (sk_live_...) to enable real payments.`,
+        `Server Stripe credentials are in ${creds.mode} mode while checkout is in ${desiredStripeMode()} mode. Set matching Stripe keys.`,
       );
     }
     throw new Error(rawMsg);

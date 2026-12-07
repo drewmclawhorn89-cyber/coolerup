@@ -169,6 +169,7 @@ export const createCoinCheckout = createServerFn({ method: "POST" })
     try {
       const session = await stripe("checkout/sessions", {
         mode: "payment",
+        "managed_payments[enabled]": "false",
         client_reference_id: context.userId,
         "line_items[0][quantity]": "1",
         "line_items[0][price_data][currency]": "usd",

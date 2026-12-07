@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Loader2, LogIn, RefreshCw, Wrench } from "lucide-react";
+import { Loader2, LogIn, LogOut, RefreshCw, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import { reloadIntoNewBuild, watchForUpdate } from "@/lib/appBuild";
@@ -42,6 +42,7 @@ export function UpdateGate({ children }: { children: React.ReactNode }) {
   const [shutdown, setShutdown] = useState<Shutdown>(null);
   const [seconds, setSeconds] = useState(RELOAD_SECONDS);
   const [reloading, setReloading] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
 
   // Maintenance switch.
   useEffect(() => {
@@ -131,17 +132,46 @@ export function UpdateGate({ children }: { children: React.ReactNode }) {
       title="Coolerup is updating"
       body={shutdown.status.message || DEFAULT_MAINTENANCE_MESSAGE}
       footer={
-        auth.ready && !auth.user ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="text-xs text-muted-foreground hover:text-foreground"
-            onClick={() => void auth.signIn()}
-          >
-            <LogIn className="mr-1.5 h-3.5 w-3.5" />
-            Owner sign in
-          </Button>
+        auth.ready ? (
+          auth.user ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={signingOut}
+              onClick={async () => {
+                setSigningOut(true);
+                try {
+                  await auth.signOut();
+                } finally {
+                  setSigningOut(false);
+                }
+              }}
+            >
+              {signingOut ? (
+                <>
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  Signing out…
+                </>
+              ) : (
+                <>
+                  <LogOut className="mr-1.5 h-3.5 w-3.5" />
+                  Sign out
+                </>
+              )}
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-xs text-muted-foreground hover:text-foreground"
+              onClick={() => void auth.signIn()}
+            >
+              <LogIn className="mr-1.5 h-3.5 w-3.5" />
+              Owner sign in
+            </Button>
+          )
         ) : null
       }
     />

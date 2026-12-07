@@ -154,7 +154,7 @@ function venmoRecipient(): string | null {
 export const coinPaymentStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async (): Promise<CoinPaymentStatus> => ({
-    stripeConfigured: stripeConfigured(),
+    stripeConfigured: false,
     venmoConfigured: Boolean(venmoRecipient()),
     venmoRecipient: venmoRecipient(),
     packs: COIN_PACKS.map(({ id, coins, cents, label, badge }) => ({

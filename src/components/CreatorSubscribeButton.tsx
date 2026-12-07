@@ -13,7 +13,6 @@ import {
 } from "@/lib/creatorSubscriptionSettings";
 import { membershipEnvironment, paidMembershipActive } from "@/lib/creatorMembership";
 import { cancelCreatorMembership, confirmCreatorCheckout } from "@/lib/creatorMembership.functions";
-import { CreatorMembershipCheckout } from "@/components/CreatorMembershipCheckout";
 import { toast } from "sonner";
 
 export function CreatorSubscribeButton({
@@ -30,7 +29,6 @@ export function CreatorSubscribeButton({
   const env = membershipEnvironment();
   const cache = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [checkout, setCheckout] = useState(false);
   const [busy, setBusy] = useState(false);
   const confirmedSessionRef = useRef<string | null>(null);
   const cancel = useServerFn(cancelCreatorMembership);
@@ -60,7 +58,6 @@ export function CreatorSubscribeButton({
   }, [cache]);
 
   const completed = useCallback(() => {
-    setCheckout(false);
     setOpen(false);
     invalidateMembershipQueries();
     toast.success("Membership payment confirmed");
@@ -116,14 +113,8 @@ export function CreatorSubscribeButton({
         <CalendarDays className="size-4" />
         {membership.data ? "Subscribed" : `Subscribe · ${price}/month`}
       </Button>
-      <Dialog
-        open={open}
-        onOpenChange={(value) => {
-          setOpen(value);
-          if (!value) setCheckout(false);
-        }}
-      >
-        <DialogContent className={checkout ? "max-h-[90dvh] max-w-2xl overflow-y-auto" : ""}>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>
               {membership.data ? "Your membership" : `Subscribe to @${username}`}
@@ -162,24 +153,12 @@ export function CreatorSubscribeButton({
             >
               Sign in to subscribe
             </Button>
-          ) : env === null ? (
-            <p className="text-sm text-muted-foreground">
-              Creator memberships aren&apos;t configured on this deployment yet.
-            </p>
-          ) : env !== "sandbox" ? (
-            <p className="text-sm">
-              Real payments are not enabled yet. Creator payout setup is still required.
-            </p>
-          ) : checkout ? (
-            <CreatorMembershipCheckout creatorId={creatorId} onComplete={completed} />
           ) : (
             <>
               <p className="text-lg font-semibold">{price} / month</p>
               <p className="text-sm text-muted-foreground">
-                Exclusive posts from @{username}. Renews monthly until canceled. After cancellation,
-                access continues until the paid month ends.
+                Exclusive posts from @{username}. Card memberships are currently turned off.
               </p>
-              <Button onClick={() => setCheckout(true)}>Continue to payment</Button>
             </>
           )}
         </DialogContent>

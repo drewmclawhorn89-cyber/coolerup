@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Check, Coins, CreditCard, Loader2, Lock, Sparkles, Wallet } from "lucide-react";
+import { ArrowLeft, Check, Coins, Loader2, Lock, Sparkles, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CoinVenmoSheet } from "@/components/CoinVenmoSheet";
@@ -10,7 +10,6 @@ import { COIN_PACKS, notifyCoinsChanged, usdFromCents, useCoins } from "@/lib/co
 import {
   coinPaymentStatus,
   confirmCoinPurchase,
-  createCoinCheckout,
   createCoinVenmoOrder,
   myCoinVenmoOrders,
   type CoinPaymentStatus,
@@ -104,7 +103,6 @@ function RechargePage() {
   const userId = auth.user?.id;
   const recipient = payStatus?.venmoRecipient ?? null;
   const venmoReady = Boolean(payStatus?.venmoConfigured && recipient);
-  const cardReady = Boolean(payStatus?.stripeConfigured);
 
   useEffect(() => {
     let alive = true;
@@ -223,23 +221,6 @@ function RechargePage() {
     }
   }
 
-  async function buyWithCard(packId: string) {
-    if (!requireSignIn()) return;
-    setBuying(packId);
-    try {
-      const result = await createCoinCheckout({ data: { packId } });
-      if (result.ok) {
-        window.location.assign(result.url);
-        return;
-      }
-      toast.error(result.message);
-    } catch {
-      toast.error("Couldn't start checkout");
-    } finally {
-      setBuying(null);
-    }
-  }
-
   function resumeOrder(row: VenmoOrderRow) {
     if (!recipient) return;
     setActiveOrder(orderFromRow(row, recipient));
@@ -289,7 +270,7 @@ function RechargePage() {
           </div>
         )}
 
-        {payStatus && !venmoReady && !cardReady && (
+        {payStatus && !venmoReady && (
           <div className="rounded-2xl border border-yellow-500/40 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-900 dark:text-yellow-200">
             Payments aren&apos;t configured on this deployment yet. Add{" "}
             <code className="font-mono text-xs">VENMO_RECIPIENT</code> (the Coolerup Venmo username)
@@ -302,8 +283,8 @@ function RechargePage() {
             <button
               key={pack.id}
               type="button"
-              disabled={buying !== null}
-              onClick={() => void (venmoReady ? startVenmo(pack.id) : buyWithCard(pack.id))}
+              disabled={buying !== null || !venmoReady}
+              onClick={() => void startVenmo(pack.id)}
               className="flex w-full items-center gap-4 rounded-2xl border bg-card p-4 text-left transition hover:border-[#fe2c55]/60 hover:bg-secondary disabled:opacity-60"
             >
               <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-yellow-400/15 text-yellow-500">
@@ -338,30 +319,6 @@ function RechargePage() {
             <Wallet className="h-3.5 w-3.5 text-[#3d95ce]" /> Paid with Venmo to{" "}
             <span className="font-bold text-foreground">@{recipient}</span>
           </p>
-        )}
-
-        {cardReady && (
-          <section className="rounded-2xl border border-dashed p-4">
-            <p className="flex items-center gap-2 text-sm font-bold">
-              <CreditCard className="h-4 w-4" /> Prefer a card?
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Card checkout is live on this deployment.
-            </p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {COIN_PACKS.map((pack) => (
-                <Button
-                  key={pack.id}
-                  size="sm"
-                  variant="secondary"
-                  disabled={buying !== null}
-                  onClick={() => void buyWithCard(pack.id)}
-                >
-                  {pack.coins.toLocaleString()} · {usdFromCents(pack.cents)}
-                </Button>
-              ))}
-            </div>
-          </section>
         )}
 
         {visibleOrders.length > 0 && (

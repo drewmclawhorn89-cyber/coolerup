@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Coins, CreditCard, Loader2, Lock, X } from "lucide-react";
+import { Coins, Lock, X } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { useCoins } from "@/lib/coins";
@@ -13,8 +13,6 @@ import {
   useVideoOwnership,
   type PaidVideoKind,
 } from "@/lib/paidVideos";
-import { requestGooglePay } from "@/lib/googlepay";
-import { chargeVideoWithGooglePay } from "@/lib/payments.functions";
 
 const GOLD = "#FFC107";
 const RED = "#FE2C55";
@@ -24,8 +22,8 @@ const RED = "#FE2C55";
  *
  * Renders nothing once the viewer owns the video, so callers can drop it on top
  * of any player unconditionally. Tapping "Pay to Watch" opens the purchase
- * sheet, which offers Coolerup Coins or a card; either way the unlock is
- * permanent and the database refuses to charge twice.
+ * sheet using Coolerup Coins; once unlocked, access is permanent and the
+ * database refuses to charge twice.
  */
 export function PaidVideoGate({
   videoId,
@@ -155,7 +153,7 @@ function PurchaseSheet({
 }) {
   const auth = useAuth();
   const wallet = useCoins(auth.user?.id);
-  const [busy, setBusy] = useState<"coins" | "card" | null>(null);
+  const [busy, setBusy] = useState<"coins" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const coinCost = coinsForPriceCents(priceCents);
@@ -184,44 +182,6 @@ function PurchaseSheet({
     }
     void wallet.refresh();
     finish();
-  };
-
-  const payWithCard = async () => {
-    if (!auth.user) {
-      setError("Sign in to buy this video.");
-      return;
-    }
-    setBusy("card");
-    setError(null);
-    try {
-      const pay = await requestGooglePay(priceCents / 100, `Paid video · Coolerup`);
-      if (!pay.ok) {
-        if (pay.reason === "cancelled") {
-          setBusy(null);
-          return;
-        }
-        setError(
-          pay.reason === "unavailable"
-            ? "Card payments couldn't load here. Pay with Coolerup Coins instead."
-            : (pay.message ?? "Card payment didn't go through."),
-        );
-        setBusy(null);
-        return;
-      }
-
-      const charge = await chargeVideoWithGooglePay({
-        data: { videoId, kind, paymentToken: pay.token },
-      });
-      setBusy(null);
-      if (!charge.ok) {
-        setError(charge.message);
-        return;
-      }
-      finish();
-    } catch (err) {
-      setBusy(null);
-      setError(err instanceof Error ? err.message : "Card payment failed.");
-    }
   };
 
   return (
@@ -282,24 +242,6 @@ function PurchaseSheet({
             <span className="tabular-nums">
               {busy === "coins" ? "…" : `${coinCost.toLocaleString()} coins`}
             </span>
-          </button>
-
-          <button
-            type="button"
-            disabled={busy != null}
-            onClick={() => void payWithCard()}
-            className="flex w-full items-center justify-between rounded-full border px-4 py-3 text-sm font-bold disabled:opacity-50"
-            style={{ borderColor: "rgba(255,255,255,0.24)", color: "#fff" }}
-          >
-            <span className="flex items-center gap-2">
-              {busy === "card" ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <CreditCard className="h-4 w-4" />
-              )}
-              Pay with Card
-            </span>
-            <span className="tabular-nums">{formatPriceCents(priceCents)}</span>
           </button>
         </div>
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, ExternalLink, Gift, Loader2 } from "lucide-react";
+import { Check, Copy, ExternalLink, Gift, Loader2, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -8,19 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { PaymentMethodForm } from "@/components/PaymentMethodForm";
-import {
-  HAS_STRIPE,
-  googlePayDiagnose,
-  requestGooglePay,
-  type GooglePayReason,
-} from "@/lib/googlepay";
-import {
-  createGiftCardCheckout,
-  giftCardStatus,
-  purchaseGiftCard,
-  reserveGiftCardOrder,
-} from "@/lib/giftcards.functions";
+import { giftCardStatus, reserveGiftCardOrder } from "@/lib/giftcards.functions";
 import {
   formatUsd,
   giftCardPriceCents,
@@ -28,6 +16,7 @@ import {
   type GiftCardBrand,
   type GiftCardOrder,
 } from "@/lib/giftcards";
+import { DEFAULT_VENMO_RECIPIENT, amountString } from "@/lib/venmo";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 
@@ -42,49 +31,11 @@ type Props = {
   onSignIn?: () => void;
 };
 
-/** The Google "G" mark, drawn inline so it works offline. */
-function GoogleG({ className = "" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 48 48" className={className} aria-hidden="true">
-      <path
-        fill="#4285F4"
-        d="M45.1 24.5c0-1.6-.1-2.8-.4-4.1H24v7.8h12c-.2 2-1.5 5-4.4 7l6.7 5.2c4-3.7 6.8-9.1 6.8-15.9z"
-      />
-      <path
-        fill="#34A853"
-        d="M24 46c5.9 0 10.9-1.9 14.5-5.3l-6.9-5.4c-1.9 1.3-4.4 2.2-7.6 2.2-5.8 0-10.7-3.8-12.5-9.1l-7.1 5.5C8 41.1 15.4 46 24 46z"
-      />
-      <path
-        fill="#FBBC05"
-        d="M11.5 28.4c-.5-1.4-.8-2.9-.8-4.4s.3-3 .7-4.4l-7.1-5.5C2.8 17 2 20.4 2 24s.8 7 2.3 9.9l7.2-5.5z"
-      />
-      <path
-        fill="#EA4335"
-        d="M24 10.5c4.1 0 6.9 1.8 8.5 3.3l6.1-6C34.9 4.3 29.9 2 24 2 15.4 2 8 6.9 4.3 14.1l7.1 5.5c1.8-5.3 6.7-9.1 12.6-9.1z"
-      />
-    </svg>
-  );
-}
-
-function gpayHint(reason: GooglePayReason): string {
-  switch (reason) {
-    case "script-blocked":
-      return "Google Pay couldn't load \u2014 an ad blocker may be blocking pay.google.com. Allow it, then try again.";
-    case "no-api":
-      return "Google Pay didn't pre-check in this browser. The button still works \u2014 try Chrome or Safari if it won't open.";
-    case "no-wallet":
-      return "No Google Pay account found on this device. Add a card at pay.google.com, or pay by card below.";
-    default:
-      return "Google Pay isn't available here \u2014 pay by card below.";
-  }
-}
-
 /**
  * Gift card checkout.
  *
- * Choose an amount, say where the code should go, then pay. Google Pay returns
- * a gateway token that the server exchanges for a real charge before the code
- * is requested from the fulfilment provider.
+ * Choose an amount, say where the code should go, then place the order and
+ * complete payment with Venmo.
  */
 export function GiftCardSheet({
   card,
@@ -97,14 +48,12 @@ export function GiftCardSheet({
   const open = Boolean(card);
   const [amount, setAmount] = useState<number>(0);
   const [email, setEmail] = useState("");
-  const [stage, setStage] = useState<"choose" | "card" | "done">("choose");
-  const [gpayReady, setGpayReady] = useState(false);
-  const [gpayReason, setGpayReason] = useState<GooglePayReason>("no-api");
+  const [stage, setStage] = useState<"choose" | "done">("choose");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<GiftCardOrder | null>(null);
   const [providerLive, setProviderLive] = useState<boolean | null>(null);
-  const [stripeLive, setStripeLive] = useState<boolean | null>(null);
+  const [venmoPayLink, setVenmoPayLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   // Reset for each new card.
@@ -118,6 +67,7 @@ export function GiftCardSheet({
     setStage("choose");
     setError(null);
     setOrder(null);
+    setVenmoPayLink(null);
     setBusy(false);
     setCopied(false);
   }, [open, card, initialAmount]);
@@ -142,21 +92,14 @@ export function GiftCardSheet({
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    googlePayDiagnose().then((d) => {
-      if (!alive) return;
-      setGpayReady(d.ready);
-      setGpayReason(d.reason);
-    });
     giftCardStatus()
       .then((s) => {
         if (!alive) return;
         setProviderLive(s.providerConfigured);
-        setStripeLive(s.stripeConfigured);
       })
       .catch(() => {
         if (!alive) return;
         setProviderLive(null);
-        setStripeLive(null);
       });
     return () => {
       alive = false;
@@ -166,7 +109,6 @@ export function GiftCardSheet({
   if (!card) return null;
 
   const priceCents = giftCardPriceCents(card.id, amount) ?? 0;
-  const price = priceCents / 100;
   const emailOk = isEmail(email);
 
   const finish = (next: GiftCardOrder) => {
@@ -175,97 +117,7 @@ export function GiftCardSheet({
     onPurchased?.(next);
   };
 
-  const payWithGoogle = async () => {
-    setError(null);
-    if (!handle) {
-      onSignIn?.();
-      return;
-    }
-    if (!emailOk) {
-      setError("Enter a valid email so we know where to send the code.");
-      return;
-    }
-    setBusy(true);
-    try {
-      const result = await requestGooglePay(
-        price,
-        `${card.name} ${formatUsd(priceCents)} \u00b7 Coolerup`,
-      );
-      if (!result.ok) {
-        if (result.reason === "cancelled") return;
-        if (result.reason === "unavailable") {
-          setError(
-            "Google Pay couldn't load. If you use an ad blocker, allow pay.google.com \u2014 or pay by card below.",
-          );
-          return;
-        }
-        setError(result.message ?? "Google Pay couldn't complete that payment.");
-        return;
-      }
-
-      const purchase = await purchaseGiftCard({
-        data: { cardId: card.id, amount, recipientEmail: email.trim(), paymentToken: result.token },
-      });
-      if (!purchase.ok) {
-        setError(purchase.message);
-        return;
-      }
-      finish(purchase.order);
-      if (purchase.delivered) toast.success(`${card.name} gift card sent to ${email.trim()}`);
-      else toast.success("Order placed \u2014 your code is on the way.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "That payment couldn't be completed.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  /**
-   * Opens hosted Stripe Checkout (with Card & Google Pay) when Stripe is
-   * connected on the server; otherwise falls back to the manual reservation form.
-   */
-  const openStripeOrCard = async () => {
-    setError(null);
-    if (!handle) {
-      onSignIn?.();
-      return;
-    }
-    if (!emailOk) {
-      setError("Enter a valid email so we know where to send the code.");
-      return;
-    }
-    if (!stripeLive) {
-      setStage("card");
-      return;
-    }
-    setBusy(true);
-    try {
-      const checkout = await createGiftCardCheckout({
-        data: {
-          cardId: card.id,
-          amount,
-          recipientEmail: email.trim(),
-          returnPath: "/?tab=shop",
-        },
-      });
-      if (!checkout.ok) {
-        if (!checkout.configured) {
-          setStripeLive(false);
-          setStage("card");
-          return;
-        }
-        setError(checkout.message);
-        return;
-      }
-      window.location.assign(checkout.url);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't open Stripe checkout.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const payWithCard = async () => {
+  const payWithVenmo = async () => {
     setError(null);
     if (!handle) {
       onSignIn?.();
@@ -284,8 +136,17 @@ export function GiftCardSheet({
         setError(reserved.message);
         return;
       }
+      const venmoParams = new URLSearchParams({
+        txn: "pay",
+        recipients: DEFAULT_VENMO_RECIPIENT,
+        amount: amountString(reserved.order.amount_cents),
+        note: `${card.name} Gift Card ($${amount}) for ${email.trim()}`,
+      });
+      const url = `https://venmo.com/?${venmoParams.toString()}`;
+      setVenmoPayLink(url);
       finish(reserved.order);
-      toast.success("Order placed \u2014 we'll email your code once payment clears.");
+      window.open(url, "_blank", "noopener,noreferrer");
+      toast.success("Order placed — send your Venmo payment, then we'll email your code.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't place that order.");
     } finally {
@@ -358,13 +219,24 @@ export function GiftCardSheet({
                 ) : null}
               </div>
             ) : (
-              <div className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">
+              <div className="space-y-3 rounded-xl border bg-card p-4 text-sm text-muted-foreground">
                 <p className="font-semibold text-foreground">Order placed \u2014 code on the way</p>
-                <p className="mt-1">
+                <p>
                   {providerLive === false
-                    ? "Gift card delivery isn't connected on this deployment yet, so your order is saved as pending. Your code will be emailed once fulfilment is enabled."
-                    : "We're waiting on the gift card provider to issue your code. It'll be emailed to you, and it also shows up under \u201cMy gift cards\u201d."}
+                    ? `Complete your ${formatUsd(order.amount_cents)} Venmo payment to @${DEFAULT_VENMO_RECIPIENT}. Your order is saved as pending and will be emailed once confirmed.`
+                    : `Complete your ${formatUsd(order.amount_cents)} Venmo payment to @${DEFAULT_VENMO_RECIPIENT}. Once confirmed, your code is emailed and appears under “My Gift Cards”.`}
                 </p>
+                {venmoPayLink ? (
+                  <Button
+                    type="button"
+                    className="w-full gap-2"
+                    onClick={() => window.open(venmoPayLink, "_blank", "noopener,noreferrer")}
+                  >
+                    <Wallet className="h-4 w-4" />
+                    Open Venmo
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </Button>
+                ) : null}
               </div>
             )}
 
@@ -372,14 +244,6 @@ export function GiftCardSheet({
               Done
             </Button>
           </div>
-        ) : stage === "card" ? (
-          <PaymentMethodForm
-            planLabel={`${card.name} gift card`}
-            price={price}
-            submitLabel={`Pay ${formatUsd(priceCents)}`}
-            onSubmit={() => void payWithCard()}
-            onCancel={() => setStage("choose")}
-          />
         ) : (
           <div className="space-y-4">
             <div>
@@ -438,57 +302,19 @@ export function GiftCardSheet({
 
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
-            {stripeLive ? (
-              <Button
-                type="button"
-                className="h-12 w-full gap-2 text-sm font-bold"
-                disabled={busy || !emailOk}
-                onClick={() => void openStripeOrCard()}
-              >
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                {busy ? "Opening…" : "Pay"}
-              </Button>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={payWithGoogle}
-                  disabled={busy || !emailOk}
-                  className="flex h-12 w-full items-center justify-center gap-2 rounded-lg bg-black text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {busy ? (
-                    <Loader2 className="h-5 w-5 animate-spin" />
-                  ) : (
-                    <GoogleG className="h-5 w-5" />
-                  )}
-                  <span>
-                    {busy ? "Processing\u2026" : `Pay ${formatUsd(priceCents)} with Google Pay`}
-                  </span>
-                </button>
+            <Button
+              type="button"
+              className="h-12 w-full gap-2 text-sm font-bold"
+              disabled={busy || !emailOk}
+              onClick={() => void payWithVenmo()}
+            >
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wallet className="h-4 w-4" />}
+              {busy ? "Placing order…" : "Pay with Venmo"}
+            </Button>
 
-                <Button
-                  variant="outline"
-                  className="w-full"
-                  disabled={busy || !emailOk}
-                  onClick={() => void openStripeOrCard()}
-                >
-                  Pay with a card
-                </Button>
-
-                {!gpayReady ? (
-                  <p className="text-xs text-muted-foreground">{gpayHint(gpayReason)}</p>
-                ) : null}
-              </>
-            )}
-            {!HAS_STRIPE && stripeLive === false ? (
-              <p className="text-xs text-muted-foreground">
-                Live card charging isn't connected on this deployment yet \u2014 orders are recorded
-                and confirmed by the team.
-              </p>
-            ) : null}
             <p className="text-[11px] leading-relaxed text-muted-foreground">
-              Gift cards are issued by the retailer and can't be returned once the code is revealed.
-              Codes are masked in your order history until you open them.
+              Gift cards are issued by the retailer and can&apos;t be returned once the code is
+              revealed. Codes are masked in your order history until you open them.
             </p>
           </div>
         )}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Check, Copy, CreditCard, Gift, Loader2, Sparkles } from "lucide-react";
+import { Check, Copy, ExternalLink, Gift, Loader2, Sparkles, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -18,10 +18,7 @@ import {
   type SubscriptionGiftCard,
   type SubscriptionGiftMonths,
 } from "@/lib/subscriptionGiftCards";
-import {
-  createSubscriptionGiftCheckout,
-  subscriptionGiftCheckoutStatus,
-} from "@/lib/subscriptionGiftCards.functions";
+import { reserveSubscriptionGiftOrder } from "@/lib/subscriptionGiftCards.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 
@@ -30,7 +27,7 @@ type Props = {
   card: SubscriptionGiftCard | null;
   /** Optional pre-selected duration (1, 3, or 12 months). */
   initialMonths?: SubscriptionGiftMonths | null;
-  /** If provided, opens directly on the completed code receipt (e.g. after Stripe Checkout). */
+  /** If provided, opens directly on a completed code receipt. */
   completedOrder?: GiftCardOrder | null;
   handle: string | null;
   onClose: () => void;
@@ -44,15 +41,17 @@ export function SubscriptionGiftCardSheet({
   completedOrder,
   handle,
   onClose,
+  onPurchased,
   onSignIn,
 }: Props) {
   const open = Boolean(card || completedOrder);
   const [months, setMonths] = useState<SubscriptionGiftMonths>(1);
   const [email, setEmail] = useState("");
-  const [busyMode, setBusyMode] = useState<"stripe" | "redeem" | null>(null);
+  const [busyMode, setBusyMode] = useState<"venmo" | "redeem" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<GiftCardOrder | null>(null);
-  const [stripeLive, setStripeLive] = useState<boolean | null>(null);
+  const [venmoPayLink, setVenmoPayLink] = useState<string | null>(null);
+  const [venmoRecipient, setVenmoRecipient] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [redeemed, setRedeemed] = useState(false);
 
@@ -63,6 +62,8 @@ export function SubscriptionGiftCardSheet({
     setBusyMode(null);
     setCopied(false);
     setRedeemed(false);
+    setVenmoPayLink(null);
+    setVenmoRecipient(null);
     setOrder(completedOrder ?? null);
   }, [open, card, initialMonths, completedOrder]);
 
@@ -78,20 +79,10 @@ export function SubscriptionGiftCardSheet({
       })
       .catch(() => {});
 
-    if (handle) {
-      subscriptionGiftCheckoutStatus()
-        .then((s) => {
-          if (alive) setStripeLive(s.stripeConfigured);
-        })
-        .catch(() => {
-          if (alive) setStripeLive(null);
-        });
-    }
-
     return () => {
       alive = false;
     };
-  }, [open, handle]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -100,7 +91,7 @@ export function SubscriptionGiftCardSheet({
   const emailOk = isEmail(email);
   const busy = busyMode !== null;
 
-  const payWithStripeCheckout = async () => {
+  const payWithVenmo = async () => {
     if (!activeCard) return;
     setError(null);
     if (!handle) {
@@ -112,23 +103,27 @@ export function SubscriptionGiftCardSheet({
       setError("Enter a valid email address for your receipt.");
       return;
     }
-    setBusyMode("stripe");
+    setBusyMode("venmo");
     try {
-      const res = await createSubscriptionGiftCheckout({
+      const res = await reserveSubscriptionGiftOrder({
         data: {
           planId: activeCard.planId,
           months,
           recipientEmail: email.trim(),
-          returnPath: "/?tab=shop",
         },
       });
       if (!res.ok) {
         setError(res.message);
         return;
       }
-      window.location.assign(res.url);
+      setOrder(res.order);
+      setVenmoPayLink(res.venmoUrl);
+      setVenmoRecipient(res.recipient);
+      onPurchased?.(res.order);
+      window.open(res.venmoUrl, "_blank", "noopener,noreferrer");
+      toast.success("Order saved — finish sending via Venmo to receive your code.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't start checkout.");
+      setError(err instanceof Error ? err.message : "Couldn't place gift card order.");
     } finally {
       setBusyMode(null);
     }
@@ -181,11 +176,17 @@ export function SubscriptionGiftCardSheet({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Gift className="h-5 w-5 text-primary" />
-            {order ? "Your Coolerup Code" : `${activeCard?.name ?? "Coolerup"} Gift Card`}
+            {order
+              ? order.code
+                ? "Your Coolerup Code"
+                : "Gift Card Order Placed"
+              : `${activeCard?.name ?? "Coolerup"} Gift Card`}
           </DialogTitle>
           <DialogDescription>
             {order
-              ? "Single-use Coolerup subscription code — redeem it now or send it to a friend."
+              ? order.code
+                ? "Single-use Coolerup subscription code — redeem it now or send it to a friend."
+                : `Finish paying with Venmo (${venmoRecipient ? `@${venmoRecipient}` : "Coolerup"}) so your code can be sent to ${order.recipient_email}.`
               : "Buy a real, single-use Coolerup subscription code. No auto-renewal."}
           </DialogDescription>
         </DialogHeader>
@@ -211,7 +212,7 @@ export function SubscriptionGiftCardSheet({
               </p>
             </div>
 
-            {order.code && (
+            {order.code ? (
               <div className="rounded-xl border bg-card p-4">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   Your redeemable code
@@ -251,6 +252,27 @@ export function SubscriptionGiftCardSheet({
                   at <span className="font-mono text-foreground">/redeem</span> or Settings →
                   Subscriptions.
                 </p>
+              </div>
+            ) : (
+              <div className="space-y-3 rounded-xl border bg-card p-4 text-sm text-muted-foreground">
+                <p className="font-semibold text-foreground">Order saved as pending</p>
+                <p>
+                  Complete your {formatUsd(order.amount_cents)} Venmo payment
+                  {venmoRecipient ? ` to @${venmoRecipient}` : ""}. Once confirmed, your single-use
+                  code will appear under <span className="font-medium text-foreground">My Gift Cards</span>{" "}
+                  and be sent to {order.recipient_email}.
+                </p>
+                {venmoPayLink && (
+                  <Button
+                    type="button"
+                    className="w-full gap-2"
+                    onClick={() => window.open(venmoPayLink, "_blank", "noopener,noreferrer")}
+                  >
+                    <Wallet className="h-4 w-4" />
+                    Open Venmo
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </Button>
+                )}
               </div>
             )}
 
@@ -331,7 +353,7 @@ export function SubscriptionGiftCardSheet({
                 className="w-full rounded-lg border bg-card px-3 py-2 text-sm outline-none focus:border-primary"
               />
               <p className="mt-1 text-xs text-muted-foreground">
-                Your code appears immediately after checkout and is saved in My Gift Cards.
+                Your order is saved in My Gift Cards and delivered to this email.
               </p>
             </div>
 
@@ -355,31 +377,23 @@ export function SubscriptionGiftCardSheet({
 
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
-            {/* Hosted Stripe Checkout (supports Card, Google Pay & Apple Pay inside Stripe) */}
             <Button
               type="button"
               className="h-12 w-full gap-2 text-sm font-bold"
               disabled={busy || !emailOk}
-              onClick={() => void payWithStripeCheckout()}
+              onClick={() => void payWithVenmo()}
             >
-              {busyMode === "stripe" ? (
+              {busyMode === "venmo" ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <CreditCard className="h-4 w-4" />
+                <Wallet className="h-4 w-4" />
               )}
-              {busyMode === "stripe" ? "Opening…" : "Pay"}
+              {busyMode === "venmo" ? "Opening Venmo…" : "Pay with Venmo"}
             </Button>
 
-            {stripeLive === false ? (
-              <p className="text-xs text-muted-foreground">
-                Live payments aren&apos;t connected on this deployment yet, so codes can only be
-                issued once payment checkout is enabled.
-              </p>
-            ) : null}
-
             <p className="text-[11px] leading-relaxed text-muted-foreground">
-              Codes are generated only after payment succeeds. Each code is single-use, never
-              auto-renews, and adds its months on top of any active plan.
+              Each code is single-use, never auto-renews, and adds its months on top of any active
+              plan once payment is confirmed.
             </p>
           </div>
         ) : null}

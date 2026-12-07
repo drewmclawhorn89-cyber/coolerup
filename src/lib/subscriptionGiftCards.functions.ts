@@ -256,7 +256,75 @@ async function mintPaidSubscriptionGiftCode(input: {
 export const subscriptionGiftCheckoutStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async () => {
-    return { stripeConfigured: subscriptionGiftStripeConfigured() };
+    return { stripeConfigured: false };
+  });
+
+export type ReserveSubGiftOrderResult =
+  | { ok: true; order: GiftCardOrder; venmoUrl: string; recipient: string }
+  | { ok: false; message: string };
+
+/**
+ * Reserves a Coolerup subscription gift card order (paid via Venmo) without
+ * Stripe. Price is always computed server-side from the catalog and the order
+ * is stored in `public.gift_card_orders` as `pending` until confirmed.
+ */
+export const reserveSubscriptionGiftOrder = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: { planId: string; months: number; recipientEmail: string }) => {
+    if (!d?.planId || typeof d.planId !== "string") throw new Error("Choose a Coolerup plan");
+    if (!isSubscriptionGiftMonths(d?.months)) throw new Error("Choose 1, 3, or 12 months");
+    if (!d?.recipientEmail || !isEmail(d.recipientEmail)) {
+      throw new Error("Enter a valid email address");
+    }
+    return d;
+  })
+  .handler(async ({ data, context }): Promise<ReserveSubGiftOrderResult> => {
+    const card = subscriptionGiftCardByPlanId(data.planId);
+    const amountCents = subscriptionGiftPriceCents(data.planId, data.months);
+    if (!card || !isSubscriptionGiftMonths(data.months) || amountCents == null) {
+      return { ok: false, message: "That Coolerup gift card option isn't available." };
+    }
+
+    const email = data.recipientEmail.trim().toLowerCase();
+    const durationLabel = subscriptionGiftDurationLabel(data.months);
+    const cardLabel = `${card.name} Code (${durationLabel})`;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const { data: inserted, error } = await supabaseAdmin
+      .from("gift_card_orders")
+      .insert({
+        user_id: context.userId,
+        card_id: card.id,
+        card_name: cardLabel,
+        amount_cents: amountCents,
+        recipient_email: email,
+        status: "pending",
+      })
+      .select("*")
+      .single();
+
+    if (error || !inserted) {
+      return { ok: false, message: "Couldn't place that gift card order. Try again." };
+    }
+
+    const { DEFAULT_VENMO_RECIPIENT, normalizeVenmoHandle, amountString } = await import(
+      "@/lib/venmo"
+    );
+    const recipient =
+      normalizeVenmoHandle(process.env["VENMO_RECIPIENT"]) ?? DEFAULT_VENMO_RECIPIENT;
+    const venmoParams = new URLSearchParams({
+      txn: "pay",
+      recipients: recipient,
+      amount: amountString(amountCents),
+      note: `${cardLabel} for ${email}`,
+    });
+
+    return {
+      ok: true,
+      order: toOrder(inserted as unknown as Record<string, unknown>),
+      venmoUrl: `https://venmo.com/?${venmoParams.toString()}`,
+      recipient,
+    };
   });
 
 export type CreateSubGiftCheckoutResult =

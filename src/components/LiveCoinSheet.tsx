@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
-import { ArrowUpRight, Coins, CreditCard, Loader2, ShieldCheck, Wallet, X } from "lucide-react";
+import { ArrowUpRight, Coins, Loader2, ShieldCheck, Wallet, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer";
 import { COIN_PACKS, usdFromCents } from "@/lib/coins";
 import {
   coinPaymentStatus,
-  createCoinCheckout,
   createCoinVenmoOrder,
   type CoinPaymentStatus,
   type CoinVenmoOrderResult,
@@ -17,11 +16,9 @@ type ReadyOrder = Extract<CoinVenmoOrderResult, { ok: true }>;
 /**
  * Buy coins without leaving a LIVE stream.
  *
- * Venmo is the primary rail: tapping a pack creates a real order on the server
+ * Venmo is the payment rail: tapping a pack creates a real order on the server
  * (with a unique reference code) and hands the payload back to the parent, which
- * opens the Venmo payment sheet on top of this one. Card checkout stays as a
- * fallback when Stripe is configured, and a clear message is shown when neither
- * rail is set up.
+ * opens the Venmo payment sheet on top of this one.
  */
 export function LiveCoinSheet({
   open,
@@ -62,7 +59,6 @@ export function LiveCoinSheet({
   }, [open]);
 
   const venmoReady = Boolean(status?.venmoConfigured && status.venmoRecipient);
-  const cardReady = Boolean(status?.stripeConfigured);
   const recipient = status?.venmoRecipient ?? null;
 
   async function buy(packId: string) {
@@ -79,16 +75,6 @@ export function LiveCoinSheet({
           return;
         }
         onOrderCreated(result);
-        return;
-      }
-
-      if (cardReady) {
-        const result = await createCoinCheckout({ data: { packId } });
-        if (result.ok) {
-          window.location.assign(result.url);
-          return;
-        }
-        toast.error(result.message);
         return;
       }
 
@@ -145,7 +131,7 @@ export function LiveCoinSheet({
             </p>
           )}
 
-          {!loadingStatus && status && !venmoReady && !cardReady && (
+          {!loadingStatus && status && !venmoReady && (
             <div className="mt-4 rounded-2xl border border-yellow-500/40 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-200">
               Payments aren&apos;t configured on this deployment yet. An admin needs to add{" "}
               <code className="font-mono text-xs">VENMO_RECIPIENT</code> (the Coolerup Venmo
@@ -158,7 +144,7 @@ export function LiveCoinSheet({
               <button
                 key={pack.id}
                 type="button"
-                disabled={buying !== null || (!venmoReady && !cardReady)}
+                disabled={buying !== null || !venmoReady}
                 onClick={() => void buy(pack.id)}
                 className="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-white/5 p-3 text-left transition hover:border-[#fe2c55]/60 hover:bg-white/10 active:scale-[0.99] disabled:opacity-50"
               >
@@ -191,13 +177,6 @@ export function LiveCoinSheet({
             <p className="mt-4 flex items-center justify-center gap-1.5 text-xs text-white/50">
               <Wallet className="h-3.5 w-3.5 text-[#3d95ce]" /> Pay with Venmo to{" "}
               <span className="font-bold text-white/80">@{recipient}</span>
-            </p>
-          )}
-
-          {!venmoReady && cardReady && (
-            <p className="mt-4 flex items-center justify-center gap-1.5 text-xs text-white/50">
-              <CreditCard className="h-3.5 w-3.5" /> Stripe checkout (Card &amp; Google Pay) is
-              available on this deployment
             </p>
           )}
 

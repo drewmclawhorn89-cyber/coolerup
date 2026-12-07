@@ -159,8 +159,7 @@ export function SubscriptionsPanel({
     <div className="mx-auto w-full max-w-2xl space-y-3 p-4 pb-24">
       <h2 className="text-xl font-bold">Subscriptions</h2>
       <p className="text-sm text-muted-foreground">
-        Pick a plan and pay with Google Pay, a card, or Venmo. Every plan also comes with a
-        one-year free trial &mdash; no card needed.
+        Pick a plan and pay with Venmo, or start a one-year free trial &mdash; no card needed.
       </p>
       {!handle && <p className="text-sm text-muted-foreground">Sign in to subscribe.</p>}
 

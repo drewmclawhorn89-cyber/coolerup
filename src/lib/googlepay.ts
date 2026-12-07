@@ -1,4 +1,5 @@
 import type { PaymentMethod } from "@/lib/subscriptions";
+import { resolveStripePublishableKey } from "@/lib/stripePublishableKey";
 
 /**
  * Google Pay integration.
@@ -17,20 +18,6 @@ import type { PaymentMethod } from "@/lib/subscriptions";
  */
 
 type AnyRecord = Record<string, unknown>;
-
-function resolveStripePublishableKey(): string {
-  const candidates = [
-    import.meta.env?.["VITE_PAYMENTS_CLIENT_TOKEN"],
-    import.meta.env?.["VITE_STRIPE_PUBLISHABLE_KEY"],
-    import.meta.env?.["VITE_GOOGLE_PAY_STRIPE_PUBLISHABLE_KEY"],
-  ];
-  for (const raw of candidates) {
-    if (typeof raw === "string" && raw.trim().startsWith("pk_")) {
-      return raw.trim();
-    }
-  }
-  return "";
-}
 
 const STRIPE_PUBLISHABLE_KEY: string = resolveStripePublishableKey();
 

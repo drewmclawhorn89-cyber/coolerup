@@ -1,24 +1,27 @@
 import { useEffect, useState } from "react";
-import { ArrowUpRight, Coins, Loader2, ShieldCheck, Wallet, X } from "lucide-react";
+import { ArrowUpRight, Coins, CreditCard, Loader2, ShieldCheck, Wallet, X } from "lucide-react";
 import { toast } from "sonner";
+import { StripeCardForm, type TokenizedCardResult } from "@/components/StripeCardForm";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer";
-import { COIN_PACKS, usdFromCents } from "@/lib/coins";
+import { COIN_PACKS, notifyCoinsChanged, usdFromCents, type CoinPack } from "@/lib/coins";
 import {
+  chargeCoinPackWithToken,
   coinPaymentStatus,
   createCoinVenmoOrder,
   type CoinPaymentStatus,
   type CoinVenmoOrderResult,
 } from "@/lib/coins.functions";
+import { requestGooglePay } from "@/lib/googlepay";
 
 type ReadyOrder = Extract<CoinVenmoOrderResult, { ok: true }>;
+type PayMethod = "venmo" | "gpay" | "card";
 
 /**
  * Buy coins without leaving a LIVE stream.
  *
- * Venmo is the payment rail: tapping a pack creates a real order on the server
- * (with a unique reference code) and hands the payload back to the parent, which
- * opens the Venmo payment sheet on top of this one.
+ * Supports Venmo (default), Google Wallet, and Card (`PaymentIntent`, no
+ * Stripe Hosted Checkout).
  */
 export function LiveCoinSheet({
   open,
@@ -38,9 +41,14 @@ export function LiveCoinSheet({
   const [status, setStatus] = useState<CoinPaymentStatus | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(false);
   const [buying, setBuying] = useState<string | null>(null);
+  const [payMethod, setPayMethod] = useState<PayMethod>("venmo");
+  const [cardPack, setCardPack] = useState<CoinPack | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setCardPack(null);
+      return;
+    }
     let alive = true;
     setLoadingStatus(true);
     coinPaymentStatus()
@@ -61,15 +69,56 @@ export function LiveCoinSheet({
   const venmoReady = Boolean(status?.venmoConfigured && status.venmoRecipient);
   const recipient = status?.venmoRecipient ?? null;
 
-  async function buy(packId: string) {
+  async function completeDirectPurchase(pack: CoinPack, token: string): Promise<void> {
+    const res = await chargeCoinPackWithToken({
+      data: { packId: pack.id, paymentToken: token },
+    });
+    if (!res.ok) {
+      throw new Error(res.message);
+    }
+    notifyCoinsChanged();
+    toast.success(`+${res.coins.toLocaleString()} coins added!`);
+    setCardPack(null);
+    onOpenChange(false);
+  }
+
+  async function buy(pack: CoinPack) {
     if (!signedIn) {
       onSignIn();
       return;
     }
-    setBuying(packId);
+
+    if (payMethod === "card") {
+      setCardPack(pack);
+      return;
+    }
+
+    if (payMethod === "gpay") {
+      setBuying(pack.id);
+      try {
+        const outcome = await requestGooglePay(pack.cents / 100, pack.label);
+        if (!outcome.ok) {
+          if (outcome.reason === "cancelled") return;
+          toast.error(
+            outcome.reason === "unavailable"
+              ? "Google Wallet isn't available here — choose Card or Venmo."
+              : (outcome.message ?? "Google Wallet couldn't complete payment."),
+          );
+          return;
+        }
+        await completeDirectPurchase(pack, outcome.token);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Payment failed");
+      } finally {
+        setBuying(null);
+      }
+      return;
+    }
+
+    setBuying(pack.id);
     try {
       if (venmoReady) {
-        const result = await createCoinVenmoOrder({ data: { packId } });
+        const result = await createCoinVenmoOrder({ data: { packId: pack.id } });
         if (!result.ok) {
           toast.error(result.message);
           return;
@@ -78,13 +127,20 @@ export function LiveCoinSheet({
         return;
       }
 
-      toast.error("Coin purchases aren't set up yet");
+      toast.error("Venmo isn't set up yet — try Card or Google Wallet.");
     } catch {
       toast.error("Couldn't start that purchase");
     } finally {
       setBuying(null);
     }
   }
+
+  const handleCardToken = async (cardResult: TokenizedCardResult) => {
+    if (!cardPack) return;
+    await completeDirectPurchase(cardPack, cardResult.token);
+  };
+
+  const canBuy = payMethod !== "venmo" || venmoReady;
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
@@ -94,7 +150,7 @@ export function LiveCoinSheet({
       >
         <DrawerTitle className="sr-only">Buy coins</DrawerTitle>
         <DrawerDescription className="sr-only">
-          Buy a coin pack with Venmo without leaving the LIVE stream.
+          Buy a coin pack with Card, Google Wallet, or Venmo without leaving the LIVE stream.
         </DrawerDescription>
 
         <div className="mx-auto mb-2 h-1 w-10 shrink-0 rounded-full bg-white/25" />
@@ -125,83 +181,124 @@ export function LiveCoinSheet({
             </Button>
           </div>
 
-          {loadingStatus && (
-            <p className="mt-4 flex items-center gap-2 text-sm text-white/60">
-              <Loader2 className="h-4 w-4 animate-spin" /> Checking payment options…
-            </p>
-          )}
-
-          {!loadingStatus && status && !venmoReady && (
-            <div className="mt-4 rounded-2xl border border-yellow-500/40 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-200">
-              Payments aren&apos;t configured on this deployment yet. An admin needs to add{" "}
-              <code className="font-mono text-xs">VENMO_RECIPIENT</code> (the Coolerup Venmo
-              username) to turn on coin purchases.
+          {cardPack ? (
+            <div className="mt-4 space-y-3">
+              <StripeCardForm
+                dark
+                amountLabel={usdFromCents(cardPack.cents)}
+                submitLabel={`Pay ${usdFromCents(cardPack.cents)}`}
+                summaryText={`${cardPack.label} · ${usdFromCents(cardPack.cents)} one-time`}
+                onCancel={() => setCardPack(null)}
+                onToken={handleCardToken}
+              />
             </div>
-          )}
+          ) : (
+            <>
+              <div className="mt-4 grid grid-cols-3 gap-1.5 rounded-xl bg-white/5 p-1">
+                {(
+                  [
+                    { id: "venmo", label: "Venmo", Icon: Wallet },
+                    { id: "gpay", label: "Google Wallet", Icon: Wallet },
+                    { id: "card", label: "Card", Icon: CreditCard },
+                  ] as const
+                ).map(({ id, label, Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setPayMethod(id)}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-bold transition ${
+                      payMethod === id
+                        ? "bg-[#fe2c55] text-white"
+                        : "text-white/65 hover:bg-white/5 hover:text-white"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{label}</span>
+                  </button>
+                ))}
+              </div>
 
-          <div className="mt-4 space-y-2">
-            {COIN_PACKS.map((pack) => (
-              <button
-                key={pack.id}
-                type="button"
-                disabled={buying !== null || !venmoReady}
-                onClick={() => void buy(pack.id)}
-                className="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-white/5 p-3 text-left transition hover:border-[#fe2c55]/60 hover:bg-white/10 active:scale-[0.99] disabled:opacity-50"
-              >
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-yellow-400/15 text-yellow-400">
-                  <Coins className="h-5 w-5" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-2 text-sm font-extrabold">
-                    {pack.label}
-                    {pack.badge && (
-                      <span className="rounded-full bg-[#fe2c55] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white">
-                        {pack.badge}
+              {loadingStatus && (
+                <p className="mt-4 flex items-center gap-2 text-sm text-white/60">
+                  <Loader2 className="h-4 w-4 animate-spin" /> Checking payment options…
+                </p>
+              )}
+
+              {!loadingStatus && status && payMethod === "venmo" && !venmoReady && (
+                <div className="mt-4 rounded-2xl border border-yellow-500/40 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-200">
+                  Venmo isn&apos;t configured on this deployment yet. Choose{" "}
+                  <span className="font-bold">Card</span> or{" "}
+                  <span className="font-bold">Google Wallet</span> above.
+                </div>
+              )}
+
+              <div className="mt-4 space-y-2">
+                {COIN_PACKS.map((pack) => (
+                  <button
+                    key={pack.id}
+                    type="button"
+                    disabled={buying !== null || !canBuy}
+                    onClick={() => void buy(pack)}
+                    className="flex w-full items-center gap-3 rounded-2xl border border-white/10 bg-white/5 p-3 text-left transition hover:border-[#fe2c55]/60 hover:bg-white/10 active:scale-[0.99] disabled:opacity-50"
+                  >
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-yellow-400/15 text-yellow-400">
+                      <Coins className="h-5 w-5" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-2 text-sm font-extrabold">
+                        {pack.label}
+                        {pack.badge && (
+                          <span className="rounded-full bg-[#fe2c55] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white">
+                            {pack.badge}
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-xs text-white/55">
+                        {usdFromCents(pack.cents)} one-time
+                      </span>
+                    </span>
+                    {buying === pack.id ? (
+                      <Loader2 className="h-5 w-5 animate-spin text-white/60" />
+                    ) : (
+                      <span className="flex items-center gap-1 rounded-full bg-[#fe2c55] px-3 py-1.5 text-xs font-extrabold text-white">
+                        Buy
                       </span>
                     )}
-                  </span>
-                  <span className="text-xs text-white/55">{usdFromCents(pack.cents)} one-time</span>
-                </span>
-                {buying === pack.id ? (
-                  <Loader2 className="h-5 w-5 animate-spin text-white/60" />
-                ) : (
-                  <span className="flex items-center gap-1 rounded-full bg-[#fe2c55] px-3 py-1.5 text-xs font-extrabold text-white">
-                    Buy
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
+                  </button>
+                ))}
+              </div>
 
-          {venmoReady && recipient && (
-            <p className="mt-4 flex items-center justify-center gap-1.5 text-xs text-white/50">
-              <Wallet className="h-3.5 w-3.5 text-[#3d95ce]" /> Pay with Venmo to{" "}
-              <span className="font-bold text-white/80">@{recipient}</span>
-            </p>
-          )}
+              {payMethod === "venmo" && venmoReady && recipient && (
+                <p className="mt-4 flex items-center justify-center gap-1.5 text-xs text-white/50">
+                  <Wallet className="h-3.5 w-3.5 text-[#3d95ce]" /> Pay with Venmo to{" "}
+                  <span className="font-bold text-white/80">@{recipient}</span>
+                </p>
+              )}
 
-          <p className="mt-4 flex items-start gap-2 rounded-2xl bg-white/5 p-3 text-xs text-white/55">
-            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-green-400" />
-            {venmoReady
-              ? "You send the exact amount to the Coolerup Venmo account with a short order code in the note. Coins land once the payment is matched \u2014 usually within a few hours."
-              : "Coins are added after your payment is confirmed."}
-          </p>
+              <p className="mt-4 flex items-start gap-2 rounded-2xl bg-white/5 p-3 text-xs text-white/55">
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-green-400" />
+                {payMethod === "venmo"
+                  ? "You send the exact amount to the Coolerup Venmo account with a short order code in the note. Coins land once the payment is matched — usually within a few hours."
+                  : "Card and Google Wallet payments credit your coins right away."}
+              </p>
 
-          <p className="mt-3 text-center text-[10px] text-white/35">
-            100 coins = 50 diamonds = $0.50 for the streamer. Gifts are non-refundable.
-          </p>
+              <p className="mt-3 text-center text-[10px] text-white/35">
+                100 coins = 50 diamonds = $0.50 for the streamer. Gifts are non-refundable.
+              </p>
 
-          {venmoReady && (
-            <button
-              type="button"
-              onClick={() => {
-                onOpenChange(false);
-                window.open("https://venmo.com", "_blank", "noreferrer");
-              }}
-              className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-full border border-white/10 py-2.5 text-xs font-bold text-white/60"
-            >
-              Open Venmo <ArrowUpRight className="h-3.5 w-3.5" />
-            </button>
+              {payMethod === "venmo" && venmoReady && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenChange(false);
+                    window.open("https://venmo.com", "_blank", "noreferrer");
+                  }}
+                  className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-full border border-white/10 py-2.5 text-xs font-bold text-white/60"
+                >
+                  Open Venmo <ArrowUpRight className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </>
           )}
         </div>
       </DrawerContent>

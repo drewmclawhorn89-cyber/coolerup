@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, ExternalLink, Gift, Loader2, Wallet } from "lucide-react";
+import { Check, Copy, CreditCard, ExternalLink, Gift, Loader2, Wallet } from "lucide-react";
+import { StripeCardForm, type TokenizedCardResult } from "@/components/StripeCardForm";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -8,7 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { giftCardStatus, reserveGiftCardOrder } from "@/lib/giftcards.functions";
+import { giftCardStatus, purchaseGiftCard, reserveGiftCardOrder } from "@/lib/giftcards.functions";
 import {
   formatUsd,
   giftCardPriceCents,
@@ -16,6 +17,7 @@ import {
   type GiftCardBrand,
   type GiftCardOrder,
 } from "@/lib/giftcards";
+import { googlePayDiagnose, requestGooglePay, type GooglePayDiagnosis } from "@/lib/googlepay";
 import { DEFAULT_VENMO_RECIPIENT, amountString } from "@/lib/venmo";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -34,8 +36,8 @@ type Props = {
 /**
  * Gift card checkout.
  *
- * Choose an amount, say where the code should go, then place the order and
- * complete payment with Venmo.
+ * Choose an amount and delivery email, then pay via Card (Stripe PaymentIntent),
+ * Google Wallet, or Venmo (never Stripe Hosted Checkout).
  */
 export function GiftCardSheet({
   card,
@@ -48,11 +50,12 @@ export function GiftCardSheet({
   const open = Boolean(card);
   const [amount, setAmount] = useState<number>(0);
   const [email, setEmail] = useState("");
-  const [stage, setStage] = useState<"choose" | "done">("choose");
-  const [busy, setBusy] = useState(false);
+  const [stage, setStage] = useState<"choose" | "card" | "done">("choose");
+  const [busyMode, setBusyMode] = useState<"gpay" | "venmo" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<GiftCardOrder | null>(null);
   const [providerLive, setProviderLive] = useState<boolean | null>(null);
+  const [gpDiag, setGpDiag] = useState<GooglePayDiagnosis | null>(null);
   const [venmoPayLink, setVenmoPayLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -68,8 +71,20 @@ export function GiftCardSheet({
     setError(null);
     setOrder(null);
     setVenmoPayLink(null);
-    setBusy(false);
+    setBusyMode(null);
     setCopied(false);
+
+    let alive = true;
+    googlePayDiagnose()
+      .then((diag) => {
+        if (alive) setGpDiag(diag);
+      })
+      .catch(() => {
+        if (alive) setGpDiag({ ready: false, reason: "unsupported" });
+      });
+    return () => {
+      alive = false;
+    };
   }, [open, card, initialAmount]);
 
   // Prefill the delivery email from the signed-in account.
@@ -110,6 +125,7 @@ export function GiftCardSheet({
 
   const priceCents = giftCardPriceCents(card.id, amount) ?? 0;
   const emailOk = isEmail(email);
+  const busy = busyMode !== null;
 
   const finish = (next: GiftCardOrder) => {
     setOrder(next);
@@ -117,17 +133,74 @@ export function GiftCardSheet({
     onPurchased?.(next);
   };
 
-  const payWithVenmo = async () => {
+  const ensureReadyToPay = (): boolean => {
     setError(null);
     if (!handle) {
       onSignIn?.();
-      return;
+      return false;
     }
     if (!emailOk) {
       setError("Enter a valid email so we know where to send the code.");
-      return;
+      return false;
     }
-    setBusy(true);
+    return true;
+  };
+
+  const completeWithToken = async (token: string): Promise<string | null> => {
+    const res = await purchaseGiftCard({
+      data: {
+        cardId: card.id,
+        amount,
+        recipientEmail: email.trim(),
+        paymentToken: token,
+      },
+    });
+    if (!res.ok) {
+      return res.message;
+    }
+    finish(res.order);
+    toast.success(
+      res.delivered
+        ? "Gift card ready — code shown below and emailed."
+        : res.charged
+          ? "Payment confirmed — your code will be delivered shortly."
+          : "Order placed as pending.",
+    );
+    return null;
+  };
+
+  const handleCardToken = async (cardResult: TokenizedCardResult) => {
+    if (!ensureReadyToPay()) return;
+    const err = await completeWithToken(cardResult.token);
+    if (err) throw new Error(err);
+  };
+
+  const payWithGoogleWallet = async () => {
+    if (!ensureReadyToPay()) return;
+    setBusyMode("gpay");
+    try {
+      const outcome = await requestGooglePay(priceCents / 100, `${card.name} $${amount}`);
+      if (!outcome.ok) {
+        if (outcome.reason === "cancelled") return;
+        setError(
+          outcome.reason === "unavailable"
+            ? "Google Wallet isn't available in this browser — try Card or Venmo."
+            : (outcome.message ?? "Google Wallet could not complete that payment."),
+        );
+        return;
+      }
+      const err = await completeWithToken(outcome.token);
+      if (err) setError(err);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Google Wallet payment failed.");
+    } finally {
+      setBusyMode(null);
+    }
+  };
+
+  const payWithVenmo = async () => {
+    if (!ensureReadyToPay()) return;
+    setBusyMode("venmo");
     try {
       const reserved = await reserveGiftCardOrder({
         data: { cardId: card.id, amount, recipientEmail: email.trim() },
@@ -150,7 +223,7 @@ export function GiftCardSheet({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't place that order.");
     } finally {
-      setBusy(false);
+      setBusyMode(null);
     }
   };
 
@@ -222,9 +295,11 @@ export function GiftCardSheet({
               <div className="space-y-3 rounded-xl border bg-card p-4 text-sm text-muted-foreground">
                 <p className="font-semibold text-foreground">Order placed \u2014 code on the way</p>
                 <p>
-                  {providerLive === false
-                    ? `Complete your ${formatUsd(order.amount_cents)} Venmo payment to @${DEFAULT_VENMO_RECIPIENT}. Your order is saved as pending and will be emailed once confirmed.`
-                    : `Complete your ${formatUsd(order.amount_cents)} Venmo payment to @${DEFAULT_VENMO_RECIPIENT}. Once confirmed, your code is emailed and appears under “My Gift Cards”.`}
+                  {venmoPayLink
+                    ? providerLive === false
+                      ? `Complete your ${formatUsd(order.amount_cents)} Venmo payment to @${DEFAULT_VENMO_RECIPIENT}. Your order is saved as pending and will be emailed once confirmed.`
+                      : `Complete your ${formatUsd(order.amount_cents)} Venmo payment to @${DEFAULT_VENMO_RECIPIENT}. Once confirmed, your code is emailed and appears under “My Gift Cards”.`
+                    : `Your ${card.name} order (${formatUsd(order.amount_cents)}) is recorded. Your code will appear under “My Gift Cards” and be sent to ${order.recipient_email}.`}
                 </p>
                 {venmoPayLink ? (
                   <Button
@@ -243,6 +318,20 @@ export function GiftCardSheet({
             <Button className="w-full" onClick={onClose}>
               Done
             </Button>
+          </div>
+        ) : stage === "card" ? (
+          <div className="space-y-3">
+            <StripeCardForm
+              amountLabel={formatUsd(priceCents)}
+              submitLabel={`Pay ${formatUsd(priceCents)}`}
+              summaryText={`${card.name} (${formatUsd(priceCents)}) · sent to ${email.trim()}`}
+              onCancel={() => {
+                setError(null);
+                setStage("choose");
+              }}
+              onToken={handleCardToken}
+            />
+            {error ? <p className="text-center text-xs text-destructive">{error}</p> : null}
           </div>
         ) : (
           <div className="space-y-4">
@@ -302,15 +391,54 @@ export function GiftCardSheet({
 
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
-            <Button
-              type="button"
-              className="h-12 w-full gap-2 text-sm font-bold"
-              disabled={busy || !emailOk}
-              onClick={() => void payWithVenmo()}
-            >
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wallet className="h-4 w-4" />}
-              {busy ? "Placing order…" : "Pay with Venmo"}
-            </Button>
+            <div className="space-y-2">
+              <Button
+                type="button"
+                className="h-12 w-full gap-2 text-sm font-bold"
+                disabled={busy || !emailOk}
+                onClick={() => {
+                  if (!ensureReadyToPay()) return;
+                  setStage("card");
+                }}
+              >
+                <CreditCard className="h-4 w-4" />
+                Pay {formatUsd(priceCents)} with Card
+              </Button>
+
+              <Button
+                type="button"
+                variant="secondary"
+                className="h-12 w-full gap-2 bg-zinc-900 text-sm font-bold text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+                disabled={busy || !emailOk}
+                onClick={() => void payWithGoogleWallet()}
+              >
+                {busyMode === "gpay" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Wallet className="h-4 w-4" />
+                )}
+                {busyMode === "gpay" ? "Opening Google Wallet…" : "Pay with Google Wallet"}
+              </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 w-full gap-2 text-sm font-semibold"
+                disabled={busy || !emailOk}
+                onClick={() => void payWithVenmo()}
+              >
+                {busyMode === "venmo" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                {busyMode === "venmo" ? "Placing order…" : "Pay with Venmo"}
+              </Button>
+            </div>
+
+            {gpDiag && !gpDiag.ready && (
+              <p className="text-center text-[11px] text-muted-foreground">
+                {gpDiag.reason === "script-blocked"
+                  ? "Google Wallet is blocked in this browser — use Card or Venmo."
+                  : "No Google Wallet card detected on this device? Choose Card or Venmo."}
+              </p>
+            )}
 
             <p className="text-[11px] leading-relaxed text-muted-foreground">
               Gift cards are issued by the retailer and can&apos;t be returned once the code is

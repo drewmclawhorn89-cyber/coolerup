@@ -1,13 +1,31 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Check, Coins, Loader2, Lock, Sparkles, Wallet } from "lucide-react";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { CoinVenmoSheet } from "@/components/CoinVenmoSheet";
-import { VenmoFreeCoins } from "@/components/VenmoFreeCoins";
-import { useAuth } from "@/hooks/useAuth";
-import { COIN_PACKS, notifyCoinsChanged, usdFromCents, useCoins } from "@/lib/coins";
 import {
+  ArrowLeft,
+  Check,
+  Coins,
+  CreditCard,
+  Loader2,
+  Lock,
+  Sparkles,
+  Wallet,
+} from "lucide-react";
+import { toast } from "sonner";
+import { CoinVenmoSheet } from "@/components/CoinVenmoSheet";
+import { StripeCardForm, type TokenizedCardResult } from "@/components/StripeCardForm";
+import { VenmoFreeCoins } from "@/components/VenmoFreeCoins";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { useAuth } from "@/hooks/useAuth";
+import { COIN_PACKS, notifyCoinsChanged, usdFromCents, useCoins, type CoinPack } from "@/lib/coins";
+import {
+  chargeCoinPackWithToken,
   coinPaymentStatus,
   confirmCoinPurchase,
   createCoinVenmoOrder,
@@ -16,6 +34,7 @@ import {
   type CoinVenmoOrderResult,
   type VenmoOrderRow,
 } from "@/lib/coins.functions";
+import { requestGooglePay } from "@/lib/googlepay";
 import {
   amountString,
   buildVenmoNote,
@@ -43,6 +62,7 @@ export const Route = createFileRoute("/coins/recharge")({
 });
 
 type ReadyOrder = Extract<CoinVenmoOrderResult, { ok: true }>;
+type PayMethod = "card" | "gpay" | "venmo";
 
 /** Rebuild a sheet payload from a stored order so "try again" works. */
 function orderFromRow(row: VenmoOrderRow, recipient: string): ReadyOrder {
@@ -74,15 +94,16 @@ const TONE_CLASS: Record<string, string> = {
 /**
  * Coin purchases.
  *
- * Venmo is the primary rail: the buyer gets an order code, sends money to the
- * Coolerup Venmo account with that code in the note, and an admin approves the
- * order. Card checkout stays available when STRIPE_SECRET_KEY is configured.
+ * Buyers can pay immediately with Card (Stripe PaymentIntent) or Google Wallet,
+ * or pay via Venmo with an order code. Zero Stripe Hosted Checkout Sessions.
  */
 function RechargePage() {
   const auth = useAuth();
   const navigate = useNavigate();
   const wallet = useCoins(auth.user?.id);
   const [payStatus, setPayStatus] = useState<CoinPaymentStatus | null>(null);
+  const [payMethod, setPayMethod] = useState<PayMethod>("card");
+  const [cardPack, setCardPack] = useState<CoinPack | null>(null);
   const [buying, setBuying] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [orders, setOrders] = useState<VenmoOrderRow[]>([]);
@@ -202,11 +223,52 @@ function RechargePage() {
     return false;
   }
 
-  async function startVenmo(packId: string) {
+  async function completeDirectPurchase(pack: CoinPack, token: string): Promise<void> {
+    const res = await chargeCoinPackWithToken({
+      data: { packId: pack.id, paymentToken: token },
+    });
+    if (!res.ok) {
+      throw new Error(res.message);
+    }
+    setWalletBalance(res.balance);
+    notifyCoinsChanged();
+    toast.success(`+${res.coins.toLocaleString()} coins added!`);
+    setCardPack(null);
+  }
+
+  async function handleBuyPack(pack: CoinPack) {
     if (!requireSignIn()) return;
-    setBuying(packId);
+
+    if (payMethod === "card") {
+      setCardPack(pack);
+      return;
+    }
+
+    if (payMethod === "gpay") {
+      setBuying(pack.id);
+      try {
+        const outcome = await requestGooglePay(pack.cents / 100, pack.label);
+        if (!outcome.ok) {
+          if (outcome.reason === "cancelled") return;
+          toast.error(
+            outcome.reason === "unavailable"
+              ? "Google Wallet isn't available in this browser — choose Card or Venmo."
+              : (outcome.message ?? "Google Wallet couldn't complete payment."),
+          );
+          return;
+        }
+        await completeDirectPurchase(pack, outcome.token);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Payment failed");
+      } finally {
+        setBuying(null);
+      }
+      return;
+    }
+
+    setBuying(pack.id);
     try {
-      const result = await createCoinVenmoOrder({ data: { packId } });
+      const result = await createCoinVenmoOrder({ data: { packId: pack.id } });
       if (!result.ok) {
         toast.error(result.message);
         return;
@@ -221,6 +283,11 @@ function RechargePage() {
     }
   }
 
+  const handleCardToken = async (cardResult: TokenizedCardResult) => {
+    if (!cardPack) return;
+    await completeDirectPurchase(cardPack, cardResult.token);
+  };
+
   function resumeOrder(row: VenmoOrderRow) {
     if (!recipient) return;
     setActiveOrder(orderFromRow(row, recipient));
@@ -228,6 +295,7 @@ function RechargePage() {
   }
 
   const visibleOrders = orders.filter((o) => o.status !== "canceled").slice(0, 5);
+  const canBuy = payMethod !== "venmo" || venmoReady;
 
   return (
     <div className="mx-auto min-h-dvh w-full max-w-lg bg-background pb-24">
@@ -270,11 +338,40 @@ function RechargePage() {
           </div>
         )}
 
-        {payStatus && !venmoReady && (
+        <section className="space-y-2">
+          <p className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+            Payment method
+          </p>
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                { id: "card", label: "Card", Icon: CreditCard },
+                { id: "gpay", label: "Google Wallet", Icon: Wallet },
+                { id: "venmo", label: "Venmo", Icon: Wallet },
+              ] as const
+            ).map(({ id, label, Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setPayMethod(id)}
+                className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition ${
+                  payMethod === id
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "bg-card text-muted-foreground hover:border-primary/50"
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="truncate">{label}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {payStatus && payMethod === "venmo" && !venmoReady && (
           <div className="rounded-2xl border border-yellow-500/40 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-900 dark:text-yellow-200">
-            Payments aren&apos;t configured on this deployment yet. Add{" "}
-            <code className="font-mono text-xs">VENMO_RECIPIENT</code> (the Coolerup Venmo username)
-            to turn on coin purchases.
+            Venmo isn&apos;t configured on this deployment yet. Pick{" "}
+            <span className="font-bold">Card</span> or{" "}
+            <span className="font-bold">Google Wallet</span> above.
           </div>
         )}
 
@@ -283,8 +380,8 @@ function RechargePage() {
             <button
               key={pack.id}
               type="button"
-              disabled={buying !== null || !venmoReady}
-              onClick={() => void startVenmo(pack.id)}
+              disabled={buying !== null || !canBuy}
+              onClick={() => void handleBuyPack(pack)}
               className="flex w-full items-center gap-4 rounded-2xl border bg-card p-4 text-left transition hover:border-[#fe2c55]/60 hover:bg-secondary disabled:opacity-60"
             >
               <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-yellow-400/15 text-yellow-500">
@@ -314,7 +411,7 @@ function RechargePage() {
           ))}
         </section>
 
-        {venmoReady && recipient && (
+        {payMethod === "venmo" && venmoReady && recipient && (
           <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
             <Wallet className="h-3.5 w-3.5 text-[#3d95ce]" /> Paid with Venmo to{" "}
             <span className="font-bold text-foreground">@{recipient}</span>
@@ -374,12 +471,12 @@ function RechargePage() {
           </p>
           <ul className="space-y-1.5">
             <li className="flex gap-2">
-              <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-500" /> Pay with Venmo — you send
-              the exact amount and an order code, so nothing is guessed.
+              <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-500" /> Pay instantly with Card or
+              Google Wallet, or send the exact amount with an order code via Venmo.
             </li>
             <li className="flex gap-2">
-              <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-500" /> Coins are added once the
-              payment is matched, usually within a few hours.
+              <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-500" /> Card and Google Wallet
+              orders credit coins right away; Venmo orders arrive once matched.
             </li>
             <li className="flex gap-2">
               <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-500" /> You must be 13+ to buy
@@ -398,6 +495,25 @@ function RechargePage() {
           </p>
         </section>
       </div>
+
+      <Dialog open={Boolean(cardPack)} onOpenChange={(open) => !open && setCardPack(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Pay with Card</DialogTitle>
+            <DialogDescription>
+              {cardPack ? `${cardPack.label} · ${usdFromCents(cardPack.cents)} one-time` : ""}
+            </DialogDescription>
+          </DialogHeader>
+          {cardPack ? (
+            <StripeCardForm
+              amountLabel={usdFromCents(cardPack.cents)}
+              submitLabel={`Pay ${usdFromCents(cardPack.cents)}`}
+              onCancel={() => setCardPack(null)}
+              onToken={handleCardToken}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
 
       <CoinVenmoSheet
         order={activeOrder}

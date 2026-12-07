@@ -399,7 +399,7 @@ export const giftCardStatus = createServerFn({ method: "GET" })
   .handler(async () => {
     return {
       providerConfigured: giftCardProviderConfigured(),
-      stripeConfigured: false,
+      stripeConfigured: giftCardStripeConfigured(),
     };
   });
 

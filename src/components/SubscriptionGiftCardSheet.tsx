@@ -1,6 +1,16 @@
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Check, Copy, ExternalLink, Gift, Loader2, Sparkles, Wallet } from "lucide-react";
+import {
+  Check,
+  Copy,
+  CreditCard,
+  ExternalLink,
+  Gift,
+  Loader2,
+  Sparkles,
+  Wallet,
+} from "lucide-react";
+import { StripeCardForm, type TokenizedCardResult } from "@/components/StripeCardForm";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -10,6 +20,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { formatUsd, isEmail, type GiftCardOrder } from "@/lib/giftcards";
+import { googlePayDiagnose, requestGooglePay, type GooglePayDiagnosis } from "@/lib/googlepay";
 import { redeemCode } from "@/lib/codes";
 import {
   SUBSCRIPTION_GIFT_MONTHS,
@@ -18,7 +29,10 @@ import {
   type SubscriptionGiftCard,
   type SubscriptionGiftMonths,
 } from "@/lib/subscriptionGiftCards";
-import { reserveSubscriptionGiftOrder } from "@/lib/subscriptionGiftCards.functions";
+import {
+  purchaseSubscriptionGiftWithGooglePay,
+  reserveSubscriptionGiftOrder,
+} from "@/lib/subscriptionGiftCards.functions";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 
@@ -47,7 +61,9 @@ export function SubscriptionGiftCardSheet({
   const open = Boolean(card || completedOrder);
   const [months, setMonths] = useState<SubscriptionGiftMonths>(1);
   const [email, setEmail] = useState("");
-  const [busyMode, setBusyMode] = useState<"venmo" | "redeem" | null>(null);
+  const [stage, setStage] = useState<"choose" | "card">("choose");
+  const [busyMode, setBusyMode] = useState<"gpay" | "venmo" | "redeem" | null>(null);
+  const [gpDiag, setGpDiag] = useState<GooglePayDiagnosis | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<GiftCardOrder | null>(null);
   const [venmoPayLink, setVenmoPayLink] = useState<string | null>(null);
@@ -58,6 +74,7 @@ export function SubscriptionGiftCardSheet({
   useEffect(() => {
     if (!open) return;
     setMonths(initialMonths ?? 1);
+    setStage("choose");
     setError(null);
     setBusyMode(null);
     setCopied(false);
@@ -65,6 +82,18 @@ export function SubscriptionGiftCardSheet({
     setVenmoPayLink(null);
     setVenmoRecipient(null);
     setOrder(completedOrder ?? null);
+
+    let alive = true;
+    googlePayDiagnose()
+      .then((diag) => {
+        if (alive) setGpDiag(diag);
+      })
+      .catch(() => {
+        if (alive) setGpDiag({ ready: false, reason: "unsupported" });
+      });
+    return () => {
+      alive = false;
+    };
   }, [open, card, initialMonths, completedOrder]);
 
   useEffect(() => {
@@ -91,18 +120,75 @@ export function SubscriptionGiftCardSheet({
   const emailOk = isEmail(email);
   const busy = busyMode !== null;
 
-  const payWithVenmo = async () => {
-    if (!activeCard) return;
+  const ensureReadyToPay = (): boolean => {
+    if (!activeCard) return false;
     setError(null);
     if (!handle) {
       toast.error("Sign in to buy a Coolerup gift card");
       onSignIn?.();
-      return;
+      return false;
     }
     if (!emailOk) {
       setError("Enter a valid email address for your receipt.");
-      return;
+      return false;
     }
+    return true;
+  };
+
+  const completeWithToken = async (token: string): Promise<string | null> => {
+    if (!activeCard) return "Select a gift card.";
+    const res = await purchaseSubscriptionGiftWithGooglePay({
+      data: {
+        planId: activeCard.planId,
+        months,
+        recipientEmail: email.trim(),
+        paymentToken: token,
+      },
+    });
+    if (!res.ok) {
+      return res.message;
+    }
+    setOrder(res.order);
+    setStage("choose");
+    onPurchased?.(res.order);
+    toast.success("Your Coolerup code is ready!");
+    return null;
+  };
+
+  const handleCardToken = async (cardResult: TokenizedCardResult) => {
+    if (!ensureReadyToPay()) return;
+    const err = await completeWithToken(cardResult.token);
+    if (err) throw new Error(err);
+  };
+
+  const payWithGoogleWallet = async () => {
+    if (!ensureReadyToPay() || !activeCard) return;
+    setBusyMode("gpay");
+    try {
+      const outcome = await requestGooglePay(
+        priceCents / 100,
+        `${activeCard.name} · ${subscriptionGiftDurationLabel(months)}`,
+      );
+      if (!outcome.ok) {
+        if (outcome.reason === "cancelled") return;
+        setError(
+          outcome.reason === "unavailable"
+            ? "Google Wallet isn't available in this browser — try Card or Venmo."
+            : (outcome.message ?? "Google Wallet could not complete the payment."),
+        );
+        return;
+      }
+      const err = await completeWithToken(outcome.token);
+      if (err) setError(err);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Google Wallet payment failed.");
+    } finally {
+      setBusyMode(null);
+    }
+  };
+
+  const payWithVenmo = async () => {
+    if (!ensureReadyToPay() || !activeCard) return;
     setBusyMode("venmo");
     try {
       const res = await reserveSubscriptionGiftOrder({
@@ -259,8 +345,9 @@ export function SubscriptionGiftCardSheet({
                 <p>
                   Complete your {formatUsd(order.amount_cents)} Venmo payment
                   {venmoRecipient ? ` to @${venmoRecipient}` : ""}. Once confirmed, your single-use
-                  code will appear under <span className="font-medium text-foreground">My Gift Cards</span>{" "}
-                  and be sent to {order.recipient_email}.
+                  code will appear under{" "}
+                  <span className="font-medium text-foreground">My Gift Cards</span> and be sent to{" "}
+                  {order.recipient_email}.
                 </p>
                 {venmoPayLink && (
                   <Button
@@ -281,6 +368,20 @@ export function SubscriptionGiftCardSheet({
             <Button className="w-full" variant="secondary" onClick={onClose}>
               Done
             </Button>
+          </div>
+        ) : activeCard && stage === "card" ? (
+          <div className="space-y-3">
+            <StripeCardForm
+              amountLabel={formatUsd(priceCents)}
+              submitLabel={`Pay ${formatUsd(priceCents)}`}
+              summaryText={`${activeCard.name} · ${subscriptionGiftDurationLabel(months)} · receipt to ${email.trim()}`}
+              onCancel={() => {
+                setError(null);
+                setStage("choose");
+              }}
+              onToken={handleCardToken}
+            />
+            {error ? <p className="text-center text-xs text-destructive">{error}</p> : null}
           </div>
         ) : activeCard ? (
           <div className="space-y-4">
@@ -377,19 +478,54 @@ export function SubscriptionGiftCardSheet({
 
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
-            <Button
-              type="button"
-              className="h-12 w-full gap-2 text-sm font-bold"
-              disabled={busy || !emailOk}
-              onClick={() => void payWithVenmo()}
-            >
-              {busyMode === "venmo" ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Wallet className="h-4 w-4" />
-              )}
-              {busyMode === "venmo" ? "Opening Venmo…" : "Pay with Venmo"}
-            </Button>
+            <div className="space-y-2">
+              <Button
+                type="button"
+                className="h-12 w-full gap-2 text-sm font-bold"
+                disabled={busy || !emailOk}
+                onClick={() => {
+                  if (!ensureReadyToPay()) return;
+                  setStage("card");
+                }}
+              >
+                <CreditCard className="h-4 w-4" />
+                Pay {formatUsd(priceCents)} with Card
+              </Button>
+
+              <Button
+                type="button"
+                variant="secondary"
+                className="h-12 w-full gap-2 bg-zinc-900 text-sm font-bold text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+                disabled={busy || !emailOk}
+                onClick={() => void payWithGoogleWallet()}
+              >
+                {busyMode === "gpay" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Wallet className="h-4 w-4" />
+                )}
+                {busyMode === "gpay" ? "Opening Google Wallet…" : "Pay with Google Wallet"}
+              </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                className="h-11 w-full gap-2 text-sm font-semibold"
+                disabled={busy || !emailOk}
+                onClick={() => void payWithVenmo()}
+              >
+                {busyMode === "venmo" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                {busyMode === "venmo" ? "Opening Venmo…" : "Pay with Venmo"}
+              </Button>
+            </div>
+
+            {gpDiag && !gpDiag.ready && (
+              <p className="text-center text-[11px] text-muted-foreground">
+                {gpDiag.reason === "script-blocked"
+                  ? "Google Wallet is blocked in this browser — use Card or Venmo."
+                  : "No Google Wallet card detected on this device? Choose Card or Venmo."}
+              </p>
+            )}
 
             <p className="text-[11px] leading-relaxed text-muted-foreground">
               Each code is single-use, never auto-renews, and adds its months on top of any active

@@ -154,7 +154,7 @@ function venmoRecipient(): string | null {
 export const coinPaymentStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async (): Promise<CoinPaymentStatus> => ({
-    stripeConfigured: false,
+    stripeConfigured: stripeConfigured(),
     venmoConfigured: Boolean(venmoRecipient()),
     venmoRecipient: venmoRecipient(),
     packs: COIN_PACKS.map(({ id, coins, cents, label, badge }) => ({
@@ -241,6 +241,160 @@ export const createCoinCheckout = createServerFn({ method: "POST" })
       return {
         ok: false,
         message: err instanceof Error ? err.message : "Couldn't open checkout",
+      };
+    }
+  });
+
+export type CoinDirectChargeResult =
+  | { ok: true; coins: number; balance: number }
+  | { ok: false; configured: boolean; message: string };
+
+async function coinPaymentMethodFromToken(token: string): Promise<Record<string, unknown>> {
+  if (!/^(tok|pm)_[A-Za-z0-9_]+$/.test(token)) {
+    throw new Error("Invalid payment token");
+  }
+  if (token.startsWith("pm_")) {
+    return stripe(`payment_methods/${token}`, {}, "GET");
+  }
+  return stripe("payment_methods", { type: "card", "card[token]": token });
+}
+
+/**
+ * Buy coins directly via Card or Google Wallet (`PaymentIntent`), without
+ * Stripe Hosted Checkout. Price and coin count come solely from the server
+ * catalogue, and coins are credited ONLY once `status === "succeeded"`.
+ */
+export const chargeCoinPackWithToken = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: { packId: string; paymentToken: string }) => {
+    if (!d?.packId || typeof d.packId !== "string") throw new Error("Choose a coin pack");
+    if (!d?.paymentToken || typeof d.paymentToken !== "string") {
+      throw new Error("Missing payment token");
+    }
+    return d;
+  })
+  .handler(async ({ data, context }): Promise<CoinDirectChargeResult> => {
+    const pack = packById(data.packId);
+    if (!pack) {
+      return { ok: false, configured: stripeConfigured(), message: "That coin pack isn't available" };
+    }
+    if (!stripeConfigured()) {
+      return {
+        ok: false,
+        configured: false,
+        message: "Card & Google Wallet payments aren't set up yet — pay with Venmo instead.",
+      };
+    }
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+    const { data: purchase, error: insertError } = await supabaseAdmin
+      .from("coin_purchases")
+      .insert({
+        user_id: context.userId,
+        pack_id: pack.id,
+        coins: pack.coins,
+        amount_cents: pack.cents,
+        status: "pending",
+      })
+      .select("id")
+      .single();
+
+    if (insertError || !purchase) {
+      return { ok: false, configured: true, message: "Couldn't start that purchase. Try again." };
+    }
+
+    try {
+      const pm = await coinPaymentMethodFromToken(data.paymentToken);
+      const pmId = String(pm["id"]);
+
+      const intent = await stripe("payment_intents", {
+        amount: String(pack.cents),
+        currency: "usd",
+        payment_method: pmId,
+        confirm: "true",
+        description: `${pack.coins.toLocaleString()} Coolerup coins`,
+        "automatic_payment_methods[enabled]": "false",
+        "payment_method_types[0]": "card",
+        "metadata[kind]": "coin_purchase",
+        "metadata[user_id]": context.userId,
+        "metadata[pack_id]": pack.id,
+        "metadata[purchase_id]": String(purchase.id),
+      });
+
+      const status = String(intent["status"]);
+      if (status !== "succeeded") {
+        await supabaseAdmin
+          .from("coin_purchases")
+          .update({ status: status === "processing" ? "pending" : "failed" })
+          .eq("id", purchase.id);
+        const lastError = intent["last_payment_error"] as Record<string, unknown> | undefined;
+        return {
+          ok: false,
+          configured: true,
+          message:
+            status === "processing"
+              ? "Your payment is still processing. Coins will arrive once it clears."
+              : String(lastError?.["message"] ?? `Payment ${status}`),
+        };
+      }
+
+      const paymentIntentId = String(intent["id"]);
+      const { data: claimed } = await supabaseAdmin
+        .from("coin_purchases")
+        .update({
+          status: "paid",
+          paid_at: new Date().toISOString(),
+          stripe_session_id: paymentIntentId,
+        })
+        .eq("id", purchase.id)
+        .eq("status", "pending")
+        .select("id");
+
+      const { data: wallet } = await supabaseAdmin
+        .from("user_coins")
+        .select("balance, total_recharged")
+        .eq("user_id", context.userId)
+        .maybeSingle();
+
+      if (!claimed || claimed.length === 0) {
+        return {
+          ok: true,
+          coins: pack.coins,
+          balance: Number(wallet?.balance ?? 0),
+        };
+      }
+
+      const nextBalance = Number(wallet?.balance ?? 0) + pack.coins;
+      const { error: walletError } = await supabaseAdmin.from("user_coins").upsert(
+        {
+          user_id: context.userId,
+          balance: nextBalance,
+          total_recharged: Number(wallet?.total_recharged ?? 0) + pack.coins,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "user_id" },
+      );
+
+      if (walletError) {
+        await supabaseAdmin
+          .from("coin_purchases")
+          .update({ status: "pending", paid_at: null })
+          .eq("id", purchase.id);
+        return {
+          ok: false,
+          configured: true,
+          message: "Payment went through but coins didn't land. Refresh or contact support.",
+        };
+      }
+
+      return { ok: true, coins: pack.coins, balance: nextBalance };
+    } catch (err) {
+      await supabaseAdmin.from("coin_purchases").update({ status: "failed" }).eq("id", purchase.id);
+      return {
+        ok: false,
+        configured: true,
+        message: err instanceof Error ? err.message : "Payment failed",
       };
     }
   });

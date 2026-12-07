@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { PaymentMethodForm } from "@/components/PaymentMethodForm";
+import { CreditCard, Loader2, Wallet } from "lucide-react";
+import { toast } from "sonner";
+import { StripeCardForm, type TokenizedCardResult } from "@/components/StripeCardForm";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -8,15 +10,26 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { refreshAccountSubscription } from "@/lib/accountSubscriptions";
+import { googlePayDiagnose, requestGooglePay, type GooglePayDiagnosis } from "@/lib/googlepay";
+import { chargePlanWithGooglePay, saveCardForTrial } from "@/lib/payments.functions";
 import {
+  activatePaidSubscription,
   maskCard,
   requestPayment,
   updatePaymentMethod,
   venmoUrl,
+  type CardBrand,
   type PaymentMethod,
   type Plan,
   type Subscription,
 } from "@/lib/subscriptions";
+
+function toCardBrand(raw: string): CardBrand {
+  const b = raw.toLowerCase();
+  if (b === "visa" || b === "mastercard" || b === "amex" || b === "discover") return b;
+  return "card";
+}
 
 type Props = {
   /** The plan being bought. `null` closes the sheet. */
@@ -29,7 +42,8 @@ type Props = {
 
 /**
  * Tap-to-pay sheet: opens from a plan's button and lets the user pay with
- * Venmo (no Stripe Checkout).
+ * Card (Stripe Elements -> PaymentIntent), Google Wallet, or Venmo (no
+ * Stripe Hosted Checkout).
  */
 export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
   const open = Boolean(plan);
@@ -39,6 +53,8 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
   );
 
   const [stage, setStage] = useState<"choose" | "card">("choose");
+  const [busyMode, setBusyMode] = useState<"gpay" | null>(null);
+  const [gpDiag, setGpDiag] = useState<GooglePayDiagnosis | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
@@ -46,22 +62,130 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
   useEffect(() => {
     if (!open) return;
     setStage("choose");
+    setBusyMode(null);
     setError(null);
     setDone(null);
+    let alive = true;
+    googlePayDiagnose()
+      .then((diag) => {
+        if (alive) setGpDiag(diag);
+      })
+      .catch(() => {
+        if (alive) setGpDiag({ ready: false, reason: "unsupported" });
+      });
+    return () => {
+      alive = false;
+    };
   }, [open, plan?.id, manage]);
 
   if (!plan) return null;
 
   const amount = plan.price;
 
-  const saveCardForExistingPlan = (pm: PaymentMethod) => {
+  const completeWithToken = async (
+    token: string,
+    fallbackPm: PaymentMethod,
+  ): Promise<string | null> => {
+    setError(null);
+    if (!handle) {
+      onSignIn?.();
+      return "Sign in first.";
+    }
+
+    if (manage) {
+      const saved = await saveCardForTrial({
+        data: { planId: plan.id, paymentToken: token },
+      });
+      if (!saved.ok) {
+        return saved.message;
+      }
+      const pm: PaymentMethod = {
+        ...fallbackPm,
+        brand: toCardBrand(saved.card.brand),
+        last4: saved.card.last4,
+        expMonth: saved.card.expMonth,
+        expYear: saved.card.expYear,
+      };
+      updatePaymentMethod(handle, pm);
+      setDone(`Payment method (${maskCard(pm)}) saved.`);
+      toast.success("Payment method updated");
+      return null;
+    }
+
+    const charged = await chargePlanWithGooglePay({
+      data: { planId: plan.id, paymentToken: token },
+    });
+    if (!charged.ok) {
+      return charged.message;
+    }
+
+    const pm: PaymentMethod = {
+      ...fallbackPm,
+      brand: toCardBrand(charged.card.brand),
+      last4: charged.card.last4,
+      expMonth: charged.card.expMonth,
+      expYear: charged.card.expYear,
+    };
+
+    if (charged.status === "succeeded") {
+      activatePaidSubscription(handle, {
+        planId: plan.id,
+        paymentMethod: pm,
+        expiresAt: charged.expiresAt,
+        skipServerPersist: true,
+      });
+      void refreshAccountSubscription(handle);
+      setDone(`${plan.label} is now active (${maskCard(pm)}).`);
+      toast.success(`${plan.label} unlocked!`);
+    } else {
+      requestPayment(handle, plan.id);
+      updatePaymentMethod(handle, pm);
+      void refreshAccountSubscription(handle);
+      setDone("Payment is processing — your plan activates as soon as it clears.");
+      toast.message("Payment processing");
+    }
+    return null;
+  };
+
+  const handleCardToken = async (cardResult: TokenizedCardResult) => {
+    const pm: PaymentMethod = {
+      provider: "card",
+      brand: toCardBrand(cardResult.brand),
+      last4: cardResult.last4,
+      expMonth: cardResult.expMonth,
+      expYear: cardResult.expYear,
+      holder: "Card",
+      addedAt: new Date().toISOString(),
+    };
+    const err = await completeWithToken(cardResult.token, pm);
+    if (err) throw new Error(err);
+  };
+
+  const payWithGoogleWallet = async () => {
     setError(null);
     if (!handle) {
       onSignIn?.();
       return;
     }
-    updatePaymentMethod(handle, pm);
-    setDone(`Payment method (${maskCard(pm)}) saved.`);
+    setBusyMode("gpay");
+    try {
+      const outcome = await requestGooglePay(manage ? 0 : amount, `Coolerup ${plan.label}`);
+      if (!outcome.ok) {
+        if (outcome.reason === "cancelled") return;
+        setError(
+          outcome.reason === "unavailable"
+            ? "Google Wallet isn't available in this browser — try Pay with Card or Venmo."
+            : (outcome.message ?? "Google Wallet could not complete the payment."),
+        );
+        return;
+      }
+      const err = await completeWithToken(outcome.token, outcome.paymentMethod);
+      if (err) setError(err);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Google Wallet payment failed.");
+    } finally {
+      setBusyMode(null);
+    }
   };
 
   const payWithVenmo = () => {
@@ -76,6 +200,7 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
   };
 
   const title = manage ? "Payment method" : `Pay for ${plan.label}`;
+  const busy = busyMode !== null;
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
@@ -98,12 +223,19 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
           </div>
         ) : stage === "card" ? (
           <div className="space-y-3">
-            <PaymentMethodForm
-              planLabel={plan.label}
-              price={amount}
-              submitLabel="Save card"
-              onCancel={() => setStage("choose")}
-              onSubmit={saveCardForExistingPlan}
+            <StripeCardForm
+              amountLabel={`$${amount.toFixed(2)}`}
+              submitLabel={manage ? "Save card" : `Pay $${amount.toFixed(2)}`}
+              summaryText={
+                manage
+                  ? `Update the saved card for ${plan.label} ($${amount.toFixed(2)}/mo). No charge today.`
+                  : `You'll be charged $${amount.toFixed(2)} today for 1 month of ${plan.label}.`
+              }
+              onCancel={() => {
+                setError(null);
+                setStage("choose");
+              }}
+              onToken={handleCardToken}
             />
             {error && <p className="text-center text-xs text-destructive">{error}</p>}
           </div>
@@ -117,24 +249,69 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
 
             <div className="rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground">
               {manage ? (
-                <>Your payment method keeps track of your plan details.</>
+                <>Update your saved payment method with Card or Google Wallet.</>
               ) : (
                 <>
                   Charged today:{" "}
                   <span className="font-semibold text-foreground">${amount.toFixed(2)}</span> via
-                  Venmo, or start your 1-year free trial from the Plans screen with no card needed.
+                  Card, Google Wallet, or Venmo — or start your 1-year free trial from the Plans
+                  screen with no card needed.
                 </>
               )}
             </div>
 
-            {manage ? (
-              <Button className="w-full" onClick={() => setStage("card")}>
-                Update card details
+            <div className="space-y-2">
+              <Button
+                type="button"
+                className="h-12 w-full gap-2 font-bold"
+                disabled={busy}
+                onClick={() => {
+                  if (!handle) {
+                    onSignIn?.();
+                    return;
+                  }
+                  setError(null);
+                  setStage("card");
+                }}
+              >
+                <CreditCard className="h-4 w-4" />
+                {manage ? "Update with Card" : `Pay $${amount.toFixed(2)} with Card`}
               </Button>
-            ) : (
-              <Button className="h-12 w-full" onClick={payWithVenmo}>
-                Pay with Venmo
+
+              <Button
+                type="button"
+                variant="secondary"
+                className="h-12 w-full gap-2 bg-zinc-900 font-bold text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+                disabled={busy}
+                onClick={() => void payWithGoogleWallet()}
+              >
+                {busyMode === "gpay" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Wallet className="h-4 w-4" />
+                )}
+                {manage ? "Use Google Wallet" : "Pay with Google Wallet"}
               </Button>
+
+              {!manage && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-11 w-full gap-2 font-semibold"
+                  disabled={busy}
+                  onClick={payWithVenmo}
+                >
+                  Pay with Venmo
+                </Button>
+              )}
+            </div>
+
+            {gpDiag && !gpDiag.ready && (
+              <p className="text-center text-[11px] text-muted-foreground">
+                {gpDiag.reason === "script-blocked"
+                  ? "Google Wallet script is blocked in this browser — use Card or Venmo."
+                  : "No Google Wallet card detected on this device? Choose Card or Venmo."}
+              </p>
             )}
 
             {!handle && (

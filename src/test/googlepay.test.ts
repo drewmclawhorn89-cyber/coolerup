@@ -14,15 +14,18 @@ class FakePaymentsClient {
   static lastIsReadyToPay: Req | null = null;
   static lastLoadPaymentData: Req | null = null;
   static nextPaymentData: Req | null = null;
+  private readonly ld = { ready: true };
 
   constructor(public opts: Req) {}
 
   async isReadyToPay(req: Req) {
+    if (!this.ld.ready) throw new Error("missing internal state");
     FakePaymentsClient.lastIsReadyToPay = req;
     return { result: true };
   }
 
   async loadPaymentData(req: Req) {
+    if (!this.ld.ready) throw new Error("missing internal state");
     FakePaymentsClient.lastLoadPaymentData = req;
     return FakePaymentsClient.nextPaymentData ?? undefined;
   }

@@ -46,7 +46,12 @@ const MERCHANT_NAME = "Coolerup";
  * isn't available in this browser" and grey out the button. That single wrong
  * namespace was the whole bug.
  */
-type PaymentsClientCtor = new (opts: AnyRecord) => AnyRecord;
+type PaymentsClientInstance = AnyRecord & {
+  isReadyToPay: (req: AnyRecord) => Promise<{ result?: boolean } | undefined>;
+  loadPaymentData: (req: AnyRecord) => Promise<AnyRecord | undefined>;
+};
+
+type PaymentsClientCtor = new (opts: AnyRecord) => PaymentsClientInstance;
 
 type GooglePayWindow = Window & {
   google?: {
@@ -118,15 +123,11 @@ export function loadGooglePay(): Promise<boolean> {
   return scriptPromise;
 }
 
-function paymentsClient(): AnyRecord | null {
+function paymentsClient(): PaymentsClientInstance | null {
   const Ctor = paymentsClientCtor();
   if (!Ctor) return null;
   return new Ctor({
     environment: GOOGLE_PAY_ENV,
-    merchantInfo: {
-      merchantName: MERCHANT_NAME,
-      ...(GOOGLE_PAY_ENV === "PRODUCTION" ? { merchantId: GATEWAY_MERCHANT_ID } : {}),
-    },
   });
 }
 
@@ -172,10 +173,7 @@ export async function googlePayAvailable(): Promise<boolean> {
   const client = paymentsClient();
   if (!client) return false;
   try {
-    const isReadyToPay = client["isReadyToPay"] as (
-      req: AnyRecord,
-    ) => Promise<{ result?: boolean } | undefined>;
-    const res = await isReadyToPay({
+    const res = await client.isReadyToPay({
       apiVersion: 2,
       apiVersionMinor: 0,
       existingPaymentMethodRequired: false,
@@ -255,10 +253,7 @@ export async function googlePayDiagnose(): Promise<GooglePayDiagnosis> {
   const client = paymentsClient();
   if (!client) return { ready: false, reason: "no-api" };
   try {
-    const isReadyToPay = client["isReadyToPay"] as (
-      req: AnyRecord,
-    ) => Promise<{ result?: boolean } | undefined>;
-    const res = await isReadyToPay({
+    const res = await client.isReadyToPay({
       apiVersion: 2,
       apiVersionMinor: 0,
       existingPaymentMethodRequired: false,
@@ -337,10 +332,7 @@ export async function requestGooglePay(price: number, label: string): Promise<Go
   };
 
   try {
-    const loadPaymentData = client["loadPaymentData"] as (
-      req: AnyRecord,
-    ) => Promise<AnyRecord | undefined>;
-    const paymentData = await loadPaymentData(request);
+    const paymentData = await client.loadPaymentData(request);
     if (!paymentData) return { ok: false, reason: "cancelled" };
 
     // Google Pay API v2 returns `paymentMethodData` as an object (legacy mocks may pass an array).

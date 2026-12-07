@@ -5,8 +5,12 @@ import { RedeemCodeBox } from "@/components/RedeemCodeBox";
 import { LifetimeBanner } from "@/components/LifetimeBadge";
 import { Button } from "@/components/ui/button";
 import { refreshAccountSubscription } from "@/lib/accountSubscriptions";
-import { confirmAppSubscriptionCheckout } from "@/lib/payments.functions";
+import {
+  chargePlanWithGooglePay,
+  confirmAppSubscriptionCheckout,
+} from "@/lib/payments.functions";
 import { startSubscriptionTrial } from "@/lib/subscriptionTrials.functions";
+import { syntheticWalletPaymentMethod } from "@/lib/walletPay";
 import {
   PLANS,
   activatePaidSubscription,
@@ -68,6 +72,65 @@ export function SubscriptionsPanel({
       window.history.replaceState({}, "", url.toString());
       toast.message("Checkout canceled");
       return;
+    }
+
+    const payKind = url.searchParams.get("coolerup_pay");
+    const returnedPlanId = url.searchParams.get("plan_id");
+    const returnedIntentId = url.searchParams.get("payment_intent");
+    const returnedMethod = url.searchParams.get("coolerup_pay_method");
+
+    if (payKind === "plan" && returnedPlanId && returnedIntentId && handle) {
+      if (confirmedSessionRef.current === returnedIntentId) return;
+      confirmedSessionRef.current = returnedIntentId;
+      let alive = true;
+      void (async () => {
+        try {
+          const res = await chargePlanWithGooglePay({
+            data: { planId: returnedPlanId, paymentIntentId: returnedIntentId },
+          });
+          for (const key of [
+            "coolerup_pay",
+            "coolerup_pay_method",
+            "plan_id",
+            "payment_intent",
+            "payment_intent_client_secret",
+            "redirect_status",
+          ]) {
+            url.searchParams.delete(key);
+          }
+          window.history.replaceState({}, "", url.toString());
+          if (!alive) return;
+          if (!res.ok) {
+            toast.error(res.message);
+            return;
+          }
+          const label = planById(returnedPlanId)?.label ?? returnedPlanId;
+          const walletPm =
+            returnedMethod === "cashapp" || returnedMethod === "paypal"
+              ? syntheticWalletPaymentMethod(returnedMethod)
+              : undefined;
+          if (res.status === "succeeded") {
+            activatePaidSubscription(handle, {
+              planId: returnedPlanId,
+              ...(walletPm ? { paymentMethod: walletPm } : {}),
+              expiresAt: res.expiresAt,
+              skipServerPersist: true,
+            });
+            void refreshAccountSubscription(handle);
+            toast.success(`${label} is now active!`);
+          } else {
+            requestPayment(handle, returnedPlanId);
+            void refreshAccountSubscription(handle);
+            toast.message("Payment is processing — your plan activates as soon as it clears.");
+          }
+        } catch (err) {
+          if (!alive) return;
+          toast.error(err instanceof Error ? err.message : "Could not confirm payment");
+        }
+      })();
+      return () => {
+        alive = false;
+      };
     }
 
     if (!sessionId || !handle) return;
@@ -159,8 +222,8 @@ export function SubscriptionsPanel({
     <div className="mx-auto w-full max-w-2xl space-y-3 p-4 pb-24">
       <h2 className="text-xl font-bold">Subscriptions</h2>
       <p className="text-sm text-muted-foreground">
-        Pick a plan and pay with Card, Google Wallet, or Venmo, or start a one-year free trial
-        &mdash; no card needed.
+        Pick a plan and pay with Card, Apple Pay, Google Wallet, Cash App, PayPal, or Venmo, or
+        start a one-year free trial &mdash; no card needed.
       </p>
       {!handle && <p className="text-sm text-muted-foreground">Sign in to subscribe.</p>}
 

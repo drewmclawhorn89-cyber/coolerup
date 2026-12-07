@@ -35,8 +35,11 @@ import {
   type SubscriptionGiftCard,
   type SubscriptionGiftMonths,
 } from "@/lib/subscriptionGiftCards";
-import { confirmGiftCardCheckout } from "@/lib/giftcards.functions";
-import { confirmSubscriptionGiftCheckout } from "@/lib/subscriptionGiftCards.functions";
+import { confirmGiftCardCheckout, purchaseGiftCard } from "@/lib/giftcards.functions";
+import {
+  confirmSubscriptionGiftCheckout,
+  purchaseSubscriptionGiftWithGooglePay,
+} from "@/lib/subscriptionGiftCards.functions";
 import { redeemCode } from "@/lib/codes";
 import { GiftCardSheet } from "@/components/GiftCardSheet";
 import { SubscriptionGiftCardSheet } from "@/components/SubscriptionGiftCardSheet";
@@ -177,6 +180,141 @@ export function ShopPanel({
       return () => {
         alive = false;
       };
+    }
+
+    const coolerupPay = params.get("coolerup_pay");
+    const returnedPaymentIntent = params.get("payment_intent");
+    const redirectStatus = params.get("redirect_status");
+
+    if (
+      (coolerupPay === "gift_card" || coolerupPay === "sub_gift") &&
+      returnedPaymentIntent &&
+      handle
+    ) {
+      const cleanupAltParams = () => {
+        for (const key of [
+          "coolerup_pay",
+          "coolerup_pay_method",
+          "card_id",
+          "amount",
+          "plan_id",
+          "months",
+          "email",
+          "payment_intent",
+          "payment_intent_client_secret",
+          "redirect_status",
+        ]) {
+          params.delete(key);
+        }
+        const next = params.toString();
+        window.history.replaceState(
+          {},
+          "",
+          next ? `${window.location.pathname}?${next}` : window.location.pathname,
+        );
+      };
+
+      if (redirectStatus === "failed" || redirectStatus === "canceled") {
+        cleanupAltParams();
+        toast.info("Gift card payment was canceled or did not complete.");
+        return;
+      }
+
+      if (coolerupPay === "gift_card") {
+        const cardId = params.get("card_id");
+        const amount = Number(params.get("amount"));
+        const recipientEmail = params.get("email") ?? "";
+        if (!cardId || !Number.isFinite(amount) || !recipientEmail) {
+          cleanupAltParams();
+          return;
+        }
+        let alive = true;
+        setConfirmingSubGift(true);
+        purchaseGiftCard({
+          data: {
+            cardId,
+            amount,
+            recipientEmail,
+            paymentIntentId: returnedPaymentIntent,
+          },
+        })
+          .then((res) => {
+            if (!alive) return;
+            cleanupAltParams();
+            if (!res.ok) {
+              toast.error(res.message);
+              return;
+            }
+            const order = res.order;
+            setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]);
+            setRevealedIds((prev) => new Set(prev).add(order.id));
+            toast.success(
+              res.delivered
+                ? `${order.card_name} gift card is ready!`
+                : `${order.card_name} payment confirmed — delivery is on the way.`,
+            );
+          })
+          .catch((err) => {
+            if (!alive) return;
+            toast.error(err instanceof Error ? err.message : "Could not confirm your gift card purchase.");
+          })
+          .finally(() => {
+            if (alive) setConfirmingSubGift(false);
+          });
+
+        return () => {
+          alive = false;
+        };
+      }
+
+      if (coolerupPay === "sub_gift") {
+        const planId = params.get("plan_id");
+        const months = Number(params.get("months"));
+        const recipientEmail = params.get("email") ?? "";
+        if (
+          (planId !== "plus" && planId !== "pro" && planId !== "vip") ||
+          (months !== 1 && months !== 3 && months !== 12) ||
+          !recipientEmail
+        ) {
+          cleanupAltParams();
+          return;
+        }
+        let alive = true;
+        setConfirmingSubGift(true);
+        purchaseSubscriptionGiftWithGooglePay({
+          data: {
+            planId,
+            months,
+            recipientEmail,
+            paymentIntentId: returnedPaymentIntent,
+          },
+        })
+          .then((res) => {
+            if (!alive) return;
+            cleanupAltParams();
+            if (!res.ok) {
+              toast.error(res.message);
+              return;
+            }
+            const order = res.order;
+            setOrders((prev) => [order, ...prev.filter((o) => o.id !== order.id)]);
+            setRevealedIds((prev) => new Set(prev).add(order.id));
+            setSelectedSubCard(subscriptionGiftCardById(order.card_id) ?? null);
+            setCompletedSubOrder(order);
+            toast.success("Your Coolerup subscription code is ready!");
+          })
+          .catch((err) => {
+            if (!alive) return;
+            toast.error(err instanceof Error ? err.message : "Could not confirm your gift card purchase.");
+          })
+          .finally(() => {
+            if (alive) setConfirmingSubGift(false);
+          });
+
+        return () => {
+          alive = false;
+        };
+      }
     }
 
     return undefined;

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CreditCard, Loader2, Wallet } from "lucide-react";
+import { Banknote, CreditCard, DollarSign, Loader2, Smartphone, Wallet } from "lucide-react";
 import { toast } from "sonner";
 import { StripeCardForm, type TokenizedCardResult } from "@/components/StripeCardForm";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,12 @@ import { refreshAccountSubscription } from "@/lib/accountSubscriptions";
 import { googlePayDiagnose, type GooglePayDiagnosis } from "@/lib/googlepay";
 import { chargePlanWithGooglePay, saveCardForTrial } from "@/lib/payments.functions";
 import { prepareStripeWalletRequest, type PreparedWalletRequest } from "@/lib/stripeClient";
-import { payWithGoogleWalletFlow, runWithThreeDSecure } from "@/lib/walletPay";
+import {
+  payWithAltMethodFlow,
+  payWithApplePayFlow,
+  payWithGoogleWalletFlow,
+  runWithThreeDSecure,
+} from "@/lib/walletPay";
 import {
   activatePaidSubscription,
   maskCard,
@@ -55,7 +60,7 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
   );
 
   const [stage, setStage] = useState<"choose" | "card">("choose");
-  const [busyMode, setBusyMode] = useState<"gpay" | null>(null);
+  const [busyMode, setBusyMode] = useState<"gpay" | "applepay" | "cashapp" | "paypal" | null>(null);
   const [gpDiag, setGpDiag] = useState<GooglePayDiagnosis | null>(null);
   const [preparedWallet, setPreparedWallet] = useState<PreparedWalletRequest | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -185,7 +190,7 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
               ? saveCardForTrial({ data: { planId: plan.id, paymentToken: args.paymentToken } })
               : Promise.resolve({ ok: false as const, configured: true, message: "Missing token" }),
         });
-        if (out.kind === "cancelled") return;
+        if (out.kind === "cancelled" || out.kind === "redirecting") return;
         if (out.kind === "error") {
           setError(out.message);
           return;
@@ -212,7 +217,7 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
         preparedWallet,
         execute: (args) => chargePlanWithGooglePay({ data: { planId: plan.id, ...args } }),
       });
-      if (out.kind === "cancelled") return;
+      if (out.kind === "cancelled" || out.kind === "redirecting") return;
       if (out.kind === "error") {
         setError(out.message);
         return;
@@ -222,6 +227,110 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Google Wallet payment failed.");
+    } finally {
+      setBusyMode(null);
+    }
+  };
+
+  const payWithApplePay = async () => {
+    setError(null);
+    if (!handle) {
+      onSignIn?.();
+      return;
+    }
+    setBusyMode("applepay");
+    try {
+      if (manage) {
+        const out = await payWithApplePayFlow({
+          preparedWallet,
+          execute: (args) =>
+            args.paymentToken
+              ? saveCardForTrial({ data: { planId: plan.id, paymentToken: args.paymentToken } })
+              : Promise.resolve({ ok: false as const, configured: true, message: "Missing token" }),
+        });
+        if (out.kind === "cancelled" || out.kind === "redirecting") return;
+        if (out.kind === "error") {
+          setError(out.message);
+          return;
+        }
+        if (out.result.ok) {
+          const pm: PaymentMethod = {
+            ...out.paymentMethod,
+            brand: toCardBrand(out.result.card.brand),
+            last4: out.result.card.last4,
+            expMonth: out.result.card.expMonth,
+            expYear: out.result.card.expYear,
+          };
+          updatePaymentMethod(handle, pm);
+          setDone(`Payment method (${maskCard(pm)}) saved.`);
+          toast.success("Payment method updated");
+        }
+        return;
+      }
+
+      const out = await payWithApplePayFlow({
+        preparedWallet,
+        execute: (args) => chargePlanWithGooglePay({ data: { planId: plan.id, ...args } }),
+      });
+      if (out.kind === "cancelled" || out.kind === "redirecting") return;
+      if (out.kind === "error") {
+        setError(out.message);
+        return;
+      }
+      if (out.result.ok) {
+        finishCharge(out.result, out.paymentMethod);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Apple Pay failed.");
+    } finally {
+      setBusyMode(null);
+    }
+  };
+
+  const payWithAltMethod = async (method: "cashapp" | "paypal") => {
+    setError(null);
+    if (!handle) {
+      onSignIn?.();
+      return;
+    }
+    setBusyMode(method);
+    try {
+      const out = await payWithAltMethodFlow({
+        method,
+        item: { kind: "plan", planId: plan.id },
+        amountCents: Math.round(amount * 100),
+        returnParams: {
+          subscriptions: "1",
+          coolerup_pay: "plan",
+          plan_id: plan.id,
+        },
+        confirmIntent: (paymentIntentId) =>
+          chargePlanWithGooglePay({ data: { planId: plan.id, paymentIntentId } }),
+      });
+      if (out.kind === "cancelled" || out.kind === "redirecting") return;
+      if (out.kind === "direct_fallback") {
+        requestPayment(handle, plan.id);
+        window.open(out.url, "_blank", "noopener,noreferrer");
+        setDone(
+          method === "cashapp"
+            ? `Opened Cash App ($${out.handle}) — send the payment there, then return here while it clears.`
+            : `Opened PayPal (${out.handle}) — send the payment there, then return here while it clears.`,
+        );
+        return;
+      }
+      if (out.kind === "error") {
+        setError(out.message);
+        return;
+      }
+      if (out.result.ok) {
+        finishCharge(out.result, out.paymentMethod);
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : `${method === "cashapp" ? "Cash App" : "PayPal"} payment failed.`,
+      );
     } finally {
       setBusyMode(null);
     }
@@ -288,13 +397,12 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
 
             <div className="rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground">
               {manage ? (
-                <>Update your saved payment method with Card or Google Wallet.</>
+                <>Update your saved payment method with Card, Apple Pay, or Google Wallet.</>
               ) : (
                 <>
                   Charged today:{" "}
                   <span className="font-semibold text-foreground">${amount.toFixed(2)}</span> via
-                  Card, Google Wallet, or Venmo — or start your 1-year free trial from the Plans
-                  screen with no card needed.
+                  Card, Apple Pay, Google Wallet, Cash App, PayPal, or Venmo.
                 </>
               )}
             </div>
@@ -317,39 +425,90 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
                 {manage ? "Update with Card" : `Pay $${amount.toFixed(2)} with Card`}
               </Button>
 
-              <Button
-                type="button"
-                variant="secondary"
-                className="h-12 w-full gap-2 bg-zinc-900 font-bold text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
-                disabled={busy}
-                onClick={() => void payWithGoogleWallet()}
-              >
-                {busyMode === "gpay" ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Wallet className="h-4 w-4" />
-                )}
-                {manage ? "Use Google Wallet" : "Pay with Google Wallet"}
-              </Button>
-
-              {!manage && (
+              <div className="grid grid-cols-2 gap-2">
                 <Button
                   type="button"
-                  variant="outline"
-                  className="h-11 w-full gap-2 font-semibold"
+                  variant="secondary"
+                  className="h-11 gap-1.5 bg-black text-xs font-bold text-white hover:bg-zinc-900 dark:bg-white dark:text-black dark:hover:bg-zinc-200"
                   disabled={busy}
-                  onClick={payWithVenmo}
+                  onClick={() => void payWithApplePay()}
                 >
-                  Pay with Venmo
+                  {busyMode === "applepay" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Smartphone className="h-4 w-4" />
+                  )}
+                  Apple Pay
                 </Button>
+
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="h-11 gap-1.5 bg-zinc-900 text-xs font-bold text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+                  disabled={busy}
+                  onClick={() => void payWithGoogleWallet()}
+                >
+                  {busyMode === "gpay" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Wallet className="h-4 w-4" />
+                  )}
+                  Google Wallet
+                </Button>
+              </div>
+
+              {!manage && (
+                <>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="h-11 gap-1.5 bg-[#00D632] text-xs font-bold text-white hover:bg-[#00be2c]"
+                      disabled={busy}
+                      onClick={() => void payWithAltMethod("cashapp")}
+                    >
+                      {busyMode === "cashapp" ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <DollarSign className="h-4 w-4" />
+                      )}
+                      Cash App
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      className="h-11 gap-1.5 bg-[#0070BA] text-xs font-bold text-white hover:bg-[#005ea6]"
+                      disabled={busy}
+                      onClick={() => void payWithAltMethod("paypal")}
+                    >
+                      {busyMode === "paypal" ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Banknote className="h-4 w-4" />
+                      )}
+                      PayPal
+                    </Button>
+                  </div>
+
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="h-11 w-full gap-2 font-semibold"
+                    disabled={busy}
+                    onClick={payWithVenmo}
+                  >
+                    Pay with Venmo
+                  </Button>
+                </>
               )}
             </div>
 
-            {gpDiag && !gpDiag.ready && (
+            {gpDiag && !gpDiag.ready && !preparedWallet && (
               <p className="text-center text-[11px] text-muted-foreground">
                 {gpDiag.reason === "script-blocked"
-                  ? "Google Wallet script is blocked in this browser — use Card or Venmo."
-                  : "No Google Wallet card detected on this device? Choose Card or Venmo."}
+                  ? "Google Wallet is blocked in this browser — use Card, Apple Pay, Cash App, PayPal, or Venmo."
+                  : "Pay with Card, Cash App, PayPal, or Venmo from any browser."}
               </p>
             )}
 

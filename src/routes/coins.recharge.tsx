@@ -2,11 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
+  Banknote,
   Check,
   Coins,
   CreditCard,
+  DollarSign,
   Loader2,
   Lock,
+  Smartphone,
   Sparkles,
   Wallet,
 } from "lucide-react";
@@ -35,7 +38,12 @@ import {
   type VenmoOrderRow,
 } from "@/lib/coins.functions";
 import { prepareStripeWalletRequest, type PreparedWalletRequest } from "@/lib/stripeClient";
-import { payWithGoogleWalletFlow, runWithThreeDSecure } from "@/lib/walletPay";
+import {
+  payWithAltMethodFlow,
+  payWithApplePayFlow,
+  payWithGoogleWalletFlow,
+  runWithThreeDSecure,
+} from "@/lib/walletPay";
 import {
   amountString,
   buildVenmoNote,
@@ -63,7 +71,7 @@ export const Route = createFileRoute("/coins/recharge")({
 });
 
 type ReadyOrder = Extract<CoinVenmoOrderResult, { ok: true }>;
-type PayMethod = "card" | "gpay" | "venmo";
+type PayMethod = "card" | "applepay" | "gpay" | "cashapp" | "paypal" | "venmo";
 
 /** Rebuild a sheet payload from a stored order so "try again" works. */
 function orderFromRow(row: VenmoOrderRow, recipient: string): ReadyOrder {
@@ -116,7 +124,7 @@ function RechargePage() {
   const seenPaid = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    if (payMethod !== "gpay") return;
+    if (payMethod !== "gpay" && payMethod !== "applepay") return;
     let alive = true;
     void Promise.all(
       COIN_PACKS.map(async (pack) => [
@@ -142,6 +150,10 @@ function RechargePage() {
   );
   const sessionId = params.get("session_id");
   const canceled = params.get("canceled");
+  const coolerupPay = params.get("coolerup_pay");
+  const returnedPackId = params.get("pack_id");
+  const returnedPaymentIntent = params.get("payment_intent");
+  const redirectStatus = params.get("redirect_status");
 
   const userId = auth.user?.id;
   const recipient = payStatus?.venmoRecipient ?? null;
@@ -239,6 +251,48 @@ function RechargePage() {
     };
   }, [sessionId, userId, navigate, setWalletBalance]);
 
+  useEffect(() => {
+    if (coolerupPay !== "coin" || !returnedPackId || !returnedPaymentIntent || !userId) return;
+    if (redirectStatus === "failed" || redirectStatus === "canceled") {
+      toast.info("Coin payment was canceled or did not complete.");
+      void navigate({ to: "/coins/recharge", replace: true });
+      return;
+    }
+    let alive = true;
+    setConfirming(true);
+    chargeCoinPackWithToken({
+      data: { packId: returnedPackId, paymentIntentId: returnedPaymentIntent },
+    })
+      .then((result) => {
+        if (!alive) return;
+        if (result.ok) {
+          toast.success(`+${result.coins.toLocaleString()} coins added!`);
+          setWalletBalance(result.balance);
+          notifyCoinsChanged();
+        } else {
+          toast.error(result.message);
+        }
+        void navigate({ to: "/coins/recharge", replace: true });
+      })
+      .catch(() => {
+        if (alive) toast.error("Couldn't confirm that coin payment");
+      })
+      .finally(() => {
+        if (alive) setConfirming(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [
+    coolerupPay,
+    returnedPackId,
+    returnedPaymentIntent,
+    redirectStatus,
+    userId,
+    navigate,
+    setWalletBalance,
+  ]);
+
   function requireSignIn(): boolean {
     if (auth.user) return true;
     auth.signIn();
@@ -266,16 +320,59 @@ function RechargePage() {
       return;
     }
 
-    if (payMethod === "gpay") {
+    if (payMethod === "gpay" || payMethod === "applepay") {
       setBuying(pack.id);
       try {
-        const out = await payWithGoogleWalletFlow({
-          amountUsd: pack.cents / 100,
-          label: pack.label,
-          preparedWallet: preparedWallets[pack.id] ?? null,
-          execute: executeCoinCharge(pack),
+        const out =
+          payMethod === "applepay"
+            ? await payWithApplePayFlow({
+                preparedWallet: preparedWallets[pack.id] ?? null,
+                execute: executeCoinCharge(pack),
+              })
+            : await payWithGoogleWalletFlow({
+                amountUsd: pack.cents / 100,
+                label: pack.label,
+                preparedWallet: preparedWallets[pack.id] ?? null,
+                execute: executeCoinCharge(pack),
+              });
+        if (out.kind === "cancelled" || out.kind === "redirecting") return;
+        if (out.kind === "error") {
+          toast.error(out.message);
+          return;
+        }
+        if (out.result.ok) {
+          finishDirectPurchase(out.result.balance, out.result.coins);
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Payment failed");
+      } finally {
+        setBuying(null);
+      }
+      return;
+    }
+
+    if (payMethod === "cashapp" || payMethod === "paypal") {
+      setBuying(pack.id);
+      try {
+        const out = await payWithAltMethodFlow({
+          method: payMethod,
+          item: { kind: "coin", packId: pack.id },
+          amountCents: pack.cents,
+          returnParams: {
+            coolerup_pay: "coin",
+            pack_id: pack.id,
+          },
+          returnPath: "/coins/recharge",
+          confirmIntent: (paymentIntentId) => executeCoinCharge(pack)({ paymentIntentId }),
         });
-        if (out.kind === "cancelled") return;
+        if (out.kind === "cancelled" || out.kind === "redirecting") return;
+        if (out.kind === "direct_fallback") {
+          window.open(out.url, "_blank", "noopener,noreferrer");
+          toast.info(
+            `Opened ${payMethod === "cashapp" ? "Cash App" : "PayPal"} — instant coin credit requires Stripe checkout.`,
+          );
+          return;
+        }
         if (out.kind === "error") {
           toast.error(out.message);
           return;
@@ -375,7 +472,10 @@ function RechargePage() {
             {(
               [
                 { id: "card", label: "Card", Icon: CreditCard },
+                { id: "applepay", label: "Apple Pay", Icon: Smartphone },
                 { id: "gpay", label: "Google Wallet", Icon: Wallet },
+                { id: "cashapp", label: "Cash App", Icon: DollarSign },
+                { id: "paypal", label: "PayPal", Icon: Banknote },
                 { id: "venmo", label: "Venmo", Icon: Wallet },
               ] as const
             ).map(({ id, label, Icon }) => (
@@ -383,13 +483,13 @@ function RechargePage() {
                 key={id}
                 type="button"
                 onClick={() => setPayMethod(id)}
-                className={`flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold transition ${
+                className={`flex items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2.5 text-xs font-bold transition ${
                   payMethod === id
                     ? "border-primary bg-primary/10 text-primary"
                     : "bg-card text-muted-foreground hover:border-primary/50"
                 }`}
               >
-                <Icon className="h-4 w-4 shrink-0" />
+                <Icon className="h-3.5 w-3.5 shrink-0" />
                 <span className="truncate">{label}</span>
               </button>
             ))}
@@ -399,8 +499,11 @@ function RechargePage() {
         {payStatus && payMethod === "venmo" && !venmoReady && (
           <div className="rounded-2xl border border-yellow-500/40 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-900 dark:text-yellow-200">
             Venmo isn&apos;t configured on this deployment yet. Pick{" "}
-            <span className="font-bold">Card</span> or{" "}
-            <span className="font-bold">Google Wallet</span> above.
+            <span className="font-bold">Card</span>,{" "}
+            <span className="font-bold">Apple Pay</span>,{" "}
+            <span className="font-bold">Google Wallet</span>,{" "}
+            <span className="font-bold">Cash App</span>, or{" "}
+            <span className="font-bold">PayPal</span> above.
           </div>
         )}
 
@@ -500,12 +603,13 @@ function RechargePage() {
           </p>
           <ul className="space-y-1.5">
             <li className="flex gap-2">
-              <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-500" /> Pay instantly with Card or
-              Google Wallet, or send the exact amount with an order code via Venmo.
+              <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-500" /> Pay instantly with Card,
+              Apple Pay, Google Wallet, Cash App, or PayPal — or send the exact amount with an order
+              code via Venmo.
             </li>
             <li className="flex gap-2">
-              <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-500" /> Card and Google Wallet
-              orders credit coins right away; Venmo orders arrive once matched.
+              <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-500" /> Instant payment methods
+              credit coins right away; Venmo orders arrive once matched.
             </li>
             <li className="flex gap-2">
               <Check className="mt-0.5 h-4 w-4 shrink-0 text-green-500" /> You must be 13+ to buy

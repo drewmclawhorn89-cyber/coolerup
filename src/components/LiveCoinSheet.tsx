@@ -1,5 +1,16 @@
 import { useEffect, useState } from "react";
-import { ArrowUpRight, Coins, CreditCard, Loader2, ShieldCheck, Wallet, X } from "lucide-react";
+import {
+  ArrowUpRight,
+  Banknote,
+  Coins,
+  CreditCard,
+  DollarSign,
+  Loader2,
+  ShieldCheck,
+  Smartphone,
+  Wallet,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { StripeCardForm, type TokenizedCardResult } from "@/components/StripeCardForm";
 import { Button } from "@/components/ui/button";
@@ -13,16 +24,21 @@ import {
   type CoinVenmoOrderResult,
 } from "@/lib/coins.functions";
 import { prepareStripeWalletRequest, type PreparedWalletRequest } from "@/lib/stripeClient";
-import { payWithGoogleWalletFlow, runWithThreeDSecure } from "@/lib/walletPay";
+import {
+  payWithAltMethodFlow,
+  payWithApplePayFlow,
+  payWithGoogleWalletFlow,
+  runWithThreeDSecure,
+} from "@/lib/walletPay";
 
 type ReadyOrder = Extract<CoinVenmoOrderResult, { ok: true }>;
-type PayMethod = "venmo" | "gpay" | "card";
+type PayMethod = "venmo" | "gpay" | "applepay" | "cashapp" | "paypal" | "card";
 
 /**
  * Buy coins without leaving a LIVE stream.
  *
- * Supports Venmo (default), Google Wallet, and Card (`PaymentIntent`, no
- * Stripe Hosted Checkout).
+ * Supports Venmo (default), Card, Apple Pay, Google Wallet, Cash App, and
+ * PayPal (`PaymentIntent`, no Stripe Hosted Checkout).
  */
 export function LiveCoinSheet({
   open,
@@ -72,7 +88,7 @@ export function LiveCoinSheet({
   }, [open]);
 
   useEffect(() => {
-    if (!open || payMethod !== "gpay") return;
+    if (!open || (payMethod !== "gpay" && payMethod !== "applepay")) return;
     let alive = true;
     void Promise.all(
       COIN_PACKS.map(async (pack) => [
@@ -116,16 +132,59 @@ export function LiveCoinSheet({
       return;
     }
 
-    if (payMethod === "gpay") {
+    if (payMethod === "gpay" || payMethod === "applepay") {
       setBuying(pack.id);
       try {
-        const out = await payWithGoogleWalletFlow({
-          amountUsd: pack.cents / 100,
-          label: pack.label,
-          preparedWallet: preparedWallets[pack.id] ?? null,
-          execute: executeCoinCharge(pack),
+        const out =
+          payMethod === "applepay"
+            ? await payWithApplePayFlow({
+                preparedWallet: preparedWallets[pack.id] ?? null,
+                execute: executeCoinCharge(pack),
+              })
+            : await payWithGoogleWalletFlow({
+                amountUsd: pack.cents / 100,
+                label: pack.label,
+                preparedWallet: preparedWallets[pack.id] ?? null,
+                execute: executeCoinCharge(pack),
+              });
+        if (out.kind === "cancelled" || out.kind === "redirecting") return;
+        if (out.kind === "error") {
+          toast.error(out.message);
+          return;
+        }
+        if (out.result.ok) {
+          finishDirectPurchase(out.result.coins);
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Payment failed");
+      } finally {
+        setBuying(null);
+      }
+      return;
+    }
+
+    if (payMethod === "cashapp" || payMethod === "paypal") {
+      setBuying(pack.id);
+      try {
+        const out = await payWithAltMethodFlow({
+          method: payMethod,
+          item: { kind: "coin", packId: pack.id },
+          amountCents: pack.cents,
+          returnParams: {
+            coolerup_pay: "coin",
+            pack_id: pack.id,
+          },
+          returnPath: "/coins/recharge",
+          confirmIntent: (paymentIntentId) => executeCoinCharge(pack)({ paymentIntentId }),
         });
-        if (out.kind === "cancelled") return;
+        if (out.kind === "cancelled" || out.kind === "redirecting") return;
+        if (out.kind === "direct_fallback") {
+          window.open(out.url, "_blank", "noopener,noreferrer");
+          toast.info(
+            `Opened ${payMethod === "cashapp" ? "Cash App" : "PayPal"} — instant coin credit requires Stripe checkout.`,
+          );
+          return;
+        }
         if (out.kind === "error") {
           toast.error(out.message);
           return;
@@ -153,7 +212,7 @@ export function LiveCoinSheet({
         return;
       }
 
-      toast.error("Venmo isn't set up yet — try Card or Google Wallet.");
+      toast.error("Venmo isn't set up yet — try Card, Apple Pay, Google Wallet, Cash App, or PayPal.");
     } catch {
       toast.error("Couldn't start that purchase");
     } finally {
@@ -228,15 +287,18 @@ export function LiveCoinSheet({
                 {(
                   [
                     { id: "venmo", label: "Venmo", Icon: Wallet },
-                    { id: "gpay", label: "Google Wallet", Icon: Wallet },
                     { id: "card", label: "Card", Icon: CreditCard },
+                    { id: "applepay", label: "Apple Pay", Icon: Smartphone },
+                    { id: "gpay", label: "Google Wallet", Icon: Wallet },
+                    { id: "cashapp", label: "Cash App", Icon: DollarSign },
+                    { id: "paypal", label: "PayPal", Icon: Banknote },
                   ] as const
                 ).map(({ id, label, Icon }) => (
                   <button
                     key={id}
                     type="button"
                     onClick={() => setPayMethod(id)}
-                    className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-bold transition ${
+                    className={`flex items-center justify-center gap-1 rounded-lg px-2 py-2 text-[11px] font-bold transition ${
                       payMethod === id
                         ? "bg-[#fe2c55] text-white"
                         : "text-white/65 hover:bg-white/5 hover:text-white"
@@ -257,8 +319,11 @@ export function LiveCoinSheet({
               {!loadingStatus && status && payMethod === "venmo" && !venmoReady && (
                 <div className="mt-4 rounded-2xl border border-yellow-500/40 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-200">
                   Venmo isn&apos;t configured on this deployment yet. Choose{" "}
-                  <span className="font-bold">Card</span> or{" "}
-                  <span className="font-bold">Google Wallet</span> above.
+                  <span className="font-bold">Card</span>,{" "}
+                  <span className="font-bold">Apple Pay</span>,{" "}
+                  <span className="font-bold">Google Wallet</span>,{" "}
+                  <span className="font-bold">Cash App</span>, or{" "}
+                  <span className="font-bold">PayPal</span> above.
                 </div>
               )}
 
@@ -309,7 +374,7 @@ export function LiveCoinSheet({
                 <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-green-400" />
                 {payMethod === "venmo"
                   ? "You send the exact amount to the Coolerup Venmo account with a short order code in the note. Coins land once the payment is matched — usually within a few hours."
-                  : "Card and Google Wallet payments credit your coins right away."}
+                  : "Card, Apple Pay, Google Wallet, Cash App, and PayPal payments credit your coins right away."}
               </p>
 
               <p className="mt-3 text-center text-[10px] text-white/35">

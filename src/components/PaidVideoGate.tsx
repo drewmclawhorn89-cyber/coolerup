@@ -1,12 +1,17 @@
 import { useEffect, useState } from "react";
-import { Coins, CreditCard, Loader2, Lock, Wallet, X } from "lucide-react";
+import { Banknote, Coins, CreditCard, DollarSign, Loader2, Lock, Smartphone, Wallet, X } from "lucide-react";
 import { toast } from "sonner";
 import { StripeCardForm, type TokenizedCardResult } from "@/components/StripeCardForm";
 import { useAuth } from "@/hooks/useAuth";
 import { useCoins } from "@/lib/coins";
 import { chargeVideoWithGooglePay } from "@/lib/payments.functions";
 import { prepareStripeWalletRequest, type PreparedWalletRequest } from "@/lib/stripeClient";
-import { payWithGoogleWalletFlow, runWithThreeDSecure } from "@/lib/walletPay";
+import {
+  payWithAltMethodFlow,
+  payWithApplePayFlow,
+  payWithGoogleWalletFlow,
+  runWithThreeDSecure,
+} from "@/lib/walletPay";
 import {
   FREE_PREVIEW_SECONDS,
   coinsForPriceCents,
@@ -48,8 +53,73 @@ export function PaidVideoGate({
   variant?: "fill" | "compact" | undefined;
   className?: string | undefined;
 }) {
+  const auth = useAuth();
   const owned = useVideoOwnership(videoId, kind, true);
   const [sheetOpen, setSheetOpen] = useState(false);
+
+  // Confirm Cash App / PayPal redirect returns for this specific paid video.
+  useEffect(() => {
+    if (typeof window === "undefined" || !auth.user || owned) return;
+    const params = new URLSearchParams(window.location.search);
+    if (
+      params.get("coolerup_pay") !== "video" ||
+      params.get("video_id") !== videoId ||
+      params.get("video_kind") !== kind
+    ) {
+      return;
+    }
+    const paymentIntentId = params.get("payment_intent");
+    const redirectStatus = params.get("redirect_status");
+    if (!paymentIntentId) return;
+
+    const cleanUrl = () => {
+      for (const k of [
+        "coolerup_pay",
+        "coolerup_pay_method",
+        "video_id",
+        "video_kind",
+        "payment_intent",
+        "payment_intent_client_secret",
+        "redirect_status",
+      ]) {
+        params.delete(k);
+      }
+      const next = params.toString();
+      window.history.replaceState(
+        {},
+        "",
+        next ? `${window.location.pathname}?${next}` : window.location.pathname,
+      );
+    };
+
+    if (redirectStatus === "failed" || redirectStatus === "canceled") {
+      cleanUrl();
+      toast.info("Video payment was canceled or did not complete.");
+      return;
+    }
+
+    let alive = true;
+    chargeVideoWithGooglePay({ data: { videoId, kind, paymentIntentId } })
+      .then((res) => {
+        if (!alive) return;
+        cleanUrl();
+        if (!res.ok) {
+          toast.error(res.message);
+          return;
+        }
+        rememberOwned(kind, videoId);
+        notifyPaidVideoChanged();
+        toast.success("Unlocked — this video is yours forever.");
+        onUnlocked?.();
+      })
+      .catch((err) => {
+        if (!alive) return;
+        toast.error(err instanceof Error ? err.message : "Could not confirm your video payment.");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [auth.user, owned, videoId, kind, onUnlocked]);
 
   if (owned) return null;
 
@@ -158,7 +228,9 @@ function PurchaseSheet({
   const auth = useAuth();
   const wallet = useCoins(auth.user?.id);
   const [stage, setStage] = useState<"choose" | "card">("choose");
-  const [busy, setBusy] = useState<"coins" | "gpay" | null>(null);
+  const [busy, setBusy] = useState<"coins" | "gpay" | "applepay" | "cashapp" | "paypal" | null>(
+    null,
+  );
   const [preparedWallet, setPreparedWallet] = useState<PreparedWalletRequest | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -231,7 +303,7 @@ function PurchaseSheet({
         preparedWallet,
         execute: executeVideoCharge,
       });
-      if (out.kind === "cancelled") return;
+      if (out.kind === "cancelled" || out.kind === "redirecting") return;
       if (out.kind === "error") {
         setError(out.message);
         return;
@@ -241,6 +313,78 @@ function PurchaseSheet({
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Google Wallet payment failed.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const payWithApplePay = async () => {
+    if (!auth.user) {
+      setError("Sign in to buy this video.");
+      return;
+    }
+    setBusy("applepay");
+    setError(null);
+    try {
+      const out = await payWithApplePayFlow({
+        preparedWallet,
+        execute: executeVideoCharge,
+      });
+      if (out.kind === "cancelled" || out.kind === "redirecting") return;
+      if (out.kind === "error") {
+        setError(out.message);
+        return;
+      }
+      if (out.result.ok) {
+        finish();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Apple Pay failed.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const payWithAltMethod = async (method: "cashapp" | "paypal") => {
+    if (!auth.user) {
+      setError("Sign in to buy this video.");
+      return;
+    }
+    setBusy(method);
+    setError(null);
+    try {
+      const out = await payWithAltMethodFlow({
+        method,
+        item: { kind: "video", videoId, videoKind: kind },
+        amountCents: priceCents,
+        returnParams: {
+          coolerup_pay: "video",
+          video_id: videoId,
+          video_kind: kind,
+        },
+        confirmIntent: (paymentIntentId) => executeVideoCharge({ paymentIntentId }),
+      });
+      if (out.kind === "cancelled" || out.kind === "redirecting") return;
+      if (out.kind === "direct_fallback") {
+        window.open(out.url, "_blank", "noopener,noreferrer");
+        toast.info(
+          `Finish sending via ${method === "cashapp" ? "Cash App" : "PayPal"} — instant video unlock requires Stripe checkout.`,
+        );
+        return;
+      }
+      if (out.kind === "error") {
+        setError(out.message);
+        return;
+      }
+      if (out.result.ok) {
+        finish();
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : `${method === "cashapp" ? "Cash App" : "PayPal"} payment failed.`,
+      );
     } finally {
       setBusy(null);
     }
@@ -341,22 +485,65 @@ function PurchaseSheet({
                 <span className="tabular-nums">{formatPriceCents(priceCents)}</span>
               </button>
 
-              <button
-                type="button"
-                disabled={busy != null}
-                onClick={() => void payWithGoogleWallet()}
-                className="flex w-full items-center justify-between rounded-full bg-white px-4 py-3 text-sm font-bold text-zinc-900 hover:bg-zinc-200 disabled:opacity-50"
-              >
-                <span className="flex items-center gap-2">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={busy != null}
+                  onClick={() => void payWithApplePay()}
+                  className="flex items-center justify-center gap-1.5 rounded-full bg-white px-3 py-2.5 text-xs font-bold text-black hover:bg-zinc-200 disabled:opacity-50"
+                >
+                  {busy === "applepay" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Smartphone className="h-4 w-4" />
+                  )}
+                  Apple Pay
+                </button>
+
+                <button
+                  type="button"
+                  disabled={busy != null}
+                  onClick={() => void payWithGoogleWallet()}
+                  className="flex items-center justify-center gap-1.5 rounded-full bg-zinc-100 px-3 py-2.5 text-xs font-bold text-zinc-900 hover:bg-zinc-200 disabled:opacity-50"
+                >
                   {busy === "gpay" ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
                     <Wallet className="h-4 w-4" />
                   )}
-                  Pay with Google Wallet
-                </span>
-                <span className="tabular-nums">{formatPriceCents(priceCents)}</span>
-              </button>
+                  Google Wallet
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={busy != null}
+                  onClick={() => void payWithAltMethod("cashapp")}
+                  className="flex items-center justify-center gap-1.5 rounded-full bg-[#00D632] px-3 py-2.5 text-xs font-bold text-white hover:bg-[#00be2c] disabled:opacity-50"
+                >
+                  {busy === "cashapp" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <DollarSign className="h-4 w-4" />
+                  )}
+                  Cash App
+                </button>
+
+                <button
+                  type="button"
+                  disabled={busy != null}
+                  onClick={() => void payWithAltMethod("paypal")}
+                  className="flex items-center justify-center gap-1.5 rounded-full bg-[#0070BA] px-3 py-2.5 text-xs font-bold text-white hover:bg-[#005ea6] disabled:opacity-50"
+                >
+                  {busy === "paypal" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Banknote className="h-4 w-4" />
+                  )}
+                  PayPal
+                </button>
+              </div>
             </div>
 
             <p className="mt-3 text-center text-xs" style={{ color: "rgba(255,255,255,0.55)" }}>

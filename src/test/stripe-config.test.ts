@@ -13,6 +13,8 @@ function resetEnv(overrides: Record<string, string | undefined>) {
     "LOVABLE_API_KEY",
     "STRIPE_LIVE_API_KEY",
     "STRIPE_SANDBOX_API_KEY",
+    "CASHAPP_HANDLE",
+    "PAYPAL_HANDLE",
   ]) {
     delete process.env[key];
   }
@@ -92,4 +94,34 @@ describe("stripePayment.server credential & mode resolution", () => {
     expect(pub.publishableKey).toBe("pk_live_abc");
     expect(pub.keyModeMismatch).toBe(false);
   });
+
+  it("sanitizes optional CASHAPP_HANDLE and PAYPAL_HANDLE and rejects unsafe strings", async () => {
+    resetEnv({
+      CASHAPP_HANDLE: "$CoolerupApp",
+      PAYPAL_HANDLE: "@coolerup.pay",
+    });
+    const { resolvePublicStripeConfig } = await import("@/lib/stripePayment.server");
+    const valid = resolvePublicStripeConfig();
+    expect(valid.cashappHandle).toBe("CoolerupApp");
+    expect(valid.paypalHandle).toBe("coolerup.pay");
+
+    resetEnv({
+      CASHAPP_HANDLE: "https://evil.example/phish",
+      PAYPAL_HANDLE: "bad/path?x=1",
+    });
+    const invalid = resolvePublicStripeConfig();
+    expect(invalid.cashappHandle).toBeNull();
+    expect(invalid.paypalHandle).toBeNull();
+  });
 });
+
+describe("Cash App & PayPal direct URL builders", () => {
+  it("builds safe https URLs with formatted amounts", async () => {
+    const { buildCashAppDirectUrl, buildPayPalDirectUrl } = await import("@/lib/stripeClient");
+    expect(buildCashAppDirectUrl("CoolerupApp", 999)).toBe("https://cash.app/$CoolerupApp/9.99");
+    expect(buildPayPalDirectUrl("coolerup", 2500)).toBe("https://paypal.me/coolerup/25.00USD");
+    expect(buildCashAppDirectUrl("CoolerupApp", 0)).toBe("https://cash.app/$CoolerupApp");
+    expect(buildPayPalDirectUrl("coolerup", 0)).toBe("https://paypal.me/coolerup");
+  });
+});
+

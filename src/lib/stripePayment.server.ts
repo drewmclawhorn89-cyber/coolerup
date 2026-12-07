@@ -138,7 +138,21 @@ export type PublicStripeConfig = {
   publishableKey: string;
   keyModeMismatch: boolean;
   venmoConfigured: boolean;
+  cashappHandle: string | null;
+  paypalHandle: string | null;
 };
+
+function sanitizeCashAppHandle(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/^\$+/, "");
+  return /^[A-Za-z][A-Za-z0-9_]{0,19}$/.test(cleaned) ? cleaned : null;
+}
+
+function sanitizePayPalHandle(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/^@+/, "");
+  return /^[A-Za-z0-9._-]{2,40}$/.test(cleaned) ? cleaned : null;
+}
 
 /** Safe public payment configuration returned to the browser (never contains secret keys). */
 export function resolvePublicStripeConfig(): PublicStripeConfig {
@@ -159,6 +173,8 @@ export function resolvePublicStripeConfig(): PublicStripeConfig {
     publishableKey,
     keyModeMismatch,
     venmoConfigured: Boolean(venmoRecipient),
+    cashappHandle: sanitizeCashAppHandle(process.env["CASHAPP_HANDLE"]),
+    paypalHandle: sanitizePayPalHandle(process.env["PAYPAL_HANDLE"]),
   };
 }
 

@@ -12,6 +12,8 @@ export type StripeRuntimeConfig = {
   publishableKey: string;
   keyModeMismatch: boolean;
   venmoConfigured: boolean;
+  cashappHandle: string | null;
+  paypalHandle: string | null;
 };
 
 let cachedKey: string | null = null;
@@ -26,6 +28,8 @@ function fallbackConfig(): StripeRuntimeConfig {
     publishableKey: key,
     keyModeMismatch: false,
     venmoConfigured: true,
+    cashappHandle: null,
+    paypalHandle: null,
   };
 }
 
@@ -57,6 +61,8 @@ export function fetchStripePublicConfig(): Promise<StripeRuntimeConfig> {
               : resolveStripePublishableKey(),
           keyModeMismatch: Boolean(json.keyModeMismatch),
           venmoConfigured: json.venmoConfigured ?? true,
+          cashappHandle: typeof json.cashappHandle === "string" ? json.cashappHandle : null,
+          paypalHandle: typeof json.paypalHandle === "string" ? json.paypalHandle : null,
         };
       })
       .catch(() => {
@@ -120,6 +126,101 @@ export async function completeStripeNextAction(clientSecret: string): Promise<Ne
     };
   }
   return { ok: true, paymentIntentId: paymentIntent.id };
+}
+
+export type AltConfirmOutcome =
+  | { kind: "succeeded"; paymentIntentId: string }
+  | { kind: "redirecting" }
+  | { kind: "cancelled" }
+  | { kind: "error"; message: string };
+
+/**
+ * Confirms a Stripe Cash App Pay PaymentIntent. On desktop Stripe opens an
+ * in-page QR code modal; on mobile it opens the Cash App app and returns to
+ * `returnUrl`.
+ */
+export async function confirmStripeCashAppPayment(
+  clientSecret: string,
+  returnUrl: string,
+): Promise<AltConfirmOutcome> {
+  const { stripe } = await getStripeJsWithStatus();
+  if (!stripe) {
+    return { kind: "error", message: "Stripe failed to load for Cash App Pay." };
+  }
+  const { error, paymentIntent } = await stripe.confirmCashappPayment(clientSecret, {
+    return_url: returnUrl,
+  });
+  if (error) {
+    if (error.code === "payment_intent_authentication_failure") {
+      return { kind: "cancelled" };
+    }
+    return { kind: "error", message: error.message ?? "Cash App Pay could not be completed." };
+  }
+  if (!paymentIntent) {
+    return { kind: "redirecting" };
+  }
+  if (paymentIntent.status === "succeeded" || paymentIntent.status === "processing") {
+    return { kind: "succeeded", paymentIntentId: paymentIntent.id };
+  }
+  if (paymentIntent.status === "requires_action") {
+    return { kind: "redirecting" };
+  }
+  return {
+    kind: "error",
+    message:
+      paymentIntent.status === "requires_payment_method"
+        ? "Cash App Pay was canceled."
+        : `Cash App Pay finished with status ${paymentIntent.status}.`,
+  };
+}
+
+/**
+ * Confirms a Stripe PayPal PaymentIntent. Redirects the buyer to PayPal to
+ * approve the payment and returns them to `returnUrl`.
+ */
+export async function confirmStripePayPalPayment(
+  clientSecret: string,
+  returnUrl: string,
+): Promise<AltConfirmOutcome> {
+  const { stripe } = await getStripeJsWithStatus();
+  if (!stripe) {
+    return { kind: "error", message: "Stripe failed to load for PayPal." };
+  }
+  const { error, paymentIntent } = await stripe.confirmPayPalPayment(clientSecret, {
+    return_url: returnUrl,
+  });
+  if (error) {
+    return { kind: "error", message: error.message ?? "PayPal payment could not be started." };
+  }
+  if (!paymentIntent) {
+    return { kind: "redirecting" };
+  }
+  if (paymentIntent.status === "succeeded" || paymentIntent.status === "processing") {
+    return { kind: "succeeded", paymentIntentId: paymentIntent.id };
+  }
+  return { kind: "redirecting" };
+}
+
+/** Builds a safe direct Cash App link (`https://cash.app/$<handle>/<amount>`). */
+export function buildCashAppDirectUrl(handle: string, amountCents: number): string {
+  const clean = handle.trim().replace(/^\$+/, "");
+  const cents = Math.round(amountCents);
+  if (!Number.isFinite(cents) || cents <= 0) {
+    return `https://cash.app/$${encodeURIComponent(clean)}`;
+  }
+  const dollars = (cents / 100).toFixed(2);
+  return `https://cash.app/$${encodeURIComponent(clean)}/${dollars}`;
+}
+
+/** Builds a safe direct PayPal.me link (`https://paypal.me/<handle>/<amount>USD`). */
+export function buildPayPalDirectUrl(handle: string, amountCents: number): string {
+  const clean = handle.trim().replace(/^@+/, "");
+  const cents = Math.round(amountCents);
+  if (!Number.isFinite(cents) || cents <= 0) {
+    return `https://paypal.me/${encodeURIComponent(clean)}`;
+  }
+  const dollars = (cents / 100).toFixed(2);
+  return `https://paypal.me/${encodeURIComponent(clean)}/${dollars}USD`;
 }
 
 export type PreparedWalletRequest = {

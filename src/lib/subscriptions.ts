@@ -72,7 +72,7 @@ export function venmoUrl(plan: Plan, handle?: string | null) {
 export type CardBrand = "visa" | "mastercard" | "amex" | "discover" | "card";
 
 /** Where the payment method came from. */
-export type PaymentProvider = "card" | "googlepay" | "venmo";
+export type PaymentProvider = "card" | "googlepay" | "applepay" | "cashapp" | "paypal" | "venmo";
 
 export type PaymentMethod = {
   brand: CardBrand;
@@ -188,10 +188,17 @@ export function toPaymentMethod(input: CardInput): PaymentMethod {
   };
 }
 
-/** "Visa •••• 4242" / "Google Pay •••• 1234" */
+/** "Visa •••• 4242" / "Google Pay •••• 1234" / "Apple Pay •••• 1234" */
 export function maskCard(pm: PaymentMethod): string {
   if (pm.provider === "venmo") return "Venmo";
-  const brand = pm.provider === "googlepay" ? "Google Pay" : brandLabel(pm.brand);
+  if (pm.provider === "cashapp") return "Cash App";
+  if (pm.provider === "paypal") return "PayPal";
+  const brand =
+    pm.provider === "googlepay"
+      ? "Google Pay"
+      : pm.provider === "applepay"
+        ? "Apple Pay"
+        : brandLabel(pm.brand);
   return pm.last4 && pm.last4 !== "0000" ? `${brand} •••• ${pm.last4}` : brand;
 }
 
@@ -204,6 +211,9 @@ export function formatExpiry(pm: PaymentMethod): string {
 /** Human label for the provider, used on receipts and buttons. */
 export function providerLabel(pm: PaymentMethod): string {
   if (pm.provider === "googlepay") return "Google Pay";
+  if (pm.provider === "applepay") return "Apple Pay";
+  if (pm.provider === "cashapp") return "Cash App";
+  if (pm.provider === "paypal") return "PayPal";
   if (pm.provider === "venmo") return "Venmo";
   return "Card";
 }

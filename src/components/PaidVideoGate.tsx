@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Coins, CreditCard, Loader2, Lock, Wallet, X } from "lucide-react";
 import { toast } from "sonner";
 import { StripeCardForm, type TokenizedCardResult } from "@/components/StripeCardForm";
 import { useAuth } from "@/hooks/useAuth";
 import { useCoins } from "@/lib/coins";
-import { requestGooglePay } from "@/lib/googlepay";
 import { chargeVideoWithGooglePay } from "@/lib/payments.functions";
+import { prepareStripeWalletRequest, type PreparedWalletRequest } from "@/lib/stripeClient";
+import { payWithGoogleWalletFlow, runWithThreeDSecure } from "@/lib/walletPay";
 import {
   FREE_PREVIEW_SECONDS,
   coinsForPriceCents,
@@ -158,7 +159,18 @@ function PurchaseSheet({
   const wallet = useCoins(auth.user?.id);
   const [stage, setStage] = useState<"choose" | "card">("choose");
   const [busy, setBusy] = useState<"coins" | "gpay" | null>(null);
+  const [preparedWallet, setPreparedWallet] = useState<PreparedWalletRequest | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void prepareStripeWalletRequest(priceCents, title || "Paid video").then((prepared) => {
+      if (alive) setPreparedWallet(prepared);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [priceCents, title]);
 
   const coinCost = coinsForPriceCents(priceCents);
   const balance = wallet.balance ?? 0;
@@ -188,22 +200,21 @@ function PurchaseSheet({
     finish();
   };
 
-  const chargeWithToken = async (paymentToken: string): Promise<void> => {
+  const executeVideoCharge = (args: { paymentToken?: string; paymentIntentId?: string }) =>
+    chargeVideoWithGooglePay({
+      data: { videoId, kind, ...args },
+    });
+
+  const handleCardToken = async (cardResult: TokenizedCardResult) => {
     if (!auth.user) {
       throw new Error("Sign in to buy this video.");
     }
-    const res = await chargeVideoWithGooglePay({
-      data: { videoId, kind, paymentToken },
-    });
+    setError(null);
+    const res = await runWithThreeDSecure(executeVideoCharge, cardResult.token);
     if (!res.ok) {
       throw new Error(res.message);
     }
     finish();
-  };
-
-  const handleCardToken = async (cardResult: TokenizedCardResult) => {
-    setError(null);
-    await chargeWithToken(cardResult.token);
   };
 
   const payWithGoogleWallet = async () => {
@@ -214,17 +225,20 @@ function PurchaseSheet({
     setBusy("gpay");
     setError(null);
     try {
-      const outcome = await requestGooglePay(priceCents / 100, title || "Paid video");
-      if (!outcome.ok) {
-        if (outcome.reason === "cancelled") return;
-        setError(
-          outcome.reason === "unavailable"
-            ? "Google Wallet isn't available in this browser — try Card or Coins."
-            : (outcome.message ?? "Google Wallet could not complete the payment."),
-        );
+      const out = await payWithGoogleWalletFlow({
+        amountUsd: priceCents / 100,
+        label: title || "Paid video",
+        preparedWallet,
+        execute: executeVideoCharge,
+      });
+      if (out.kind === "cancelled") return;
+      if (out.kind === "error") {
+        setError(out.message);
         return;
       }
-      await chargeWithToken(outcome.token);
+      if (out.result.ok) {
+        finish();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Google Wallet payment failed.");
     } finally {

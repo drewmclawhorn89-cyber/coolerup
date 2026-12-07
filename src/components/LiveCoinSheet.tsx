@@ -12,7 +12,8 @@ import {
   type CoinPaymentStatus,
   type CoinVenmoOrderResult,
 } from "@/lib/coins.functions";
-import { requestGooglePay } from "@/lib/googlepay";
+import { prepareStripeWalletRequest, type PreparedWalletRequest } from "@/lib/stripeClient";
+import { payWithGoogleWalletFlow, runWithThreeDSecure } from "@/lib/walletPay";
 
 type ReadyOrder = Extract<CoinVenmoOrderResult, { ok: true }>;
 type PayMethod = "venmo" | "gpay" | "card";
@@ -43,10 +44,14 @@ export function LiveCoinSheet({
   const [buying, setBuying] = useState<string | null>(null);
   const [payMethod, setPayMethod] = useState<PayMethod>("venmo");
   const [cardPack, setCardPack] = useState<CoinPack | null>(null);
+  const [preparedWallets, setPreparedWallets] = useState<
+    Record<string, PreparedWalletRequest | null>
+  >({});
 
   useEffect(() => {
     if (!open) {
       setCardPack(null);
+      setPreparedWallets({});
       return;
     }
     let alive = true;
@@ -66,21 +71,39 @@ export function LiveCoinSheet({
     };
   }, [open]);
 
+  useEffect(() => {
+    if (!open || payMethod !== "gpay") return;
+    let alive = true;
+    void Promise.all(
+      COIN_PACKS.map(async (pack) => [
+        pack.id,
+        await prepareStripeWalletRequest(pack.cents, pack.label),
+      ] as const),
+    ).then((entries) => {
+      if (alive) {
+        setPreparedWallets(Object.fromEntries(entries));
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [open, payMethod]);
+
   const venmoReady = Boolean(status?.venmoConfigured && status.venmoRecipient);
   const recipient = status?.venmoRecipient ?? null;
 
-  async function completeDirectPurchase(pack: CoinPack, token: string): Promise<void> {
-    const res = await chargeCoinPackWithToken({
-      data: { packId: pack.id, paymentToken: token },
-    });
-    if (!res.ok) {
-      throw new Error(res.message);
-    }
+  function finishDirectPurchase(coins: number): void {
     notifyCoinsChanged();
-    toast.success(`+${res.coins.toLocaleString()} coins added!`);
+    toast.success(`+${coins.toLocaleString()} coins added!`);
     setCardPack(null);
     onOpenChange(false);
   }
+
+  const executeCoinCharge =
+    (pack: CoinPack) => (args: { paymentToken?: string; paymentIntentId?: string }) =>
+      chargeCoinPackWithToken({
+        data: { packId: pack.id, ...args },
+      });
 
   async function buy(pack: CoinPack) {
     if (!signedIn) {
@@ -96,17 +119,20 @@ export function LiveCoinSheet({
     if (payMethod === "gpay") {
       setBuying(pack.id);
       try {
-        const outcome = await requestGooglePay(pack.cents / 100, pack.label);
-        if (!outcome.ok) {
-          if (outcome.reason === "cancelled") return;
-          toast.error(
-            outcome.reason === "unavailable"
-              ? "Google Wallet isn't available here — choose Card or Venmo."
-              : (outcome.message ?? "Google Wallet couldn't complete payment."),
-          );
+        const out = await payWithGoogleWalletFlow({
+          amountUsd: pack.cents / 100,
+          label: pack.label,
+          preparedWallet: preparedWallets[pack.id] ?? null,
+          execute: executeCoinCharge(pack),
+        });
+        if (out.kind === "cancelled") return;
+        if (out.kind === "error") {
+          toast.error(out.message);
           return;
         }
-        await completeDirectPurchase(pack, outcome.token);
+        if (out.result.ok) {
+          finishDirectPurchase(out.result.coins);
+        }
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Payment failed");
       } finally {
@@ -137,7 +163,11 @@ export function LiveCoinSheet({
 
   const handleCardToken = async (cardResult: TokenizedCardResult) => {
     if (!cardPack) return;
-    await completeDirectPurchase(cardPack, cardResult.token);
+    const res = await runWithThreeDSecure(executeCoinCharge(cardPack), cardResult.token);
+    if (!res.ok) {
+      throw new Error(res.message);
+    }
+    finishDirectPurchase(res.coins);
   };
 
   const canBuy = payMethod !== "venmo" || venmoReady;

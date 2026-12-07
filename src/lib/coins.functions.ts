@@ -38,24 +38,14 @@ import {
  * says payments aren't configured instead of pretending.
  */
 
-const STRIPE_API = "https://api.stripe.com/v1";
-const GATEWAY_STRIPE_API = "https://connector-gateway.lovable.dev/stripe/v1";
-
-function stripeKey(): string | null {
-  const key = process.env["STRIPE_SECRET_KEY"];
-  return key && key.startsWith("sk_") ? key : null;
-}
-
-function gatewayAuth(): { connectionKey: string; lovableKey: string } | null {
-  const lovableKey = process.env["LOVABLE_API_KEY"];
-  if (!lovableKey) return null;
-  const connectionKey = process.env["STRIPE_SANDBOX_API_KEY"] || process.env["STRIPE_LIVE_API_KEY"];
-  if (!connectionKey) return null;
-  return { connectionKey, lovableKey };
-}
-
 function stripeConfigured(): boolean {
-  return Boolean(stripeKey() || gatewayAuth());
+  const direct = process.env["STRIPE_SECRET_KEY"]?.trim();
+  const hasDirect = Boolean(direct && direct.startsWith("sk_"));
+  const hasGateway = Boolean(
+    process.env["LOVABLE_API_KEY"]?.trim() &&
+      (process.env["STRIPE_LIVE_API_KEY"]?.trim() || process.env["STRIPE_SANDBOX_API_KEY"]?.trim()),
+  );
+  return hasDirect || hasGateway;
 }
 
 async function stripe(
@@ -63,39 +53,8 @@ async function stripe(
   params: Record<string, string>,
   method: "POST" | "GET" = "POST",
 ): Promise<Record<string, unknown>> {
-  const directKey = stripeKey();
-  const gateway = directKey ? null : gatewayAuth();
-  if (!directKey && !gateway) throw new Error("Stripe is not configured");
-
-  const body = new URLSearchParams(params).toString();
-  const base = directKey ? STRIPE_API : GATEWAY_STRIPE_API;
-  const url =
-    method === "GET" ? (body ? `${base}/${path}?${body}` : `${base}/${path}`) : `${base}/${path}`;
-
-  const headers: Record<string, string> = {
-    "Content-Type": "application/x-www-form-urlencoded",
-    "Stripe-Version": STRIPE_API_VERSION,
-  };
-  if (directKey) {
-    headers["Authorization"] = `Bearer ${directKey}`;
-  } else if (gateway) {
-    headers["Authorization"] = `Bearer ${gateway.connectionKey}`;
-    headers["X-Connection-Api-Key"] = gateway.connectionKey;
-    headers["Lovable-API-Key"] = gateway.lovableKey;
-  }
-
-  const res = await fetch(url, {
-    method,
-    headers,
-    ...(method === "POST" ? { body } : {}),
-  });
-
-  const json = (await res.json()) as Record<string, unknown>;
-  if (!res.ok) {
-    const error = json["error"] as Record<string, unknown> | undefined;
-    throw new Error(String(error?.["message"] ?? `Stripe error ${res.status}`));
-  }
-  return json;
+  const { stripeApi } = await import("@/lib/stripePayment.server");
+  return stripeApi(path, params, method);
 }
 
 /** Where Stripe should send the buyer back to. */
@@ -247,7 +206,14 @@ export const createCoinCheckout = createServerFn({ method: "POST" })
 
 export type CoinDirectChargeResult =
   | { ok: true; coins: number; balance: number }
-  | { ok: false; configured: boolean; message: string };
+  | {
+      ok: false;
+      configured: boolean;
+      message: string;
+      requiresAction?: boolean;
+      clientSecret?: string;
+      paymentIntentId?: string;
+    };
 
 async function coinPaymentMethodFromToken(token: string): Promise<Record<string, unknown>> {
   if (!/^(tok|pm)_[A-Za-z0-9_]+$/.test(token)) {
@@ -263,12 +229,16 @@ async function coinPaymentMethodFromToken(token: string): Promise<Record<string,
  * Buy coins directly via Card or Google Wallet (`PaymentIntent`), without
  * Stripe Hosted Checkout. Price and coin count come solely from the server
  * catalogue, and coins are credited ONLY once `status === "succeeded"`.
+ * Supports 3D Secure re-confirmation via verified `paymentIntentId`.
  */
 export const chargeCoinPackWithToken = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((d: { packId: string; paymentToken: string }) => {
+  .validator((d: { packId: string; paymentToken?: string; paymentIntentId?: string }) => {
     if (!d?.packId || typeof d.packId !== "string") throw new Error("Choose a coin pack");
-    if (!d?.paymentToken || typeof d.paymentToken !== "string") {
+    const hasToken = typeof d.paymentToken === "string" && d.paymentToken.length > 0;
+    const hasIntent =
+      typeof d.paymentIntentId === "string" && /^pi_[A-Za-z0-9_]+$/.test(d.paymentIntentId);
+    if (!hasToken && !hasIntent) {
       throw new Error("Missing payment token");
     }
     return d;
@@ -288,46 +258,110 @@ export const chargeCoinPackWithToken = createServerFn({ method: "POST" })
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    const { data: purchase, error: insertError } = await supabaseAdmin
-      .from("coin_purchases")
-      .insert({
-        user_id: context.userId,
-        pack_id: pack.id,
-        coins: pack.coins,
-        amount_cents: pack.cents,
-        status: "pending",
-      })
-      .select("id")
-      .single();
+    let purchaseId: string;
+    if (data.paymentIntentId) {
+      const { data: existing } = await supabaseAdmin
+        .from("coin_purchases")
+        .select("id, user_id, coins, status")
+        .eq("stripe_session_id", data.paymentIntentId)
+        .maybeSingle();
 
-    if (insertError || !purchase) {
-      return { ok: false, configured: true, message: "Couldn't start that purchase. Try again." };
+      if (!existing || existing.user_id !== context.userId) {
+        return { ok: false, configured: true, message: "Couldn't find that coin purchase." };
+      }
+      if (existing.status === "paid") {
+        const { data: wallet } = await supabaseAdmin
+          .from("user_coins")
+          .select("balance")
+          .eq("user_id", context.userId)
+          .maybeSingle();
+        return { ok: true, coins: existing.coins, balance: Number(wallet?.balance ?? 0) };
+      }
+      purchaseId = String(existing.id);
+    } else {
+      const { data: purchase, error: insertError } = await supabaseAdmin
+        .from("coin_purchases")
+        .insert({
+          user_id: context.userId,
+          pack_id: pack.id,
+          coins: pack.coins,
+          amount_cents: pack.cents,
+          status: "pending",
+        })
+        .select("id")
+        .single();
+
+      if (insertError || !purchase) {
+        return { ok: false, configured: true, message: "Couldn't start that purchase. Try again." };
+      }
+      purchaseId = String(purchase.id);
     }
 
     try {
-      const pm = await coinPaymentMethodFromToken(data.paymentToken);
-      const pmId = String(pm["id"]);
+      let intent: Record<string, unknown>;
+      if (data.paymentIntentId) {
+        intent = await stripe(
+          `payment_intents/${encodeURIComponent(data.paymentIntentId)}`,
+          {},
+          "GET",
+        );
+        const meta = (intent["metadata"] as Record<string, unknown> | undefined) ?? {};
+        if (meta["user_id"] !== context.userId || meta["pack_id"] !== pack.id) {
+          return {
+            ok: false,
+            configured: true,
+            message: "That payment does not match this coin pack.",
+          };
+        }
+        const paidAmount = Number(intent["amount_received"] ?? intent["amount"] ?? 0);
+        if (String(intent["currency"] ?? "").toLowerCase() !== "usd" || paidAmount < pack.cents) {
+          return {
+            ok: false,
+            configured: true,
+            message: "Payment amount did not match the coin pack price.",
+          };
+        }
+      } else {
+        const pm = await coinPaymentMethodFromToken(data.paymentToken!);
+        const pmId = String(pm["id"]);
 
-      const intent = await stripe("payment_intents", {
-        amount: String(pack.cents),
-        currency: "usd",
-        payment_method: pmId,
-        confirm: "true",
-        description: `${pack.coins.toLocaleString()} Coolerup coins`,
-        "automatic_payment_methods[enabled]": "false",
-        "payment_method_types[0]": "card",
-        "metadata[kind]": "coin_purchase",
-        "metadata[user_id]": context.userId,
-        "metadata[pack_id]": pack.id,
-        "metadata[purchase_id]": String(purchase.id),
-      });
+        intent = await stripe("payment_intents", {
+          amount: String(pack.cents),
+          currency: "usd",
+          payment_method: pmId,
+          confirm: "true",
+          description: `${pack.coins.toLocaleString()} Coolerup coins`,
+          "automatic_payment_methods[enabled]": "false",
+          "payment_method_types[0]": "card",
+          "metadata[kind]": "coin_purchase",
+          "metadata[user_id]": context.userId,
+          "metadata[pack_id]": pack.id,
+          "metadata[purchase_id]": purchaseId,
+        });
+      }
 
+      const paymentIntentId = String(intent["id"]);
       const status = String(intent["status"]);
+      if (status === "requires_action" && typeof intent["client_secret"] === "string") {
+        await supabaseAdmin
+          .from("coin_purchases")
+          .update({ stripe_session_id: paymentIntentId, status: "pending" })
+          .eq("id", purchaseId);
+        return {
+          ok: false,
+          configured: true,
+          requiresAction: true,
+          clientSecret: intent["client_secret"],
+          paymentIntentId,
+          message: "Complete bank verification to receive your coins.",
+        };
+      }
+
       if (status !== "succeeded") {
         await supabaseAdmin
           .from("coin_purchases")
           .update({ status: status === "processing" ? "pending" : "failed" })
-          .eq("id", purchase.id);
+          .eq("id", purchaseId);
         const lastError = intent["last_payment_error"] as Record<string, unknown> | undefined;
         return {
           ok: false,
@@ -339,7 +373,6 @@ export const chargeCoinPackWithToken = createServerFn({ method: "POST" })
         };
       }
 
-      const paymentIntentId = String(intent["id"]);
       const { data: claimed } = await supabaseAdmin
         .from("coin_purchases")
         .update({
@@ -347,7 +380,7 @@ export const chargeCoinPackWithToken = createServerFn({ method: "POST" })
           paid_at: new Date().toISOString(),
           stripe_session_id: paymentIntentId,
         })
-        .eq("id", purchase.id)
+        .eq("id", purchaseId)
         .eq("status", "pending")
         .select("id");
 
@@ -380,7 +413,7 @@ export const chargeCoinPackWithToken = createServerFn({ method: "POST" })
         await supabaseAdmin
           .from("coin_purchases")
           .update({ status: "pending", paid_at: null })
-          .eq("id", purchase.id);
+          .eq("id", purchaseId);
         return {
           ok: false,
           configured: true,
@@ -390,7 +423,7 @@ export const chargeCoinPackWithToken = createServerFn({ method: "POST" })
 
       return { ok: true, coins: pack.coins, balance: nextBalance };
     } catch (err) {
-      await supabaseAdmin.from("coin_purchases").update({ status: "failed" }).eq("id", purchase.id);
+      await supabaseAdmin.from("coin_purchases").update({ status: "failed" }).eq("id", purchaseId);
       return {
         ok: false,
         configured: true,

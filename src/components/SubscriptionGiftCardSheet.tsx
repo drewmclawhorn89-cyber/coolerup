@@ -20,7 +20,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { formatUsd, isEmail, type GiftCardOrder } from "@/lib/giftcards";
-import { googlePayDiagnose, requestGooglePay, type GooglePayDiagnosis } from "@/lib/googlepay";
+import { googlePayDiagnose, type GooglePayDiagnosis } from "@/lib/googlepay";
+import { prepareStripeWalletRequest, type PreparedWalletRequest } from "@/lib/stripeClient";
+import { payWithGoogleWalletFlow, runWithThreeDSecure } from "@/lib/walletPay";
 import { redeemCode } from "@/lib/codes";
 import {
   SUBSCRIPTION_GIFT_MONTHS,
@@ -64,6 +66,7 @@ export function SubscriptionGiftCardSheet({
   const [stage, setStage] = useState<"choose" | "card">("choose");
   const [busyMode, setBusyMode] = useState<"gpay" | "venmo" | "redeem" | null>(null);
   const [gpDiag, setGpDiag] = useState<GooglePayDiagnosis | null>(null);
+  const [preparedWallet, setPreparedWallet] = useState<PreparedWalletRequest | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<GiftCardOrder | null>(null);
   const [venmoPayLink, setVenmoPayLink] = useState<string | null>(null);
@@ -95,6 +98,25 @@ export function SubscriptionGiftCardSheet({
       alive = false;
     };
   }, [open, card, initialMonths, completedOrder]);
+
+  useEffect(() => {
+    if (!open || !card) return;
+    const cents = subscriptionGiftPriceCents(card.planId, months) ?? 0;
+    if (cents <= 0) {
+      setPreparedWallet(null);
+      return;
+    }
+    let alive = true;
+    void prepareStripeWalletRequest(
+      cents,
+      `${card.name} · ${subscriptionGiftDurationLabel(months)}`,
+    ).then((prepared) => {
+      if (alive) setPreparedWallet(prepared);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [open, card, months]);
 
   useEffect(() => {
     if (!open) return;
@@ -135,51 +157,50 @@ export function SubscriptionGiftCardSheet({
     return true;
   };
 
-  const completeWithToken = async (token: string): Promise<string | null> => {
-    if (!activeCard) return "Select a gift card.";
-    const res = await purchaseSubscriptionGiftWithGooglePay({
+  const executeSubGiftCharge = (args: { paymentToken?: string; paymentIntentId?: string }) =>
+    purchaseSubscriptionGiftWithGooglePay({
       data: {
-        planId: activeCard.planId,
+        planId: activeCard!.planId,
         months,
         recipientEmail: email.trim(),
-        paymentToken: token,
+        ...args,
       },
     });
-    if (!res.ok) {
-      return res.message;
-    }
+
+  const finishSubGift = (
+    res: Extract<Awaited<ReturnType<typeof purchaseSubscriptionGiftWithGooglePay>>, { ok: true }>,
+  ) => {
     setOrder(res.order);
     setStage("choose");
     onPurchased?.(res.order);
     toast.success("Your Coolerup code is ready!");
-    return null;
   };
 
   const handleCardToken = async (cardResult: TokenizedCardResult) => {
     if (!ensureReadyToPay()) return;
-    const err = await completeWithToken(cardResult.token);
-    if (err) throw new Error(err);
+    const res = await runWithThreeDSecure(executeSubGiftCharge, cardResult.token);
+    if (!res.ok) throw new Error(res.message);
+    finishSubGift(res);
   };
 
   const payWithGoogleWallet = async () => {
     if (!ensureReadyToPay() || !activeCard) return;
     setBusyMode("gpay");
     try {
-      const outcome = await requestGooglePay(
-        priceCents / 100,
-        `${activeCard.name} · ${subscriptionGiftDurationLabel(months)}`,
-      );
-      if (!outcome.ok) {
-        if (outcome.reason === "cancelled") return;
-        setError(
-          outcome.reason === "unavailable"
-            ? "Google Wallet isn't available in this browser — try Card or Venmo."
-            : (outcome.message ?? "Google Wallet could not complete the payment."),
-        );
+      const out = await payWithGoogleWalletFlow({
+        amountUsd: priceCents / 100,
+        label: `${activeCard.name} · ${subscriptionGiftDurationLabel(months)}`,
+        preparedWallet,
+        execute: executeSubGiftCharge,
+      });
+      if (out.kind === "cancelled") return;
+      if (out.kind === "error") {
+        setError(out.message);
         return;
       }
-      const err = await completeWithToken(outcome.token);
-      if (err) setError(err);
+      if (out.result.ok) {
+        finishSubGift(out.result);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Google Wallet payment failed.");
     } finally {

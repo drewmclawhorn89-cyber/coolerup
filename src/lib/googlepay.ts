@@ -33,7 +33,14 @@ export const GOOGLE_PAY_ENV: "TEST" | "PRODUCTION" = STRIPE_PUBLISHABLE_KEY.star
   : "TEST";
 
 const GATEWAY = HAS_STRIPE ? "stripe" : "example";
-const GATEWAY_MERCHANT_ID = HAS_STRIPE ? "coolerup" : "exampleGatewayMerchantId";
+const CONFIGURED_GOOGLE_PAY_MERCHANT_ID = (
+  ((import.meta as { env?: Record<string, unknown> }).env?.["VITE_GOOGLE_PAY_MERCHANT_ID"] as
+    | string
+    | undefined) ?? ""
+).trim();
+const GATEWAY_MERCHANT_ID = HAS_STRIPE
+  ? CONFIGURED_GOOGLE_PAY_MERCHANT_ID
+  : "exampleGatewayMerchantId";
 const SCRIPT_SRC = "https://pay.google.com/gp/p/js/pay.js";
 const MERCHANT_NAME = "Coolerup";
 
@@ -327,7 +334,9 @@ export async function requestGooglePay(price: number, label: string): Promise<Go
     transactionInfo,
     merchantInfo: {
       merchantName: MERCHANT_NAME,
-      ...(GOOGLE_PAY_ENV === "PRODUCTION" ? { merchantId: GATEWAY_MERCHANT_ID } : {}),
+      ...(GOOGLE_PAY_ENV === "PRODUCTION" && GATEWAY_MERCHANT_ID
+        ? { merchantId: GATEWAY_MERCHANT_ID }
+        : {}),
     },
   };
 

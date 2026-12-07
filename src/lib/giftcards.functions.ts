@@ -27,25 +27,14 @@ import {
  * the provider.
  */
 
-const STRIPE_API = "https://api.stripe.com/v1";
-const GATEWAY_STRIPE_API = "https://connector-gateway.lovable.dev/stripe/v1";
-const TREMENDOUS_API = "https://api.tremendous.com/api/v2";
-
-function stripeKey(): string | null {
-  const key = process.env["STRIPE_SECRET_KEY"];
-  return key && key.startsWith("sk_") ? key : null;
-}
-
-function gatewayAuth(): { connectionKey: string; lovableKey: string } | null {
-  const lovableKey = process.env["LOVABLE_API_KEY"];
-  if (!lovableKey) return null;
-  const connectionKey = process.env["STRIPE_SANDBOX_API_KEY"] || process.env["STRIPE_LIVE_API_KEY"];
-  if (!connectionKey) return null;
-  return { connectionKey, lovableKey };
-}
-
 function giftCardStripeConfigured(): boolean {
-  return Boolean(stripeKey() || gatewayAuth());
+  const direct = process.env["STRIPE_SECRET_KEY"]?.trim();
+  const hasDirect = Boolean(direct && direct.startsWith("sk_"));
+  const hasGateway = Boolean(
+    process.env["LOVABLE_API_KEY"]?.trim() &&
+      (process.env["STRIPE_LIVE_API_KEY"]?.trim() || process.env["STRIPE_SANDBOX_API_KEY"]?.trim()),
+  );
+  return hasDirect || hasGateway;
 }
 
 function tremendousKey(): string | null {
@@ -68,39 +57,8 @@ async function stripe(
   params: Record<string, string>,
   method: "POST" | "GET" = "POST",
 ): Promise<Record<string, unknown>> {
-  const directKey = stripeKey();
-  const gateway = directKey ? null : gatewayAuth();
-  if (!directKey && !gateway) throw new Error("Stripe is not configured");
-
-  const body = new URLSearchParams(params).toString();
-  const base = directKey ? STRIPE_API : GATEWAY_STRIPE_API;
-  const url =
-    method === "GET" ? (body ? `${base}/${path}?${body}` : `${base}/${path}`) : `${base}/${path}`;
-
-  const headers: Record<string, string> = {
-    "Content-Type": "application/x-www-form-urlencoded",
-    "Stripe-Version": STRIPE_API_VERSION,
-  };
-  if (directKey) {
-    headers["Authorization"] = `Bearer ${directKey}`;
-  } else if (gateway) {
-    headers["Authorization"] = `Bearer ${gateway.connectionKey}`;
-    headers["X-Connection-Api-Key"] = gateway.connectionKey;
-    headers["Lovable-API-Key"] = gateway.lovableKey;
-  }
-
-  const res = await fetch(url, {
-    method,
-    headers,
-    ...(method === "POST" ? { body } : {}),
-  });
-
-  const json = (await res.json()) as Record<string, unknown>;
-  if (!res.ok) {
-    const error = json["error"] as Record<string, unknown> | undefined;
-    throw new Error(String(error?.["message"] ?? `Stripe error ${res.status}`));
-  }
-  return json;
+  const { stripeApi } = await import("@/lib/stripePayment.server");
+  return stripeApi(path, params, method);
 }
 
 function resolveAppOrigin(): string {
@@ -167,7 +125,7 @@ async function issueWithTremendous(input: {
   const funding = tremendousFundingSource();
   if (!key || !funding) throw new Error("Gift card provider is not configured");
 
-  const res = await fetch(`${TREMENDOUS_API}/orders`, {
+  const res = await fetch("https://api.tremendous.com/api/v2/orders", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${key}`,
@@ -229,22 +187,37 @@ export type GiftCardPurchaseResult =
       charged: boolean;
       card: CardSummary;
     }
-  | { ok: false; message: string };
+  | {
+      ok: false;
+      message: string;
+      requiresAction?: boolean;
+      clientSecret?: string;
+      paymentIntentId?: string;
+    };
 
 /**
  * Buys a gift card. The amount is validated against the catalogue on the
- * server, then charged, then fulfilled.
+ * server, then charged via Stripe PaymentIntent, then fulfilled via Tremendous.
+ * Fails closed if Stripe is not configured and supports 3DS re-confirmation.
  */
 export const purchaseGiftCard = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    (d: { cardId: string; amount: number; recipientEmail: string; paymentToken: string }) => {
+    (d: {
+      cardId: string;
+      amount: number;
+      recipientEmail: string;
+      paymentToken?: string;
+      paymentIntentId?: string;
+    }) => {
       if (!d?.cardId || typeof d.cardId !== "string") throw new Error("Choose a gift card");
       if (typeof d?.amount !== "number") throw new Error("Choose an amount");
       if (!d?.recipientEmail || !isEmail(d.recipientEmail))
         throw new Error("Enter a valid delivery email");
-      if (!d?.paymentToken || typeof d.paymentToken !== "string")
-        throw new Error("Missing payment token");
+      const hasToken = typeof d.paymentToken === "string" && d.paymentToken.length > 0;
+      const hasIntent =
+        typeof d.paymentIntentId === "string" && /^pi_[A-Za-z0-9_]+$/.test(d.paymentIntentId);
+      if (!hasToken && !hasIntent) throw new Error("Missing payment token");
       return d;
     },
   )
@@ -255,36 +228,98 @@ export const purchaseGiftCard = createServerFn({ method: "POST" })
       return { ok: false, message: "That gift card or amount isn't available" };
     }
 
+    if (!giftCardStripeConfigured()) {
+      return {
+        ok: false,
+        message: "Card & Google Wallet payments aren't configured yet — pay with Venmo instead.",
+      };
+    }
+
     const email = data.recipientEmail.trim().toLowerCase();
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    // Create the order first so a charge can never exist without a record.
-    const { data: inserted, error: insertError } = await supabaseAdmin
-      .from("gift_card_orders")
-      .insert({
-        user_id: context.userId,
-        card_id: card.id,
-        card_name: card.name,
-        amount_cents: priceCents,
-        recipient_email: email,
-        status: "pending",
-      })
-      .select("*")
-      .single();
+    let inserted: Record<string, unknown> | null = null;
+    if (data.paymentIntentId) {
+      const { data: existing } = await supabaseAdmin
+        .from("gift_card_orders")
+        .select("*")
+        .eq("payment_intent_id", data.paymentIntentId)
+        .eq("user_id", context.userId)
+        .maybeSingle();
 
-    if (insertError || !inserted) {
-      return { ok: false, message: "Couldn't start that order. Try again." };
+      if (!existing) {
+        return { ok: false, message: "Could not find that gift card order." };
+      }
+      if (existing.status === "delivered" && (existing.code || existing.redemption_url)) {
+        return {
+          ok: true,
+          delivered: true,
+          charged: true,
+          card: EMPTY_CARD,
+          order: {
+            id: String(existing.id),
+            card_id: String(existing.card_id),
+            card_name: String(existing.card_name),
+            amount_cents: Number(existing.amount_cents),
+            recipient_email: String(existing.recipient_email),
+            status: "delivered",
+            code: existing.code ?? null,
+            redemption_url: existing.redemption_url ?? null,
+            created_at: String(existing.created_at),
+          },
+        };
+      }
+      inserted = existing as unknown as Record<string, unknown>;
+    } else {
+      const { data: created, error: insertError } = await supabaseAdmin
+        .from("gift_card_orders")
+        .insert({
+          user_id: context.userId,
+          card_id: card.id,
+          card_name: card.name,
+          amount_cents: priceCents,
+          recipient_email: email,
+          status: "pending",
+        })
+        .select("*")
+        .single();
+
+      if (insertError || !created) {
+        return { ok: false, message: "Couldn't start that order. Try again." };
+      }
+      inserted = created as unknown as Record<string, unknown>;
     }
 
-    let paymentIntentId: string | null = null;
+    const orderId = String(inserted["id"]);
+    let paymentIntentId: string;
     let summary: CardSummary = EMPTY_CARD;
-    let charged = false;
 
-    if (giftCardStripeConfigured()) {
-      try {
-        const pm = await paymentMethodFromToken(data.paymentToken);
+    try {
+      let intent: Record<string, unknown>;
+      if (data.paymentIntentId) {
+        intent = await stripe(
+          `payment_intents/${encodeURIComponent(data.paymentIntentId)}`,
+          {},
+          "GET",
+        );
+        const meta = (intent["metadata"] as Record<string, unknown> | undefined) ?? {};
+        if (meta["user_id"] !== context.userId || meta["order_id"] !== orderId) {
+          return { ok: false, message: "That payment does not match this gift card order." };
+        }
+        const paidAmount = Number(intent["amount_received"] ?? intent["amount"] ?? 0);
+        if (String(intent["currency"] ?? "").toLowerCase() !== "usd" || paidAmount < priceCents) {
+          return { ok: false, message: "Payment amount did not match the gift card value." };
+        }
+        if (typeof intent["payment_method"] === "string" && intent["payment_method"].startsWith("pm_")) {
+          const pm = await stripe(`payment_methods/${intent["payment_method"]}`, {}, "GET").catch(
+            () => null,
+          );
+          if (pm) summary = cardSummary(pm);
+        }
+      } else {
+        const pm = await paymentMethodFromToken(data.paymentToken!);
         summary = cardSummary(pm);
-        const intent = await stripe("payment_intents", {
+        intent = await stripe("payment_intents", {
           amount: String(priceCents),
           currency: "usd",
           payment_method: String(pm["id"]),
@@ -294,57 +329,69 @@ export const purchaseGiftCard = createServerFn({ method: "POST" })
           "payment_method_types[0]": "card",
           "metadata[kind]": "gift_card",
           "metadata[card_id]": card.id,
-          "metadata[order_id]": String(inserted.id),
+          "metadata[order_id]": orderId,
           "metadata[user_id]": context.userId,
         });
+      }
 
-        const status = String(intent["status"]);
-        if (status === "processing") {
-          await supabaseAdmin
-            .from("gift_card_orders")
-            .update({ status: "pending" })
-            .eq("id", inserted.id);
-          return {
-            ok: false,
-            message: "Your payment is still processing. The gift card is sent only once it clears.",
-          };
-        }
-        if (status !== "succeeded") {
-          const lastError = intent["last_payment_error"] as Record<string, unknown> | undefined;
-          await supabaseAdmin
-            .from("gift_card_orders")
-            .update({ status: "failed" })
-            .eq("id", inserted.id);
-          return {
-            ok: false,
-            message: String(lastError?.["message"] ?? `Payment ${status}`),
-          };
-        }
-
-        paymentIntentId = String(intent["id"]);
-        charged = status === "succeeded";
+      paymentIntentId = String(intent["id"]);
+      const status = String(intent["status"]);
+      if (status === "requires_action" && typeof intent["client_secret"] === "string") {
         await supabaseAdmin
           .from("gift_card_orders")
-          .update({ payment_intent_id: paymentIntentId })
-          .eq("id", inserted.id);
-      } catch (err) {
+          .update({ payment_intent_id: paymentIntentId, status: "pending" })
+          .eq("id", orderId);
+        return {
+          ok: false,
+          requiresAction: true,
+          clientSecret: intent["client_secret"],
+          paymentIntentId,
+          message: "Complete bank verification to complete your gift card purchase.",
+        };
+      }
+      if (status === "processing") {
+        await supabaseAdmin
+          .from("gift_card_orders")
+          .update({ payment_intent_id: paymentIntentId, status: "pending" })
+          .eq("id", orderId);
+        return {
+          ok: false,
+          message: "Your payment is still processing. The gift card is sent only once it clears.",
+        };
+      }
+      if (status !== "succeeded") {
+        const lastError = intent["last_payment_error"] as Record<string, unknown> | undefined;
         await supabaseAdmin
           .from("gift_card_orders")
           .update({ status: "failed" })
-          .eq("id", inserted.id);
+          .eq("id", orderId);
         return {
           ok: false,
-          message: err instanceof Error ? err.message : "Payment failed",
+          message: String(lastError?.["message"] ?? `Payment ${status}`),
         };
       }
+
+      await supabaseAdmin
+        .from("gift_card_orders")
+        .update({ payment_intent_id: paymentIntentId })
+        .eq("id", orderId);
+    } catch (err) {
+      await supabaseAdmin
+        .from("gift_card_orders")
+        .update({ status: "failed" })
+        .eq("id", orderId);
+      return {
+        ok: false,
+        message: err instanceof Error ? err.message : "Payment failed",
+      };
     }
 
     // Fulfilment. Only issue a real reward after payment has actually cleared,
     // and never invent a code when the fulfilment provider is not configured.
     let issued: IssuedCard = { code: null, redemptionUrl: null, providerOrderId: null };
-    let status: GiftCardOrderStatus = "pending";
+    let nextStatus: GiftCardOrderStatus = "pending";
 
-    if (charged && giftCardProviderConfigured()) {
+    if (giftCardProviderConfigured()) {
       try {
         issued = await issueWithTremendous({
           productId: card.providerProductId,
@@ -352,23 +399,23 @@ export const purchaseGiftCard = createServerFn({ method: "POST" })
           recipientEmail: email,
           recipientName: email.split("@")[0] ?? "Coolerup user",
           cardName: card.name,
-          orderId: String(inserted.id),
+          orderId,
         });
-        status = issued.code || issued.redemptionUrl ? "delivered" : "pending";
+        nextStatus = issued.code || issued.redemptionUrl ? "delivered" : "pending";
       } catch {
-        status = "pending";
+        nextStatus = "pending";
       }
     }
 
     const { data: updated } = await supabaseAdmin
       .from("gift_card_orders")
       .update({
-        status,
+        status: nextStatus,
         code: issued.code,
         redemption_url: issued.redemptionUrl,
         provider_order_id: issued.providerOrderId,
       })
-      .eq("id", inserted.id)
+      .eq("id", orderId)
       .select("*")
       .single();
 
@@ -376,8 +423,8 @@ export const purchaseGiftCard = createServerFn({ method: "POST" })
 
     return {
       ok: true,
-      delivered: status === "delivered",
-      charged,
+      delivered: nextStatus === "delivered",
+      charged: true,
       card: summary,
       order: {
         id: String(row["id"]),

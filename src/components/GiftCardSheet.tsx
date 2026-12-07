@@ -17,8 +17,10 @@ import {
   type GiftCardBrand,
   type GiftCardOrder,
 } from "@/lib/giftcards";
-import { googlePayDiagnose, requestGooglePay, type GooglePayDiagnosis } from "@/lib/googlepay";
+import { googlePayDiagnose, type GooglePayDiagnosis } from "@/lib/googlepay";
+import { prepareStripeWalletRequest, type PreparedWalletRequest } from "@/lib/stripeClient";
 import { DEFAULT_VENMO_RECIPIENT, amountString } from "@/lib/venmo";
+import { payWithGoogleWalletFlow, runWithThreeDSecure } from "@/lib/walletPay";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 
@@ -56,6 +58,7 @@ export function GiftCardSheet({
   const [order, setOrder] = useState<GiftCardOrder | null>(null);
   const [providerLive, setProviderLive] = useState<boolean | null>(null);
   const [gpDiag, setGpDiag] = useState<GooglePayDiagnosis | null>(null);
+  const [preparedWallet, setPreparedWallet] = useState<PreparedWalletRequest | null>(null);
   const [venmoPayLink, setVenmoPayLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -86,6 +89,22 @@ export function GiftCardSheet({
       alive = false;
     };
   }, [open, card, initialAmount]);
+
+  useEffect(() => {
+    if (!open || !card) return;
+    const cents = giftCardPriceCents(card.id, amount) ?? 0;
+    if (cents <= 0) {
+      setPreparedWallet(null);
+      return;
+    }
+    let alive = true;
+    void prepareStripeWalletRequest(cents, `${card.name} $${amount}`).then((prepared) => {
+      if (alive) setPreparedWallet(prepared);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [open, card, amount]);
 
   // Prefill the delivery email from the signed-in account.
   useEffect(() => {
@@ -146,18 +165,19 @@ export function GiftCardSheet({
     return true;
   };
 
-  const completeWithToken = async (token: string): Promise<string | null> => {
-    const res = await purchaseGiftCard({
+  const executeGiftCharge = (args: { paymentToken?: string; paymentIntentId?: string }) =>
+    purchaseGiftCard({
       data: {
         cardId: card.id,
         amount,
         recipientEmail: email.trim(),
-        paymentToken: token,
+        ...args,
       },
     });
-    if (!res.ok) {
-      return res.message;
-    }
+
+  const notifyAndFinish = (
+    res: Extract<Awaited<ReturnType<typeof purchaseGiftCard>>, { ok: true }>,
+  ) => {
     finish(res.order);
     toast.success(
       res.delivered
@@ -166,31 +186,33 @@ export function GiftCardSheet({
           ? "Payment confirmed — your code will be delivered shortly."
           : "Order placed as pending.",
     );
-    return null;
   };
 
   const handleCardToken = async (cardResult: TokenizedCardResult) => {
     if (!ensureReadyToPay()) return;
-    const err = await completeWithToken(cardResult.token);
-    if (err) throw new Error(err);
+    const res = await runWithThreeDSecure(executeGiftCharge, cardResult.token);
+    if (!res.ok) throw new Error(res.message);
+    notifyAndFinish(res);
   };
 
   const payWithGoogleWallet = async () => {
     if (!ensureReadyToPay()) return;
     setBusyMode("gpay");
     try {
-      const outcome = await requestGooglePay(priceCents / 100, `${card.name} $${amount}`);
-      if (!outcome.ok) {
-        if (outcome.reason === "cancelled") return;
-        setError(
-          outcome.reason === "unavailable"
-            ? "Google Wallet isn't available in this browser — try Card or Venmo."
-            : (outcome.message ?? "Google Wallet could not complete that payment."),
-        );
+      const out = await payWithGoogleWalletFlow({
+        amountUsd: priceCents / 100,
+        label: `${card.name} $${amount}`,
+        preparedWallet,
+        execute: executeGiftCharge,
+      });
+      if (out.kind === "cancelled") return;
+      if (out.kind === "error") {
+        setError(out.message);
         return;
       }
-      const err = await completeWithToken(outcome.token);
-      if (err) setError(err);
+      if (out.result.ok) {
+        notifyAndFinish(out.result);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Google Wallet payment failed.");
     } finally {

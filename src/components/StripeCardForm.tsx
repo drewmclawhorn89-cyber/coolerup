@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import { CardElement, Elements, useElements, useStripe } from "@stripe/react-stripe-js";
-import { loadStripe, type Stripe, type StripeCardElementChangeEvent } from "@stripe/stripe-js";
+import type { StripeCardElementChangeEvent } from "@stripe/stripe-js";
 import { CreditCard, Loader2, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { resolveStripePublishableKey } from "@/lib/stripePublishableKey";
+import { getStripeJs } from "@/lib/stripeClient";
 
 export type TokenizedCardResult = {
   token: string;
@@ -12,20 +12,6 @@ export type TokenizedCardResult = {
   expMonth: number;
   expYear: number;
 };
-
-let cachedStripeKey: string | null = null;
-let cachedStripePromise: Promise<Stripe | null> | null = null;
-
-function getStripePromise(): Promise<Stripe | null> | null {
-  if (typeof window === "undefined") return null;
-  const key = resolveStripePublishableKey();
-  if (!key) return null;
-  if (!cachedStripePromise || cachedStripeKey !== key) {
-    cachedStripeKey = key;
-    cachedStripePromise = loadStripe(key);
-  }
-  return cachedStripePromise;
-}
 
 type InnerProps = {
   amountLabel?: string | undefined;
@@ -221,7 +207,7 @@ export function StripeCardForm({
   onToken,
   onCancel,
 }: InnerProps) {
-  const stripePromise = useMemo(() => getStripePromise(), []);
+  const stripePromise = useMemo(() => getStripeJs(), []);
 
   if (!stripePromise) {
     return (

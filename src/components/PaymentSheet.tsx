@@ -11,8 +11,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { refreshAccountSubscription } from "@/lib/accountSubscriptions";
-import { googlePayDiagnose, requestGooglePay, type GooglePayDiagnosis } from "@/lib/googlepay";
+import { googlePayDiagnose, type GooglePayDiagnosis } from "@/lib/googlepay";
 import { chargePlanWithGooglePay, saveCardForTrial } from "@/lib/payments.functions";
+import { prepareStripeWalletRequest, type PreparedWalletRequest } from "@/lib/stripeClient";
+import { payWithGoogleWalletFlow, runWithThreeDSecure } from "@/lib/walletPay";
 import {
   activatePaidSubscription,
   maskCard,
@@ -55,16 +57,18 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
   const [stage, setStage] = useState<"choose" | "card">("choose");
   const [busyMode, setBusyMode] = useState<"gpay" | null>(null);
   const [gpDiag, setGpDiag] = useState<GooglePayDiagnosis | null>(null);
+  const [preparedWallet, setPreparedWallet] = useState<PreparedWalletRequest | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
   // Reset whenever a new plan opens the sheet.
   useEffect(() => {
-    if (!open) return;
+    if (!open || !plan) return;
     setStage("choose");
     setBusyMode(null);
     setError(null);
     setDone(null);
+    setPreparedWallet(null);
     let alive = true;
     googlePayDiagnose()
       .then((diag) => {
@@ -73,32 +77,75 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
       .catch(() => {
         if (alive) setGpDiag({ ready: false, reason: "unsupported" });
       });
+    if (!manage) {
+      void prepareStripeWalletRequest(Math.round(plan.price * 100), `Coolerup ${plan.label}`).then(
+        (prepared) => {
+          if (alive) setPreparedWallet(prepared);
+        },
+      );
+    }
     return () => {
       alive = false;
     };
-  }, [open, plan?.id, manage]);
+  }, [open, plan, manage]);
 
   if (!plan) return null;
 
   const amount = plan.price;
 
-  const completeWithToken = async (
-    token: string,
+  const finishCharge = (
+    charged: Extract<Awaited<ReturnType<typeof chargePlanWithGooglePay>>, { ok: true }>,
     fallbackPm: PaymentMethod,
-  ): Promise<string | null> => {
+  ) => {
+    const pm: PaymentMethod = {
+      ...fallbackPm,
+      brand: toCardBrand(charged.card.brand),
+      last4: charged.card.last4,
+      expMonth: charged.card.expMonth,
+      expYear: charged.card.expYear,
+    };
+
+    if (charged.status === "succeeded") {
+      activatePaidSubscription(handle!, {
+        planId: plan.id,
+        paymentMethod: pm,
+        expiresAt: charged.expiresAt,
+        skipServerPersist: true,
+      });
+      void refreshAccountSubscription(handle!);
+      setDone(`${plan.label} is now active (${maskCard(pm)}).`);
+      toast.success(`${plan.label} unlocked!`);
+    } else {
+      requestPayment(handle!, plan.id);
+      updatePaymentMethod(handle!, pm);
+      void refreshAccountSubscription(handle!);
+      setDone("Payment is processing — your plan activates as soon as it clears.");
+      toast.message("Payment processing");
+    }
+  };
+
+  const handleCardToken = async (cardResult: TokenizedCardResult) => {
     setError(null);
     if (!handle) {
       onSignIn?.();
-      return "Sign in first.";
+      throw new Error("Sign in first.");
     }
+
+    const fallbackPm: PaymentMethod = {
+      provider: "card",
+      brand: toCardBrand(cardResult.brand),
+      last4: cardResult.last4,
+      expMonth: cardResult.expMonth,
+      expYear: cardResult.expYear,
+      holder: "Card",
+      addedAt: new Date().toISOString(),
+    };
 
     if (manage) {
       const saved = await saveCardForTrial({
-        data: { planId: plan.id, paymentToken: token },
+        data: { planId: plan.id, paymentToken: cardResult.token },
       });
-      if (!saved.ok) {
-        return saved.message;
-      }
+      if (!saved.ok) throw new Error(saved.message);
       const pm: PaymentMethod = {
         ...fallbackPm,
         brand: toCardBrand(saved.card.brand),
@@ -109,56 +156,15 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
       updatePaymentMethod(handle, pm);
       setDone(`Payment method (${maskCard(pm)}) saved.`);
       toast.success("Payment method updated");
-      return null;
+      return;
     }
 
-    const charged = await chargePlanWithGooglePay({
-      data: { planId: plan.id, paymentToken: token },
-    });
-    if (!charged.ok) {
-      return charged.message;
-    }
-
-    const pm: PaymentMethod = {
-      ...fallbackPm,
-      brand: toCardBrand(charged.card.brand),
-      last4: charged.card.last4,
-      expMonth: charged.card.expMonth,
-      expYear: charged.card.expYear,
-    };
-
-    if (charged.status === "succeeded") {
-      activatePaidSubscription(handle, {
-        planId: plan.id,
-        paymentMethod: pm,
-        expiresAt: charged.expiresAt,
-        skipServerPersist: true,
-      });
-      void refreshAccountSubscription(handle);
-      setDone(`${plan.label} is now active (${maskCard(pm)}).`);
-      toast.success(`${plan.label} unlocked!`);
-    } else {
-      requestPayment(handle, plan.id);
-      updatePaymentMethod(handle, pm);
-      void refreshAccountSubscription(handle);
-      setDone("Payment is processing — your plan activates as soon as it clears.");
-      toast.message("Payment processing");
-    }
-    return null;
-  };
-
-  const handleCardToken = async (cardResult: TokenizedCardResult) => {
-    const pm: PaymentMethod = {
-      provider: "card",
-      brand: toCardBrand(cardResult.brand),
-      last4: cardResult.last4,
-      expMonth: cardResult.expMonth,
-      expYear: cardResult.expYear,
-      holder: "Card",
-      addedAt: new Date().toISOString(),
-    };
-    const err = await completeWithToken(cardResult.token, pm);
-    if (err) throw new Error(err);
+    const charged = await runWithThreeDSecure(
+      (args) => chargePlanWithGooglePay({ data: { planId: plan.id, ...args } }),
+      cardResult.token,
+    );
+    if (!charged.ok) throw new Error(charged.message);
+    finishCharge(charged, fallbackPm);
   };
 
   const payWithGoogleWallet = async () => {
@@ -169,18 +175,51 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
     }
     setBusyMode("gpay");
     try {
-      const outcome = await requestGooglePay(manage ? 0 : amount, `Coolerup ${plan.label}`);
-      if (!outcome.ok) {
-        if (outcome.reason === "cancelled") return;
-        setError(
-          outcome.reason === "unavailable"
-            ? "Google Wallet isn't available in this browser — try Pay with Card or Venmo."
-            : (outcome.message ?? "Google Wallet could not complete the payment."),
-        );
+      if (manage) {
+        const out = await payWithGoogleWalletFlow({
+          amountUsd: 0,
+          label: `Coolerup ${plan.label}`,
+          preparedWallet: null,
+          execute: (args) =>
+            args.paymentToken
+              ? saveCardForTrial({ data: { planId: plan.id, paymentToken: args.paymentToken } })
+              : Promise.resolve({ ok: false as const, configured: true, message: "Missing token" }),
+        });
+        if (out.kind === "cancelled") return;
+        if (out.kind === "error") {
+          setError(out.message);
+          return;
+        }
+        const saved = out.result;
+        if (saved.ok) {
+          const pm: PaymentMethod = {
+            ...out.paymentMethod,
+            brand: toCardBrand(saved.card.brand),
+            last4: saved.card.last4,
+            expMonth: saved.card.expMonth,
+            expYear: saved.card.expYear,
+          };
+          updatePaymentMethod(handle, pm);
+          setDone(`Payment method (${maskCard(pm)}) saved.`);
+          toast.success("Payment method updated");
+        }
         return;
       }
-      const err = await completeWithToken(outcome.token, outcome.paymentMethod);
-      if (err) setError(err);
+
+      const out = await payWithGoogleWalletFlow({
+        amountUsd: amount,
+        label: `Coolerup ${plan.label}`,
+        preparedWallet,
+        execute: (args) => chargePlanWithGooglePay({ data: { planId: plan.id, ...args } }),
+      });
+      if (out.kind === "cancelled") return;
+      if (out.kind === "error") {
+        setError(out.message);
+        return;
+      }
+      if (out.result.ok) {
+        finishCharge(out.result, out.paymentMethod);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Google Wallet payment failed.");
     } finally {

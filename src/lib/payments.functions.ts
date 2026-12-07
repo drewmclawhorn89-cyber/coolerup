@@ -14,25 +14,15 @@ import { planById, planPriceCents } from "@/lib/plans";
  * service role so a tampered client cannot unlock a plan for free.
  */
 
-const STRIPE_API = "https://api.stripe.com/v1";
-const GATEWAY_STRIPE_API = "https://connector-gateway.lovable.dev/stripe/v1";
-
-function stripeKey(): string | null {
-  const key = process.env["STRIPE_SECRET_KEY"];
-  return key && key.startsWith("sk_") ? key : null;
-}
-
-function gatewayAuth(): { connectionKey: string; lovableKey: string } | null {
-  const lovableKey = process.env["LOVABLE_API_KEY"];
-  if (!lovableKey) return null;
-  const connectionKey = process.env["STRIPE_SANDBOX_API_KEY"] || process.env["STRIPE_LIVE_API_KEY"];
-  if (!connectionKey) return null;
-  return { connectionKey, lovableKey };
-}
-
 /** True when real or sandbox Stripe charges are possible. */
 export function stripeConfigured(): boolean {
-  return Boolean(stripeKey() || gatewayAuth());
+  const direct = process.env["STRIPE_SECRET_KEY"]?.trim();
+  const hasDirect = Boolean(direct && direct.startsWith("sk_"));
+  const hasGateway = Boolean(
+    process.env["LOVABLE_API_KEY"]?.trim() &&
+      (process.env["STRIPE_LIVE_API_KEY"]?.trim() || process.env["STRIPE_SANDBOX_API_KEY"]?.trim()),
+  );
+  return hasDirect || hasGateway;
 }
 
 async function stripe(
@@ -40,40 +30,8 @@ async function stripe(
   params: Record<string, string>,
   method: "POST" | "GET" = "POST",
 ): Promise<Record<string, unknown>> {
-  const directKey = stripeKey();
-  const gateway = directKey ? null : gatewayAuth();
-  if (!directKey && !gateway) throw new Error("Stripe is not configured");
-
-  const body = new URLSearchParams(params).toString();
-  const base = directKey ? STRIPE_API : GATEWAY_STRIPE_API;
-  const url =
-    method === "GET" ? (body ? `${base}/${path}?${body}` : `${base}/${path}`) : `${base}/${path}`;
-
-  const headers: Record<string, string> = {
-    "Content-Type": "application/x-www-form-urlencoded",
-    "Stripe-Version": STRIPE_API_VERSION,
-  };
-  if (directKey) {
-    headers["Authorization"] = `Bearer ${directKey}`;
-  } else if (gateway) {
-    headers["Authorization"] = `Bearer ${gateway.connectionKey}`;
-    headers["X-Connection-Api-Key"] = gateway.connectionKey;
-    headers["Lovable-API-Key"] = gateway.lovableKey;
-  }
-
-  const res = await fetch(url, {
-    method,
-    headers,
-    ...(method === "POST" ? { body } : {}),
-  });
-
-  const json = (await res.json()) as Record<string, unknown>;
-  if (!res.ok) {
-    const error = json["error"] as Record<string, unknown> | undefined;
-    const message = String(error?.["message"] ?? `Stripe error ${res.status}`);
-    throw new Error(message);
-  }
-  return json;
+  const { stripeApi } = await import("@/lib/stripePayment.server");
+  return stripeApi(path, params, method);
 }
 
 function resolveAppOrigin(): string {
@@ -132,17 +90,28 @@ export type ChargeResult =
       expiresAt: string;
       card: CardSummary;
     }
-  | { ok: false; configured: boolean; message: string };
+  | {
+      ok: false;
+      configured: boolean;
+      message: string;
+      requiresAction?: boolean;
+      clientSecret?: string;
+      paymentIntentId?: string;
+    };
 
 /**
- * Charges the plan price immediately ("Pay now" with Google Pay) and persists
- * the verified active subscription row to the user's account.
+ * Charges the plan price immediately ("Pay now" with Card or Google Wallet)
+ * and persists the verified active subscription row to the user's account.
+ * Also confirms a previously challenged `paymentIntentId` after 3D Secure.
  */
 export const chargePlanWithGooglePay = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((d: { planId: string; paymentToken: string }) => {
+  .validator((d: { planId: string; paymentToken?: string; paymentIntentId?: string }) => {
     if (!d?.planId || typeof d.planId !== "string") throw new Error("Unknown plan");
-    if (!d?.paymentToken || typeof d.paymentToken !== "string") {
+    const hasToken = typeof d.paymentToken === "string" && d.paymentToken.length > 0;
+    const hasIntent =
+      typeof d.paymentIntentId === "string" && /^pi_[A-Za-z0-9_]+$/.test(d.paymentIntentId);
+    if (!hasToken && !hasIntent) {
       throw new Error("Missing payment token");
     }
     return d;
@@ -158,28 +127,72 @@ export const chargePlanWithGooglePay = createServerFn({ method: "POST" })
       return {
         ok: false,
         configured: false,
-        message: "Card payments aren't set up yet — pay with Venmo instead.",
+        message: "Card & Google Wallet payments aren't set up yet — pay with Venmo instead.",
       };
     }
 
     try {
-      const pm = await paymentMethodFromToken(data.paymentToken);
-      const pmId = String(pm["id"]);
+      let intent: Record<string, unknown>;
+      let summary = EMPTY_CARD;
 
-      const intent = await stripe("payment_intents", {
-        amount: String(amountCents),
-        currency: "usd",
-        payment_method: pmId,
-        confirm: "true",
-        description: `Coolerup ${plan.label} (monthly)`,
-        "automatic_payment_methods[enabled]": "false",
-        "payment_method_types[0]": "card",
-        "metadata[plan_id]": plan.id,
-        "metadata[user_id]": context.userId,
-        "metadata[source]": "google_pay",
-      });
+      if (data.paymentIntentId) {
+        intent = await stripe(
+          `payment_intents/${encodeURIComponent(data.paymentIntentId)}`,
+          {},
+          "GET",
+        );
+        const meta = (intent["metadata"] as Record<string, unknown> | undefined) ?? {};
+        if (meta["user_id"] !== context.userId || meta["plan_id"] !== plan.id) {
+          return {
+            ok: false,
+            configured: true,
+            message: "That payment does not belong to this plan purchase.",
+          };
+        }
+        const paidAmount = Number(intent["amount_received"] ?? intent["amount"] ?? 0);
+        if (String(intent["currency"] ?? "").toLowerCase() !== "usd" || paidAmount < amountCents) {
+          return {
+            ok: false,
+            configured: true,
+            message: "Payment amount did not match the plan price.",
+          };
+        }
+        if (typeof intent["payment_method"] === "string" && intent["payment_method"].startsWith("pm_")) {
+          const pm = await stripe(`payment_methods/${intent["payment_method"]}`, {}, "GET").catch(
+            () => null,
+          );
+          if (pm) summary = cardSummary(pm);
+        }
+      } else {
+        const pm = await paymentMethodFromToken(data.paymentToken!);
+        const pmId = String(pm["id"]);
+        summary = cardSummary(pm);
+
+        intent = await stripe("payment_intents", {
+          amount: String(amountCents),
+          currency: "usd",
+          payment_method: pmId,
+          confirm: "true",
+          description: `Coolerup ${plan.label} (monthly)`,
+          "automatic_payment_methods[enabled]": "false",
+          "payment_method_types[0]": "card",
+          "metadata[plan_id]": plan.id,
+          "metadata[user_id]": context.userId,
+          "metadata[source]": "direct_card",
+        });
+      }
 
       const status = String(intent["status"]);
+      if (status === "requires_action" && typeof intent["client_secret"] === "string") {
+        return {
+          ok: false,
+          configured: true,
+          requiresAction: true,
+          clientSecret: intent["client_secret"],
+          paymentIntentId: String(intent["id"]),
+          message: "Complete bank verification to finish your payment.",
+        };
+      }
       if (status !== "succeeded" && status !== "processing") {
         const lastError = intent["last_payment_error"] as Record<string, unknown> | undefined;
         return {
@@ -210,7 +223,7 @@ export const chargePlanWithGooglePay = createServerFn({ method: "POST" })
         paymentIntentId: String(intent["id"]),
         amountCents,
         expiresAt,
-        card: cardSummary(pm),
+        card: summary,
       };
     } catch (err) {
       return {
@@ -557,28 +570,29 @@ export const paymentStatus = createServerFn({ method: "GET" })
 export const paymentDiagnostics = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async () => {
-    const directKey = stripeKey();
-    const gateway = gatewayAuth();
-    const mode = directKey
-      ? directKey.startsWith("sk_live_")
-        ? "live"
-        : "sandbox"
-      : gateway
-        ? "gateway"
-        : "none";
+    const { resolveActiveStripeCreds } = await import("@/lib/stripePayment.server");
+    const creds = resolveActiveStripeCreds();
+    const directKey = process.env["STRIPE_SECRET_KEY"]?.trim();
+    const hasSecretKey = Boolean(directKey && directKey.startsWith("sk_"));
+    const hasLovableGateway = Boolean(
+      process.env["LOVABLE_API_KEY"]?.trim() &&
+        (process.env["STRIPE_LIVE_API_KEY"]?.trim() ||
+          process.env["STRIPE_SANDBOX_API_KEY"]?.trim()),
+    );
+    const mode = creds ? creds.mode : "none";
     return {
       /** True when charges can actually be created. */
-      configured: stripeConfigured(),
-      /** `live`, `sandbox`, `gateway`, or `none`. */
+      configured: Boolean(creds),
+      /** `live`, `sandbox`, or `none`. */
       mode,
-      hasSecretKey: Boolean(directKey),
-      hasLovableGateway: Boolean(gateway),
+      hasSecretKey,
+      hasLovableGateway,
       hasLiveWebhookSecret: Boolean(process.env["PAYMENTS_LIVE_WEBHOOK_SECRET"]),
       hasSandboxWebhookSecret: Boolean(process.env["PAYMENTS_SANDBOX_WEBHOOK_SECRET"]),
       apiVersion: STRIPE_API_VERSION,
       /** What still needs to be set before live charges work end to end. */
       missing: [
-        ...(directKey || gateway ? [] : ["STRIPE_SECRET_KEY"]),
+        ...(creds ? [] : ["STRIPE_LIVE_API_KEY"]),
         ...(process.env["PAYMENTS_LIVE_WEBHOOK_SECRET"]
           ? []
           : ["PAYMENTS_LIVE_WEBHOOK_SECRET"]),
@@ -592,21 +606,38 @@ export const paymentDiagnostics = createServerFn({ method: "GET" })
 
 export type VideoChargeResult =
   | { ok: true; amountCents: number; purchaseId: string; alreadyOwned: boolean }
-  | { ok: false; configured: boolean; message: string };
+  | {
+      ok: false;
+      configured: boolean;
+      message: string;
+      requiresAction?: boolean;
+      clientSecret?: string;
+      paymentIntentId?: string;
+    };
 
 /**
- * Buy a single paid video with a card.
+ * Buy a single paid video with Card or Google Wallet (`PaymentIntent`).
  */
 export const chargeVideoWithGooglePay = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((d: { videoId: string; kind: "short" | "full"; paymentToken: string }) => {
-    if (!d?.videoId || typeof d.videoId !== "string") throw new Error("Unknown video");
-    if (d.kind !== "short" && d.kind !== "full") throw new Error("Unknown video type");
-    if (!d?.paymentToken || typeof d.paymentToken !== "string") {
-      throw new Error("Missing payment token");
-    }
-    return d;
-  })
+  .validator(
+    (d: {
+      videoId: string;
+      kind: "short" | "full";
+      paymentToken?: string;
+      paymentIntentId?: string;
+    }) => {
+      if (!d?.videoId || typeof d.videoId !== "string") throw new Error("Unknown video");
+      if (d.kind !== "short" && d.kind !== "full") throw new Error("Unknown video type");
+      const hasToken = typeof d.paymentToken === "string" && d.paymentToken.length > 0;
+      const hasIntent =
+        typeof d.paymentIntentId === "string" && /^pi_[A-Za-z0-9_]+$/.test(d.paymentIntentId);
+      if (!hasToken && !hasIntent) {
+        throw new Error("Missing payment token");
+      }
+      return d;
+    },
+  )
   .handler(async ({ data, context }): Promise<VideoChargeResult> => {
     const table = data.kind === "full" ? "full_videos" : "videos";
     const { data: row, error: readError } = await context.supabase
@@ -638,24 +669,63 @@ export const chargeVideoWithGooglePay = createServerFn({ method: "POST" })
     }
 
     try {
-      const pm = await paymentMethodFromToken(data.paymentToken);
-      const pmId = String(pm["id"]);
+      let intent: Record<string, unknown>;
+      if (data.paymentIntentId) {
+        intent = await stripe(
+          `payment_intents/${encodeURIComponent(data.paymentIntentId)}`,
+          {},
+          "GET",
+        );
+        const meta = (intent["metadata"] as Record<string, unknown> | undefined) ?? {};
+        if (
+          meta["user_id"] !== context.userId ||
+          meta["video_id"] !== data.videoId ||
+          meta["video_kind"] !== data.kind
+        ) {
+          return {
+            ok: false,
+            configured: true,
+            message: "That payment does not belong to this video.",
+          };
+        }
+        const paidAmount = Number(intent["amount_received"] ?? intent["amount"] ?? 0);
+        if (String(intent["currency"] ?? "").toLowerCase() !== "usd" || paidAmount < priceCents) {
+          return {
+            ok: false,
+            configured: true,
+            message: "Payment amount did not match the video price.",
+          };
+        }
+      } else {
+        const pm = await paymentMethodFromToken(data.paymentToken!);
+        const pmId = String(pm["id"]);
 
-      const intent = await stripe("payment_intents", {
-        amount: String(priceCents),
-        currency: "usd",
-        payment_method: pmId,
-        confirm: "true",
-        description: `Coolerup paid video (${data.kind})`,
-        "automatic_payment_methods[enabled]": "false",
-        "payment_method_types[0]": "card",
-        "metadata[video_id]": data.videoId,
-        "metadata[video_kind]": data.kind,
-        "metadata[user_id]": context.userId,
-        "metadata[source]": "paid_video",
-      });
+        intent = await stripe("payment_intents", {
+          amount: String(priceCents),
+          currency: "usd",
+          payment_method: pmId,
+          confirm: "true",
+          description: `Coolerup paid video (${data.kind})`,
+          "automatic_payment_methods[enabled]": "false",
+          "payment_method_types[0]": "card",
+          "metadata[video_id]": data.videoId,
+          "metadata[video_kind]": data.kind,
+          "metadata[user_id]": context.userId,
+          "metadata[source]": "paid_video",
+        });
+      }
 
       const status = String(intent["status"]);
+      if (status === "requires_action" && typeof intent["client_secret"] === "string") {
+        return {
+          ok: false,
+          configured: true,
+          requiresAction: true,
+          clientSecret: intent["client_secret"],
+          paymentIntentId: String(intent["id"]),
+          message: "Complete bank verification to unlock this video.",
+        };
+      }
       if (status !== "succeeded") {
         const lastError = intent["last_payment_error"] as Record<string, unknown> | undefined;
         return {

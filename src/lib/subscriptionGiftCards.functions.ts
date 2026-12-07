@@ -26,25 +26,16 @@ import {
  *      the return URL never creates duplicate codes.
  */
 
-const STRIPE_API = "https://api.stripe.com/v1";
-const GATEWAY_STRIPE_API = "https://connector-gateway.lovable.dev/stripe/v1";
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // 32 chars -> zero modulo bias with byte & 31
 
-function stripeKey(): string | null {
-  const key = process.env["STRIPE_SECRET_KEY"];
-  return key && key.startsWith("sk_") ? key : null;
-}
-
-function gatewayAuth(): { connectionKey: string; lovableKey: string } | null {
-  const lovableKey = process.env["LOVABLE_API_KEY"];
-  if (!lovableKey) return null;
-  const connectionKey = process.env["STRIPE_SANDBOX_API_KEY"] || process.env["STRIPE_LIVE_API_KEY"];
-  if (!connectionKey) return null;
-  return { connectionKey, lovableKey };
-}
-
 export function subscriptionGiftStripeConfigured(): boolean {
-  return Boolean(stripeKey() || gatewayAuth());
+  const direct = process.env["STRIPE_SECRET_KEY"]?.trim();
+  const hasDirect = Boolean(direct && direct.startsWith("sk_"));
+  const hasGateway = Boolean(
+    process.env["LOVABLE_API_KEY"]?.trim() &&
+      (process.env["STRIPE_LIVE_API_KEY"]?.trim() || process.env["STRIPE_SANDBOX_API_KEY"]?.trim()),
+  );
+  return hasDirect || hasGateway;
 }
 
 async function stripe(
@@ -52,39 +43,8 @@ async function stripe(
   params: Record<string, string>,
   method: "POST" | "GET" = "POST",
 ): Promise<Record<string, unknown>> {
-  const directKey = stripeKey();
-  const gateway = directKey ? null : gatewayAuth();
-  if (!directKey && !gateway) throw new Error("Stripe is not configured");
-
-  const body = new URLSearchParams(params).toString();
-  const base = directKey ? STRIPE_API : GATEWAY_STRIPE_API;
-  const url =
-    method === "GET" ? (body ? `${base}/${path}?${body}` : `${base}/${path}`) : `${base}/${path}`;
-
-  const headers: Record<string, string> = {
-    "Content-Type": "application/x-www-form-urlencoded",
-    "Stripe-Version": STRIPE_API_VERSION,
-  };
-  if (directKey) {
-    headers["Authorization"] = `Bearer ${directKey}`;
-  } else if (gateway) {
-    headers["Authorization"] = `Bearer ${gateway.connectionKey}`;
-    headers["X-Connection-Api-Key"] = gateway.connectionKey;
-    headers["Lovable-API-Key"] = gateway.lovableKey;
-  }
-
-  const res = await fetch(url, {
-    method,
-    headers,
-    ...(method === "POST" ? { body } : {}),
-  });
-
-  const json = (await res.json()) as Record<string, unknown>;
-  if (!res.ok) {
-    const error = json["error"] as Record<string, unknown> | undefined;
-    throw new Error(String(error?.["message"] ?? `Stripe error ${res.status}`));
-  }
-  return json;
+  const { stripeApi } = await import("@/lib/stripePayment.server");
+  return stripeApi(path, params, method);
 }
 
 function resolveAppOrigin(): string {
@@ -502,23 +462,42 @@ export const confirmSubscriptionGiftCheckout = createServerFn({ method: "POST" }
 
 export type GooglePaySubGiftResult =
   | { ok: true; order: GiftCardOrder; card: CardSummary }
-  | { ok: false; configured: boolean; message: string };
+  | {
+      ok: false;
+      configured: boolean;
+      message: string;
+      requiresAction?: boolean;
+      clientSecret?: string;
+      paymentIntentId?: string;
+    };
+
+const EMPTY_SUB_CARD: CardSummary = { last4: "0000", brand: "CARD", expMonth: 0, expYear: 0 };
 
 /**
- * Purchases a Coolerup subscription gift card code with Google Pay.
- * Charges the server-computed price via Stripe and mints the single-use code
- * ONLY after Stripe returns `status === "succeeded"`.
+ * Purchases a Coolerup subscription gift card code with Card or Google Wallet.
+ * Charges the server-computed price via Stripe PaymentIntent and mints the
+ * single-use code ONLY after Stripe returns `status === "succeeded"`.
+ * Supports 3D Secure re-confirmation via verified `paymentIntentId`.
  */
 export const purchaseSubscriptionGiftWithGooglePay = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator(
-    (d: { planId: string; months: number; recipientEmail: string; paymentToken: string }) => {
+    (d: {
+      planId: string;
+      months: number;
+      recipientEmail: string;
+      paymentToken?: string;
+      paymentIntentId?: string;
+    }) => {
       if (!d?.planId || typeof d.planId !== "string") throw new Error("Choose a Coolerup plan");
       if (!isSubscriptionGiftMonths(d?.months)) throw new Error("Choose 1, 3, or 12 months");
       if (!d?.recipientEmail || !isEmail(d.recipientEmail)) {
         throw new Error("Enter a valid email address");
       }
-      if (!d?.paymentToken || typeof d.paymentToken !== "string") {
+      const hasToken = typeof d.paymentToken === "string" && d.paymentToken.length > 0;
+      const hasIntent =
+        typeof d.paymentIntentId === "string" && /^pi_[A-Za-z0-9_]+$/.test(d.paymentIntentId);
+      if (!hasToken && !hasIntent) {
         throw new Error("Missing payment token");
       }
       return d;
@@ -539,7 +518,7 @@ export const purchaseSubscriptionGiftWithGooglePay = createServerFn({ method: "P
       return {
         ok: false,
         configured: false,
-        message: "Card payments aren't enabled on this deployment yet.",
+        message: "Card & Google Wallet payments aren't enabled on this deployment yet.",
       };
     }
 
@@ -547,26 +526,74 @@ export const purchaseSubscriptionGiftWithGooglePay = createServerFn({ method: "P
     const durationLabel = subscriptionGiftDurationLabel(data.months);
 
     try {
-      const pm = await paymentMethodFromToken(data.paymentToken);
-      const pmId = String(pm["id"]);
-      const summary = cardSummary(pm);
+      let intent: Record<string, unknown>;
+      let summary = EMPTY_SUB_CARD;
 
-      const intent = await stripe("payment_intents", {
-        amount: String(amountCents),
-        currency: "usd",
-        payment_method: pmId,
-        confirm: "true",
-        description: `${card.name} Gift Card (${durationLabel})`,
-        "automatic_payment_methods[enabled]": "false",
-        "payment_method_types[0]": "card",
-        "metadata[kind]": "subscription_gift_card",
-        "metadata[plan_id]": card.planId,
-        "metadata[months]": String(data.months),
-        "metadata[user_id]": context.userId,
-        "metadata[recipient_email]": recipientEmail,
-      });
+      if (data.paymentIntentId) {
+        intent = await stripe(
+          `payment_intents/${encodeURIComponent(data.paymentIntentId)}`,
+          {},
+          "GET",
+        );
+        const meta = (intent["metadata"] as Record<string, unknown> | undefined) ?? {};
+        if (
+          meta["kind"] !== "subscription_gift_card" ||
+          meta["user_id"] !== context.userId ||
+          meta["plan_id"] !== card.planId ||
+          Number(meta["months"] ?? 0) !== data.months
+        ) {
+          return {
+            ok: false,
+            configured: true,
+            message: "That payment does not match this subscription gift card.",
+          };
+        }
+        const paidAmount = Number(intent["amount_received"] ?? intent["amount"] ?? 0);
+        if (String(intent["currency"] ?? "").toLowerCase() !== "usd" || paidAmount < amountCents) {
+          return {
+            ok: false,
+            configured: true,
+            message: "Payment amount did not match the gift card price.",
+          };
+        }
+        if (typeof intent["payment_method"] === "string" && intent["payment_method"].startsWith("pm_")) {
+          const pm = await stripe(`payment_methods/${intent["payment_method"]}`, {}, "GET").catch(
+            () => null,
+          );
+          if (pm) summary = cardSummary(pm);
+        }
+      } else {
+        const pm = await paymentMethodFromToken(data.paymentToken!);
+        const pmId = String(pm["id"]);
+        summary = cardSummary(pm);
+
+        intent = await stripe("payment_intents", {
+          amount: String(amountCents),
+          currency: "usd",
+          payment_method: pmId,
+          confirm: "true",
+          description: `${card.name} Gift Card (${durationLabel})`,
+          "automatic_payment_methods[enabled]": "false",
+          "payment_method_types[0]": "card",
+          "metadata[kind]": "subscription_gift_card",
+          "metadata[plan_id]": card.planId,
+          "metadata[months]": String(data.months),
+          "metadata[user_id]": context.userId,
+          "metadata[recipient_email]": recipientEmail,
+        });
+      }
 
       const status = String(intent["status"]);
+      if (status === "requires_action" && typeof intent["client_secret"] === "string") {
+        return {
+          ok: false,
+          configured: true,
+          requiresAction: true,
+          clientSecret: intent["client_secret"],
+          paymentIntentId: String(intent["id"]),
+          message: "Complete bank verification to receive your Coolerup code.",
+        };
+      }
       if (status === "processing") {
         return {
           ok: false,

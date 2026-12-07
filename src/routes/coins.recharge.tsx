@@ -34,7 +34,8 @@ import {
   type CoinVenmoOrderResult,
   type VenmoOrderRow,
 } from "@/lib/coins.functions";
-import { requestGooglePay } from "@/lib/googlepay";
+import { prepareStripeWalletRequest, type PreparedWalletRequest } from "@/lib/stripeClient";
+import { payWithGoogleWalletFlow, runWithThreeDSecure } from "@/lib/walletPay";
 import {
   amountString,
   buildVenmoNote,
@@ -109,7 +110,28 @@ function RechargePage() {
   const [orders, setOrders] = useState<VenmoOrderRow[]>([]);
   const [activeOrder, setActiveOrder] = useState<ReadyOrder | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [preparedWallets, setPreparedWallets] = useState<
+    Record<string, PreparedWalletRequest | null>
+  >({});
   const seenPaid = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (payMethod !== "gpay") return;
+    let alive = true;
+    void Promise.all(
+      COIN_PACKS.map(async (pack) => [
+        pack.id,
+        await prepareStripeWalletRequest(pack.cents, pack.label),
+      ] as const),
+    ).then((entries) => {
+      if (alive) {
+        setPreparedWallets(Object.fromEntries(entries));
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, [payMethod]);
 
   const params = useMemo(
     () =>
@@ -223,18 +245,18 @@ function RechargePage() {
     return false;
   }
 
-  async function completeDirectPurchase(pack: CoinPack, token: string): Promise<void> {
-    const res = await chargeCoinPackWithToken({
-      data: { packId: pack.id, paymentToken: token },
-    });
-    if (!res.ok) {
-      throw new Error(res.message);
-    }
-    setWalletBalance(res.balance);
+  function finishDirectPurchase(balance: number, coins: number): void {
+    setWalletBalance(balance);
     notifyCoinsChanged();
-    toast.success(`+${res.coins.toLocaleString()} coins added!`);
+    toast.success(`+${coins.toLocaleString()} coins added!`);
     setCardPack(null);
   }
+
+  const executeCoinCharge =
+    (pack: CoinPack) => (args: { paymentToken?: string; paymentIntentId?: string }) =>
+      chargeCoinPackWithToken({
+        data: { packId: pack.id, ...args },
+      });
 
   async function handleBuyPack(pack: CoinPack) {
     if (!requireSignIn()) return;
@@ -247,17 +269,20 @@ function RechargePage() {
     if (payMethod === "gpay") {
       setBuying(pack.id);
       try {
-        const outcome = await requestGooglePay(pack.cents / 100, pack.label);
-        if (!outcome.ok) {
-          if (outcome.reason === "cancelled") return;
-          toast.error(
-            outcome.reason === "unavailable"
-              ? "Google Wallet isn't available in this browser — choose Card or Venmo."
-              : (outcome.message ?? "Google Wallet couldn't complete payment."),
-          );
+        const out = await payWithGoogleWalletFlow({
+          amountUsd: pack.cents / 100,
+          label: pack.label,
+          preparedWallet: preparedWallets[pack.id] ?? null,
+          execute: executeCoinCharge(pack),
+        });
+        if (out.kind === "cancelled") return;
+        if (out.kind === "error") {
+          toast.error(out.message);
           return;
         }
-        await completeDirectPurchase(pack, outcome.token);
+        if (out.result.ok) {
+          finishDirectPurchase(out.result.balance, out.result.coins);
+        }
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Payment failed");
       } finally {
@@ -285,7 +310,11 @@ function RechargePage() {
 
   const handleCardToken = async (cardResult: TokenizedCardResult) => {
     if (!cardPack) return;
-    await completeDirectPurchase(cardPack, cardResult.token);
+    const res = await runWithThreeDSecure(executeCoinCharge(cardPack), cardResult.token);
+    if (!res.ok) {
+      throw new Error(res.message);
+    }
+    finishDirectPurchase(res.balance, res.coins);
   };
 
   function resumeOrder(row: VenmoOrderRow) {

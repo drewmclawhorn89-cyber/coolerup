@@ -28,6 +28,27 @@ export const DEFAULT_MAINTENANCE_MESSAGE =
 
 export const LIVE: AppStatus = { maintenance: false, message: null, updatedAt: null };
 
+/** Only this verified owner/admin account can keep using the app during maintenance. */
+export const MAINTENANCE_BYPASS_HANDLE = "drewmclawhorn3";
+
+function normalizeMaintenanceHandle(handle: string | null | undefined): string {
+  return (handle ?? "").trim().replace(/^@+/, "").toLowerCase();
+}
+
+/**
+ * Returns true only for the verified owner account (`@drewmclawhorn3` with a
+ * database-backed admin role). Regular users, signed-out visitors, and other
+ * admins remain blocked while maintenance mode is active.
+ */
+export function canBypassMaintenance(auth: {
+  userId?: string | null | undefined;
+  handle?: string | null | undefined;
+  isAdmin?: boolean | undefined;
+}): boolean {
+  if (!auth.userId || !auth.isAdmin) return false;
+  return normalizeMaintenanceHandle(auth.handle) === MAINTENANCE_BYPASS_HANDLE;
+}
+
 type StatusRow = {
   is_maintenance?: boolean | null;
   maintenance_message?: string | null;

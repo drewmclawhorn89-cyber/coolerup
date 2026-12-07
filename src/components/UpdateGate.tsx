@@ -1,8 +1,14 @@
 import { useEffect, useState } from "react";
-import { Loader2, RefreshCw, Wrench } from "lucide-react";
+import { Loader2, LogIn, RefreshCw, Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useAuth } from "@/hooks/useAuth";
 import { reloadIntoNewBuild, watchForUpdate } from "@/lib/appBuild";
-import { DEFAULT_MAINTENANCE_MESSAGE, watchAppStatus, type AppStatus } from "@/lib/maintenance";
+import {
+  DEFAULT_MAINTENANCE_MESSAGE,
+  canBypassMaintenance,
+  watchAppStatus,
+  type AppStatus,
+} from "@/lib/maintenance";
 
 /**
  * App-wide update gate — the "shut the app down" switch.
@@ -11,7 +17,8 @@ import { DEFAULT_MAINTENANCE_MESSAGE, watchAppStatus, type AppStatus } from "@/l
  *
  *  1. Maintenance. An admin flips `app_settings.is_maintenance` (Admin → Update
  *     mode) before publishing. Every open client stops rendering the app and
- *     shows a holding page, so nobody is clicking around a half-deployed build.
+ *     shows a holding page, except the verified owner account (@drewmclawhorn3),
+ *     who can keep using the app and bring it back up from /admin.
  *
  *  2. Stale build. Each build carries an id. When the server reports a
  *     different id than the one this tab booted with, a newer build is live:
@@ -23,9 +30,6 @@ import { DEFAULT_MAINTENANCE_MESSAGE, watchAppStatus, type AppStatus } from "@/l
  * Fails open on purpose (same rule as BanGate): if the status can't be read,
  * the app runs. Locking everyone out because of one dropped request is worse
  * than letting a stale tab live another minute.
- *
- * No bypass: the shutdown applies to everyone, admins included. To get back in
- * during maintenance, turn the switch off from the Supabase table editor.
  */
 
 const RELOAD_SECONDS = 5;
@@ -34,6 +38,7 @@ type Shutdown =
   { kind: "maintenance"; status: AppStatus } | { kind: "stale"; serverBuild: string } | null;
 
 export function UpdateGate({ children }: { children: React.ReactNode }) {
+  const auth = useAuth();
   const [shutdown, setShutdown] = useState<Shutdown>(null);
   const [seconds, setSeconds] = useState(RELOAD_SECONDS);
   const [reloading, setReloading] = useState(false);
@@ -61,6 +66,11 @@ export function UpdateGate({ children }: { children: React.ReactNode }) {
   }, []);
 
   const isStale = shutdown?.kind === "stale";
+  const ownerMaintenanceBypass = canBypassMaintenance({
+    userId: auth.user?.id,
+    handle: auth.handle,
+    isAdmin: auth.isAdmin,
+  });
 
   // Countdown then reload. A stale client is never allowed to keep running: if
   // the reload is blocked, the page still stays shut down.
@@ -82,6 +92,10 @@ export function UpdateGate({ children }: { children: React.ReactNode }) {
   }, [isStale]);
 
   if (!shutdown) return <>{children}</>;
+
+  if (shutdown.kind === "maintenance" && ownerMaintenanceBypass) {
+    return <>{children}</>;
+  }
 
   if (shutdown.kind === "stale") {
     return (
@@ -117,9 +131,18 @@ export function UpdateGate({ children }: { children: React.ReactNode }) {
       title="Coolerup is updating"
       body={shutdown.status.message || DEFAULT_MAINTENANCE_MESSAGE}
       footer={
-        <p className="text-xs text-muted-foreground">
-        
-        </p>
+        auth.ready && !auth.user ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="text-xs text-muted-foreground hover:text-foreground"
+            onClick={() => void auth.signIn()}
+          >
+            <LogIn className="mr-1.5 h-3.5 w-3.5" />
+            Owner sign in
+          </Button>
+        ) : null
       }
     />
   );
@@ -141,7 +164,7 @@ function ShutdownScreen({
       role="alertdialog"
       aria-live="assertive"
       aria-label={title}
-      className="fixed inset-0 z-[9999] flex flex-col items-center justify-center gap-4 bg-background px-6 text-center"
+      className="fixed inset-0 z-40 flex flex-col items-center justify-center gap-4 bg-background px-6 text-center"
     >
       <div className="flex h-16 w-16 items-center justify-center rounded-full bg-primary/15">
         {icon}

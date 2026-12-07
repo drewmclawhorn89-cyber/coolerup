@@ -135,4 +135,29 @@ describe("maintenance status", () => {
     // live -> (null ignored) -> maintenance -> (duplicate ignored) -> live
     expect(seen.map((s) => s.maintenance)).toEqual([false, true, false]);
   });
+
+  it("allows only the verified @drewmclawhorn3 admin account to bypass maintenance mode", async () => {
+    const { canBypassMaintenance } = await import("@/lib/maintenance");
+
+    expect(
+      canBypassMaintenance({ userId: "owner-uuid", handle: "drewmclawhorn3", isAdmin: true }),
+    ).toBe(true);
+    expect(
+      canBypassMaintenance({ userId: "owner-uuid", handle: "@DrewMcLawhorn3", isAdmin: true }),
+    ).toBe(true);
+
+    // Other admins, non-admin accounts, and signed-out visitors stay blocked.
+    expect(
+      canBypassMaintenance({ userId: "other-admin", handle: "mod_alex", isAdmin: true }),
+    ).toBe(false);
+    expect(
+      canBypassMaintenance({ userId: "fake-user", handle: "drewmclawhorn3", isAdmin: false }),
+    ).toBe(false);
+    expect(canBypassMaintenance({ userId: null, handle: "drewmclawhorn3", isAdmin: true })).toBe(
+      false,
+    );
+    expect(canBypassMaintenance({ userId: "user-1", handle: "someoneelse", isAdmin: false })).toBe(
+      false,
+    );
+  });
 });

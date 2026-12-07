@@ -1,3 +1,4 @@
+import { STRIPE_API_VERSION } from "@/lib/stripeApiVersion";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -50,7 +51,7 @@ async function stripe(
 
   const headers: Record<string, string> = {
     "Content-Type": "application/x-www-form-urlencoded",
-    "Stripe-Version": "2024-06-20",
+    "Stripe-Version": STRIPE_API_VERSION,
   };
   if (directKey) {
     headers["Authorization"] = `Bearer ${directKey}`;
@@ -543,6 +544,46 @@ export const paymentStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async () => {
     return { configured: stripeConfigured() };
+  });
+
+/**
+ * Reports *which* payment secrets are present, as booleans only — never the
+ * values. Without this, a missing webhook secret and a missing API key both
+ * surface as the same generic "payments aren't set up" message, and the only
+ * way to tell them apart is to read server logs.
+ *
+ * Safe to expose to a signed-in user: it leaks presence, not credentials.
+ */
+export const paymentDiagnostics = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async () => {
+    const directKey = stripeKey();
+    const gateway = gatewayAuth();
+    const mode = directKey
+      ? directKey.startsWith("sk_live_")
+        ? "live"
+        : "sandbox"
+      : gateway
+        ? "gateway"
+        : "none";
+    return {
+      /** True when charges can actually be created. */
+      configured: stripeConfigured(),
+      /** `live`, `sandbox`, `gateway`, or `none`. */
+      mode,
+      hasSecretKey: Boolean(directKey),
+      hasLovableGateway: Boolean(gateway),
+      hasLiveWebhookSecret: Boolean(process.env["PAYMENTS_LIVE_WEBHOOK_SECRET"]),
+      hasSandboxWebhookSecret: Boolean(process.env["PAYMENTS_SANDBOX_WEBHOOK_SECRET"]),
+      apiVersion: STRIPE_API_VERSION,
+      /** What still needs to be set before live charges work end to end. */
+      missing: [
+        ...(directKey || gateway ? [] : ["STRIPE_SECRET_KEY"]),
+        ...(process.env["PAYMENTS_LIVE_WEBHOOK_SECRET"]
+          ? []
+          : ["PAYMENTS_LIVE_WEBHOOK_SECRET"]),
+      ],
+    };
   });
 
 /* -------------------------------------------------------------------------- */

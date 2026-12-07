@@ -1,3 +1,4 @@
+import { STRIPE_API_VERSION } from "@/lib/stripeApiVersion";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -78,7 +79,7 @@ async function stripe(
 
   const headers: Record<string, string> = {
     "Content-Type": "application/x-www-form-urlencoded",
-    "Stripe-Version": "2024-06-20",
+    "Stripe-Version": STRIPE_API_VERSION,
   };
   if (directKey) {
     headers["Authorization"] = `Bearer ${directKey}`;

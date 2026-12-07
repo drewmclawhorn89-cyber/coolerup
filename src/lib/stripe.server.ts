@@ -9,7 +9,14 @@ const getEnv = (key: string): string => {
 export type StripeEnv = "sandbox" | "live";
 
 const GATEWAY_STRIPE_BASE = "https://connector-gateway.lovable.dev/stripe";
-const API_VERSION = "2026-03-25.dahlia" as const;
+
+/**
+ * The Stripe API version every server call pins. Re-exported from
+ * `@/lib/stripeApiVersion` so the SDK client here and the raw-`fetch` callers
+ * in the `.functions.ts` modules can never drift apart.
+ */
+export { STRIPE_API_VERSION as API_VERSION } from "@/lib/stripeApiVersion";
+import { STRIPE_API_VERSION } from "@/lib/stripeApiVersion";
 
 function gatewayConfigured(env: StripeEnv): boolean {
   const key =
@@ -38,7 +45,7 @@ export function createStripeClient(env: StripeEnv): Stripe {
     const connectionApiKey = getConnectionApiKey(env);
     const lovableApiKey = getEnv("LOVABLE_API_KEY");
     return new Stripe(connectionApiKey, {
-      apiVersion: API_VERSION,
+      apiVersion: STRIPE_API_VERSION,
       httpClient: Stripe.createFetchHttpClient((input, init) => {
         const stripeUrl = input instanceof Request ? input.url : input.toString();
         const gatewayUrl = stripeUrl.replace("https://api.stripe.com", GATEWAY_STRIPE_BASE);
@@ -61,13 +68,13 @@ export function createStripeClient(env: StripeEnv): Stripe {
   const directKey = directKeyForEnv(env);
   if (directKey) {
     return new Stripe(directKey, {
-      apiVersion: API_VERSION,
+      apiVersion: STRIPE_API_VERSION,
     });
   }
 
   // Trigger the standard missing-env error when neither gateway nor direct key is configured.
   getConnectionApiKey(env);
-  return new Stripe(getEnv("LOVABLE_API_KEY"), { apiVersion: API_VERSION });
+  return new Stripe(getEnv("LOVABLE_API_KEY"), { apiVersion: STRIPE_API_VERSION });
 }
 
 export function getStripeErrorMessage(error: unknown): string {

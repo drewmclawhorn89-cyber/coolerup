@@ -29,10 +29,33 @@ export const Route = createFileRoute("/api/public/payments/webhook")({
                 : (object.subscription?.id ?? null);
             kind = object.metadata?.["kind"] ?? null;
           } else if (object.object === "invoice") {
-            const subscription = object.parent?.subscription_details?.subscription;
+            /*
+             * Stripe moved the subscription reference on `invoice` objects:
+             *
+             *   <= 2024-06-20      invoice.subscription
+             *                          invoice.subscription_details.metadata
+             *   >= 2025-03-31      invoice.parent.subscription_details.subscription
+             *                          invoice.parent.subscription_details.metadata
+             *
+             * The webhook endpoint's API version decides which shape arrives,
+             * and that is configured in the Stripe dashboard — not in this
+             * repo. Reading only the new shape meant every renewal invoice on
+             * an older endpoint resolved to a null subscription and was
+             * silently dropped, so a subscription that renewed fine in Stripe
+             * never extended `paid_until` here. Accept both.
+             */
+            const legacySubscription = (object as { subscription?: unknown }).subscription;
+            const legacyDetails = (
+              object as { subscription_details?: { metadata?: Record<string, string> } }
+            ).subscription_details;
+            const parentDetails = object.parent?.subscription_details;
+            const subscription: unknown = parentDetails?.subscription ?? legacySubscription;
             subscriptionId =
-              typeof subscription === "string" ? subscription : (subscription?.id ?? null);
-            kind = object.parent?.subscription_details?.metadata?.["kind"] ?? null;
+              typeof subscription === "string"
+                ? subscription
+                : ((subscription as { id?: string } | null)?.id ?? null);
+            kind =
+              parentDetails?.metadata?.["kind"] ?? legacyDetails?.metadata?.["kind"] ?? null;
           }
           if (subscriptionId) {
             if (kind === "app_subscription") {

@@ -22,6 +22,7 @@ import { Route as LiveRouteImport } from './routes/live'
 import { Route as MakeGifRouteImport } from './routes/make-gif'
 import { Route as MessagesRouteImport } from './routes/messages'
 import { Route as MusicRouteImport } from './routes/music'
+import { Route as NetflixRouteImport } from './routes/netflix'
 import { Route as OfflineRouteImport } from './routes/offline'
 import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as ParentsRouteImport } from './routes/parents'
@@ -70,7 +71,6 @@ import { Route as ApiTwitchMeRouteImport } from './routes/api/twitch/me'
 import { Route as ApiTwitchStreamsRouteImport } from './routes/api/twitch/streams'
 import { Route as ApiPublicJobsChristmasVipRouteImport } from './routes/api/public/jobs/christmas-vip'
 import { Route as ApiPublicJobsTiktokSyncRouteImport } from './routes/api/public/jobs/tiktok-sync'
-import { Route as ApiPublicPaymentsWebhookRouteImport } from './routes/api/public/payments/webhook'
 import { Route as ApiTiktokAuthCallbackRouteImport } from './routes/api/tiktok/auth/callback'
 import { Route as ApiTiktokAuthUrlRouteImport } from './routes/api/tiktok/auth/url'
 import { Route as ApiTwitchAuthCallbackRouteImport } from './routes/api/twitch/auth/callback'
@@ -141,6 +141,11 @@ const MessagesRoute = MessagesRouteImport.update({
 const MusicRoute = MusicRouteImport.update({
   id: '/music',
   path: '/music',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NetflixRoute = NetflixRouteImport.update({
+  id: '/netflix',
+  path: '/netflix',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OfflineRoute = OfflineRouteImport.update({
@@ -384,12 +389,6 @@ const ApiPublicJobsTiktokSyncRoute = ApiPublicJobsTiktokSyncRouteImport.update({
   path: '/api/public/jobs/tiktok-sync',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiPublicPaymentsWebhookRoute =
-  ApiPublicPaymentsWebhookRouteImport.update({
-    id: '/api/public/payments/webhook',
-    path: '/api/public/payments/webhook',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 const ApiTiktokAuthCallbackRoute = ApiTiktokAuthCallbackRouteImport.update({
   id: '/api/tiktok/auth/callback',
   path: '/api/tiktok/auth/callback',
@@ -437,6 +436,7 @@ export interface FileRoutesByFullPath {
   '/make-gif': typeof MakeGifRoute
   '/messages': typeof MessagesRoute
   '/music': typeof MusicRoute
+  '/netflix': typeof NetflixRoute
   '/offline': typeof OfflineRoute
   '/onboarding': typeof OnboardingRoute
   '/parents': typeof ParentsRoute
@@ -485,7 +485,6 @@ export interface FileRoutesByFullPath {
   '/api/twitch/streams': typeof ApiTwitchStreamsRoute
   '/api/public/jobs/christmas-vip': typeof ApiPublicJobsChristmasVipRoute
   '/api/public/jobs/tiktok-sync': typeof ApiPublicJobsTiktokSyncRoute
-  '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/tiktok/auth/callback': typeof ApiTiktokAuthCallbackRoute
   '/api/tiktok/auth/url': typeof ApiTiktokAuthUrlRoute
   '/api/twitch/auth/callback': typeof ApiTwitchAuthCallbackRoute
@@ -504,6 +503,7 @@ export interface FileRoutesByTo {
   '/make-gif': typeof MakeGifRoute
   '/messages': typeof MessagesRoute
   '/music': typeof MusicRoute
+  '/netflix': typeof NetflixRoute
   '/offline': typeof OfflineRoute
   '/onboarding': typeof OnboardingRoute
   '/parents': typeof ParentsRoute
@@ -552,7 +552,6 @@ export interface FileRoutesByTo {
   '/api/twitch/streams': typeof ApiTwitchStreamsRoute
   '/api/public/jobs/christmas-vip': typeof ApiPublicJobsChristmasVipRoute
   '/api/public/jobs/tiktok-sync': typeof ApiPublicJobsTiktokSyncRoute
-  '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/tiktok/auth/callback': typeof ApiTiktokAuthCallbackRoute
   '/api/tiktok/auth/url': typeof ApiTiktokAuthUrlRoute
   '/api/twitch/auth/callback': typeof ApiTwitchAuthCallbackRoute
@@ -575,6 +574,7 @@ export interface FileRoutesById {
   '/make-gif': typeof MakeGifRoute
   '/messages': typeof MessagesRoute
   '/music': typeof MusicRoute
+  '/netflix': typeof NetflixRoute
   '/offline': typeof OfflineRoute
   '/onboarding': typeof OnboardingRoute
   '/parents': typeof ParentsRoute
@@ -623,7 +623,6 @@ export interface FileRoutesById {
   '/api/twitch/streams': typeof ApiTwitchStreamsRoute
   '/api/public/jobs/christmas-vip': typeof ApiPublicJobsChristmasVipRoute
   '/api/public/jobs/tiktok-sync': typeof ApiPublicJobsTiktokSyncRoute
-  '/api/public/payments/webhook': typeof ApiPublicPaymentsWebhookRoute
   '/api/tiktok/auth/callback': typeof ApiTiktokAuthCallbackRoute
   '/api/tiktok/auth/url': typeof ApiTiktokAuthUrlRoute
   '/api/twitch/auth/callback': typeof ApiTwitchAuthCallbackRoute
@@ -647,6 +646,7 @@ export interface FileRouteTypes {
     | '/make-gif'
     | '/messages'
     | '/music'
+    | '/netflix'
     | '/offline'
     | '/onboarding'
     | '/parents'
@@ -695,7 +695,6 @@ export interface FileRouteTypes {
     | '/api/twitch/streams'
     | '/api/public/jobs/christmas-vip'
     | '/api/public/jobs/tiktok-sync'
-    | '/api/public/payments/webhook'
     | '/api/tiktok/auth/callback'
     | '/api/tiktok/auth/url'
     | '/api/twitch/auth/callback'
@@ -714,6 +713,7 @@ export interface FileRouteTypes {
     | '/make-gif'
     | '/messages'
     | '/music'
+    | '/netflix'
     | '/offline'
     | '/onboarding'
     | '/parents'
@@ -762,7 +762,6 @@ export interface FileRouteTypes {
     | '/api/twitch/streams'
     | '/api/public/jobs/christmas-vip'
     | '/api/public/jobs/tiktok-sync'
-    | '/api/public/payments/webhook'
     | '/api/tiktok/auth/callback'
     | '/api/tiktok/auth/url'
     | '/api/twitch/auth/callback'
@@ -784,6 +783,7 @@ export interface FileRouteTypes {
     | '/make-gif'
     | '/messages'
     | '/music'
+    | '/netflix'
     | '/offline'
     | '/onboarding'
     | '/parents'
@@ -832,7 +832,6 @@ export interface FileRouteTypes {
     | '/api/twitch/streams'
     | '/api/public/jobs/christmas-vip'
     | '/api/public/jobs/tiktok-sync'
-    | '/api/public/payments/webhook'
     | '/api/tiktok/auth/callback'
     | '/api/tiktok/auth/url'
     | '/api/twitch/auth/callback'
@@ -855,6 +854,7 @@ export interface RootRouteChildren {
   MakeGifRoute: typeof MakeGifRoute
   MessagesRoute: typeof MessagesRoute
   MusicRoute: typeof MusicRoute
+  NetflixRoute: typeof NetflixRoute
   OfflineRoute: typeof OfflineRoute
   OnboardingRoute: typeof OnboardingRoute
   ParentsRoute: typeof ParentsRoute
@@ -895,7 +895,6 @@ export interface RootRouteChildren {
   ApiTwitchStreamsRoute: typeof ApiTwitchStreamsRoute
   ApiPublicJobsChristmasVipRoute: typeof ApiPublicJobsChristmasVipRoute
   ApiPublicJobsTiktokSyncRoute: typeof ApiPublicJobsTiktokSyncRoute
-  ApiPublicPaymentsWebhookRoute: typeof ApiPublicPaymentsWebhookRoute
   ApiTiktokAuthCallbackRoute: typeof ApiTiktokAuthCallbackRoute
   ApiTiktokAuthUrlRoute: typeof ApiTiktokAuthUrlRoute
   ApiTwitchAuthCallbackRoute: typeof ApiTwitchAuthCallbackRoute
@@ -995,6 +994,13 @@ declare module '@tanstack/react-router' {
       path: '/music'
       fullPath: '/music'
       preLoaderRoute: typeof MusicRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/netflix': {
+      id: '/netflix'
+      path: '/netflix'
+      fullPath: '/netflix'
+      preLoaderRoute: typeof NetflixRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/offline': {
@@ -1333,13 +1339,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicJobsTiktokSyncRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/public/payments/webhook': {
-      id: '/api/public/payments/webhook'
-      path: '/api/public/payments/webhook'
-      fullPath: '/api/public/payments/webhook'
-      preLoaderRoute: typeof ApiPublicPaymentsWebhookRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/api/tiktok/auth/callback': {
       id: '/api/tiktok/auth/callback'
       path: '/api/tiktok/auth/callback'
@@ -1449,6 +1448,7 @@ const rootRouteChildren: RootRouteChildren = {
   MakeGifRoute: MakeGifRoute,
   MessagesRoute: MessagesRoute,
   MusicRoute: MusicRoute,
+  NetflixRoute: NetflixRoute,
   OfflineRoute: OfflineRoute,
   OnboardingRoute: OnboardingRoute,
   ParentsRoute: ParentsRoute,
@@ -1489,7 +1489,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiTwitchStreamsRoute: ApiTwitchStreamsRoute,
   ApiPublicJobsChristmasVipRoute: ApiPublicJobsChristmasVipRoute,
   ApiPublicJobsTiktokSyncRoute: ApiPublicJobsTiktokSyncRoute,
-  ApiPublicPaymentsWebhookRoute: ApiPublicPaymentsWebhookRoute,
   ApiTiktokAuthCallbackRoute: ApiTiktokAuthCallbackRoute,
   ApiTiktokAuthUrlRoute: ApiTiktokAuthUrlRoute,
   ApiTwitchAuthCallbackRoute: ApiTwitchAuthCallbackRoute,

@@ -20,7 +20,7 @@
  * is created and the card button is never rendered.
  */
 
-import type Stripe from "stripe";
+import { resolveStripePublishableKey } from "@/lib/stripeConfig";
 
 export type CardSummary = { last4: string; brand: string; expMonth: number; expYear: number };
 
@@ -30,7 +30,7 @@ export const CARD_DECLINED_MESSAGE = "That card was declined. Try another card."
 export const STRIPE_UNCONFIGURED_MESSAGE = "Card payments aren't set up yet";
 export const PAYMENT_FAILED_MESSAGE = "Payment did not go through";
 
-const STRIPE_API_VERSION = "2025-10-29.clover";
+export const STRIPE_API_VERSION = "2026-11-18.endive";
 const STRIPE_API = "https://api.stripe.com/v1";
 const GATEWAY_STRIPE_API = "https://connector-gateway.lovable.dev/stripe/v1";
 
@@ -76,10 +76,29 @@ export function stripeServerConfigured(): boolean {
   return Boolean(activeStripeCreds());
 }
 
+/**
+ * True when the browser publishable key and the server credentials are in
+ * different Stripe modes (live vs test).
+ *
+ * Stripe Elements cannot confirm a test-mode intent with a live publishable key
+ * (or the reverse); it fails later with a confusing "No such PaymentMethod".
+ * Detecting it up front turns a mystery into an instruction.
+ */
+export function stripeKeyModeMismatch(): boolean {
+  const creds = activeStripeCreds();
+  const publishable = resolveStripePublishableKey();
+  if (!creds || !publishable) return false;
+  return publishable.startsWith("pk_live_") !== (creds.mode === "live");
+}
+
+export const STRIPE_MODE_MISMATCH_MESSAGE =
+  "Stripe is misconfigured: the browser key and the server key are in different modes (live vs test). Set matching Stripe keys.";
+
 export type StripeStatus = {
   configured: boolean;
   live: boolean;
   transport: "direct" | "gateway" | "none";
+  keyModeMismatch: boolean;
   missing: string[];
 };
 
@@ -94,6 +113,7 @@ export function stripeStatus(): StripeStatus {
     configured: Boolean(creds),
     live: creds?.mode === "live",
     transport: creds?.kind ?? "none",
+    keyModeMismatch: stripeKeyModeMismatch(),
     missing,
   };
 }
@@ -102,20 +122,27 @@ export function stripeStatus(): StripeStatus {
 /*  Transport                                                                 */
 /* -------------------------------------------------------------------------- */
 
-let cached: Stripe | null = null;
+/**
+ * Every Stripe call goes through raw `fetch`, for both transports.
+ *
+ * The Stripe Node SDK is deliberately not used at runtime. A dynamic
+ * `import("stripe")` inside a bundled serverless function is a failure mode the
+ * browser can never observe, and the SDK pins its own API version which drifts
+ * from the one this app sends. One code path, one header set, one place where
+ * the error is actually readable.
+ */
 
-async function stripeClient(): Promise<Stripe | null> {
-  const key = stripeSecretKey();
-  if (!key) return null;
-  if (cached) return cached;
-  const { default: StripeCtor } = await import("stripe");
-  cached = new StripeCtor(key, {
-    apiVersion: STRIPE_API_VERSION as Stripe.LatestApiVersion,
-    appInfo: { name: "Coolerup", version: "1.0.0" },
-    maxNetworkRetries: 2,
-    timeout: 20_000,
-  });
-  return cached;
+export type StripeFailureKind = "auth" | "network" | "api";
+
+export class StripeTransportError extends Error {
+  readonly kind: StripeFailureKind;
+  readonly status: number;
+  constructor(message: string, kind: StripeFailureKind, status = 0) {
+    super(message);
+    this.name = "StripeTransportError";
+    this.kind = kind;
+    this.status = status;
+  }
 }
 
 /** Flattens nested params into Stripe's `a[b]=c` form encoding. */
@@ -137,43 +164,87 @@ function encodeParams(params: Record<string, unknown>, prefix = ""): string[] {
   return out;
 }
 
-/** One request through the Lovable Stripe connector. */
-async function gatewayRequest(
+const STRIPE_TIMEOUT_MS = 20_000;
+
+/** One Stripe API call, over whichever transport is configured. */
+async function stripeRequest(
   method: "GET" | "POST",
   path: string,
   params: Record<string, unknown>,
   idempotencyKey?: string,
 ): Promise<Record<string, unknown>> {
   const creds = activeStripeCreds();
-  if (!creds || creds.kind !== "gateway") {
-    throw new Error("Stripe is not configured on this server");
-  }
+  if (!creds) throw new StripeTransportError(STRIPE_UNCONFIGURED_MESSAGE, "auth");
+
   const body = encodeParams(params).join("&");
-  const url =
-    method === "GET"
-      ? `${GATEWAY_STRIPE_API}/${path}${body ? `?${body}` : ""}`
-      : `${GATEWAY_STRIPE_API}/${path}`;
+  const base = creds.kind === "direct" ? STRIPE_API : GATEWAY_STRIPE_API;
+  const url = method === "GET" ? `${base}/${path}${body ? `?${body}` : ""}` : `${base}/${path}`;
 
   const headers: Record<string, string> = {
     "Content-Type": "application/x-www-form-urlencoded",
+    Accept: "application/json",
     "Stripe-Version": STRIPE_API_VERSION,
-    Authorization: `Bearer ${creds.connectionKey}`,
-    "X-Connection-Api-Key": creds.connectionKey,
-    "Lovable-API-Key": creds.lovableKey,
   };
+  if (creds.kind === "direct") {
+    headers["Authorization"] = `Bearer ${creds.key}`;
+  } else {
+    headers["Authorization"] = `Bearer ${creds.connectionKey}`;
+    headers["X-Connection-Api-Key"] = creds.connectionKey;
+    headers["Lovable-API-Key"] = creds.lovableKey;
+  }
   if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey.slice(0, 255);
 
-  const res = await fetch(url, {
-    method,
-    headers,
-    ...(method === "POST" ? { body } : {}),
-  });
-  const json = (await res.json()) as Record<string, unknown>;
+  // Guard the timeout helper: if it is missing on this runtime, calling it would
+  // throw and be misreported as a network failure.
+  const signal =
+    typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
+      ? AbortSignal.timeout(STRIPE_TIMEOUT_MS)
+      : undefined;
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method,
+      headers,
+      ...(method === "POST" ? { body } : {}),
+      ...(signal ? { signal } : {}),
+    });
+  } catch (cause) {
+    const detail = cause instanceof Error ? cause.message : String(cause);
+    console.error(`[stripe] ${creds.kind} ${method} ${path} could not connect: ${detail}`);
+    throw new StripeTransportError(`could not connect (${detail})`, "network");
+  }
+
+  const text = await res.text();
+  let json: Record<string, unknown> = {};
+  if (text) {
+    try {
+      json = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      json = {};
+    }
+  }
+
   if (!res.ok) {
     const error = json["error"] as Record<string, unknown> | undefined;
-    throw new Error(String(error?.["message"] ?? `Stripe error ${res.status}`));
+    const reason = String(error?.["message"] ?? (text.slice(0, 200) || `HTTP ${res.status}`));
+    console.error(`[stripe] ${creds.kind} ${method} ${path} -> ${res.status}: ${reason}`);
+    const kind: StripeFailureKind = res.status === 401 || res.status === 403 ? "auth" : "api";
+    throw new StripeTransportError(reason, kind, res.status);
   }
+
   return json;
+}
+
+/** Turns a transport failure into copy the buyer (or the owner) can act on. */
+function describeStripeFailure(err: unknown): string {
+  if (err instanceof StripeTransportError) {
+    if (err.kind === "auth") {
+      return "Stripe rejected the server credentials. Check the Stripe keys in the hosting environment.";
+    }
+    if (err.kind === "api") return `Stripe error: ${err.message}`;
+  }
+  return "We couldn't reach Stripe. Try again.";
 }
 
 type IntentLike = {
@@ -203,32 +274,11 @@ async function createPaymentIntentOnStripe(
   params: Record<string, unknown>,
   idempotencyKey?: string,
 ): Promise<IntentLike> {
-  const creds = activeStripeCreds();
-  if (!creds) throw new Error(STRIPE_UNCONFIGURED_MESSAGE);
-
-  if (creds.kind === "direct") {
-    const stripe = await stripeClient();
-    if (!stripe) throw new Error(STRIPE_UNCONFIGURED_MESSAGE);
-    const intent = await stripe.paymentIntents.create(
-      params as unknown as Stripe.PaymentIntentCreateParams,
-      idempotencyKey ? { idempotencyKey: idempotencyKey.slice(0, 255) } : undefined,
-    );
-    return normalizeIntent(intent as unknown as Record<string, unknown>);
-  }
-  return normalizeIntent(await gatewayRequest("POST", "payment_intents", params, idempotencyKey));
+  return normalizeIntent(await stripeRequest("POST", "payment_intents", params, idempotencyKey));
 }
 
 async function retrievePaymentIntentOnStripe(id: string, expand: string[]): Promise<IntentLike> {
-  const creds = activeStripeCreds();
-  if (!creds) throw new Error(STRIPE_UNCONFIGURED_MESSAGE);
-
-  if (creds.kind === "direct") {
-    const stripe = await stripeClient();
-    if (!stripe) throw new Error(STRIPE_UNCONFIGURED_MESSAGE);
-    const intent = await stripe.paymentIntents.retrieve(id, { expand });
-    return normalizeIntent(intent as unknown as Record<string, unknown>);
-  }
-  return normalizeIntent(await gatewayRequest("GET", `payment_intents/${id}`, { expand }));
+  return normalizeIntent(await stripeRequest("GET", `payment_intents/${id}`, { expand }));
 }
 
 type SetupLike = {
@@ -250,31 +300,11 @@ function normalizeSetup(raw: Record<string, unknown>): SetupLike {
 }
 
 async function createSetupIntentOnStripe(params: Record<string, unknown>): Promise<SetupLike> {
-  const creds = activeStripeCreds();
-  if (!creds) throw new Error(STRIPE_UNCONFIGURED_MESSAGE);
-
-  if (creds.kind === "direct") {
-    const stripe = await stripeClient();
-    if (!stripe) throw new Error(STRIPE_UNCONFIGURED_MESSAGE);
-    const intent = await stripe.setupIntents.create(
-      params as unknown as Stripe.SetupIntentCreateParams,
-    );
-    return normalizeSetup(intent as unknown as Record<string, unknown>);
-  }
-  return normalizeSetup(await gatewayRequest("POST", "setup_intents", params));
+  return normalizeSetup(await stripeRequest("POST", "setup_intents", params));
 }
 
 async function retrieveSetupIntentOnStripe(id: string, expand: string[]): Promise<SetupLike> {
-  const creds = activeStripeCreds();
-  if (!creds) throw new Error(STRIPE_UNCONFIGURED_MESSAGE);
-
-  if (creds.kind === "direct") {
-    const stripe = await stripeClient();
-    if (!stripe) throw new Error(STRIPE_UNCONFIGURED_MESSAGE);
-    const intent = await stripe.setupIntents.retrieve(id, { expand });
-    return normalizeSetup(intent as unknown as Record<string, unknown>);
-  }
-  return normalizeSetup(await gatewayRequest("GET", `setup_intents/${id}`, { expand }));
+  return normalizeSetup(await stripeRequest("GET", `setup_intents/${id}`, { expand }));
 }
 
 /* -------------------------------------------------------------------------- */
@@ -313,6 +343,10 @@ export async function createStripePaymentIntent(
     return { ok: false, configured: false, message: STRIPE_UNCONFIGURED_MESSAGE };
   }
 
+  if (stripeKeyModeMismatch()) {
+    return { ok: false, configured: true, message: STRIPE_MODE_MISMATCH_MESSAGE };
+  }
+
   try {
     const intent = await createPaymentIntentOnStripe(
       {
@@ -340,8 +374,8 @@ export async function createStripePaymentIntent(
       paymentIntentId: intent.id,
       amountCents: input.amountCents,
     };
-  } catch {
-    return { ok: false, configured: true, message: "We couldn't reach Stripe. Try again." };
+  } catch (err) {
+    return { ok: false, configured: true, message: describeStripeFailure(err) };
   }
 }
 
@@ -371,8 +405,8 @@ export async function createStripeSetupIntent(input: {
       return { ok: false, configured: true, message: PAYMENT_FAILED_MESSAGE };
     }
     return { ok: true, clientSecret: intent.client_secret, setupIntentId: intent.id };
-  } catch {
-    return { ok: false, configured: true, message: "We couldn't reach Stripe. Try again." };
+  } catch (err) {
+    return { ok: false, configured: true, message: describeStripeFailure(err) };
   }
 }
 

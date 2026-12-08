@@ -125,18 +125,6 @@ export function FullVideoCard({
               </span>
             )}
 
-            {/* Only the owner ever sees a private row, so this badge is a
-                reminder of the post's visibility rather than a gate. */}
-            {video.is_private && (
-              <span
-                className="absolute left-1.5 top-1.5 z-[2] flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-bold leading-none"
-                style={{ backgroundColor: "rgba(0,0,0,0.8)", color: "#3897F0" }}
-              >
-                <span aria-hidden>🔒</span>
-                Private
-              </span>
-            )}
-
             {video.is_youtube && showBadge && (
               <span className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded bg-youtube px-1.5 py-1 text-[11px] font-semibold leading-none text-youtube-foreground">
                 <Play className="size-3 fill-current" /> YouTube
@@ -207,18 +195,6 @@ export function FullVideoCard({
               >
                 <span aria-hidden>🔒</span>
                 {MATURE_LABEL}
-              </span>
-            )}
-
-            {/* Only the owner ever sees a private row, so this badge is a
-                reminder of the post's visibility rather than a gate. */}
-            {video.is_private && (
-              <span
-                className="absolute left-1.5 top-1.5 z-[2] flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-bold leading-none"
-                style={{ backgroundColor: "rgba(0,0,0,0.8)", color: "#3897F0" }}
-              >
-                <span aria-hidden>🔒</span>
-                Private
               </span>
             )}
 

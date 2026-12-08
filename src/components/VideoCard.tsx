@@ -1783,18 +1783,6 @@ function VideoCardImpl({
               </div>
             )}
 
-            {/* Private posts only reach their owner's feed, so this badge is a
-                reminder that nobody else can see the video. */}
-            {video.is_private && isOwnVideo && (
-              <div
-                className="pointer-events-none absolute left-3 top-[calc(env(safe-area-inset-top)+8.5rem)] z-20 flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold"
-                style={{ backgroundColor: "rgba(0,0,0,0.7)", color: "#3897F0" }}
-              >
-                <span aria-hidden>🔒</span>
-                Private
-              </div>
-            )}
-
             {matureLocked && (
               <div
                 className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/55 px-6 text-center"

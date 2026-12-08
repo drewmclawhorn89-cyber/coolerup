@@ -1520,6 +1520,7 @@ export type Database = {
           id: string
           is_mature: boolean
           is_paid: boolean
+          is_private: boolean
           is_youtube: boolean
           price_cents: number | null
           status: string
@@ -1550,6 +1551,7 @@ export type Database = {
           id?: string
           is_mature?: boolean
           is_paid?: boolean
+          is_private?: boolean
           is_youtube?: boolean
           price_cents?: number | null
           status?: string
@@ -1579,6 +1581,7 @@ export type Database = {
           id?: string
           is_mature?: boolean
           is_paid?: boolean
+          is_private?: boolean
           is_youtube?: boolean
           price_cents?: number | null
           status?: string
@@ -4289,6 +4292,7 @@ export type Database = {
           id: string
           is_mature: boolean
           is_paid: boolean
+          is_private: boolean
           is_tiktok: boolean
           kid_age_group: string
           kid_safe: boolean
@@ -4329,6 +4333,7 @@ export type Database = {
           id?: string
           is_mature?: boolean
           is_paid?: boolean
+          is_private?: boolean
           is_tiktok?: boolean
           kid_age_group?: string
           kid_safe?: boolean
@@ -4368,6 +4373,7 @@ export type Database = {
           id?: string
           is_mature?: boolean
           is_paid?: boolean
+          is_private?: boolean
           is_tiktok?: boolean
           kid_age_group?: string
           kid_safe?: boolean

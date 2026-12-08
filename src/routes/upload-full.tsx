@@ -23,6 +23,7 @@ import {
 import { clearPendingVideo, registerPendingVideo } from "@/lib/pendingUploads";
 import { PaidVideoFields, paidSelectionInvalid } from "@/components/PaidVideoFields";
 import { MatureVideoFields } from "@/components/MatureVideoFields";
+import { PrivateVideoFields } from "@/components/PrivateVideoFields";
 import { TikTokPostFields } from "@/components/TikTokPostFields";
 import { CreatorAdPicker } from "@/components/CreatorAdPicker";
 import { uploadCreatorAd } from "@/lib/creatorVideoAds";
@@ -117,6 +118,9 @@ function UploadFullPage() {
   const [priceCents, setPriceCents] = useState<number | null>(null);
   // 18+ Mature: OFF by default. Only the creator can mark their own video.
   const [isMature, setIsMature] = useState(false);
+  // Private: OFF by default. Hides this one long-form video from everyone but
+  // its owner; the account-wide switch in Settings is separate.
+  const [isPrivate, setIsPrivate] = useState(false);
   const [alsoPostToTikTok, setAlsoPostToTikTok] = useState(false);
   const [tiktokPrivacy, setTiktokPrivacy] = useState<TikTokPrivacy>("PUBLIC_TO_EVERYONE");
   const [linkedOverride, setLinkedOverride] = useState<LinkedTikTok | null>(null);
@@ -420,6 +424,7 @@ function UploadFullPage() {
         isPaid,
         priceCents,
         isMature,
+        isPrivate,
         hasExternalWatermark,
         adVideoUrl,
       });
@@ -786,6 +791,7 @@ function UploadFullPage() {
         )}
 
         <MatureVideoFields enabled={isMature} onEnabledChange={setIsMature} />
+        <PrivateVideoFields enabled={isPrivate} onEnabledChange={setIsPrivate} />
         <TikTokPostFields
           enabled={alsoPostToTikTok}
           onEnabledChange={setAlsoPostToTikTok}

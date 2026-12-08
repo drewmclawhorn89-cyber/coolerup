@@ -10,6 +10,7 @@ import { SoundPickerDialog } from "@/components/SoundPickerDialog";
 import type { Sound } from "@/lib/sounds";
 import { PaidVideoFields, paidSelectionInvalid } from "@/components/PaidVideoFields";
 import { MatureVideoFields } from "@/components/MatureVideoFields";
+import { PrivateVideoFields } from "@/components/PrivateVideoFields";
 import { KidsVideoFields } from "@/components/KidsVideoFields";
 import { TikTokPostFields } from "@/components/TikTokPostFields";
 import { isKidsTextSafe, type VideoKidAgeGroup } from "@/lib/kidsMode";
@@ -59,6 +60,9 @@ export function UploadDialog({
   // 18+ Mature: OFF by default, so posting behaves exactly as it always has
   // until the creator deliberately marks this video as mature.
   const [isMature, setIsMature] = useState(false);
+  // Private: OFF by default. Only this one post is hidden from everyone else;
+  // the account-wide switch in Settings is a separate decision.
+  const [isPrivate, setIsPrivate] = useState(false);
   // Coolerup Kids: OFF by default, so creators pick explicitly when a video goes to Kids Mode.
   const [kidSafe, setKidSafe] = useState(false);
   const [kidAgeGroup, setKidAgeGroup] = useState<VideoKidAgeGroup>("all");
@@ -178,6 +182,9 @@ export function UploadDialog({
     // 18+ applies to photos as well as videos: a still image can be just as
     // explicit as a clip, so the creator gets the same switch either way.
     const matureForPost = isMature;
+    // Private applies to videos and photos alike: it is about who can see the
+    // post, not what is in it.
+    const privateForPost = isPrivate;
     const kidsForPost = !isPhoto && kidSafe && !paidForPost && !matureForPost;
     if (paidForPost && paidSelectionInvalid(true, priceCents)) {
       toast.error("Pick a price between $0.50 and $1,000 for your paid video.");
@@ -210,6 +217,7 @@ export function UploadDialog({
             paidForPost ? { isPaid: true, priceCents } : null,
             matureForPost,
             kidsForPost && isVid ? { kidSafe: true, kidAgeGroup } : null,
+            privateForPost,
           );
           if (newId) postedIds.push(newId);
         }
@@ -445,6 +453,11 @@ export function UploadDialog({
                 setIsMature(next);
                 if (next) setKidSafe(false);
               }}
+            />
+            <PrivateVideoFields
+              enabled={isPrivate}
+              mediaKind={isPhoto ? "photo" : "video"}
+              onEnabledChange={setIsPrivate}
             />
             {!isPhoto && (
               <TikTokPostFields

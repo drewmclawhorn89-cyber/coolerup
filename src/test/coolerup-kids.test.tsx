@@ -509,6 +509,8 @@ describe("Coolerup Kids", () => {
       null,
       false,
       { kidSafe: true, kidAgeGroup: "younger" },
+      // Private post flag is OFF for a Kids upload.
+      false,
     );
   });
 

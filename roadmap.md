@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Correct Stripe test/live configuration; 58 focused tests pass and the signed-in test payment form opens. No completed charge was tested.
+- [ ] Accept real Stripe payments (blocked by pending Stripe account verification; finish any remaining Stripe onboarding requirements).
+
 - [x] Improve Coolerup's public search metadata, canonical links and structured identity; use the public domain for full-video shares. Verified 10 SSR pages and a real copied video link. Existing short-video links remain unchanged because /v has no route. Three focused test files pass; four pre-existing share-layout tests fail. Live metadata requires publishing.
 - [ ] Verify Coolerup's ownership in Google Search Console and submit its sitemap (no verified property currently covers the domain; requires owner Google access).
 

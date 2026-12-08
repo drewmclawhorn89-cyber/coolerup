@@ -83,6 +83,8 @@ beforeEach(() => {
   resetConsumedStripeIntents();
   vi.stubEnv("STRIPE_SECRET_KEY", SECRET);
   vi.stubEnv("VITE_STRIPE_PUBLISHABLE_KEY", "pk_test_abc123");
+  vi.stubEnv("VITE_PAYMENTS_CLIENT_TOKEN", "");
+  vi.stubEnv("VITE_GOOGLE_PAY_STRIPE_PUBLISHABLE_KEY", "");
   vi.stubEnv("LOVABLE_API_KEY", "");
   vi.stubEnv("STRIPE_LIVE_API_KEY", "");
   vi.stubEnv("STRIPE_SANDBOX_API_KEY", "");
@@ -112,21 +114,30 @@ describe("stripeConfig", () => {
     expect(cfg.missingStripeConfig()).toEqual([]);
   });
 
-  it("falls back to the built-in live key so checkout always renders", async () => {
+  it("does not default an unconfigured build to live", async () => {
     const cfg = await loadConfig("");
-    expect(cfg.DEFAULT_STRIPE_PUBLISHABLE_KEY).toMatch(/^pk_live_[A-Za-z0-9]+$/);
-    expect(cfg.resolveStripePublishableKey()).toBe(cfg.DEFAULT_STRIPE_PUBLISHABLE_KEY);
-    expect(cfg.stripeConfigured()).toBe(true);
-    expect(cfg.stripeLiveMode()).toBe(true);
-    expect(cfg.missingStripeConfig()).toEqual([]);
+    expect(cfg.resolveStripePublishableKey()).toBe("");
+    expect(cfg.stripeConfigured()).toBe(false);
+    expect(cfg.stripeLiveMode()).toBe(false);
+    expect(cfg.missingStripeConfig()).toEqual(["VITE_PAYMENTS_CLIENT_TOKEN"]);
   });
 
   it("ignores malformed publishable keys", async () => {
-    const fallback = (await loadConfig("")).DEFAULT_STRIPE_PUBLISHABLE_KEY;
     for (const bogus of ["pk_test_", "not-a-key", "sk_test_abc123", " pk_live_ "]) {
-      const cfg = await loadConfig(bogus);
-      expect(cfg.resolveStripePublishableKey()).toBe(fallback);
+      expect((await loadConfig(bogus)).resolveStripePublishableKey()).toBe("");
     }
+  });
+
+  it("uses the managed test token instead of a legacy live key", async () => {
+    vi.stubEnv("VITE_PAYMENTS_CLIENT_TOKEN", "pk_test_managed123");
+    const cfg = await loadConfig("pk_live_legacy123");
+    expect(cfg.resolveStripePublishableKey()).toBe("pk_test_managed123");
+    expect(cfg.stripeLiveMode()).toBe(false);
+  });
+
+  it("does not replace an invalid managed token with a live key", async () => {
+    vi.stubEnv("VITE_PAYMENTS_CLIENT_TOKEN", "invalid");
+    expect((await loadConfig("pk_live_legacy123")).stripeConfigured()).toBe(false);
   });
 
   it("reports live mode only for pk_live_", async () => {
@@ -159,7 +170,7 @@ describe("stripe.server configuration", () => {
     vi.stubEnv("STRIPE_SECRET_KEY", "");
     expect(stripeStatus().configured).toBe(false);
     expect(stripeStatus().transport).toBe("none");
-    expect(stripeStatus().missing[0]).toMatch(/STRIPE_SECRET_KEY/);
+    expect(stripeStatus().missing[0]).toMatch(/Matching Stripe connection/);
   });
 
   it("accepts the Lovable Stripe connector as a second transport", () => {
@@ -178,12 +189,18 @@ describe("stripe.server configuration", () => {
     });
   });
 
-  it("flags a live browser key paired with test server credentials", () => {
-    // The built-in fallback key is pk_live_, so a sandbox-only host would
-    // otherwise fail later with a confusing Elements error.
+  it("refuses a live browser key with only test credentials", () => {
     vi.stubEnv("VITE_STRIPE_PUBLISHABLE_KEY", "pk_live_abc123");
-    expect(stripeKeyModeMismatch()).toBe(true);
-    expect(stripeStatus().keyModeMismatch).toBe(true);
+    expect(stripeServerConfigured()).toBe(false);
+  });
+
+  it("keeps preview on the test connection when live is also provisioned", () => {
+    vi.stubEnv("VITE_PAYMENTS_CLIENT_TOKEN", "pk_test_managed123");
+    vi.stubEnv("LOVABLE_API_KEY", "lovable_key_123");
+    vi.stubEnv("STRIPE_SANDBOX_API_KEY", "sandbox_connection_123");
+    vi.stubEnv("STRIPE_LIVE_API_KEY", "live_connection_123");
+    vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_legacy123");
+    expect(stripeStatus()).toMatchObject({ configured: true, live: false, transport: "gateway", keyModeMismatch: false });
   });
 
   it("pins the API version the installed SDK declares", () => {
@@ -236,13 +253,14 @@ describe("createStripePaymentIntent", () => {
     expect(out).toMatchObject({ ok: true, paymentIntentId: "pi_1", amountCents: 999 });
     expect(calls).toHaveLength(1);
     const [call] = calls;
-    expect(call!.url).toBe("https://api.stripe.com/v1/payment_intents");
-    expect(call!.method).toBe("POST");
-    expect(call!.headers["Authorization"]).toBe(`Bearer ${SECRET}`);
-    expect(call!.headers["Idempotency-Key"]).toBe("plan:user-1:plus");
-    expect(call!.headers["Stripe-Version"]).toBe(STRIPE_API_VERSION);
+    if (!call) throw new Error("Expected a Stripe request");
+    expect(call.url).toBe("https://api.stripe.com/v1/payment_intents");
+    expect(call.method).toBe("POST");
+    expect(call.headers["Authorization"]).toBe(`Bearer ${SECRET}`);
+    expect(call.headers["Idempotency-Key"]).toBe("plan:user-1:plus");
+    expect(call.headers["Stripe-Version"]).toBe(STRIPE_API_VERSION);
 
-    const form = parseForm(call!.body);
+    const form = parseForm(call.body);
     expect(form["amount"]).toBe("999");
     expect(form["currency"]).toBe("usd");
     expect(form["description"]).toBe("Coolerup Plus");
@@ -261,10 +279,11 @@ describe("createStripePaymentIntent", () => {
     const out = await createStripePaymentIntent(request);
     expect(out.ok).toBe(true);
     const [call] = calls;
-    expect(call!.url).toBe("https://connector-gateway.lovable.dev/stripe/v1/payment_intents");
-    expect(call!.headers["Lovable-API-Key"]).toBe("lovable_key_123");
-    expect(call!.headers["X-Connection-Api-Key"]).toBe("sandbox_connection_123");
-    expect(call!.headers["Authorization"]).toBe("Bearer sandbox_connection_123");
+    if (!call) throw new Error("Expected a Stripe request");
+    expect(call.url).toBe("https://connector-gateway.lovable.dev/stripe/v1/payment_intents");
+    expect(call.headers["Lovable-API-Key"]).toBe("lovable_key_123");
+    expect(call.headers["X-Connection-Api-Key"]).toBe("sandbox_connection_123");
+    expect(call.headers["Authorization"]).toBe("Bearer sandbox_connection_123");
   });
 
   it("refuses to start checkout when the key modes disagree", async () => {
@@ -272,7 +291,7 @@ describe("createStripePaymentIntent", () => {
     const calls = stubFetch(() => ({ json: intent() }));
     const out = await createStripePaymentIntent(request);
     expect(out.ok).toBe(false);
-    if (!out.ok) expect(out.message).toMatch(/different modes/i);
+    if (!out.ok) expect(out.message).toBe(STRIPE_UNCONFIGURED_MESSAGE);
     expect(calls).toHaveLength(0);
   });
 
@@ -329,8 +348,10 @@ describe("createStripeSetupIntent", () => {
     const out = await createStripeSetupIntent({ userId: "user-1", purpose: "trial" });
     expect(out).toEqual({ ok: true, clientSecret: "seti_1_secret", setupIntentId: "seti_1" });
 
-    const form = parseForm(calls[0]!.body);
-    expect(calls[0]!.url).toBe("https://api.stripe.com/v1/setup_intents");
+    const first = calls[0];
+    if (!first) throw new Error("Expected a Stripe request");
+    const form = parseForm(first.body);
+    expect(first.url).toBe("https://api.stripe.com/v1/setup_intents");
     expect(form["usage"]).toBe("off_session");
     expect(form["metadata[userId]"]).toBe("user-1");
     expect(form["metadata[purpose]"]).toBe("trial");
@@ -361,9 +382,11 @@ describe("verifyStripePayment", () => {
   it("asks Stripe for the latest charge so the card can be shown", async () => {
     const calls = stubFetch(() => ({ json: intent() }));
     await verifyStripePayment(base);
-    expect(calls[0]!.method).toBe("GET");
-    expect(calls[0]!.url).toContain("https://api.stripe.com/v1/payment_intents/pi_1?");
-    expect(parseForm(calls[0]!.url.split("?")[1]!)["expand[]"]).toBe("latest_charge");
+    const first = calls[0];
+    if (!first) throw new Error("Expected a Stripe request");
+    expect(first.method).toBe("GET");
+    expect(first.url).toContain("https://api.stripe.com/v1/payment_intents/pi_1?");
+    expect(parseForm(first.url.split("?")[1] ?? "")["expand[]"]).toBe("latest_charge");
   });
 
   it("rejects an intent that belongs to another user", async () => {

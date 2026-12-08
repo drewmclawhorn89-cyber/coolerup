@@ -27,7 +27,7 @@ export type CardSummary = { last4: string; brand: string; expMonth: number; expY
 const EMPTY_CARD: CardSummary = { last4: "0000", brand: "CARD", expMonth: 0, expYear: 0 };
 
 export const CARD_DECLINED_MESSAGE = "That card was declined. Try another card.";
-export const STRIPE_UNCONFIGURED_MESSAGE = "Card payments aren't set up yet";
+export const STRIPE_UNCONFIGURED_MESSAGE = "Payments are not configured for this build. Complete Stripe go-live in your Lovable project to accept real payments.";
 export const PAYMENT_FAILED_MESSAGE = "Payment did not go through";
 
 export const STRIPE_API_VERSION = "2026-11-18.endive";
@@ -58,16 +58,18 @@ export function stripeSecretKey(): string | null {
  * falling back to the Lovable Stripe connector (managed payments).
  */
 export function activeStripeCreds(): StripeCreds | null {
-  const secret = stripeSecretKey();
-  if (secret) {
-    return { kind: "direct", key: secret, mode: secret.startsWith("sk_live_") ? "live" : "test" };
-  }
+  const publishable = resolveStripePublishableKey();
+  if (!publishable) return null;
+  const mode: StripeMode = publishable.startsWith("pk_live_") ? "live" : "test";
   const lovableKey = env("LOVABLE_API_KEY");
-  if (!lovableKey) return null;
-  const liveKey = env("STRIPE_LIVE_API_KEY");
-  if (liveKey) return { kind: "gateway", connectionKey: liveKey, lovableKey, mode: "live" };
-  const testKey = env("STRIPE_SANDBOX_API_KEY");
-  if (testKey) return { kind: "gateway", connectionKey: testKey, lovableKey, mode: "test" };
+  const connectionKey = env(mode === "live" ? "STRIPE_LIVE_API_KEY" : "STRIPE_SANDBOX_API_KEY");
+  // Managed keys must win over a legacy secret; never select live merely
+  // because both environments have been provisioned.
+  if (lovableKey && connectionKey) return { kind: "gateway", connectionKey, lovableKey, mode };
+  const secret = stripeSecretKey();
+  if (secret && secret.startsWith(mode === "live" ? "sk_live_" : "sk_test_")) {
+    return { kind: "direct", key: secret, mode };
+  }
   return null;
 }
 
@@ -106,8 +108,8 @@ export function stripeStatus(): StripeStatus {
   const creds = activeStripeCreds();
   const missing: string[] = [];
   if (!creds) {
-    missing.push("STRIPE_SECRET_KEY (or LOVABLE_API_KEY + STRIPE_LIVE_API_KEY)");
-    if (!env("VITE_STRIPE_PUBLISHABLE_KEY")) missing.push("VITE_STRIPE_PUBLISHABLE_KEY");
+    missing.push("Matching Stripe connection for this build");
+    if (!resolveStripePublishableKey()) missing.push("VITE_PAYMENTS_CLIENT_TOKEN");
   }
   return {
     configured: Boolean(creds),

@@ -217,7 +217,7 @@ export function ShopPanel({
       <div>
         <h2 className="font-display text-2xl text-white md:text-3xl">Shop</h2>
         <p className="text-sm text-white/70">
-          Buy Coolerup subscription gift cards with Venmo — or equip profile unlocks from your{" "}
+          Buy Coolerup subscription gift cards with a card — or equip profile unlocks from your{" "}
           {posts} video
           {posts === 1 ? "" : "s"}.
         </p>
@@ -238,7 +238,7 @@ export function ShopPanel({
               Coolerup Subscription Gift Cards
             </h3>
             <p className="text-xs text-white/70 sm:text-sm">
-              Buy a single-use Plus, Pro, or VIP code for yourself or a friend via Venmo — no
+              Buy a single-use Plus, Pro, or VIP code for yourself or a friend by card — no
               auto-renew.
             </p>
           </div>

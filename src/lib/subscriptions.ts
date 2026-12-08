@@ -56,15 +56,6 @@ export {
   offlinePlan,
 };
 
-export const VENMO_HANDLE = "Drew-McLawhorn-2";
-
-export function venmoUrl(plan: Plan, handle?: string | null) {
-  const note = encodeURIComponent(
-    `Coolerup ${plan.label} subscription${handle ? ` (@${handle})` : ""}`,
-  );
-  return `https://venmo.com/${VENMO_HANDLE}?txn=pay&amount=${plan.price.toFixed(2)}&note=${note}`;
-}
-
 /* -------------------------------------------------------------------------- */
 /*  Payment method                                                            */
 /* -------------------------------------------------------------------------- */
@@ -72,7 +63,7 @@ export function venmoUrl(plan: Plan, handle?: string | null) {
 export type CardBrand = "visa" | "mastercard" | "amex" | "discover" | "card";
 
 /** Where the payment method came from. */
-export type PaymentProvider = "card" | "googlepay" | "applepay" | "cashapp" | "paypal" | "venmo";
+export type PaymentProvider = "card" | "googlepay" | "applepay" | "cashapp" | "paypal";
 
 export type PaymentMethod = {
   brand: CardBrand;
@@ -190,7 +181,6 @@ export function toPaymentMethod(input: CardInput): PaymentMethod {
 
 /** "Visa •••• 4242" / "Google Pay •••• 1234" / "Apple Pay •••• 1234" */
 export function maskCard(pm: PaymentMethod): string {
-  if (pm.provider === "venmo") return "Venmo";
   if (pm.provider === "cashapp") return "Cash App";
   if (pm.provider === "paypal") return "PayPal";
   const brand =
@@ -214,7 +204,6 @@ export function providerLabel(pm: PaymentMethod): string {
   if (pm.provider === "applepay") return "Apple Pay";
   if (pm.provider === "cashapp") return "Cash App";
   if (pm.provider === "paypal") return "PayPal";
-  if (pm.provider === "venmo") return "Venmo";
   return "Card";
 }
 

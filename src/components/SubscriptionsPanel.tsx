@@ -100,7 +100,7 @@ export function SubscriptionsPanel({
     <div className="mx-auto w-full max-w-2xl space-y-3 bg-black p-4 pb-24 text-white">
       <h2 className="text-xl font-bold text-white">Subscriptions</h2>
       <p className="text-sm text-white/70">
-        Pick a plan to pay with Venmo or Google Pay, or start a one-year free trial &mdash;
+        Pick a plan to pay by card or Google Pay, or start a one-year free trial &mdash;
         everything saves to your account.
       </p>
       {!handle && <p className="text-sm text-white/70">Sign in to subscribe.</p>}
@@ -201,7 +201,7 @@ export function SubscriptionsPanel({
             ) : pending ? (
               <div className="mt-3 space-y-2">
                 <p className="text-sm text-white/80">
-                  Finish your Venmo payment to unlock {p.label} on your account.
+                  Finish your card payment to unlock {p.label} on your account.
                 </p>
                 <button
                   type="button"

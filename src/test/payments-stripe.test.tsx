@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const mocks = vi.hoisted(() => ({
-  venmoConfigured: true,
+  stripeConfigured: true,
   googlePayReady: true,
   requestGooglePay: vi.fn(),
   chargePlanWithGooglePay: vi.fn(),
@@ -13,11 +13,35 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/payments.functions", () => ({
   paymentStatus: async () => ({
     configured: false,
-    venmoConfigured: mocks.venmoConfigured,
-    venmoRecipient: mocks.venmoConfigured ? "Drew-McLawhorn-2" : null,
+    stripeConfigured: mocks.stripeConfigured,
+    googlePayConfigured: mocks.googlePayReady,
   }),
   chargePlanWithGooglePay: mocks.chargePlanWithGooglePay,
   saveCardForTrial: vi.fn(async () => ({ ok: false, configured: false, message: "not used" })),
+}));
+
+vi.mock("@/lib/stripeConfig", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/stripeConfig")>("@/lib/stripeConfig");
+  return {
+    ...actual,
+    stripeConfigured: () => mocks.stripeConfigured,
+  };
+});
+
+vi.mock("@/lib/stripe.functions", () => ({
+  createStripeIntent: vi.fn(async () => ({ ok: false, message: "not used" })),
+  createStripeTrialSetup: vi.fn(async () => ({ ok: false, message: "not used" })),
+  stripePaymentStatus: vi.fn(async () => ({ configured: false })),
+}));
+
+vi.mock("@/lib/stripePurchases.functions", () => ({
+  confirmStripePurchase: vi.fn(async () => ({ ok: false, message: "not used" })),
+  confirmStripeTrialSetup: vi.fn(async () => ({ ok: false, message: "not used" })),
+}));
+
+vi.mock("@/components/StripeCardForm", () => ({
+  StripePayButton: ({ label }: { label: string }) => <button type="button">{label}</button>,
+  StripeTrialButton: ({ label }: { label: string }) => <button type="button">{label}</button>,
 }));
 
 vi.mock("@/lib/googlepay", () => ({
@@ -64,28 +88,30 @@ function walkFiles(dir: string): string[] {
   return out;
 }
 
-describe("Stripe completely removed from codebase", () => {
+describe("Stripe is the card payment rail", () => {
   const root = resolve(process.cwd());
 
-  it("has no Stripe packages in package.json", () => {
+  it("has the Stripe packages installed", () => {
     const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
       dependencies?: Record<string, string>;
       devDependencies?: Record<string, string>;
     };
     const allDeps = { ...pkg.dependencies, ...pkg.devDependencies };
-    for (const dep of Object.keys(allDeps)) {
-      expect(dep.toLowerCase()).not.toContain("stripe");
-    }
+    expect(Object.keys(allDeps)).toContain("stripe");
+    expect(Object.keys(allDeps)).toContain("@stripe/stripe-js");
+    expect(Object.keys(allDeps)).toContain("@stripe/react-stripe-js");
   });
 
-  it("has no Stripe keys in .env.example", () => {
+  it("documents blank Stripe keys in .env.example", () => {
     const env = readFileSync(join(root, ".env.example"), "utf8");
-    expect(env).not.toMatch(/STRIPE_/i);
-    expect(env).not.toMatch(/PAYMENTS_LIVE_WEBHOOK_SECRET|PAYMENTS_SANDBOX_WEBHOOK_SECRET/);
-    expect(env).not.toMatch(/CASHAPP_HANDLE|PAYPAL_HANDLE/);
+    expect(env).toMatch(/^STRIPE_SECRET_KEY=$/m);
+    expect(env).toMatch(/^VITE_STRIPE_PUBLISHABLE_KEY=$/m);
+    // No secret is allowed to ship a real value.
+    expect(env).not.toMatch(/^STRIPE_SECRET_KEY=.+/m);
+    expect(env).not.toMatch(/^VITE_STRIPE_PUBLISHABLE_KEY=.+/m);
   });
 
-  it("has no Stripe imports, keys, or Stripe checkout references in runtime source files", () => {
+  it("has no hardcoded Stripe secret keys in source", () => {
     const files = walkFiles(join(root, "src")).filter(
       (f) =>
         !f.endsWith("src/integrations/supabase/types.ts") &&
@@ -95,11 +121,39 @@ describe("Stripe completely removed from codebase", () => {
 
     for (const file of files) {
       const content = readFileSync(file, "utf8");
-      expect(content, `Stripe import in ${file}`).not.toMatch(/from\s+["']@?stripe/i);
-      expect(content, `Stripe key in ${file}`).not.toMatch(/\b(pk|sk)_(test|live)_/);
-      expect(content, `StripeCardForm in ${file}`).not.toMatch(/StripeCardForm/);
-      expect(content, `stripe.com in ${file}`).not.toMatch(/stripe\.com/i);
+      expect(content, `hardcoded Stripe key in ${file}`).not.toMatch(
+        /\bsk_(test|live)_[A-Za-z0-9]/,
+      );
+      expect(content, `hardcoded Stripe key in ${file}`).not.toMatch(
+        /\bpk_(test|live)_[A-Za-z0-9]/,
+      );
     }
+  });
+
+  it("keeps Venmo out of the purchase UI", () => {
+    const purchaseFiles = [
+      "src/components/PaymentSheet.tsx",
+      "src/components/StripeCardForm.tsx",
+      "src/components/GiftCardSheet.tsx",
+      "src/components/SubscriptionGiftCardSheet.tsx",
+      "src/components/CreatorSubscribeButton.tsx",
+      "src/components/PaidVideoGate.tsx",
+      "src/components/LiveCoinSheet.tsx",
+      "src/routes/coins.recharge.tsx",
+    ];
+
+    for (const rel of purchaseFiles) {
+      const content = readFileSync(join(root, rel), "utf8");
+      expect(content, `Venmo checkout copy in ${rel}`).not.toMatch(/pay with venmo/i);
+      expect(content, `Venmo checkout import in ${rel}`).not.toMatch(
+        /CoinVenmoSheet|VenmoFreeCoins/,
+      );
+    }
+  });
+
+  it("no longer ships the removed Venmo purchase components", () => {
+    expect(() => statSync(join(root, "src/components/CoinVenmoSheet.tsx"))).toThrow();
+    expect(() => statSync(join(root, "src/components/VenmoFreeCoins.tsx"))).toThrow();
   });
 });
 
@@ -132,7 +186,7 @@ describe("PaymentSheet safeguards", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.useRealTimers();
-    mocks.venmoConfigured = true;
+    mocks.stripeConfigured = true;
     mocks.googlePayReady = true;
     mocks.requestGooglePay.mockReset();
     mocks.chargePlanWithGooglePay.mockReset();
@@ -142,14 +196,24 @@ describe("PaymentSheet safeguards", () => {
     vi.useRealTimers();
   });
 
-  it("shows ONLY Venmo and Google Pay buttons when configured", async () => {
+  it("shows a card button plus Google Pay, and no Venmo button", async () => {
     render(<PaymentSheet plan={plusPlan} handle="alex" sub={null} onClose={() => {}} />);
 
-    expect(await screen.findByRole("button", { name: /Pay with Venmo/i })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Pay with card/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Pay with Google Pay/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Venmo/i })).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /Apple Pay|Cash App|PayPal|Stripe|with Card/i }),
+      screen.queryByRole("button", { name: /Apple Pay|Cash App|PayPal/i }),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows a card-only checkout when Google Pay is unavailable", async () => {
+    mocks.googlePayReady = false;
+
+    render(<PaymentSheet plan={plusPlan} handle="alex" sub={null} onClose={() => {}} />);
+
+    expect(await screen.findByRole("button", { name: /Pay with card/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Pay with Google Pay/i })).not.toBeInTheDocument();
   });
 
   it("prevents double-charging and allows closing via X while Processing...", async () => {
@@ -200,8 +264,8 @@ describe("PaymentSheet safeguards", () => {
     expect(screen.getAllByRole("button", { name: /Close/i }).length).toBeGreaterThan(0);
   });
 
-  it("shows 'Payments are unavailable right now' with a Close button when neither Venmo nor Google Pay is configured", async () => {
-    mocks.venmoConfigured = false;
+  it("shows 'Payments are unavailable right now' when neither Stripe nor Google Pay is configured", async () => {
+    mocks.stripeConfigured = false;
     mocks.googlePayReady = false;
 
     render(<PaymentSheet plan={plusPlan} handle="alex" sub={null} onClose={() => {}} />);

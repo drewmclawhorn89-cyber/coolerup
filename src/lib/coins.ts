@@ -444,38 +444,14 @@ export function useCoins(userId?: string | null): CoinWallet {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Free 10 coins via Venmo                                                   */
+/*  Free 10 coins (daily claim)                                          */
 /* -------------------------------------------------------------------------- */
 
-/** Coins handed out by the daily Venmo claim. */
+/** Coins handed out by the daily free-coin claim. */
 export const FREE_COINS_AMOUNT = 10;
 
-/** Where the "free coins" Venmo link points. */
-export const FREE_COINS_VENMO_HANDLE = "drewmclawhorn3";
-
-/** Note the buyer's Venmo payment shows, so claims are easy to spot. */
+/** Note the claim shows in the host's ledger, so claims are easy to spot. */
 export const FREE_COINS_NOTE = "Coolerup 10 free coins";
-
-/**
- * Web link. Amount is 0 so opening it never charges anyone — it is proof of
- * intent, and the claim itself is what grants the coins.
- */
-export function venmoFreeCoinsWebUrl(): string {
-  return `https://venmo.com/${FREE_COINS_VENMO_HANDLE}?txn=pay&audience=private&amount=0&note=${encodeURIComponent(
-    FREE_COINS_NOTE,
-  ).replace(/%20/g, "+")}`;
-}
-
-/** App deep link, used on phones so Venmo opens instead of the browser. */
-export function venmoFreeCoinsAppUrl(): string {
-  return `venmo://users/${FREE_COINS_VENMO_HANDLE}`;
-}
-
-/** True on phones/tablets, where the venmo:// scheme should be tried first. */
-export function isMobileDevice(): boolean {
-  if (typeof navigator === "undefined") return false;
-  return /android|iphone|ipad|ipod|iemobile|blackberry|mobile/i.test(navigator.userAgent);
-}
 
 export type FreeCoinClaim = {
   id: string;

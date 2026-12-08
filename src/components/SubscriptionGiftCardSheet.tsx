@@ -1,16 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import {
-  Check,
-  Copy,
-  ExternalLink,
-  Gift,
-  Loader2,
-  ShieldCheck,
-  Sparkles,
-  Wallet,
-  X,
-} from "lucide-react";
+import { Check, Copy, ExternalLink, Gift, Loader2, ShieldCheck, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -38,12 +28,12 @@ import {
 } from "@/lib/subscriptionGiftCards";
 import {
   purchaseSubscriptionGiftWithGooglePay,
-  reserveSubscriptionGiftOrder,
   subscriptionGiftCheckoutStatus,
 } from "@/lib/subscriptionGiftCards.functions";
-import { DEFAULT_VENMO_RECIPIENT } from "@/lib/venmo";
 import { payWithGooglePayFlow } from "@/lib/walletPay";
 import { GooglePayButton } from "@/components/GooglePayButton";
+import { StripePayButton } from "@/components/StripeCardForm";
+import { stripeConfigured } from "@/lib/stripeConfig";
 
 type Props = {
   /** The Coolerup subscription gift card being bought. `null` closes the sheet. */
@@ -60,7 +50,7 @@ type Props = {
 };
 
 /**
- * Coolerup Subscription Gift Card checkout (Venmo + Google Pay only, no Stripe).
+ * Coolerup Subscription Gift Card checkout (card via Stripe + Google Pay).
  */
 export function SubscriptionGiftCardSheet({
   card,
@@ -75,17 +65,12 @@ export function SubscriptionGiftCardSheet({
   const [months, setMonths] = useState<SubscriptionGiftMonths>(1);
   const [email, setEmail] = useState("");
   const [checking, setChecking] = useState(false);
-  const [busy, setBusy] = useState<"venmo" | "gpay" | null>(null);
+  const [busy, setBusy] = useState<"gpay" | null>(null);
   const [redeeming, setRedeeming] = useState(false);
-  const [venmoAvailable, setVenmoAvailable] = useState<boolean>(Boolean(DEFAULT_VENMO_RECIPIENT));
+  const [cardReady, setCardReady] = useState<boolean>(stripeConfigured());
   const [gpDiag, setGpDiag] = useState<GooglePayDiagnosis | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<GiftCardOrder | null>(null);
-  const [reservedVenmo, setReservedVenmo] = useState<{
-    order: GiftCardOrder;
-    venmoUrl: string;
-    recipient: string;
-  } | null>(null);
   const [copied, setCopied] = useState(false);
   const [redeemed, setRedeemed] = useState(false);
 
@@ -108,7 +93,6 @@ export function SubscriptionGiftCardSheet({
     setRedeeming(false);
     setCopied(false);
     setRedeemed(false);
-    setReservedVenmo(null);
     setOrder(completedOrder ?? null);
     setChecking(true);
 
@@ -116,8 +100,7 @@ export function SubscriptionGiftCardSheet({
     withPaymentTimeout(
       Promise.all([
         subscriptionGiftCheckoutStatus().catch(() => ({
-          venmoConfigured: Boolean(DEFAULT_VENMO_RECIPIENT),
-          venmoRecipient: DEFAULT_VENMO_RECIPIENT,
+          stripeConfigured: stripeConfigured(),
         })),
         googlePayDiagnose().catch((): GooglePayDiagnosis => ({
           ready: false,
@@ -128,12 +111,12 @@ export function SubscriptionGiftCardSheet({
     )
       .then(([status, diag]) => {
         if (!alive) return;
-        setVenmoAvailable(Boolean(status?.venmoConfigured && status?.venmoRecipient));
+        setCardReady(Boolean(status?.stripeConfigured));
         setGpDiag(diag);
       })
       .catch(() => {
         if (!alive) return;
-        setVenmoAvailable(Boolean(DEFAULT_VENMO_RECIPIENT));
+        setCardReady(stripeConfigured());
         setGpDiag({ ready: false, reason: "unsupported" });
       })
       .finally(() => {
@@ -163,7 +146,7 @@ export function SubscriptionGiftCardSheet({
   const trimmedEmail = email.trim().toLowerCase();
   const emailOk = isEmail(trimmedEmail);
   const googlePayReady = Boolean(gpDiag?.ready);
-  const noMethodsAvailable = !checking && !venmoAvailable && !googlePayReady;
+  const noMethodsAvailable = !checking && !cardReady && !googlePayReady;
 
   const handleClose = () => {
     attemptIdRef.current += 1;
@@ -220,49 +203,6 @@ export function SubscriptionGiftCardSheet({
       }
     }
   };
-
-  async function payWithVenmo() {
-    if (!activeCard || inFlightRef.current) return;
-    if (!handle) {
-      onSignIn?.();
-      return;
-    }
-    if (!emailOk) {
-      setError("Enter a valid receipt email address first");
-      return;
-    }
-
-    inFlightRef.current = true;
-    const myAttempt = ++attemptIdRef.current;
-    setBusy("venmo");
-    setError(null);
-
-    try {
-      const res = await withPaymentTimeout(
-        reserveSubscriptionGiftOrder({
-          data: { planId: activeCard.planId, months, recipientEmail: trimmedEmail },
-        }),
-        PAYMENT_TIMEOUT_MS,
-      );
-      if (attemptIdRef.current !== myAttempt) return;
-      if (!res.ok) {
-        setError(res.message || PAYMENT_FAILED_MESSAGE);
-        return;
-      }
-      setReservedVenmo({ order: res.order, venmoUrl: res.venmoUrl, recipient: res.recipient });
-      onPurchased?.(res.order);
-      toast.success("Order placed — complete your Venmo payment");
-    } catch {
-      if (attemptIdRef.current === myAttempt) {
-        setError(PAYMENT_FAILED_MESSAGE);
-      }
-    } finally {
-      if (attemptIdRef.current === myAttempt) {
-        inFlightRef.current = false;
-        setBusy(null);
-      }
-    }
-  }
 
   async function payWithGooglePay() {
     if (!activeCard || inFlightRef.current) return;
@@ -330,18 +270,12 @@ export function SubscriptionGiftCardSheet({
           <DialogHeader className="text-left">
             <DialogTitle className="flex items-center gap-2 text-white">
               <Gift className="h-5 w-5 text-white" />
-              {order?.code
-                ? "Your Coolerup Code"
-                : reservedVenmo
-                  ? "Complete Venmo payment"
-                  : `${activeCard?.name ?? "Coolerup"} Gift Card`}
+              {order?.code ? "Your Coolerup Code" : `${activeCard?.name ?? "Coolerup"} Gift Card`}
             </DialogTitle>
             <DialogDescription className="text-white/70">
               {order?.code
                 ? "Single-use Coolerup subscription code — redeem it now or send it to a friend."
-                : reservedVenmo
-                  ? `Order saved for ${reservedVenmo.order.recipient_email}`
-                  : "Buy a real, single-use Coolerup subscription code. No auto-renewal."}
+                : "Buy a real, single-use Coolerup subscription code. No auto-renewal."}
             </DialogDescription>
           </DialogHeader>
           <button
@@ -419,33 +353,6 @@ export function SubscriptionGiftCardSheet({
 
             {error ? <p className="text-sm text-red-400">{error}</p> : null}
 
-            <button
-              type="button"
-              onClick={handleClose}
-              className="h-11 w-full rounded-xl border border-white/25 bg-black text-sm font-bold text-white"
-            >
-              Close
-            </button>
-          </div>
-        ) : reservedVenmo ? (
-          <div className="space-y-4">
-            <div className="rounded-xl border border-white/20 bg-black p-4 text-sm text-white">
-              <p className="font-semibold">
-                Send {formatUsd(reservedVenmo.order.amount_cents)} to @{reservedVenmo.recipient} on
-                Venmo
-              </p>
-              <p className="mt-1 text-xs text-white/70">
-                Your order saves in My Gift Cards while waiting for payment confirmation.
-              </p>
-            </div>
-            <a
-              href={reservedVenmo.venmoUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white bg-black text-sm font-bold text-white"
-            >
-              Open Venmo <ExternalLink className="h-4 w-4" />
-            </a>
             <button
               type="button"
               onClick={handleClose}
@@ -573,23 +480,26 @@ export function SubscriptionGiftCardSheet({
               </div>
             ) : (
               <div className="space-y-2.5">
-                {venmoAvailable && (
-                  <button
-                    type="button"
+                {cardReady && emailOk && activeCard && (
+                  <StripePayButton
+                    request={{
+                      purpose: "subscription_gift",
+                      planId: activeCard.planId,
+                      months,
+                      recipientEmail: trimmedEmail,
+                    }}
+                    amountLabel={formatUsd(priceCents)}
+                    label="Pay with card"
                     disabled={busy !== null}
-                    onClick={() => void payWithVenmo()}
-                    className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#008CFF] text-sm font-extrabold text-white disabled:opacity-60"
-                  >
-                    {busy === "venmo" ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" /> Processing...
-                      </>
-                    ) : (
-                      <>
-                        <Wallet className="h-4 w-4" /> Pay with Venmo
-                      </>
-                    )}
-                  </button>
+                    onPaid={(result) => {
+                      if (result.ok && result.order) {
+                        setOrder(result.order);
+                        onPurchased?.(result.order);
+                        toast.success("Coolerup gift card ready!");
+                      }
+                    }}
+                    onError={setError}
+                  />
                 )}
 
                 {googlePayReady && (

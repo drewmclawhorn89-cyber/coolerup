@@ -37,8 +37,6 @@ import { MusicPlayer, useMusicPlayer } from "@/components/MusicPlayer";
 import { GiftAnimation, type GiftAnimationEvent } from "@/components/GiftAnimation";
 import { LiveGiftPanel } from "@/components/LiveGiftPanel";
 import { LiveCoinSheet } from "@/components/LiveCoinSheet";
-import { CoinVenmoSheet } from "@/components/CoinVenmoSheet";
-import { myCoinVenmoOrders, type CoinVenmoOrderResult } from "@/lib/coins.functions";
 import { LiveModPanel } from "@/components/LiveModPanel";
 import { GifPicker } from "@/components/GifPicker";
 import { LiveJoinBanner, LiveJoinRequestSheet } from "@/components/LiveJoinRequest";
@@ -290,49 +288,8 @@ export function LiveStreamDialog({
   const [giftFeed, setGiftFeed] = useState<GiftFeedRow[]>([]);
   const [sendingGift, setSendingGift] = useState(false);
 
-  // --- in-stream coin purchases (Venmo) --------------------------------------
-  type ReadyOrder = Extract<CoinVenmoOrderResult, { ok: true }>;
+  // --- in-stream coin purchases ----------------------------------------------
   const [coinOpen, setCoinOpen] = useState(false);
-  const [venmoOpen, setVenmoOpen] = useState(false);
-  const [activeOrder, setActiveOrder] = useState<ReadyOrder | null>(null);
-
-  /** Opens the Venmo sheet for an order created inside the stream. */
-  const openVenmoForOrder = useCallback((order: ReadyOrder) => {
-    setCoinOpen(false);
-    setActiveOrder(order);
-    setVenmoOpen(true);
-  }, []);
-
-  /**
-   * Check whether an admin has matched the payment. When it lands, refresh the
-   * wallet immediately without reloading the stream (even if checkout closed).
-   */
-  useEffect(() => {
-    if (!venmoOpen || !userId || !activeOrder) return;
-    let alive = true;
-    const check = async () => {
-      try {
-        const orders = await myCoinVenmoOrders();
-        if (!alive) return;
-        const paid = orders.find(
-          (order) => order.id === activeOrder.orderId && order.status === "paid",
-        );
-        if (!paid) return;
-        notifyCoinsChanged();
-        void wallet.refresh();
-        setVenmoOpen(false);
-        setActiveOrder(null);
-      } catch {
-        // Polling is best-effort; a failure shouldn't interrupt the stream.
-      }
-    };
-    void check();
-    const timer = setInterval(() => void check(), 8000);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [venmoOpen, userId, activeOrder, wallet]);
 
   /** Who receives the gift: the host, whichever side we're on. */
   const receiverId = mode === "host" ? (userId ?? null) : hostId;
@@ -2521,28 +2478,9 @@ export function LiveStreamDialog({
         onOpenChange={setCoinOpen}
         balance={wallet.balance}
         signedIn={Boolean(userId)}
-        onOrderCreated={openVenmoForOrder}
         onSignIn={() => {
           setCoinOpen(false);
           openAuthDialog();
-        }}
-      />
-
-      <CoinVenmoSheet
-        order={activeOrder}
-        userId={userId}
-        open={venmoOpen}
-        onOpenChange={(next) => {
-          setVenmoOpen(next);
-          if (!next) setActiveOrder(null);
-        }}
-        onSignIn={() => {
-          setVenmoOpen(false);
-          openAuthDialog();
-        }}
-        onSubmitted={() => {
-          notifyCoinsChanged();
-          void wallet.refresh();
         }}
       />
     </>

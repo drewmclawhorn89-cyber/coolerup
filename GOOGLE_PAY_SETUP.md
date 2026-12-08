@@ -1,9 +1,10 @@
 # Real Google Pay setup
 
-Coolerup takes money through Google Pay only. There is no card entry form and no
-Stripe. The buyer sees Google's own payment sheet, which lists **only the cards
-already saved in their Google Wallet**. If the buyer has no wallet card, the
-sheet tells them so and nothing is charged.
+Coolerup takes money two ways: a card typed into Stripe Elements (see
+`STRIPE_SETUP.md`) or a card already saved in the buyer's Google Wallet through
+Google Pay. The Google Pay path shows Google's own payment sheet, which lists
+**only the cards already saved in their Google Wallet**. If the buyer has no
+wallet card, the sheet tells them so and nothing is charged.
 
 Two things have to be true for that to work:
 
@@ -13,7 +14,8 @@ Two things have to be true for that to work:
 
 If either half is missing the app fails closed: the Google Pay button never
 appears, `paymentStatus` reports `googlePayConfigured: false`, and no paid
-content is unlocked. That is deliberate — the old build used a placeholder
+content is unlocked. Stripe card checkout is independent of this and keeps
+working on its own. That is deliberate — the old build used a placeholder
 `example` gateway and looked like it worked while charging nothing.
 
 ---

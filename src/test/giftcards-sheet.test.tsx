@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 
 const mocks = vi.hoisted(() => ({
-  venmoConfigured: true,
+  stripeConfigured: true,
   googlePayReady: false,
 }));
 
@@ -17,11 +17,9 @@ vi.mock("@/integrations/supabase/client", () => ({
 vi.mock("@/lib/giftcards.functions", () => ({
   giftCardStatus: async () => ({
     providerConfigured: false,
-    venmoConfigured: mocks.venmoConfigured,
-    venmoRecipient: mocks.venmoConfigured ? "Drew-McLawhorn-2" : null,
+    stripeConfigured: mocks.stripeConfigured,
   }),
   purchaseGiftCard: async () => ({ ok: false, message: "not used" }),
-  reserveGiftCardOrder: async () => ({ ok: false, message: "not used" }),
 }));
 
 vi.mock("@/lib/googlepay", () => ({
@@ -32,16 +30,25 @@ vi.mock("@/lib/googlepay", () => ({
   requestGooglePay: async () => ({ ok: false, reason: "cancelled" }),
 }));
 
+vi.mock("@/lib/stripeConfig", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/stripeConfig")>("@/lib/stripeConfig");
+  return { ...actual, stripeConfigured: () => mocks.stripeConfigured };
+});
+
+vi.mock("@/components/StripeCardForm", () => ({
+  StripePayButton: ({ label }: { label: string }) => <button type="button">{label}</button>,
+}));
+
 import { GiftCardSheet } from "@/components/GiftCardSheet";
 import { giftCardById } from "@/lib/giftcards";
 
 describe("GiftCardSheet", () => {
   beforeEach(() => {
-    mocks.venmoConfigured = true;
+    mocks.stripeConfigured = true;
     mocks.googlePayReady = false;
   });
 
-  it("shows the retailer's denominations, total, and Venmo option without Stripe", async () => {
+  it("shows the retailer's denominations, total, and a card option", async () => {
     const amazon = giftCardById("amazon")!;
     render(<GiftCardSheet card={amazon} handle="drew" onClose={() => {}} />);
 
@@ -52,9 +59,9 @@ describe("GiftCardSheet", () => {
     expect(screen.getByText("Total today")).toBeInTheDocument();
     expect(screen.getAllByText("$25.00").length).toBeGreaterThan(0);
 
-    expect(await screen.findByRole("button", { name: /Pay with Venmo/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Venmo/i })).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: /Apple Pay|Cash App|PayPal|Stripe/i }),
+      screen.queryByRole("button", { name: /Apple Pay|Cash App|PayPal/i }),
     ).not.toBeInTheDocument();
   });
 
@@ -66,8 +73,8 @@ describe("GiftCardSheet", () => {
     expect(screen.getAllByText("$100.00").length).toBeGreaterThan(0);
   });
 
-  it("shows an unavailable message with a Close button when neither Venmo nor Google Pay is available", async () => {
-    mocks.venmoConfigured = false;
+  it("shows an unavailable message with a Close button when neither Stripe nor Google Pay is available", async () => {
+    mocks.stripeConfigured = false;
     mocks.googlePayReady = false;
     const amazon = giftCardById("amazon")!;
     render(<GiftCardSheet card={amazon} handle="drew" onClose={() => {}} />);

@@ -245,11 +245,9 @@
   contain: layout paint style;
 }
 
-/* Skip rendering work for media that is far offscreen and promote active layers to GPU. */
+/* Promote active feed media layers to GPU without content-visibility geometry jumps. */
 .feed-card img,
 .feed-card video {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 480px;
   transform: translateZ(0);
   backface-visibility: hidden;
 }

@@ -255,13 +255,17 @@ function SoundPage() {
           >
             <X className="h-5 w-5" />
           </button>
-          <div ref={viewerRef} className="h-dvh snap-y snap-mandatory overflow-y-scroll">
+          <div
+            ref={viewerRef}
+            className="h-dvh snap-y snap-mandatory overflow-y-scroll overscroll-contain [overflow-anchor:none]"
+          >
             {videos.map((v) => (
-              <div key={v.id} className="h-dvh snap-start snap-always">
+              <div key={v.id} data-feed-slot="true" className="h-dvh snap-start snap-always">
                 <VideoCard
                   video={v}
                   liked={likedIds.has(v.id)}
                   muted={muted}
+                  nestedSnap
                   onToggleMute={() => setMuted((m) => !m)}
                   onLikeChange={(videoId, on) =>
                     setLikedIds((prev) => {

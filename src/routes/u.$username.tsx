@@ -965,11 +965,18 @@ function Profile() {
   useEffect(() => {
     if (tab === "saved" && !isOwn) setTab("videos");
   }, [tab, isOwn]);
+  const viewerScrollTimerRef = useRef<number | null>(null);
   useEffect(() => {
     if (open === null) return;
     setViewerActiveIndex(open);
     const el = viewer.current;
     if (el) el.scrollTop = open * el.clientHeight;
+    return () => {
+      if (viewerScrollTimerRef.current !== null) {
+        window.clearTimeout(viewerScrollTimerRef.current);
+        viewerScrollTimerRef.current = null;
+      }
+    };
   }, [open]);
 
   // Single source of truth. The header stats and the tab labels both read these
@@ -1507,12 +1514,26 @@ function Profile() {
           </Button>
           <div
             ref={viewer}
-            className="h-dvh snap-y snap-mandatory overflow-y-scroll"
+            className="h-dvh snap-y snap-mandatory overflow-y-scroll overscroll-contain [overflow-anchor:none]"
             onScroll={(e) => {
               const el = e.currentTarget;
               const vh = el.clientHeight || window.innerHeight || 1;
               const nextIdx = Math.max(0, Math.round(el.scrollTop / vh));
-              setViewerActiveIndex((cur) => (cur === nextIdx ? cur : nextIdx));
+              const commit = () => {
+                viewerScrollTimerRef.current = null;
+                const h = el.clientHeight || window.innerHeight || 1;
+                const settled = Math.max(0, Math.round(el.scrollTop / h));
+                setViewerActiveIndex((cur) => (cur === settled ? cur : settled));
+              };
+              if (viewerScrollTimerRef.current !== null) {
+                window.clearTimeout(viewerScrollTimerRef.current);
+                viewerScrollTimerRef.current = null;
+              }
+              if (Math.abs(el.scrollTop - nextIdx * vh) <= 2) {
+                commit();
+              } else {
+                viewerScrollTimerRef.current = window.setTimeout(commit, 140);
+              }
               // Near the last loaded card? Pull the next page so the viewer can
               // keep swiping through every video, not just the first 10.
               if (el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight * 2) {
@@ -1523,12 +1544,17 @@ function Profile() {
             {shownVideos.map((v, i) => {
               const preloadMode = preloadModeFor(i, viewerActiveIndex, { lite });
               return (
-                <div key={v.id} className="h-dvh snap-start snap-always">
+                <div
+                  key={v.id}
+                  data-feed-slot="true"
+                  className="h-dvh snap-start snap-always"
+                >
                   <VideoCard
                     video={v}
                     liked={likedIds.has(v.id)}
                     muted={muted}
                     preloadMode={preloadMode}
+                    nestedSnap
                     onToggleMute={() => setMuted((m) => !m)}
                     onLikeChange={(on) =>
                       setLikedIds((prev) => {

@@ -36,14 +36,19 @@ export function useAutoNext(): boolean {
 
 /** Scroll the feed to the card after the one holding `el`. Returns false at the end. */
 export function scrollToNextFeedCard(el: Element): boolean {
-  const card = el.closest(".feed-card");
-  let next = card?.nextElementSibling ?? null;
-  while (next && !next.classList.contains("feed-card") && !next.querySelector(".feed-card")) {
+  const slot = el.closest('[data-feed-slot="true"]') ?? el.closest(".feed-card");
+  let next = slot?.nextElementSibling ?? null;
+  while (
+    next &&
+    next.getAttribute("data-feed-slot") !== "true" &&
+    !next.classList.contains("feed-card") &&
+    !next.querySelector(".feed-card")
+  ) {
     next = next.nextElementSibling;
   }
-  if (!next && card?.parentElement) {
+  if (!next && slot?.parentElement) {
     // Cards may each be wrapped; step to the wrapper's next sibling.
-    let wrap: Element | null = card.parentElement;
+    let wrap: Element | null = slot.parentElement;
     while (wrap && !wrap.nextElementSibling?.querySelector(".feed-card")) {
       wrap = wrap.parentElement;
       if (!wrap || wrap.classList.contains("snap-y")) return false;
@@ -51,7 +56,21 @@ export function scrollToNextFeedCard(el: Element): boolean {
     next = wrap?.nextElementSibling?.querySelector(".feed-card") ?? null;
   }
   if (!next) return false;
-  const target = next.classList.contains("feed-card") ? next : next.querySelector(".feed-card");
-  target?.scrollIntoView({ behavior: "smooth", block: "start" });
-  return !!target;
+  const target =
+    next.getAttribute("data-feed-slot") === "true" || next.classList.contains("feed-card")
+      ? next
+      : next.querySelector(".feed-card");
+  if (!target) return false;
+
+  const scroller = target.closest(".snap-y");
+  if (scroller && typeof scroller.scrollTo === "function") {
+    const scrollerRect = scroller.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    const top = Math.max(0, Math.round(scroller.scrollTop + (targetRect.top - scrollerRect.top)));
+    scroller.scrollTo({ top, behavior: "smooth" });
+    return true;
+  }
+
+  target.scrollIntoView({ behavior: "smooth", block: "start" });
+  return true;
 }

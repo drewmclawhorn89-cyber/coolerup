@@ -558,9 +558,25 @@ function Index() {
   // viewers unmute with one tap on the floating sound button.
   const [muted, setMuted] = useState(true);
   const [brokenVideoIds, setBrokenVideoIds] = useState<Set<string>>(() => new Set());
+  const videosCountRef = useRef(0);
+  const shownRef = useRef<Video[]>([]);
+  const activeVideoIndexRef = useRef(0);
   const handleBrokenVideo = useCallback((id: string) => {
     setBrokenVideoIds((prev) => {
       if (prev.has(id)) return prev;
+      const removedIdx = shownRef.current.findIndex((item) => item.id === id);
+      if (removedIdx !== -1 && removedIdx < activeVideoIndexRef.current) {
+        const nextIdx = Math.max(0, activeVideoIndexRef.current - 1);
+        activeVideoIndexRef.current = nextIdx;
+        setActiveVideoIndex(nextIdx);
+        const el = feedScrollRef.current;
+        if (el && el.clientHeight > 0) {
+          const targetTop = Math.max(0, el.scrollTop - el.clientHeight);
+          requestAnimationFrame(() => {
+            if (feedScrollRef.current) feedScrollRef.current.scrollTop = targetTop;
+          });
+        }
+      }
       const next = new Set(prev);
       next.add(id);
       return next;
@@ -626,18 +642,34 @@ function Index() {
   const inboxLoadingRef = useRef(false);
   const inboxHasMoreRef = useRef(true);
   const feedScrollRef = useRef<HTMLDivElement | null>(null);
-  const scrollRafRef = useRef<number | null>(null);
+  const scrollSettleTimerRef = useRef<number | null>(null);
+  const wheelLockUntilRef = useRef(0);
   const [activeVideoIndex, setActiveVideoIndex] = useState(0);
+  activeVideoIndexRef.current = activeVideoIndex;
+  videosCountRef.current = videos?.length ?? 0;
+
+  const commitFeedScrollIndex = useCallback((el: HTMLDivElement | null) => {
+    if (!el || el.clientHeight <= 0) return;
+    const count = shownRef.current.length;
+    if (count === 0) return;
+    const idx = Math.max(0, Math.min(count - 1, Math.round(el.scrollTop / el.clientHeight)));
+    activeVideoIndexRef.current = idx;
+    setActiveVideoIndex((prev) => (prev === idx ? prev : idx));
+  }, []);
 
   useEffect(() => {
+    activeVideoIndexRef.current = 0;
     setActiveVideoIndex(0);
+    if (feedScrollRef.current) {
+      feedScrollRef.current.scrollTop = 0;
+    }
   }, [tab, feedTab]);
 
   useEffect(() => {
     return () => {
-      if (scrollRafRef.current !== null && typeof cancelAnimationFrame === "function") {
-        cancelAnimationFrame(scrollRafRef.current);
-        scrollRafRef.current = null;
+      if (scrollSettleTimerRef.current !== null) {
+        window.clearTimeout(scrollSettleTimerRef.current);
+        scrollSettleTimerRef.current = null;
       }
     };
   }, []);
@@ -736,11 +768,6 @@ function Index() {
     }
     load(0, false);
 
-    setTimeout(() => {
-      const el = document.querySelector(".no-scrollbar") as HTMLElement | null;
-      if (el) el.scrollTop = 0;
-    }, 300);
-
     const refresh = () =>
       listSaved()
         .then((s) => {
@@ -765,7 +792,7 @@ function Index() {
     const off = onOfflineChange(refresh);
     const update = () => {
       setOnline(navigator.onLine);
-      if (navigator.onLine) load(0, false);
+      if (navigator.onLine && videosCountRef.current === 0) load(0, false);
     };
     setOnline(navigator.onLine);
     window.addEventListener("online", update);
@@ -795,8 +822,9 @@ function Index() {
       setHasMore(true);
       setPage(0);
       load(0, false);
-      const el = document.querySelector(".no-scrollbar") as HTMLElement | null;
-      if (el) el.scrollTop = 0;
+      activeVideoIndexRef.current = 0;
+      setActiveVideoIndex(0);
+      if (feedScrollRef.current) feedScrollRef.current.scrollTop = 0;
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
@@ -1172,6 +1200,7 @@ function Index() {
     bannedHandles,
     brokenVideoIds,
   ]);
+  shownRef.current = shown;
 
   // If broken videos get skipped and the remaining buffer shrinks near the end
   // of the loaded batch, automatically fetch the next 10-video batch.
@@ -1439,6 +1468,77 @@ function Index() {
   // made on another device (or before a stale session) show as filled hearts.
   const authUserId = auth.user?.id;
   const commentsSheetOpen = useCommentsSheetOpen();
+
+  // Commit activeVideoIndex cleanly once scrolling finishes (scrollend) and
+  // step exactly one video per desktop wheel gesture so snap-mandatory never
+  // bounces short wheel ticks back to the previous video.
+  useEffect(() => {
+    if (!isFeedView) return;
+    const el = feedScrollRef.current;
+    if (!el) return;
+
+    const onScrollEnd = () => {
+      if (scrollSettleTimerRef.current !== null) {
+        window.clearTimeout(scrollSettleTimerRef.current);
+        scrollSettleTimerRef.current = null;
+      }
+      commitFeedScrollIndex(el);
+    };
+
+    const hasScrollableAncestor = (start: EventTarget | null) => {
+      let node = start instanceof HTMLElement ? start : null;
+      while (node && node !== el) {
+        if (
+          node.getAttribute("role") === "dialog" ||
+          node.hasAttribute("data-radix-popper-content-wrapper")
+        ) {
+          return true;
+        }
+        const style = window.getComputedStyle(node);
+        const overflowY = style.overflowY;
+        if (
+          (overflowY === "auto" || overflowY === "scroll") &&
+          node.scrollHeight > node.clientHeight + 2
+        ) {
+          return true;
+        }
+        node = node.parentElement;
+      }
+      return false;
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      if (commentsSheetOpen || e.ctrlKey || e.metaKey) return;
+      if (hasScrollableAncestor(e.target)) return;
+      if (Math.abs(e.deltaY) < 12 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      const count = shownRef.current.length;
+      if (count <= 1 || el.clientHeight <= 0) return;
+
+      const now = Date.now();
+      if (now < wheelLockUntilRef.current) {
+        e.preventDefault();
+        return;
+      }
+
+      const currentIdx = Math.max(
+        0,
+        Math.min(count - 1, Math.round(el.scrollTop / el.clientHeight)),
+      );
+      const nextIdx = Math.max(0, Math.min(count - 1, currentIdx + (e.deltaY > 0 ? 1 : -1)));
+      if (nextIdx === currentIdx) return;
+
+      e.preventDefault();
+      wheelLockUntilRef.current = now + 420;
+      el.scrollTo({ top: nextIdx * el.clientHeight, behavior: "smooth" });
+    };
+
+    el.addEventListener("scrollend", onScrollEnd);
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      el.removeEventListener("scrollend", onScrollEnd);
+      el.removeEventListener("wheel", onWheel);
+    };
+  }, [isFeedView, commentsSheetOpen, commitFeedScrollIndex]);
   useEffect(() => {
     if (!authUserId) {
       setLiked(new Set());
@@ -1941,24 +2041,25 @@ function Index() {
                 ref={feedScrollRef}
                 onScroll={(e) => {
                   const el = e.currentTarget;
-                  if (scrollRafRef.current !== null) return;
-                  const count = shown.length;
-                  const run = () => {
-                    scrollRafRef.current = null;
-                    if (el.clientHeight <= 0 || count === 0) return;
-                    const idx = Math.max(
-                      0,
-                      Math.min(count - 1, Math.round(el.scrollTop / el.clientHeight)),
-                    );
-                    setActiveVideoIndex((prev) => (prev === idx ? prev : idx));
-                  };
-                  if (typeof requestAnimationFrame === "function") {
-                    scrollRafRef.current = requestAnimationFrame(run);
-                  } else {
-                    run();
+                  const count = shownRef.current.length;
+                  if (el.clientHeight <= 0 || count === 0) return;
+                  const exactPos = el.scrollTop / el.clientHeight;
+                  const nearestIdx = Math.max(0, Math.min(count - 1, Math.round(exactPos)));
+                  const distancePx = Math.abs(el.scrollTop - nearestIdx * el.clientHeight);
+                  if (scrollSettleTimerRef.current !== null) {
+                    window.clearTimeout(scrollSettleTimerRef.current);
+                    scrollSettleTimerRef.current = null;
                   }
+                  if (distancePx <= 2) {
+                    commitFeedScrollIndex(el);
+                    return;
+                  }
+                  scrollSettleTimerRef.current = window.setTimeout(() => {
+                    scrollSettleTimerRef.current = null;
+                    commitFeedScrollIndex(el);
+                  }, 140);
                 }}
-                className="no-scrollbar min-h-0 flex-1 snap-y snap-mandatory overflow-y-scroll overscroll-contain"
+                className="no-scrollbar min-h-0 flex-1 snap-y snap-mandatory overflow-y-scroll overscroll-contain [overflow-anchor:none]"
               >
                 {error && !offlineMode && !(videos && videos.length > 0) && (
                   <Empty text="Couldn't load videos. Refresh to try again." />
@@ -1979,33 +2080,35 @@ function Index() {
                       }
                     />
                   )}
-                {shown.map((v, idx) =>
-                  Math.abs(idx - activeVideoIndex) <= 3 ? (
-                    <VideoCard
-                      key={`${activeTab}-${v.id}`}
-                      video={v}
-                      liked={liked.has(v.id)}
-                      muted={muted}
-                      onToggleMute={handleToggleMute}
-                      onLikeChange={handleLikeChange}
-                      isFollowing={followingList.includes(v.username)}
-                      onFollowChange={handleFollowChange}
-                      isSaved={savedIds.has(v.id)}
-                      onSavedChange={handleSavedChange}
-                      repostedBy={repostBy.get(v.id) ?? v.reposted_by ?? null}
-                      posterUsername={v.poster_username ?? v.username}
-                      preloadMode={preloadModeFor(idx, activeVideoIndex, { lite, lowData })}
-                      onBrokenVideo={handleBrokenVideo}
-                      overlayBottomNav
-                    />
-                  ) : (
-                    <section
-                      key={`${activeTab}-${v.id}`}
-                      className="feed-card h-full w-full shrink-0 snap-start snap-always bg-black"
-                      aria-hidden="true"
-                    />
-                  ),
-                )}
+                {shown.map((v, idx) => (
+                  <div
+                    key={`${activeTab}-${v.id}`}
+                    data-feed-slot="true"
+                    className="h-full w-full shrink-0 snap-start snap-always"
+                  >
+                    {Math.abs(idx - activeVideoIndex) <= 3 ? (
+                      <VideoCard
+                        video={v}
+                        liked={liked.has(v.id)}
+                        muted={muted}
+                        onToggleMute={handleToggleMute}
+                        onLikeChange={handleLikeChange}
+                        isFollowing={followingList.includes(v.username)}
+                        onFollowChange={handleFollowChange}
+                        isSaved={savedIds.has(v.id)}
+                        onSavedChange={handleSavedChange}
+                        repostedBy={repostBy.get(v.id) ?? v.reposted_by ?? null}
+                        posterUsername={v.poster_username ?? v.username}
+                        preloadMode={preloadModeFor(idx, activeVideoIndex, { lite, lowData })}
+                        onBrokenVideo={handleBrokenVideo}
+                        overlayBottomNav
+                        nestedSnap
+                      />
+                    ) : (
+                      <div className="h-full w-full bg-black" aria-hidden="true" />
+                    )}
+                  </div>
+                ))}
                 {loadingMore && shown.length > 0 && <FeedLoadingSpinner />}
                 <div id="scroll-sentinel" className="h-10 w-full" />
               </div>

@@ -224,6 +224,7 @@ function SearchPage() {
       .catch(() => {});
   }, [viewIndex !== null]);
 
+  const viewerScrollTimerRef = useRef<number | null>(null);
   // Scroll the viewer to the tapped tile.
   useEffect(() => {
     if (viewIndex === null) return;
@@ -231,6 +232,12 @@ function SearchPage() {
     const el = viewerRef.current;
     const child = el?.children[viewIndex] as HTMLElement | undefined;
     if (el && child) el.scrollTop = child.offsetTop;
+    return () => {
+      if (viewerScrollTimerRef.current !== null) {
+        window.clearTimeout(viewerScrollTimerRef.current);
+        viewerScrollTimerRef.current = null;
+      }
+    };
   }, [viewIndex]);
 
   const recordSearch = useCallback(
@@ -413,7 +420,21 @@ function SearchPage() {
               const el = e.currentTarget;
               const vh = el.clientHeight || window.innerHeight || 1;
               const nextIdx = Math.max(0, Math.round(el.scrollTop / vh));
-              setActiveViewIndex((cur) => (cur === nextIdx ? cur : nextIdx));
+              const commit = () => {
+                viewerScrollTimerRef.current = null;
+                const h = el.clientHeight || window.innerHeight || 1;
+                const settled = Math.max(0, Math.round(el.scrollTop / h));
+                setActiveViewIndex((cur) => (cur === settled ? cur : settled));
+              };
+              if (viewerScrollTimerRef.current !== null) {
+                window.clearTimeout(viewerScrollTimerRef.current);
+                viewerScrollTimerRef.current = null;
+              }
+              if (Math.abs(el.scrollTop - nextIdx * vh) <= 2) {
+                commit();
+              } else {
+                viewerScrollTimerRef.current = window.setTimeout(commit, 140);
+              }
               if (
                 hasMore.videos &&
                 el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight * 2
@@ -421,17 +442,22 @@ function SearchPage() {
                 void loadMoreSearch("videos");
               }
             }}
-            className="h-dvh snap-y snap-mandatory overflow-y-scroll"
+            className="h-dvh snap-y snap-mandatory overflow-y-scroll overscroll-contain [overflow-anchor:none]"
           >
             {results.videos.map((video, idx) => {
               const preloadMode = preloadModeFor(idx, activeViewIndex, { lite });
               return (
-                <div key={video.id} className="h-dvh snap-start snap-always">
+                <div
+                  key={video.id}
+                  data-feed-slot="true"
+                  className="h-dvh snap-start snap-always"
+                >
                   <VideoCard
                     video={video}
                     liked={likedIds.has(video.id)}
                     muted={muted}
                     preloadMode={preloadMode}
+                    nestedSnap
                     onToggleMute={() => setMuted((value) => !value)}
                     onLikeChange={(videoId, on) =>
                       setLikedIds((prev) => {

@@ -206,6 +206,8 @@ export type VideoCardProps = {
   overlayBottomNav?: boolean;
   /** Called when video_url is missing, deleted, or unplayable so the feed can skip it cleanly. */
   onBrokenVideo?: (videoId: string) => void;
+  /** True when the parent feed wrapper already owns snap-start snap-always. */
+  nestedSnap?: boolean;
 };
 
 function VideoCardImpl({
@@ -225,6 +227,7 @@ function VideoCardImpl({
   preloadMode,
   overlayBottomNav = false,
   onBrokenVideo,
+  nestedSnap = false,
 }: VideoCardProps) {
   const ref = useRef<HTMLVideoElement>(null);
   const [near, setNear] = useState(false);
@@ -237,6 +240,8 @@ function VideoCardImpl({
   const [showRetryPrompt, setShowRetryPrompt] = useState(false);
   const autoRetriedRef = useRef(false);
   const brokenReportedRef = useRef(false);
+  const tearingDownRef = useRef(false);
+  const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
   const cancelPosterCaptureRef = useRef<(() => void) | null>(null);
   // Owner edits (new caption / re-cut file) patched in without refetching the
   // feed. Cleared whenever the card is recycled for a different video.
@@ -907,6 +912,7 @@ function VideoCardImpl({
   useEffect(() => {
     if (isTikTok) return;
     if (!shouldLoad) {
+      tearingDownRef.current = true;
       const v = ref.current;
       if (v) {
         try {
@@ -926,6 +932,7 @@ function VideoCardImpl({
       setLoadState("idle");
       return;
     }
+    tearingDownRef.current = false;
 
     const rawCandidate = typeof qualitySource.url === "string" ? qualitySource.url.trim() : "";
     if (!rawCandidate) {
@@ -1331,7 +1338,13 @@ function VideoCardImpl({
   const postedLabel = formatPostedTime(currentVideo.created_at);
 
   return (
-    <section className="feed-card relative h-full w-full snap-start snap-always bg-transparent md:flex md:items-center md:justify-center md:bg-transparent md:py-4">
+    <section
+      className={
+        nestedSnap
+          ? "feed-card relative h-full w-full bg-transparent md:flex md:items-center md:justify-center md:bg-transparent md:py-4"
+          : "feed-card relative h-full w-full snap-start snap-always bg-transparent md:flex md:items-center md:justify-center md:bg-transparent md:py-4"
+      }
+    >
       <div className="relative flex h-full w-full items-end md:h-auto md:w-auto md:gap-4">
         <div className="flex h-full min-w-0 flex-1 flex-col md:h-auto md:flex-none md:gap-3">
           <div
@@ -1339,6 +1352,7 @@ function VideoCardImpl({
             onPointerDown={(e) => {
               // Long press anywhere on the video opens the quality picker, TikTok-style.
               if (e.pointerType === "mouse" && e.button !== 0) return;
+              pointerStartRef.current = { x: e.clientX, y: e.clientY };
               if (longPressRef.current) window.clearTimeout(longPressRef.current);
               longPressRef.current = window.setTimeout(() => {
                 suppressClickRef.current = true;
@@ -1346,15 +1360,27 @@ function VideoCardImpl({
                 haptic();
               }, 500);
             }}
+            onPointerMove={(e) => {
+              if (!longPressRef.current || !pointerStartRef.current) return;
+              const dx = Math.abs(e.clientX - pointerStartRef.current.x);
+              const dy = Math.abs(e.clientY - pointerStartRef.current.y);
+              if (dx > 10 || dy > 10) {
+                window.clearTimeout(longPressRef.current);
+                longPressRef.current = null;
+              }
+            }}
             onPointerUp={() => {
+              pointerStartRef.current = null;
               if (longPressRef.current) window.clearTimeout(longPressRef.current);
               longPressRef.current = null;
             }}
             onPointerLeave={() => {
+              pointerStartRef.current = null;
               if (longPressRef.current) window.clearTimeout(longPressRef.current);
               longPressRef.current = null;
             }}
             onPointerCancel={() => {
+              pointerStartRef.current = null;
               if (longPressRef.current) window.clearTimeout(longPressRef.current);
               longPressRef.current = null;
             }}
@@ -1457,7 +1483,15 @@ function VideoCardImpl({
                     setShowRetryPrompt(false);
                     claimActivePlayback(v);
                   }}
-                  onError={() => {
+                  onError={(e) => {
+                    if (
+                      tearingDownRef.current ||
+                      !shouldLoad ||
+                      !src ||
+                      !e.currentTarget.getAttribute("src")
+                    ) {
+                      return;
+                    }
                     watchTrackerRef.current?.pause();
                     if (!autoRetriedRef.current) {
                       autoRetriedRef.current = true;

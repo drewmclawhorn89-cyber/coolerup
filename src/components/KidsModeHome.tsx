@@ -98,9 +98,16 @@ export function KidsModeHome({ initialVideos }: KidsModeHomeProps) {
     [bannedKey],
   );
 
+  const activeVideoIdRef = useRef<string | null>(null);
+
   const loadFeed = useCallback(async () => {
     if (initialVideos) {
-      setVideos(filterAndShuffleKidSafeVideos(initialVideos, filterControls, stableBannedHandles));
+      const filtered = filterAndShuffleKidSafeVideos(
+        initialVideos,
+        filterControls,
+        stableBannedHandles,
+      );
+      setVideos(filtered);
       setTotalApprovedCount(initialVideos.filter((v) => v.kid_safe === true).length);
       setSchemaMissing(false);
       setFeedError(null);
@@ -114,7 +121,9 @@ export function KidsModeHome({ initialVideos }: KidsModeHomeProps) {
       setTotalApprovedCount(details.totalApprovedCount);
       setSchemaMissing(details.schemaMissing);
       setFeedError(details.error);
-      setCurrentIndex(0);
+      const prevId = activeVideoIdRef.current;
+      const preservedIdx = prevId ? details.videos.findIndex((v) => v.id === prevId) : -1;
+      setCurrentIndex(preservedIdx >= 0 ? preservedIdx : 0);
     } finally {
       setLoading(false);
     }
@@ -128,6 +137,7 @@ export function KidsModeHome({ initialVideos }: KidsModeHomeProps) {
   const safeIndex =
     displayedVideos.length > 0 ? Math.min(currentIndex, displayedVideos.length - 1) : 0;
   const activeVideo = displayedVideos[safeIndex] ?? null;
+  activeVideoIdRef.current = activeVideo?.id ?? null;
 
   // Resolve Coolerup storage paths safely (never open external links).
   useEffect(() => {

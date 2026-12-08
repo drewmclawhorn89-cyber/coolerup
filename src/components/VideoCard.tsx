@@ -379,6 +379,10 @@ function VideoCardImpl({
     () => (video.sound as Sound | undefined) ?? getCachedSound(video.sound_id),
   );
   const [soundSrc, setSoundSrc] = useState("");
+  /** False until the sound's audio URL has been resolved (or proven absent). */
+  const [soundResolved, setSoundResolved] = useState(false);
+  /** True once the borrowed sound file errors out or refuses to play. */
+  const [soundFailed, setSoundFailed] = useState(false);
   const soundAudioRef = useRef<HTMLAudioElement>(null);
   const soundId = video.sound_id ?? sound?.id ?? null;
   const navigate = useNavigate();
@@ -555,25 +559,41 @@ function VideoCardImpl({
   }, [currentVideo.sound_id, video.sound_id, video.sound, isNearOrActive]);
 
   // Resolve the audio source for a borrowed sound (handles storage: URLs).
+  // `soundResolved` separates "still signing the URL" from "this sound has no
+  // playable file", so a missing/broken sound file can fall back to the clip's
+  // own audio instead of leaving the video silent forever.
   useEffect(() => {
+    setSoundFailed(false);
     if (!sound?.audio_url || sound.source === "youtube") {
       setSoundSrc("");
+      setSoundResolved(true);
       return;
     }
     let active = true;
+    setSoundResolved(false);
     void soundAudioUrl(sound).then((url) => {
-      if (active) setSoundSrc(url);
+      if (!active) return;
+      setSoundSrc(url);
+      setSoundResolved(true);
     });
     return () => {
       active = false;
     };
   }, [sound?.id, sound?.audio_url, sound?.source]);
 
+  // The clip is only muted in favour of the overlay when that overlay can
+  // actually make sound. If the sound file is missing, fails to sign, or the
+  // browser refuses to play it (e.g. a webm audio track on Safari), we unmute
+  // the clip so the viewer still hears the video's own audio.
+  const soundOverlayReady = hasBorrowedSound && Boolean(soundSrc) && !soundFailed;
+  const soundOverlayPending = hasBorrowedSound && !soundResolved && !soundFailed;
+  const videoMutedForSound = soundOverlayReady || soundOverlayPending;
+
   // Keep the overlay audio in step with the video (or play standalone on photos).
   const syncSound = useCallback(
     (playing: boolean) => {
       const a = soundAudioRef.current;
-      if (!a || !hasBorrowedSound) return;
+      if (!a || !soundOverlayReady) return;
       if (!playing) {
         a.pause();
         return;
@@ -586,12 +606,19 @@ function VideoCardImpl({
           if (Math.abs(a.currentTime - target) > 0.35) a.currentTime = target;
         }
         a.muted = muted;
-        void a.play().catch(() => {});
+        const p = a.play();
+        if (p && typeof p.catch === "function") {
+          p.catch(() => {
+            // Unmuted playback was blocked or the file is unplayable: hand the
+            // sound back to the video element rather than staying silent.
+            if (!a.muted) setSoundFailed(true);
+          });
+        }
       } catch {
         /* audio element not ready yet */
       }
     },
-    [hasBorrowedSound, muted],
+    [soundOverlayReady, muted],
   );
 
   useEffect(() => {
@@ -1066,7 +1093,7 @@ function VideoCardImpl({
   useEffect(() => {
     const el = cardRef.current;
     const a = soundAudioRef.current;
-    if (!el || !a || !hasBorrowedSound || !soundSrc) return;
+    if (!el || !a || !soundOverlayReady) return;
     if (preloadMode !== undefined) {
       if (preloadMode === "active" && !matureLocked) {
         if (isImage) {
@@ -1100,7 +1127,7 @@ function VideoCardImpl({
       stop();
       a.pause();
     };
-  }, [hasBorrowedSound, soundSrc, isImage, matureLocked, preloadMode, syncSound]);
+  }, [soundOverlayReady, isImage, matureLocked, preloadMode, syncSound]);
 
   useEffect(() => {
     const el = cardRef.current;
@@ -1470,7 +1497,7 @@ function VideoCardImpl({
                   autoPlay={isCardActive && autoplay && !matureLocked}
                   loop={!full && !autoNext}
                   controls={full}
-                  muted={muted || hasBorrowedSound}
+                  muted={muted || videoMutedForSound}
                   playsInline
                   preload={shouldLoad && (!lowData || manualLoad) ? "auto" : "none"}
                   disableRemotePlayback
@@ -1705,13 +1732,14 @@ function VideoCardImpl({
               </>
             )}
 
-            {hasBorrowedSound && soundSrc && (
+            {soundOverlayReady && (
               <audio
                 ref={soundAudioRef}
                 src={soundSrc}
                 loop
                 muted={muted}
                 preload="none"
+                onError={() => setSoundFailed(true)}
                 aria-hidden
               />
             )}
@@ -1730,7 +1758,7 @@ function VideoCardImpl({
               </button>
             )}
 
-            {(!isImage || hasBorrowedSound || Boolean(song)) && !isTikTok && !matureLocked && (
+            {(!isImage || soundOverlayReady || Boolean(song)) && !isTikTok && !matureLocked && (
               <button
                 type="button"
                 aria-label={muted ? "Tap for sound" : "Mute sound"}
@@ -1741,11 +1769,18 @@ function VideoCardImpl({
                   onToggleMute();
                   const v = ref.current;
                   if (v && isCardActive && v.paused) playVideoSafely(v);
-                  if (isImage && isCardActive && !nextMuted) {
+                  if (isCardActive && !nextMuted) {
+                    // A borrowed sound is what the viewer is hearing on a video,
+                    // so it has to be started explicitly here: the overlay may
+                    // have been paused (or never started) while the clip was
+                    // muted, and unmuting the clip alone would stay silent.
                     const sa = soundAudioRef.current;
-                    if (sa && hasBorrowedSound) {
+                    if (sa && soundOverlayReady) {
                       sa.muted = false;
-                      void sa.play().catch(() => {});
+                      const p = sa.play();
+                      if (p && typeof p.catch === "function") {
+                        p.catch(() => setSoundFailed(true));
+                      }
                     }
                     const songEl = songRef.current;
                     if (songEl && song) {

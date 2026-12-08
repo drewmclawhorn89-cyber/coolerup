@@ -386,7 +386,7 @@ const HEADERS: Record<Tab, [string, string]> = {
   saved: ["Offline", "Watch anytime, even without a connection"],
   inbox: ["Inbox", "All your notifications"],
   subscriptions: ["Subscriptions", "Paid plans and perks"],
-  shop: ["Shop", "Real Visa gift cards, retailer gift cards & profile unlocks"],
+  shop: ["Shop", "Coolerup subscription gift cards & profile unlocks"],
 };
 
 function Index() {

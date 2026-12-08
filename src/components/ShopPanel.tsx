@@ -1,31 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import {
-  Check,
-  Copy,
-  CreditCard,
-  ExternalLink,
-  Eye,
-  EyeOff,
-  Loader2,
-  Lock,
-  ShieldCheck,
-  Sparkles,
-  Ticket,
-} from "lucide-react";
+import { Check, Copy, Eye, EyeOff, Loader2, Lock, Sparkles, Ticket } from "lucide-react";
 import { toast } from "sonner";
 import { SHOP_ITEMS, equip, useEquipped, type ShopItem } from "@/lib/shop";
 import { useExclusiveShopUnlocked } from "@/lib/subscriptions";
-import {
-  GIFT_CARDS,
-  GIFT_CARD_TAGS,
-  formatUsd,
-  giftCardById,
-  maskCode,
-  type GiftCardBrand,
-  type GiftCardOrder,
-  type GiftCardTag,
-} from "@/lib/giftcards";
+import { formatUsd, maskCode, type GiftCardOrder } from "@/lib/giftcards";
 import {
   SUBSCRIPTION_GIFT_CARDS,
   SUBSCRIPTION_GIFT_MONTHS,
@@ -35,7 +14,6 @@ import {
   type SubscriptionGiftMonths,
 } from "@/lib/subscriptionGiftCards";
 import { redeemCode } from "@/lib/codes";
-import { GiftCardSheet } from "@/components/GiftCardSheet";
 import { SubscriptionGiftCardSheet } from "@/components/SubscriptionGiftCardSheet";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -55,14 +33,10 @@ export function ShopPanel({
   const eq = useEquipped(handle);
   const exclusiveTopsAndNames = useExclusiveShopUnlocked(handle);
 
-  const visaCard = giftCardById("visa-prepaid") ?? null;
-  const [selectedCard, setSelectedCard] = useState<GiftCardBrand | null>(null);
-  const [selectedAmount, setSelectedAmount] = useState<number | null>(null);
   const [selectedSubCard, setSelectedSubCard] = useState<SubscriptionGiftCard | null>(null);
   const [selectedSubMonths, setSelectedSubMonths] = useState<SubscriptionGiftMonths | null>(null);
   const [completedSubOrder, setCompletedSubOrder] = useState<GiftCardOrder | null>(null);
   const [redeemingOrderId, setRedeemingOrderId] = useState<string | null>(null);
-  const [tag, setTag] = useState<GiftCardTag>("all");
   const [orders, setOrders] = useState<GiftCardOrder[]>([]);
   const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -80,7 +54,10 @@ export function ShopPanel({
       .order("created_at", { ascending: false })
       .limit(12);
     if (data) {
-      setOrders(data as unknown as GiftCardOrder[]);
+      const list = (data as unknown as GiftCardOrder[]).filter((o) =>
+        isCoolerupSubGiftOrder(o.card_id),
+      );
+      setOrders(list);
     }
   }, [handle]);
 
@@ -124,11 +101,6 @@ export function ShopPanel({
     return () => window.clearInterval(timer);
   }, [handle, hasPendingOrders, fetchOrders]);
 
-  const openCheckout = (card: GiftCardBrand, amount?: number) => {
-    setSelectedCard(card);
-    setSelectedAmount(amount ?? null);
-  };
-
   const openSubCheckout = (card: SubscriptionGiftCard, months?: SubscriptionGiftMonths) => {
     setCompletedSubOrder(null);
     setSelectedSubCard(card);
@@ -158,9 +130,6 @@ export function ShopPanel({
       setRedeemingOrderId(null);
     }
   };
-
-  const filteredGiftCards =
-    tag === "all" ? GIFT_CARDS : GIFT_CARDS.filter((card) => card.tags.includes(tag));
 
   const copyOrderCode = async (order: GiftCardOrder) => {
     if (!order.code) return;
@@ -248,8 +217,8 @@ export function ShopPanel({
       <div>
         <h2 className="font-display text-2xl text-white md:text-3xl">Shop</h2>
         <p className="text-sm text-white/70">
-          Buy Coolerup subscription gift cards, real Visa Prepaid gift cards, and retailer gift
-          cards with Venmo — or equip profile unlocks from your {posts} video
+          Buy Coolerup subscription gift cards with Venmo — or equip profile unlocks from your{" "}
+          {posts} video
           {posts === 1 ? "" : "s"}.
         </p>
       </div>
@@ -348,79 +317,7 @@ export function ShopPanel({
         </div>
       </section>
 
-      {/* Featured Real Visa Prepaid Gift Cards */}
-      {visaCard && (
-        <section aria-labelledby="visa-gift-cards-heading" className="space-y-4">
-          <div className="overflow-hidden rounded-3xl border border-indigo-400/30 bg-gradient-to-br from-[#0f1c4d] via-[#1a3a8f] to-[#0a1026] p-5 text-white shadow-xl sm:p-6">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="space-y-1.5">
-                <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-blue-200">
-                  <CreditCard className="h-3.5 w-3.5" />
-                  Official Virtual Prepaid
-                </div>
-                <h3
-                  id="visa-gift-cards-heading"
-                  className="font-display text-2xl font-bold sm:text-3xl"
-                >
-                  Real Visa Gift Cards
-                </h3>
-                <p className="max-w-lg text-sm text-blue-100/80">
-                  Real prepaid Visa cards you can spend online or add to your digital wallet
-                  anywhere Visa is accepted. $0 service fee — saved to your account once approved.
-                </p>
-              </div>
-              <div className="flex flex-col items-end">
-                <span className="font-display text-3xl font-black italic tracking-tight text-white">
-                  VISA
-                </span>
-                <span className="mt-0.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-blue-200/80">
-                  Prepaid
-                </span>
-              </div>
-            </div>
-
-            <div className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-              {visaCard.amounts.map((amount) => (
-                <button
-                  key={amount}
-                  type="button"
-                  onClick={() => openCheckout(visaCard, amount)}
-                  className="flex flex-col items-start justify-between rounded-2xl border border-white/25 bg-black/50 p-3.5 text-left text-white"
-                >
-                  <div className="flex w-full items-center justify-between">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-blue-200">
-                      VISA
-                    </span>
-                    <span className="h-3 w-4 rounded-sm bg-amber-300/80" aria-hidden />
-                  </div>
-                  <div className="mt-4">
-                    <span className="block font-display text-2xl font-extrabold leading-none text-white">
-                      ${amount}
-                    </span>
-                    <span className="mt-1 block text-[11px] text-white/80">Buy now</span>
-                  </div>
-                </button>
-              ))}
-            </div>
-
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/15 pt-3 text-xs text-blue-100/75">
-              <span className="inline-flex items-center gap-1.5">
-                <ShieldCheck className="h-4 w-4 text-emerald-300" />
-                Issued via Tremendous Virtual Visa · No fake codes
-              </span>
-              <button
-                type="button"
-                onClick={() => openCheckout(visaCard, 25)}
-                className="rounded-lg border border-white bg-black px-3.5 py-1.5 text-xs font-bold text-white"
-              >
-                Buy Visa Gift Card
-              </button>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* Buyer's real gift card order history */}
+      {/* Buyer's Coolerup gift card order history */}
       {handle && orders.length > 0 && (
         <section aria-labelledby="my-gift-cards-heading" className="space-y-3">
           <h3 id="my-gift-cards-heading" className="font-display text-lg text-white">
@@ -501,81 +398,20 @@ export function ShopPanel({
                       )}
                     </div>
                   )}
-                  {order.redemption_url &&
-                    (isCoolerupSubGiftOrder(order.card_id) ? (
-                      <Link
-                        to="/redeem"
-                        className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-white underline"
-                      >
-                        Open Coolerup Redeem Page
-                      </Link>
-                    ) : (
-                      <a
-                        href={order.redemption_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-white underline"
-                      >
-                        Open Visa / Gift Card Redemption Link <ExternalLink className="h-3 w-3" />
-                      </a>
-                    ))}
+                  {order.redemption_url && (
+                    <Link
+                      to="/redeem"
+                      className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-white underline"
+                    >
+                      Open Coolerup Redeem Page
+                    </Link>
+                  )}
                 </div>
               );
             })}
           </div>
         </section>
       )}
-
-      {/* Full real gift card catalogue */}
-      <section aria-labelledby="all-gift-cards-heading" className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 id="all-gift-cards-heading" className="font-display text-lg text-white">
-            All Gift Cards
-          </h3>
-          <div className="flex flex-wrap gap-1.5">
-            {GIFT_CARD_TAGS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTag(t.id)}
-                className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
-                  tag === t.id
-                    ? "border-white bg-black text-white"
-                    : "border-white/20 bg-black text-white/70"
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {filteredGiftCards.map((card) => (
-            <button
-              key={card.id}
-              type="button"
-              onClick={() => openCheckout(card)}
-              className="flex flex-col overflow-hidden rounded-2xl border border-white/20 bg-black text-left text-white"
-            >
-              <div className={`bg-gradient-to-br ${card.face} p-4 text-white`}>
-                <div className="flex items-center justify-between">
-                  <span className="text-2xl">{card.emoji}</span>
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-white/85">
-                    From ${card.amounts[0]}
-                  </span>
-                </div>
-                <p className="mt-4 font-display text-lg font-bold leading-tight">{card.name}</p>
-              </div>
-              <div className="flex flex-1 flex-col justify-between p-3">
-                <p className="line-clamp-2 text-xs text-white/70">{card.blurb}</p>
-                <p className="mt-2 text-xs font-bold text-white">
-                  ${card.amounts[0]} – ${card.amounts[card.amounts.length - 1]}
-                </p>
-              </div>
-            </button>
-          ))}
-        </div>
-      </section>
 
       {/* Profile unlocks */}
       <div className="space-y-6 border-t border-white/15 pt-6">
@@ -590,21 +426,6 @@ export function ShopPanel({
         {section("name", "Name shop")}
         {section("animal", "Animals (unlock one every 10 videos)")}
       </div>
-
-      <GiftCardSheet
-        card={selectedCard}
-        initialAmount={selectedAmount}
-        handle={handle}
-        userId={userId}
-        onClose={() => {
-          setSelectedCard(null);
-          setSelectedAmount(null);
-        }}
-        onPurchased={(newOrder) => {
-          setOrders((prev) => [newOrder, ...prev.filter((o) => o.id !== newOrder.id)]);
-        }}
-        {...(onSignIn ? { onSignIn } : {})}
-      />
 
       <SubscriptionGiftCardSheet
         card={selectedSubCard}

@@ -36,9 +36,10 @@ The browser is never trusted with either the amount or the outcome.
 4. **Each intent is single-use.** A `PaymentIntent` that already granted an
    entitlement is remembered in-process and refused on a second attempt, so a
    replayed id cannot unlock anything twice.
-5. **Fail closed.** If `STRIPE_SECRET_KEY` is missing, no intent is created and
-   the card button never renders. If Stripe is unreachable, the purchase fails
-   with "Payment did not go through" instead of granting content.
+5. **Fail closed.** If the server has no Stripe credential at all, no intent is
+   created and the purchase fails with "Card payments aren't set up yet". If
+   Stripe is unreachable, the purchase fails with "Payment did not go through"
+   instead of granting content.
 
 ## 1. Get the keys
 
@@ -62,9 +63,30 @@ VITE_STRIPE_PUBLISHABLE_KEY=pk_test_...
 STRIPE_WEBHOOK_SECRET=whsec_...   # optional, see below
 ```
 
-Both keys must be present or the app reports `configured: false` and hides card
-checkout. `stripeStatus()` (server) and `missingStripeConfig()` (client) list
-what is missing.
+`stripeStatus()` (server) and `missingStripeConfig()` (client) report what is
+missing.
+
+### Transports
+
+The server can reach Stripe two ways, and either one is enough:
+
+| Transport | Required variables | Notes |
+| --- | --- | --- |
+| `direct` | `STRIPE_SECRET_KEY` | The Stripe SDK talks to `api.stripe.com`. Preferred. |
+| `gateway` | `LOVABLE_API_KEY` + `STRIPE_LIVE_API_KEY` (or `STRIPE_SANDBOX_API_KEY`) | Requests go through the managed Stripe connector at `connector-gateway.lovable.dev`. Used on hosts that inject the connector instead of a raw secret key. |
+
+`activeStripeCreds()` picks the direct key first and falls back to the
+connector. `stripeStatus().transport` tells you which one is live.
+
+### The built-in publishable key
+
+`src/lib/stripeConfig.ts` ships a `DEFAULT_STRIPE_PUBLISHABLE_KEY` (`pk_live_…`)
+so the card form renders on a host with no environment variables at all. A
+publishable key is public by design — it is already inlined into every browser
+bundle — so this is not a secret. It is only a fallback: set
+`VITE_STRIPE_PUBLISHABLE_KEY` to override it, and it is never used to charge
+anything on its own. A `pk_` key cannot move money without the matching server
+credential, and no `sk_` key has ever been committed to this repository.
 
 ## 3. Test cards
 
@@ -90,15 +112,16 @@ asynchronous payment methods that settle later.
 ## 5. Going live
 
 1. Complete Stripe business activation.
-2. Swap the test keys for `pk_live_…` / `sk_live_…`.
+2. Set `STRIPE_SECRET_KEY=sk_live_…` (or the connector's live key) and
+   `VITE_STRIPE_PUBLISHABLE_KEY=pk_live_…` in the hosting environment.
 3. Redeploy so the new `VITE_` key is baked into the bundle.
 4. Run one real low-value purchase and confirm it appears in the Stripe
    Dashboard, then refund it.
 
 ## Files
 
-- `src/lib/stripeConfig.ts` — public config, `stripeConfigured()`, `missingStripeConfig()`
-- `src/lib/stripe.server.ts` — intent creation and server-side verification
+- `src/lib/stripeConfig.ts` — public config, fallback publishable key, `stripeConfigured()`
+- `src/lib/stripe.server.ts` — dual transport (direct SDK / connector), intent creation, verification
 - `src/lib/stripe.functions.ts` — authenticated server functions, price resolution
 - `src/lib/stripePurchases.functions.ts` — fulfilment (grants coins, plans, gift cards, …)
 - `src/components/StripeCardForm.tsx` — Stripe Elements checkout button

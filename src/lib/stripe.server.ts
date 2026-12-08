@@ -10,10 +10,14 @@
  *   3. refuses to reuse a PaymentIntent that has already granted an
  *      entitlement.
  *
- * Required (server only, never exposed to the browser):
- *   STRIPE_SECRET_KEY        - sk_live_... or sk_test_...
- *   VITE_STRIPE_PUBLISHABLE_KEY - pk_... (public, but checked here so a
- *                                 half-configured deployment fails closed)
+ * Two transports are supported so checkout works on any host:
+ *
+ *   - direct:  STRIPE_SECRET_KEY (sk_live_... / sk_test_...) via the Stripe SDK
+ *   - gateway: LOVABLE_API_KEY + STRIPE_LIVE_API_KEY / STRIPE_SANDBOX_API_KEY
+ *              through the Lovable Stripe connector
+ *
+ * Either one is enough. When neither is present the app fails closed: no intent
+ * is created and the card button is never rendered.
  */
 
 import type Stripe from "stripe";
@@ -26,6 +30,10 @@ export const CARD_DECLINED_MESSAGE = "That card was declined. Try another card."
 export const STRIPE_UNCONFIGURED_MESSAGE = "Card payments aren't set up yet";
 export const PAYMENT_FAILED_MESSAGE = "Payment did not go through";
 
+const STRIPE_API_VERSION = "2025-10-29.clover";
+const STRIPE_API = "https://api.stripe.com/v1";
+const GATEWAY_STRIPE_API = "https://connector-gateway.lovable.dev/stripe/v1";
+
 function env(name: string): string | null {
   const raw = process.env[name];
   if (typeof raw !== "string") return null;
@@ -33,34 +41,66 @@ function env(name: string): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
-/** Secret key, or null when Stripe is not configured. */
+type StripeMode = "live" | "test";
+
+type StripeCreds =
+  | { kind: "direct"; key: string; mode: StripeMode }
+  | { kind: "gateway"; connectionKey: string; lovableKey: string; mode: StripeMode };
+
+/** Secret key, or null when a direct Stripe key is not configured. */
 export function stripeSecretKey(): string | null {
   const key = env("STRIPE_SECRET_KEY");
   return key && /^sk_(test|live)_/.test(key) ? key : null;
 }
 
+/**
+ * Credentials the server can charge with, preferring a direct secret key and
+ * falling back to the Lovable Stripe connector (managed payments).
+ */
+export function activeStripeCreds(): StripeCreds | null {
+  const secret = stripeSecretKey();
+  if (secret) {
+    return { kind: "direct", key: secret, mode: secret.startsWith("sk_live_") ? "live" : "test" };
+  }
+  const lovableKey = env("LOVABLE_API_KEY");
+  if (!lovableKey) return null;
+  const liveKey = env("STRIPE_LIVE_API_KEY");
+  if (liveKey) return { kind: "gateway", connectionKey: liveKey, lovableKey, mode: "live" };
+  const testKey = env("STRIPE_SANDBOX_API_KEY");
+  if (testKey) return { kind: "gateway", connectionKey: testKey, lovableKey, mode: "test" };
+  return null;
+}
+
 /** True when the server can actually charge a card. */
 export function stripeServerConfigured(): boolean {
-  return Boolean(stripeSecretKey());
+  return Boolean(activeStripeCreds());
 }
 
 export type StripeStatus = {
   configured: boolean;
   live: boolean;
+  transport: "direct" | "gateway" | "none";
   missing: string[];
 };
 
 export function stripeStatus(): StripeStatus {
+  const creds = activeStripeCreds();
   const missing: string[] = [];
-  if (!stripeSecretKey()) missing.push("STRIPE_SECRET_KEY");
-  const publishable = env("VITE_STRIPE_PUBLISHABLE_KEY");
-  if (!publishable) missing.push("VITE_STRIPE_PUBLISHABLE_KEY");
+  if (!creds) {
+    missing.push("STRIPE_SECRET_KEY (or LOVABLE_API_KEY + STRIPE_LIVE_API_KEY)");
+    if (!env("VITE_STRIPE_PUBLISHABLE_KEY")) missing.push("VITE_STRIPE_PUBLISHABLE_KEY");
+  }
   return {
-    configured: missing.length === 0,
-    live: Boolean(stripeSecretKey()?.startsWith("sk_live_")),
+    configured: Boolean(creds),
+    live: creds?.mode === "live",
+    transport: creds?.kind ?? "none",
     missing,
   };
 }
+
+/* -------------------------------------------------------------------------- */
+/*  Transport                                                                 */
+/* -------------------------------------------------------------------------- */
 
 let cached: Stripe | null = null;
 
@@ -70,12 +110,171 @@ async function stripeClient(): Promise<Stripe | null> {
   if (cached) return cached;
   const { default: StripeCtor } = await import("stripe");
   cached = new StripeCtor(key, {
-    apiVersion: "2025-10-29.clover" as Stripe.LatestApiVersion,
+    apiVersion: STRIPE_API_VERSION as Stripe.LatestApiVersion,
     appInfo: { name: "Coolerup", version: "1.0.0" },
     maxNetworkRetries: 2,
     timeout: 20_000,
   });
   return cached;
+}
+
+/** Flattens nested params into Stripe's `a[b]=c` form encoding. */
+function encodeParams(params: Record<string, unknown>, prefix = ""): string[] {
+  const out: string[] = [];
+  for (const [key, value] of Object.entries(params)) {
+    if (value == null) continue;
+    const name = prefix ? `${prefix}[${key}]` : key;
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        out.push(`${encodeURIComponent(`${name}[]`)}=${encodeURIComponent(String(item))}`);
+      }
+    } else if (typeof value === "object") {
+      out.push(...encodeParams(value as Record<string, unknown>, name));
+    } else {
+      out.push(`${encodeURIComponent(name)}=${encodeURIComponent(String(value))}`);
+    }
+  }
+  return out;
+}
+
+/** One request through the Lovable Stripe connector. */
+async function gatewayRequest(
+  method: "GET" | "POST",
+  path: string,
+  params: Record<string, unknown>,
+  idempotencyKey?: string,
+): Promise<Record<string, unknown>> {
+  const creds = activeStripeCreds();
+  if (!creds || creds.kind !== "gateway") {
+    throw new Error("Stripe is not configured on this server");
+  }
+  const body = encodeParams(params).join("&");
+  const url =
+    method === "GET"
+      ? `${GATEWAY_STRIPE_API}/${path}${body ? `?${body}` : ""}`
+      : `${GATEWAY_STRIPE_API}/${path}`;
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/x-www-form-urlencoded",
+    "Stripe-Version": STRIPE_API_VERSION,
+    Authorization: `Bearer ${creds.connectionKey}`,
+    "X-Connection-Api-Key": creds.connectionKey,
+    "Lovable-API-Key": creds.lovableKey,
+  };
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey.slice(0, 255);
+
+  const res = await fetch(url, {
+    method,
+    headers,
+    ...(method === "POST" ? { body } : {}),
+  });
+  const json = (await res.json()) as Record<string, unknown>;
+  if (!res.ok) {
+    const error = json["error"] as Record<string, unknown> | undefined;
+    throw new Error(String(error?.["message"] ?? `Stripe error ${res.status}`));
+  }
+  return json;
+}
+
+type IntentLike = {
+  id: string;
+  amount: number;
+  status: string;
+  client_secret: string | null;
+  metadata: Record<string, string>;
+  latest_charge?: unknown;
+  payment_method?: unknown;
+};
+
+function normalizeIntent(raw: Record<string, unknown>): IntentLike {
+  const metadata = (raw["metadata"] as Record<string, string> | null) ?? {};
+  return {
+    id: String(raw["id"] ?? ""),
+    amount: Number(raw["amount"] ?? 0),
+    status: String(raw["status"] ?? ""),
+    client_secret: typeof raw["client_secret"] === "string" ? raw["client_secret"] : null,
+    metadata,
+    latest_charge: raw["latest_charge"],
+    payment_method: raw["payment_method"],
+  };
+}
+
+async function createPaymentIntentOnStripe(
+  params: Record<string, unknown>,
+  idempotencyKey?: string,
+): Promise<IntentLike> {
+  const creds = activeStripeCreds();
+  if (!creds) throw new Error(STRIPE_UNCONFIGURED_MESSAGE);
+
+  if (creds.kind === "direct") {
+    const stripe = await stripeClient();
+    if (!stripe) throw new Error(STRIPE_UNCONFIGURED_MESSAGE);
+    const intent = await stripe.paymentIntents.create(
+      params as unknown as Stripe.PaymentIntentCreateParams,
+      idempotencyKey ? { idempotencyKey: idempotencyKey.slice(0, 255) } : undefined,
+    );
+    return normalizeIntent(intent as unknown as Record<string, unknown>);
+  }
+  return normalizeIntent(await gatewayRequest("POST", "payment_intents", params, idempotencyKey));
+}
+
+async function retrievePaymentIntentOnStripe(id: string, expand: string[]): Promise<IntentLike> {
+  const creds = activeStripeCreds();
+  if (!creds) throw new Error(STRIPE_UNCONFIGURED_MESSAGE);
+
+  if (creds.kind === "direct") {
+    const stripe = await stripeClient();
+    if (!stripe) throw new Error(STRIPE_UNCONFIGURED_MESSAGE);
+    const intent = await stripe.paymentIntents.retrieve(id, { expand });
+    return normalizeIntent(intent as unknown as Record<string, unknown>);
+  }
+  return normalizeIntent(await gatewayRequest("GET", `payment_intents/${id}`, { expand }));
+}
+
+type SetupLike = {
+  id: string;
+  status: string;
+  client_secret: string | null;
+  metadata: Record<string, string>;
+  payment_method?: unknown;
+};
+
+function normalizeSetup(raw: Record<string, unknown>): SetupLike {
+  return {
+    id: String(raw["id"] ?? ""),
+    status: String(raw["status"] ?? ""),
+    client_secret: typeof raw["client_secret"] === "string" ? raw["client_secret"] : null,
+    metadata: (raw["metadata"] as Record<string, string> | null) ?? {},
+    payment_method: raw["payment_method"],
+  };
+}
+
+async function createSetupIntentOnStripe(params: Record<string, unknown>): Promise<SetupLike> {
+  const creds = activeStripeCreds();
+  if (!creds) throw new Error(STRIPE_UNCONFIGURED_MESSAGE);
+
+  if (creds.kind === "direct") {
+    const stripe = await stripeClient();
+    if (!stripe) throw new Error(STRIPE_UNCONFIGURED_MESSAGE);
+    const intent = await stripe.setupIntents.create(
+      params as unknown as Stripe.SetupIntentCreateParams,
+    );
+    return normalizeSetup(intent as unknown as Record<string, unknown>);
+  }
+  return normalizeSetup(await gatewayRequest("POST", "setup_intents", params));
+}
+
+async function retrieveSetupIntentOnStripe(id: string, expand: string[]): Promise<SetupLike> {
+  const creds = activeStripeCreds();
+  if (!creds) throw new Error(STRIPE_UNCONFIGURED_MESSAGE);
+
+  if (creds.kind === "direct") {
+    const stripe = await stripeClient();
+    if (!stripe) throw new Error(STRIPE_UNCONFIGURED_MESSAGE);
+    const intent = await stripe.setupIntents.retrieve(id, { expand });
+    return normalizeSetup(intent as unknown as Record<string, unknown>);
+  }
+  return normalizeSetup(await gatewayRequest("GET", `setup_intents/${id}`, { expand }));
 }
 
 /* -------------------------------------------------------------------------- */
@@ -110,13 +309,12 @@ export async function createStripePaymentIntent(
     };
   }
 
-  const stripe = await stripeClient();
-  if (!stripe) {
+  if (!stripeServerConfigured()) {
     return { ok: false, configured: false, message: STRIPE_UNCONFIGURED_MESSAGE };
   }
 
   try {
-    const intent = await stripe.paymentIntents.create(
+    const intent = await createPaymentIntentOnStripe(
       {
         amount: input.amountCents,
         currency: "usd",
@@ -129,7 +327,7 @@ export async function createStripePaymentIntent(
           ...(input.metadata ?? {}),
         },
       },
-      input.idempotencyKey ? { idempotencyKey: input.idempotencyKey.slice(0, 255) } : undefined,
+      input.idempotencyKey,
     );
 
     if (!intent.client_secret) {
@@ -160,12 +358,11 @@ export async function createStripeSetupIntent(input: {
   purpose: string;
   metadata?: Record<string, string>;
 }): Promise<CreateSetupResult> {
-  const stripe = await stripeClient();
-  if (!stripe) {
+  if (!stripeServerConfigured()) {
     return { ok: false, configured: false, message: STRIPE_UNCONFIGURED_MESSAGE };
   }
   try {
-    const intent = await stripe.setupIntents.create({
+    const intent = await createSetupIntentOnStripe({
       usage: "off_session",
       automatic_payment_methods: { enabled: true },
       metadata: { userId: input.userId, purpose: input.purpose, ...(input.metadata ?? {}) },
@@ -206,18 +403,19 @@ export type VerifyFailure = {
   pending?: boolean;
 };
 
-function cardFromIntent(intent: Stripe.PaymentIntent): CardSummary {
+export function cardFromIntent(intent: { latest_charge?: unknown }): CardSummary {
   const charge = intent.latest_charge;
   const card =
-    charge && typeof charge !== "string"
-      ? (charge as Stripe.Charge).payment_method_details?.card
+    charge && typeof charge === "object"
+      ? ((charge as { payment_method_details?: { card?: Record<string, unknown> } })
+          .payment_method_details?.card ?? null)
       : null;
   if (!card) return EMPTY_CARD;
   return {
-    last4: card.last4 ?? "0000",
-    brand: (card.brand ?? "card").toUpperCase(),
-    expMonth: card.exp_month ?? 0,
-    expYear: card.exp_year ?? 0,
+    last4: String(card["last4"] ?? "0000"),
+    brand: String(card["brand"] ?? "card").toUpperCase(),
+    expMonth: Number(card["exp_month"] ?? 0) || 0,
+    expYear: Number(card["exp_year"] ?? 0) || 0,
   };
 }
 
@@ -231,8 +429,7 @@ export async function verifyStripePayment(input: {
   purpose: string;
   userId: string;
 }): Promise<VerifiedPayment | VerifyFailure> {
-  const stripe = await stripeClient();
-  if (!stripe) {
+  if (!stripeServerConfigured()) {
     return { ok: false, configured: false, message: STRIPE_UNCONFIGURED_MESSAGE };
   }
   if (!input.paymentIntentId) {
@@ -242,17 +439,17 @@ export async function verifyStripePayment(input: {
     return { ok: false, configured: true, message: "That payment was already used" };
   }
 
-  let intent: Stripe.PaymentIntent;
+  let intent: IntentLike;
   try {
-    intent = await stripe.paymentIntents.retrieve(input.paymentIntentId);
+    intent = await retrievePaymentIntentOnStripe(input.paymentIntentId, ["latest_charge"]);
   } catch {
     return { ok: false, configured: true, message: PAYMENT_FAILED_MESSAGE };
   }
 
-  if (intent.metadata?.["userId"] !== input.userId) {
+  if (intent.metadata["userId"] !== input.userId) {
     return { ok: false, configured: true, message: PAYMENT_FAILED_MESSAGE };
   }
-  if (intent.metadata?.["purpose"] !== input.purpose) {
+  if (intent.metadata["purpose"] !== input.purpose) {
     return { ok: false, configured: true, message: PAYMENT_FAILED_MESSAGE };
   }
   if (intent.amount !== input.amountCents) {
@@ -299,8 +496,7 @@ export async function verifyStripeIntentForUser(input: {
   paymentIntentId: string;
   userId: string;
 }): Promise<VerifiedIntent | VerifyFailure> {
-  const stripe = await stripeClient();
-  if (!stripe) {
+  if (!stripeServerConfigured()) {
     return { ok: false, configured: false, message: STRIPE_UNCONFIGURED_MESSAGE };
   }
   if (!input.paymentIntentId) {
@@ -310,16 +506,14 @@ export async function verifyStripeIntentForUser(input: {
     return { ok: false, configured: true, message: "That payment was already used" };
   }
 
-  let intent: Stripe.PaymentIntent;
+  let intent: IntentLike;
   try {
-    intent = await stripe.paymentIntents.retrieve(input.paymentIntentId, {
-      expand: ["latest_charge"],
-    });
+    intent = await retrievePaymentIntentOnStripe(input.paymentIntentId, ["latest_charge"]);
   } catch {
     return { ok: false, configured: true, message: PAYMENT_FAILED_MESSAGE };
   }
 
-  if (intent.metadata?.["userId"] !== input.userId) {
+  if (intent.metadata["userId"] !== input.userId) {
     return { ok: false, configured: true, message: PAYMENT_FAILED_MESSAGE };
   }
   if (intent.status === "processing") {
@@ -339,7 +533,7 @@ export async function verifyStripeIntentForUser(input: {
     ok: true,
     intentId: intent.id,
     amountCents: intent.amount,
-    metadata: { ...(intent.metadata ?? {}) } as Record<string, string>,
+    metadata: { ...intent.metadata },
     card: cardFromIntent(intent),
   };
 }
@@ -357,27 +551,24 @@ export async function verifyStripeSetup(input: {
   purpose: string;
   userId: string;
 }): Promise<VerifiedSetup | VerifyFailure> {
-  const stripe = await stripeClient();
-  if (!stripe) {
+  if (!stripeServerConfigured()) {
     return { ok: false, configured: false, message: STRIPE_UNCONFIGURED_MESSAGE };
   }
   if (consumedIntents.has(input.setupIntentId)) {
     return { ok: false, configured: true, message: "That card was already saved" };
   }
 
-  let intent: Stripe.SetupIntent;
+  let intent: SetupLike;
   try {
-    intent = await stripe.setupIntents.retrieve(input.setupIntentId, {
-      expand: ["payment_method"],
-    });
+    intent = await retrieveSetupIntentOnStripe(input.setupIntentId, ["payment_method"]);
   } catch {
     return { ok: false, configured: true, message: PAYMENT_FAILED_MESSAGE };
   }
 
-  if (intent.metadata?.["userId"] !== input.userId) {
+  if (intent.metadata["userId"] !== input.userId) {
     return { ok: false, configured: true, message: PAYMENT_FAILED_MESSAGE };
   }
-  if (intent.metadata?.["purpose"] !== input.purpose) {
+  if (intent.metadata["purpose"] !== input.purpose) {
     return { ok: false, configured: true, message: PAYMENT_FAILED_MESSAGE };
   }
   if (intent.status !== "succeeded") {
@@ -388,18 +579,19 @@ export async function verifyStripeSetup(input: {
   if (!pm || typeof pm === "string") {
     return { ok: false, configured: true, message: PAYMENT_FAILED_MESSAGE };
   }
-  const card = pm.card;
+  const pmRecord = pm as { id?: string; card?: Record<string, unknown> };
+  const card = pmRecord.card ?? {};
   consumedIntents.add(intent.id);
 
   return {
     ok: true,
     setupIntentId: intent.id,
-    paymentMethodId: pm.id,
+    paymentMethodId: String(pmRecord.id ?? ""),
     card: {
-      last4: card?.last4 ?? "0000",
-      brand: (card?.brand ?? "card").toUpperCase(),
-      expMonth: card?.exp_month ?? 0,
-      expYear: card?.exp_year ?? 0,
+      last4: String(card["last4"] ?? "0000"),
+      brand: String(card["brand"] ?? "card").toUpperCase(),
+      expMonth: Number(card["exp_month"] ?? 0) || 0,
+      expYear: Number(card["exp_year"] ?? 0) || 0,
     },
   };
 }

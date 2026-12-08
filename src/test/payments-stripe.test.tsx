@@ -111,7 +111,7 @@ describe("Stripe is the card payment rail", () => {
     expect(env).not.toMatch(/^VITE_STRIPE_PUBLISHABLE_KEY=.+/m);
   });
 
-  it("has no hardcoded Stripe secret keys in source", () => {
+  it("never ships a hardcoded Stripe secret key", () => {
     const files = walkFiles(join(root, "src")).filter(
       (f) =>
         !f.endsWith("src/integrations/supabase/types.ts") &&
@@ -121,11 +121,27 @@ describe("Stripe is the card payment rail", () => {
 
     for (const file of files) {
       const content = readFileSync(file, "utf8");
-      expect(content, `hardcoded Stripe key in ${file}`).not.toMatch(
+      expect(content, `hardcoded Stripe secret key in ${file}`).not.toMatch(
         /\bsk_(test|live)_[A-Za-z0-9]/,
       );
-      expect(content, `hardcoded Stripe key in ${file}`).not.toMatch(
-        /\bpk_(test|live)_[A-Za-z0-9]/,
+    }
+  });
+
+  it("only allows the public publishable key in the one config module", () => {
+    // A pk_ key is public by design (it ships to the browser), so the built-in
+    // fallback is allowed in stripeConfig.ts and nowhere else.
+    const files = walkFiles(join(root, "src")).filter(
+      (f) =>
+        !f.endsWith("src/integrations/supabase/types.ts") &&
+        !f.endsWith("src/routeTree.gen.ts") &&
+        !f.includes("/src/test/") &&
+        !f.endsWith("src/lib/stripeConfig.ts"),
+    );
+
+    for (const file of files) {
+      const content = readFileSync(file, "utf8");
+      expect(content, `hardcoded publishable key in ${file}`).not.toMatch(
+        /\bpk_(test|live)_[A-Za-z0-9]{10,}/,
       );
     }
   });

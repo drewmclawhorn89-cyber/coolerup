@@ -77,22 +77,34 @@ describe("stripeConfig", () => {
     return import("@/lib/stripeConfig");
   }
 
-  it("accepts only real publishable keys", async () => {
-    expect((await loadConfig("pk_test_abc123")).stripeConfigured()).toBe(true);
-    expect((await loadConfig("pk_test_")).stripeConfigured()).toBe(false);
-    expect((await loadConfig("not-a-key")).stripeConfigured()).toBe(false);
-    expect((await loadConfig("")).stripeConfigured()).toBe(false);
+  it("prefers a publishable key supplied by the environment", async () => {
+    const cfg = await loadConfig("pk_test_abc123");
+    expect(cfg.resolveStripePublishableKey()).toBe("pk_test_abc123");
+    expect(cfg.stripeConfigured()).toBe(true);
+    expect(cfg.stripeLiveMode()).toBe(false);
+    expect(cfg.missingStripeConfig()).toEqual([]);
+  });
+
+  it("falls back to the built-in live key so checkout always renders", async () => {
+    const cfg = await loadConfig("");
+    expect(cfg.DEFAULT_STRIPE_PUBLISHABLE_KEY).toMatch(/^pk_live_[A-Za-z0-9]+$/);
+    expect(cfg.resolveStripePublishableKey()).toBe(cfg.DEFAULT_STRIPE_PUBLISHABLE_KEY);
+    expect(cfg.stripeConfigured()).toBe(true);
+    expect(cfg.stripeLiveMode()).toBe(true);
+    expect(cfg.missingStripeConfig()).toEqual([]);
+  });
+
+  it("ignores malformed publishable keys", async () => {
+    const fallback = (await loadConfig("")).DEFAULT_STRIPE_PUBLISHABLE_KEY;
+    for (const bogus of ["pk_test_", "not-a-key", "sk_test_abc123", " pk_live_ "]) {
+      const cfg = await loadConfig(bogus);
+      expect(cfg.resolveStripePublishableKey()).toBe(fallback);
+    }
   });
 
   it("reports live mode only for pk_live_", async () => {
     expect((await loadConfig("pk_test_abc123")).stripeLiveMode()).toBe(false);
     expect((await loadConfig("pk_live_abc123")).stripeLiveMode()).toBe(true);
-  });
-
-  it("lists what is missing", async () => {
-    expect((await loadConfig("")).missingStripeConfig()).toEqual(["VITE_STRIPE_PUBLISHABLE_KEY"]);
-    expect((await loadConfig("pk_test_abc123")).missingStripeConfig()).toEqual([]);
-    expect((await loadConfig("bogus")).missingStripeConfig()[0]).toMatch(/not a pk_test_/);
   });
 });
 
@@ -100,16 +112,38 @@ describe("stripe.server configuration", () => {
   it("only accepts sk_test_/sk_live_ secrets", () => {
     expect(stripeSecretKey()).toBe(SECRET);
     expect(stripeServerConfigured()).toBe(true);
+    vi.stubEnv("LOVABLE_API_KEY", "");
     vi.stubEnv("STRIPE_SECRET_KEY", "pk_test_abc123");
     expect(stripeSecretKey()).toBeNull();
     expect(stripeServerConfigured()).toBe(false);
   });
 
-  it("reports a complete configuration", () => {
-    expect(stripeStatus()).toEqual({ configured: true, live: false, missing: [] });
+  it("reports a complete direct configuration", () => {
+    expect(stripeStatus()).toEqual({
+      configured: true,
+      live: false,
+      transport: "direct",
+      missing: [],
+    });
+    vi.stubEnv("LOVABLE_API_KEY", "");
     vi.stubEnv("STRIPE_SECRET_KEY", "");
-    expect(stripeStatus().missing).toContain("STRIPE_SECRET_KEY");
     expect(stripeStatus().configured).toBe(false);
+    expect(stripeStatus().transport).toBe("none");
+    expect(stripeStatus().missing[0]).toMatch(/STRIPE_SECRET_KEY/);
+  });
+
+  it("accepts the Lovable Stripe connector as a second transport", () => {
+    vi.stubEnv("STRIPE_SECRET_KEY", "");
+    vi.stubEnv("LOVABLE_API_KEY", "lovable_key_123");
+    vi.stubEnv("STRIPE_LIVE_API_KEY", "live_connection_123");
+    expect(stripeSecretKey()).toBeNull();
+    expect(stripeServerConfigured()).toBe(true);
+    expect(stripeStatus()).toEqual({
+      configured: true,
+      live: true,
+      transport: "gateway",
+      missing: [],
+    });
   });
 });
 

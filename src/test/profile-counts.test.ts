@@ -10,6 +10,7 @@ const { state } = vi.hoisted(() => ({
   state: {
     counts: {} as Record<string, number>,
     headFilters: [] as { table: string; column: string; value: unknown }[],
+    eqFilters: [] as { table: string; column: string; value: unknown }[],
     orFilters: [] as { table: string; filter: string }[],
     rows: [] as Record<string, unknown>[],
     ranges: [] as { from: number; to: number }[],
@@ -23,20 +24,36 @@ vi.mock("@/integrations/supabase/client", () => {
     const api: any = {
       select(_cols: string, opts?: { count?: string; head?: boolean }) {
         if (opts?.head) {
-          return {
+          const done = () => Promise.resolve({ count: state.counts[table] ?? 0, error: null });
+          const record = (column: string, value: unknown) => {
+            state.headFilters.push({ table, column, value });
+            state.eqFilters.push({ table, column, value });
+          };
+          // A head query is awaitable on its own and also supports one chained
+          // `.eq()`, which is how the optional `is_private` filter is applied.
+          const head: any = {
             eq(column: string, value: unknown) {
-              state.headFilters.push({ table, column, value });
-              return Promise.resolve({ count: state.counts[table] ?? 0, error: null });
+              record(column, value);
+              return done();
             },
             or(filter: string) {
               state.orFilters.push({ table, filter });
-              return Promise.resolve({ count: state.counts[table] ?? 0, error: null });
+              return {
+                eq(column: string, value: unknown) {
+                  record(column, value);
+                  return done();
+                },
+                then: (res: unknown, rej: unknown) => done().then(res as never, rej as never),
+              };
             },
+            then: (res: unknown, rej: unknown) => done().then(res as never, rej as never),
           };
+          return head;
         }
         return api;
       },
-      eq() {
+      eq(column: string, value: unknown) {
+        state.eqFilters.push({ table, column, value });
         return api;
       },
       is() {
@@ -57,7 +74,13 @@ vi.mock("@/integrations/supabase/client", () => {
     };
     return api;
   }
-  return { supabase: { from: (table: string) => builder(table) } };
+  return {
+    supabase: {
+      // Signed in as `user-1`, so the owner-only Private tab is exercised.
+      auth: { getUser: async () => ({ data: { user: { id: "user-1" } } }) },
+      from: (table: string) => builder(table),
+    },
+  };
 });
 
 import {
@@ -71,6 +94,7 @@ import {
 beforeEach(() => {
   state.counts = {};
   state.headFilters.length = 0;
+  state.eqFilters.length = 0;
   state.orFilters.length = 0;
   state.rows = [];
   state.ranges.length = 0;
@@ -175,6 +199,84 @@ describe("fetchProfileVideosPage", () => {
     const page = await fetchProfileVideosPage("drew", 0);
 
     expect(page.hasMore).toBe(false);
+  });
+
+  it("keeps private posts out of the public Videos grid", async () => {
+    state.rows = [
+      { id: "public", is_private: false, user_id: "user-1" },
+      { id: "hidden", is_private: true, user_id: "user-1" },
+    ];
+
+    const page = await fetchProfileVideosPage("drew", 0, PROFILE_PAGE_SIZE, "user-1", "public");
+
+    expect(page.rows.map((row) => row.id)).toEqual(["public"]);
+    // The public grid must not ask the database for private rows at all.
+    expect(state.eqFilters).not.toContainEqual({
+      table: "videos",
+      column: "is_private",
+      value: true,
+    });
+  });
+
+  it("reads only private posts for the owner's Private tab", async () => {
+    state.rows = [
+      { id: "public", is_private: false, user_id: "user-1" },
+      { id: "hidden", is_private: true, user_id: "user-1" },
+    ];
+
+    const page = await fetchProfileVideosPage("drew", 0, PROFILE_PAGE_SIZE, "user-1", "private");
+
+    expect(state.eqFilters).toContainEqual({
+      table: "videos",
+      column: "is_private",
+      value: true,
+    });
+    expect(page.rows.map((row) => row.id)).toEqual(["hidden"]);
+  });
+
+  it("treats an un-migrated database as having no private posts", async () => {
+    // No `is_private` column: the range() call rejects the way PostgREST does.
+    state.rows = [];
+    const original = state.paged;
+    state.paged = true;
+
+    const page = await fetchProfileVideosPage("drew", 0, PROFILE_PAGE_SIZE, "user-1", "private");
+
+    expect(page.rows).toEqual([]);
+    expect(page.hasMore).toBe(false);
+    state.paged = original;
+  });
+});
+
+describe("fetchProfileCounts private split", () => {
+  it("counts private posts separately from the public Videos total", async () => {
+    state.counts = { videos: 12 };
+
+    await fetchProfileCounts("user-1", "drew");
+
+    expect(state.eqFilters).toContainEqual({
+      table: "videos",
+      column: "is_private",
+      value: false,
+    });
+    expect(state.eqFilters).toContainEqual({
+      table: "videos",
+      column: "is_private",
+      value: true,
+    });
+  });
+
+  it("never asks for a private count on someone else's profile", async () => {
+    state.counts = { videos: 12 };
+
+    const counts = await fetchProfileCounts("someone-else", "drew");
+
+    expect(counts.privateVideos).toBe(0);
+    expect(state.eqFilters).not.toContainEqual({
+      table: "videos",
+      column: "is_private",
+      value: true,
+    });
   });
 });
 

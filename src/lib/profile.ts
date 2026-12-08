@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Video } from "@/lib/loop";
-import { currentViewerId, filterPrivateVideos } from "@/lib/videoPrivacy";
+import { currentViewerId } from "@/lib/videoPrivacy";
 
 /**
  * Profile data layer.
@@ -18,8 +18,13 @@ import { currentViewerId, filterPrivateVideos } from "@/lib/videoPrivacy";
 export const PROFILE_PAGE_SIZE = 10;
 
 export type ProfileCounts = {
-  /** Videos the user has posted. */
+  /** Public videos the user has posted (their Videos tab). */
   videos: number;
+  /**
+   * Private videos the user has posted. Only ever non-zero for the owner —
+   * visitors are never told how many hidden posts exist.
+   */
+  privateVideos: number;
   /** Videos the user has liked (their Liked tab). */
   likes: number;
   /** Videos the user has reposted. */
@@ -36,6 +41,7 @@ export type ProfileCounts = {
 
 export const EMPTY_PROFILE_COUNTS: ProfileCounts = {
   videos: 0,
+  privateVideos: 0,
   likes: 0,
   reposts: 0,
   saved: 0,
@@ -65,21 +71,29 @@ async function headCount(table: CountTable, column: string, value: string): Prom
 async function headCountOr(
   table: CountTable,
   filter: string,
-  publicOnly = false,
+  /**
+   * `false` counts public posts only (the Videos tab), `true` counts private
+   * posts only (the owner's Private tab). `null` counts everything.
+   */
+  privateOnly: boolean | null = null,
 ): Promise<number> {
   const build = (withPrivacy: boolean) => {
     const query = supabase.from(table).select("*", { count: "exact", head: true }).or(filter);
-    if (!withPrivacy) return query;
+    if (!withPrivacy || privateOnly === null) return query;
     // `is_private` only exists on `videos`, so the shared count helper casts
     // just for this one optional filter.
     const eq = (query as unknown as { eq?: (column: string, value: boolean) => typeof query }).eq;
     if (typeof eq !== "function") return query;
-    return eq.call(query, "is_private", false);
+    return eq.call(query, "is_private", privateOnly);
   };
-  let { count, error } = await build(publicOnly);
-  // An un-migrated database has no `is_private` column: count everything, which
+  let { count, error } = await build(privateOnly !== null);
+  // An un-migrated database has no `is_private` column: nothing is private, so
+  // the Videos tab still shows everything and the Private tab is empty — which
   // is exactly what the profile showed before per-video privacy existed.
-  if (error && publicOnly) ({ count, error } = await build(false));
+  if (error && privateOnly !== null) {
+    if (privateOnly) return 0;
+    ({ count, error } = await build(false));
+  }
   if (error) return 0;
   return count ?? 0;
 }
@@ -124,22 +138,28 @@ export async function fetchProfileCounts(
   username: string,
 ): Promise<ProfileCounts> {
   const isOwnProfile = Boolean(profileId) && (await currentViewerId()) === profileId;
-  const [videos, likes, reposts, saved, followers, following, likesReceived] = await Promise.all([
-    // Same predicate as `fetchProfileVideosPage` — one source for top + tab.
-    // Private posts are only counted for their owner, so the header number
-    // always matches the grid a visitor can actually scroll.
-    profileId
-      ? headCountOr("videos", videoOwnerFilter(profileId, username), !isOwnProfile)
-      : headCount("videos", "username", username),
-    // Likes the profile GAVE (their Liked tab), not likes received.
-    headCount("likes", "user_id", profileId),
-    headCount("reposts", "user_id", profileId),
-    headCount("saved_videos", "user_id", profileId),
-    headCount("follows", "following_username", username),
-    headCount("follows", "follower_username", username),
-    fetchLikesReceived(username),
-  ]);
-  return { videos, likes, reposts, saved, followers, following, likesReceived };
+  const [videos, privateVideos, likes, reposts, saved, followers, following, likesReceived] =
+    await Promise.all([
+      // Same predicate as `fetchProfileVideosPage` — one source for top + tab.
+      // Private posts are only counted for their owner, so the header number
+      // always matches the grid a visitor can actually scroll.
+      profileId
+        ? headCountOr("videos", videoOwnerFilter(profileId, username), false)
+        : headCount("videos", "username", username),
+      // Private posts get their own tab, so they are counted separately and only
+      // for the owner. A visitor never learns how many hidden posts exist.
+      profileId && isOwnProfile
+        ? headCountOr("videos", videoOwnerFilter(profileId, username), true)
+        : Promise.resolve(0),
+      // Likes the profile GAVE (their Liked tab), not likes received.
+      headCount("likes", "user_id", profileId),
+      headCount("reposts", "user_id", profileId),
+      headCount("saved_videos", "user_id", profileId),
+      headCount("follows", "following_username", username),
+      headCount("follows", "follower_username", username),
+      fetchLikesReceived(username),
+    ]);
+  return { videos, privateVideos, likes, reposts, saved, followers, following, likesReceived };
 }
 
 /**
@@ -152,20 +172,36 @@ export async function fetchProfileVideosPage(
   offset: number,
   limit = PROFILE_PAGE_SIZE,
   profileId?: string,
+  /**
+   * `"public"` (default) is the Videos tab: private posts are stripped out.
+   * `"private"` is the owner-only Private tab: only private posts come back.
+   */
+  visibility: "public" | "private" = "public",
 ): Promise<{ rows: Video[]; hasMore: boolean }> {
-  let query = supabase.from("videos").select("*");
-  query = profileId
-    ? query.or(videoOwnerFilter(profileId, username))
-    : query.eq("username", username);
-  query = query.eq("hidden", false).is("hidden_at", null);
-  const { data, error } = await query
-    .order("created_at", { ascending: false })
-    .order("id", { ascending: true })
-    .range(offset, offset + limit - 1);
+  const build = (withPrivacy: boolean) => {
+    let query = supabase.from("videos").select("*");
+    query = profileId
+      ? query.or(videoOwnerFilter(profileId, username))
+      : query.eq("username", username);
+    query = query.eq("hidden", false).is("hidden_at", null);
+    if (withPrivacy && visibility === "private") query = query.eq("is_private", true);
+    return query.order("created_at", { ascending: false }).order("id", { ascending: true });
+  };
+  const page = (query: ReturnType<typeof build>) => query.range(offset, offset + limit - 1);
+
+  // Only the Private tab filters on the new column, so only it can fail on an
+  // un-migrated database — and there "no column" simply means "nothing private".
+  const { data, error } = await page(build(visibility === "private"));
+  if (error && visibility === "private") return { rows: [], hasMore: false };
   if (error) throw error;
   const rows = (data ?? []) as unknown as Video[];
-  // Private posts stay on the owner's own shelf and never reach a visitor.
-  const visible = await filterPrivateVideos(rows);
+  // The two tabs are disjoint: the Videos tab is public posts only (even for
+  // the owner, who now has a Private tab of their own), and the Private tab is
+  // private posts only.
+  const visible =
+    visibility === "private"
+      ? rows.filter((row) => row.is_private === true)
+      : rows.filter((row) => row.is_private !== true);
   return { rows: visible, hasMore: rows.length === limit };
 }
 

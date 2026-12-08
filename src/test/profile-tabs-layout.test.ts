@@ -16,7 +16,8 @@ describe("Profile tabs non-scrolling layout", () => {
 
     expect(tablistBlock).toContain('aria-label="Profile posts"');
     expect(tablistBlock).toContain("grid w-full border-b border-border");
-    expect(tablistBlock).toContain('isOwn ? "grid-cols-7" : "grid-cols-6"');
+    // Owner sees 8 tabs (Saved + Private are owner-only), visitors see 6.
+    expect(tablistBlock).toContain('isOwn ? "grid-cols-8" : "grid-cols-6"');
     expect(tablistBlock).not.toContain("overflow-x-auto");
     expect(tablistBlock).not.toContain("min-w-14 flex-1 shrink-0");
     expect(tablistBlock).toContain("w-full min-w-0 flex-col");

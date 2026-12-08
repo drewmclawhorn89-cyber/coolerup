@@ -15,6 +15,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { untypedDb } from "@/lib/untypedDb";
 import { COINS_EVENT, notifyCoinsChanged, usdFromCents } from "@/lib/coins";
+import { PENDING_PURCHASES_EVENT } from "@/lib/pendingPurchases";
 
 /* -------------------------------------------------------------------------- */
 /*  Pricing                                                                   */
@@ -154,6 +155,8 @@ export function notifyPaidVideoChanged(): void {
  * single `my_paid_video_entitlements` call answers the whole page.
  */
 const ownership = new Map<string, boolean>();
+const ownershipCheckedAt = new Map<string, number>();
+const NEGATIVE_CACHE_TTL_MS = 15_000;
 const queuedShort = new Set<string>();
 const queuedFull = new Set<string>();
 const ownershipListeners = new Set<() => void>();
@@ -179,9 +182,16 @@ async function flushOwnership(): Promise<void> {
   queuedFull.clear();
   if (shortIds.length === 0 && fullIds.length === 0) return;
 
+  const now = Date.now();
   if (entitlementsUnavailable) {
-    for (const id of shortIds) ownership.set(ownershipKey("short", id), false);
-    for (const id of fullIds) ownership.set(ownershipKey("full", id), false);
+    for (const id of shortIds) {
+      const k = ownershipKey("short", id);
+      if (ownership.get(k) !== true) ownership.set(k, false);
+    }
+    for (const id of fullIds) {
+      const k = ownershipKey("full", id);
+      if (ownership.get(k) !== true) ownership.set(k, false);
+    }
     ownershipListeners.forEach((fn) => fn());
     return;
   }
@@ -195,14 +205,30 @@ async function flushOwnership(): Promise<void> {
     // The migration hasn't been run yet. Treat everything as locked and stop
     // asking, so an un-migrated database doesn't spam a failing RPC.
     entitlementsUnavailable = true;
-    for (const id of shortIds) ownership.set(ownershipKey("short", id), false);
-    for (const id of fullIds) ownership.set(ownershipKey("full", id), false);
+    for (const id of shortIds) {
+      const k = ownershipKey("short", id);
+      if (ownership.get(k) !== true) ownership.set(k, false);
+    }
+    for (const id of fullIds) {
+      const k = ownershipKey("full", id);
+      if (ownership.get(k) !== true) ownership.set(k, false);
+    }
   } else {
-    for (const id of shortIds) ownership.set(ownershipKey("short", id), false);
-    for (const id of fullIds) ownership.set(ownershipKey("full", id), false);
+    for (const id of shortIds) {
+      const k = ownershipKey("short", id);
+      if (ownership.get(k) !== true) ownership.set(k, false);
+      ownershipCheckedAt.set(k, now);
+    }
+    for (const id of fullIds) {
+      const k = ownershipKey("full", id);
+      if (ownership.get(k) !== true) ownership.set(k, false);
+      ownershipCheckedAt.set(k, now);
+    }
     for (const row of (data ?? []) as Array<{ video_id: string; kind: string }>) {
       if (row?.video_id && (row.kind === "short" || row.kind === "full")) {
-        ownership.set(ownershipKey(row.kind, row.video_id), true);
+        const k = ownershipKey(row.kind, row.video_id);
+        ownership.set(k, true);
+        ownershipCheckedAt.set(k, now);
       }
     }
   }
@@ -212,13 +238,16 @@ async function flushOwnership(): Promise<void> {
 
 /** Mark a video as owned without a round trip (called right after a purchase). */
 export function rememberOwned(kind: PaidVideoKind, videoId: string): void {
-  ownership.set(ownershipKey(kind, videoId), true);
+  const k = ownershipKey(kind, videoId);
+  ownership.set(k, true);
+  ownershipCheckedAt.set(k, Date.now());
   ownershipListeners.forEach((fn) => fn());
 }
 
 /** Drop the cache, e.g. when the signed-in user changes. */
 export function resetPaidVideoCache(): void {
   ownership.clear();
+  ownershipCheckedAt.clear();
   queuedShort.clear();
   queuedFull.clear();
   entitlementsUnavailable = false;
@@ -249,24 +278,33 @@ export function useVideoOwnership(
     ownershipListeners.add(sync);
     sync();
 
-    if (!ownership.has(key) && !entitlementsUnavailable) {
+    const cached = ownership.get(key);
+    const checkedAt = ownershipCheckedAt.get(key) ?? 0;
+    const isStaleNegative = cached !== true && Date.now() - checkedAt >= NEGATIVE_CACHE_TTL_MS;
+
+    if ((!ownership.has(key) || isStaleNegative) && !entitlementsUnavailable) {
       if (kind === "short") queuedShort.add(videoId);
       else queuedFull.add(videoId);
       scheduleFlush();
     }
 
     const onChange = () => {
-      // A purchase elsewhere invalidates our answer, so ask again.
-      ownership.delete(key);
-      if (kind === "short") queuedShort.add(videoId);
-      else queuedFull.add(videoId);
-      scheduleFlush();
+      // A purchase or approval elsewhere invalidates negative answers, so ask again.
+      if (ownership.get(key) !== true) {
+        ownership.delete(key);
+        ownershipCheckedAt.delete(key);
+        if (kind === "short") queuedShort.add(videoId);
+        else queuedFull.add(videoId);
+        scheduleFlush();
+      }
     };
     window.addEventListener(PAID_VIDEO_EVENT, onChange);
+    window.addEventListener(PENDING_PURCHASES_EVENT, onChange);
 
     return () => {
       ownershipListeners.delete(sync);
       window.removeEventListener(PAID_VIDEO_EVENT, onChange);
+      window.removeEventListener(PENDING_PURCHASES_EVENT, onChange);
     };
   }, [key, videoId, kind, isPaid]);
 

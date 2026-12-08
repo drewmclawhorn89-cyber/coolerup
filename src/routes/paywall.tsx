@@ -42,7 +42,7 @@ function PaywallPage() {
         </div>
       </header>
 
-      <SubscriptionsPanel handle={auth.handle} onSignIn={auth.signIn} />
+      <SubscriptionsPanel handle={auth.handle} userId={auth.user?.id} onSignIn={auth.signIn} />
 
       <p className="mt-2 px-4 text-center text-xs text-white/60">
         Codes are case-insensitive. Each code can only be redeemed once per account.

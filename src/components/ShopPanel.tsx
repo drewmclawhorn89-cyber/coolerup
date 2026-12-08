@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   Check,
@@ -35,16 +35,24 @@ import {
   type SubscriptionGiftMonths,
 } from "@/lib/subscriptionGiftCards";
 import { redeemCode } from "@/lib/codes";
+import {
+  PAYMENT_NOT_FOUND_MESSAGE,
+  PENDING_PURCHASES_EVENT,
+  WAITING_FOR_APPROVAL_MESSAGE,
+  isUuid,
+} from "@/lib/pendingPurchases";
 import { GiftCardSheet } from "@/components/GiftCardSheet";
 import { SubscriptionGiftCardSheet } from "@/components/SubscriptionGiftCardSheet";
 import { supabase } from "@/integrations/supabase/client";
 
 export function ShopPanel({
   handle,
+  userId,
   posts,
   onSignIn,
 }: {
   handle: string | null;
+  userId?: string | null | undefined;
   posts: number;
   onSignIn?: () => void;
 }) {
@@ -63,26 +71,74 @@ export function ShopPanel({
   const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  useEffect(() => {
+  const fetchOrders = useCallback(async () => {
     if (!handle) {
       setOrders([]);
       return;
     }
-    let alive = true;
-    supabase
+    const { data } = await supabase
       .from("gift_card_orders")
       .select("id, card_id, card_name, amount_cents, recipient_email, status, code, redemption_url, created_at")
       .order("created_at", { ascending: false })
-      .limit(12)
-      .then(({ data }) => {
-        if (!alive || !data) return;
-        setOrders(data as unknown as GiftCardOrder[]);
-      });
-    return () => {
-      alive = false;
-    };
+      .limit(12);
+    if (data) {
+      setOrders(data as unknown as GiftCardOrder[]);
+    }
   }, [handle]);
 
+  useEffect(() => {
+    void fetchOrders();
+    if (!handle) return;
+
+    const onChange = () => void fetchOrders();
+    window.addEventListener(PENDING_PURCHASES_EVENT, onChange);
+
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    if (isUuid(userId) && typeof supabase.channel === "function") {
+      try {
+        channel = supabase
+          .channel(`shop-gift-orders:${userId}`)
+          .on(
+            "postgres_changes",
+            {
+              event: "*",
+              schema: "public",
+              table: "pending_purchases",
+              filter: `user_id=eq.${userId}`,
+            },
+            () => void fetchOrders(),
+          )
+          .on(
+            "postgres_changes",
+            {
+              event: "*",
+              schema: "public",
+              table: "gift_card_orders",
+              filter: `user_id=eq.${userId}`,
+            },
+            () => void fetchOrders(),
+          )
+          .subscribe();
+      } catch {
+        // Realtime optional
+      }
+    }
+
+    return () => {
+      window.removeEventListener(PENDING_PURCHASES_EVENT, onChange);
+      if (channel && typeof supabase.removeChannel === "function") {
+        void supabase.removeChannel(channel);
+      }
+    };
+  }, [handle, userId, fetchOrders]);
+
+  const hasPendingOrders = orders.some((o) => o.status === "pending");
+
+  useEffect(() => {
+    if (!handle || !hasPendingOrders) return;
+    const timer = window.setInterval(() => void fetchOrders(), 6_000);
+    return () => window.clearInterval(timer);
+  }, [handle, hasPendingOrders, fetchOrders]);
 
   const openCheckout = (card: GiftCardBrand, amount?: number) => {
     setSelectedCard(card);
@@ -163,7 +219,7 @@ export function ShopPanel({
 
   const section = (kind: ShopItem["kind"], title: string) => (
     <section>
-      <h3 className="mb-2 font-display text-lg">{title}</h3>
+      <h3 className="mb-2 font-display text-lg text-white">{title}</h3>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {SHOP_ITEMS.filter((i) => i.kind === kind).map((item) => {
           const unlocked = isUnlocked(item);
@@ -175,15 +231,15 @@ export function ShopPanel({
               key={item.id}
               type="button"
               onClick={() => toggle(item)}
-              className={`flex flex-col items-center gap-1 rounded-2xl border p-4 text-center ${
-                on ? "border-primary bg-primary/10" : "bg-card"
+              className={`flex flex-col items-center gap-1 rounded-2xl border bg-black p-4 text-center text-white ${
+                on ? "border-white" : "border-white/20"
               } ${locked ? "opacity-60" : ""}`}
             >
               <span className="text-4xl">{item.emoji}</span>
               <span className={`font-bold ${kind === "name" ? item.className : ""}`}>
                 {item.label}
               </span>
-              <span className="flex items-center gap-1 text-xs text-muted-foreground">
+              <span className="flex items-center gap-1 text-xs text-white/65">
                 {locked ? (
                   <>
                     <Lock className="h-3 w-3" /> Post {item.need} video{item.need === 1 ? "" : "s"}
@@ -204,12 +260,12 @@ export function ShopPanel({
   );
 
   return (
-    <div className="mx-auto w-full max-w-4xl space-y-8 p-4 pb-28 md:p-10">
+    <div className="mx-auto w-full max-w-4xl space-y-8 bg-black p-4 pb-28 text-white md:p-10">
       <div>
-        <h2 className="font-display text-2xl md:text-3xl">Shop</h2>
-        <p className="text-sm text-muted-foreground">
+        <h2 className="font-display text-2xl text-white md:text-3xl">Shop</h2>
+        <p className="text-sm text-white/70">
           Buy Coolerup subscription gift cards, real Visa Prepaid gift cards, and retailer gift
-          cards — or equip profile unlocks from your {posts} video{posts === 1 ? "" : "s"}.
+          cards with Venmo — or equip profile unlocks from your {posts} video{posts === 1 ? "" : "s"}.
         </p>
       </div>
 
@@ -217,26 +273,26 @@ export function ShopPanel({
       <section aria-labelledby="coolerup-sub-gift-cards-heading" className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-primary">
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-white/75">
               <Ticket className="h-3.5 w-3.5" />
               Coolerup Subscription Codes
             </div>
             <h3
               id="coolerup-sub-gift-cards-heading"
-              className="mt-0.5 font-display text-xl font-bold sm:text-2xl"
+              className="mt-0.5 font-display text-xl font-bold text-white sm:text-2xl"
             >
               Coolerup Subscription Gift Cards
             </h3>
-            <p className="text-xs text-muted-foreground sm:text-sm">
-              Buy a single-use Plus, Pro, or VIP code for yourself or a friend. Instant code after
-              payment — no auto-renew.
+            <p className="text-xs text-white/70 sm:text-sm">
+              Buy a single-use Plus, Pro, or VIP code for yourself or a friend via Venmo — no
+              auto-renew.
             </p>
           </div>
           <Link
             to="/redeem"
-            className="inline-flex items-center gap-1.5 rounded-lg border bg-card px-3 py-1.5 text-xs font-semibold text-foreground transition hover:border-primary/60 hover:text-primary"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/25 bg-black px-3 py-1.5 text-xs font-semibold text-white"
           >
-            <Sparkles className="h-3.5 w-3.5 text-primary" />
+            <Sparkles className="h-3.5 w-3.5 text-white" />
             Redeem a Code
           </Link>
         </div>
@@ -245,7 +301,7 @@ export function ShopPanel({
           {SUBSCRIPTION_GIFT_CARDS.map((card) => (
             <div
               key={card.id}
-              className={`flex flex-col overflow-hidden rounded-3xl border bg-card shadow-sm transition hover:border-primary/60 ${card.borderClass}`}
+              className="flex flex-col overflow-hidden rounded-3xl border border-white/20 bg-black shadow-sm"
             >
               <button
                 type="button"
@@ -272,10 +328,10 @@ export function ShopPanel({
               </button>
 
               <div className="flex flex-1 flex-col justify-between gap-3 p-3.5">
-                <ul className="space-y-1 text-xs text-muted-foreground">
+                <ul className="space-y-1 text-xs text-white/75">
                   {card.perks.slice(0, 2).map((perk) => (
                     <li key={perk} className="flex items-start gap-1.5">
-                      <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                      <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white" />
                       <span>{perk}</span>
                     </li>
                   ))}
@@ -289,12 +345,12 @@ export function ShopPanel({
                         key={m}
                         type="button"
                         onClick={() => openSubCheckout(card, m)}
-                        className="rounded-xl border bg-secondary/50 px-1.5 py-2 text-center transition hover:border-primary hover:bg-primary/10"
+                        className="rounded-xl border border-white/20 bg-black px-1.5 py-2 text-center text-white"
                       >
-                        <span className="block text-[10px] font-semibold text-muted-foreground">
+                        <span className="block text-[10px] font-semibold text-white/70">
                           {m} mo
                         </span>
-                        <span className="block font-display text-sm font-extrabold text-foreground">
+                        <span className="block font-display text-sm font-extrabold text-white">
                           {formatUsd(cents)}
                         </span>
                       </button>
@@ -322,7 +378,7 @@ export function ShopPanel({
                 </h3>
                 <p className="max-w-lg text-sm text-blue-100/80">
                   Real prepaid Visa cards you can spend online or add to your digital wallet
-                  anywhere Visa is accepted. $0 service fee — emailed directly after checkout.
+                  anywhere Visa is accepted. $0 service fee — saved to your account once approved.
                 </p>
               </div>
               <div className="flex flex-col items-end">
@@ -341,7 +397,7 @@ export function ShopPanel({
                   key={amount}
                   type="button"
                   onClick={() => openCheckout(visaCard, amount)}
-                  className="group flex flex-col items-start justify-between rounded-2xl border border-white/20 bg-white/10 p-3.5 text-left transition hover:border-white/50 hover:bg-white/20"
+                  className="flex flex-col items-start justify-between rounded-2xl border border-white/25 bg-black/50 p-3.5 text-left text-white"
                 >
                   <div className="flex w-full items-center justify-between">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-blue-200">
@@ -353,7 +409,7 @@ export function ShopPanel({
                     <span className="block font-display text-2xl font-extrabold leading-none text-white">
                       ${amount}
                     </span>
-                    <span className="mt-1 block text-[11px] text-blue-100/80 group-hover:text-white">
+                    <span className="mt-1 block text-[11px] text-white/80">
                       Buy now
                     </span>
                   </div>
@@ -369,7 +425,7 @@ export function ShopPanel({
               <button
                 type="button"
                 onClick={() => openCheckout(visaCard, 25)}
-                className="rounded-lg bg-white px-3.5 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-blue-50"
+                className="rounded-lg border border-white bg-black px-3.5 py-1.5 text-xs font-bold text-white"
               >
                 Buy Visa Gift Card
               </button>
@@ -381,7 +437,7 @@ export function ShopPanel({
       {/* Buyer's real gift card order history */}
       {handle && orders.length > 0 && (
         <section aria-labelledby="my-gift-cards-heading" className="space-y-3">
-          <h3 id="my-gift-cards-heading" className="font-display text-lg">
+          <h3 id="my-gift-cards-heading" className="font-display text-lg text-white">
             My Gift Cards
           </h3>
           <div className="space-y-2.5">
@@ -389,10 +445,10 @@ export function ShopPanel({
               const revealed = revealedIds.has(order.id);
               const statusLabel =
                 order.status === "delivered"
-                  ? "Delivered"
+                  ? "Approved · Delivered"
                   : order.status === "failed"
-                    ? "Failed"
-                    : "Pending";
+                    ? PAYMENT_NOT_FOUND_MESSAGE
+                    : WAITING_FOR_APPROVAL_MESSAGE;
               const statusColor =
                 order.status === "delivered"
                   ? "text-emerald-400"
@@ -402,28 +458,28 @@ export function ShopPanel({
               return (
                 <div
                   key={order.id}
-                  className="rounded-2xl border bg-card p-4"
+                  className="rounded-2xl border border-white/20 bg-black p-4 text-white"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <p className="font-bold">
+                      <p className="font-bold text-white">
                         {order.card_name} · {formatUsd(order.amount_cents)}
                       </p>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-xs text-white/65">
                         Sent to {order.recipient_email}
                       </p>
                     </div>
                     <span className={`text-xs font-bold ${statusColor}`}>{statusLabel}</span>
                   </div>
                   {order.code && (
-                    <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-secondary px-3 py-2">
-                      <code className="flex-1 break-all font-mono text-sm font-semibold">
+                    <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-white/15 bg-black px-3 py-2">
+                      <code className="flex-1 break-all font-mono text-sm font-semibold text-white">
                         {revealed ? order.code : maskCode(order.code)}
                       </code>
                       <button
                         type="button"
                         onClick={() => toggleReveal(order.id)}
-                        className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold"
+                        className="inline-flex items-center gap-1 rounded-md border border-white/25 bg-black px-2 py-1 text-xs font-semibold text-white"
                       >
                         {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                         {revealed ? "Hide" : "Reveal"}
@@ -431,7 +487,7 @@ export function ShopPanel({
                       <button
                         type="button"
                         onClick={() => void copyOrderCode(order)}
-                        className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold"
+                        className="inline-flex items-center gap-1 rounded-md border border-white/25 bg-black px-2 py-1 text-xs font-semibold text-white"
                       >
                         {copiedId === order.id ? (
                           <Check className="h-3.5 w-3.5" />
@@ -445,7 +501,7 @@ export function ShopPanel({
                           type="button"
                           disabled={redeemingOrderId === order.id}
                           onClick={() => void redeemPurchasedCode(order)}
-                          className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+                          className="inline-flex items-center gap-1 rounded-md border border-white bg-black px-2.5 py-1 text-xs font-semibold text-white disabled:opacity-50"
                         >
                           {redeemingOrderId === order.id ? (
                             <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -461,7 +517,7 @@ export function ShopPanel({
                     (isCoolerupSubGiftOrder(order.card_id) ? (
                       <Link
                         to="/redeem"
-                        className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-primary underline"
+                        className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-white underline"
                       >
                         Open Coolerup Redeem Page
                       </Link>
@@ -470,7 +526,7 @@ export function ShopPanel({
                         href={order.redemption_url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-primary underline"
+                        className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-white underline"
                       >
                         Open Visa / Gift Card Redemption Link <ExternalLink className="h-3 w-3" />
                       </a>
@@ -485,7 +541,7 @@ export function ShopPanel({
       {/* Full real gift card catalogue */}
       <section aria-labelledby="all-gift-cards-heading" className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 id="all-gift-cards-heading" className="font-display text-lg">
+          <h3 id="all-gift-cards-heading" className="font-display text-lg text-white">
             All Gift Cards
           </h3>
           <div className="flex flex-wrap gap-1.5">
@@ -494,10 +550,10 @@ export function ShopPanel({
                 key={t.id}
                 type="button"
                 onClick={() => setTag(t.id)}
-                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
                   tag === t.id
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-secondary text-muted-foreground hover:text-foreground"
+                    ? "border-white bg-black text-white"
+                    : "border-white/20 bg-black text-white/70"
                 }`}
               >
                 {t.label}
@@ -511,7 +567,7 @@ export function ShopPanel({
               key={card.id}
               type="button"
               onClick={() => openCheckout(card)}
-              className="group flex flex-col overflow-hidden rounded-2xl border bg-card text-left transition hover:border-primary/60"
+              className="flex flex-col overflow-hidden rounded-2xl border border-white/20 bg-black text-left text-white"
             >
               <div className={`bg-gradient-to-br ${card.face} p-4 text-white`}>
                 <div className="flex items-center justify-between">
@@ -523,8 +579,8 @@ export function ShopPanel({
                 <p className="mt-4 font-display text-lg font-bold leading-tight">{card.name}</p>
               </div>
               <div className="flex flex-1 flex-col justify-between p-3">
-                <p className="line-clamp-2 text-xs text-muted-foreground">{card.blurb}</p>
-                <p className="mt-2 text-xs font-bold text-primary">
+                <p className="line-clamp-2 text-xs text-white/70">{card.blurb}</p>
+                <p className="mt-2 text-xs font-bold text-white">
                   ${card.amounts[0]} – ${card.amounts[card.amounts.length - 1]}
                 </p>
               </div>
@@ -534,10 +590,10 @@ export function ShopPanel({
       </section>
 
       {/* Profile unlocks */}
-      <div className="space-y-6 border-t pt-6">
+      <div className="space-y-6 border-t border-white/15 pt-6">
         <div>
-          <h3 className="font-display text-xl">Profile Unlocks</h3>
-          <p className="text-xs text-muted-foreground">
+          <h3 className="font-display text-xl text-white">Profile Unlocks</h3>
+          <p className="text-xs text-white/70">
             Unlock tops, name styles and animals by posting (or unlock all tops and names with Pro
             or VIP), then equip them on your profile.
           </p>
@@ -551,6 +607,7 @@ export function ShopPanel({
         card={selectedCard}
         initialAmount={selectedAmount}
         handle={handle}
+        userId={userId}
         onClose={() => {
           setSelectedCard(null);
           setSelectedAmount(null);
@@ -566,6 +623,7 @@ export function ShopPanel({
         initialMonths={selectedSubMonths}
         completedOrder={completedSubOrder}
         handle={handle}
+        userId={userId}
         onClose={() => {
           setSelectedSubCard(null);
           setSelectedSubMonths(null);

@@ -40,6 +40,7 @@ import {
   isLifetimeRevoked,
   refreshLifetime,
 } from "@/lib/subscription";
+import { PENDING_PURCHASES_EVENT } from "@/lib/pendingPurchases";
 
 export type { Plan };
 export {
@@ -608,11 +609,16 @@ export function usePlanEntitlementSync(handle?: string | null): void {
       setTick((t) => t + 1);
       scheduleExpiry();
     };
+    const refreshAndSync = () => {
+      void refreshAccountSubscription(handle).then(sync);
+      void refreshLifetime(handle).then(sync);
+    };
     scheduleExpiry();
     window.addEventListener(EVT, sync);
     window.addEventListener(ACCOUNT_SUBSCRIPTION_EVENT, sync);
     window.addEventListener(LIFETIME_EVENT, sync);
     window.addEventListener(TRIAL_EVENT, sync);
+    window.addEventListener(PENDING_PURCHASES_EVENT, refreshAndSync);
     window.addEventListener("focus", sync);
     window.addEventListener("storage", sync);
     void refreshAccountSubscription(handle).then(sync);
@@ -624,6 +630,7 @@ export function usePlanEntitlementSync(handle?: string | null): void {
       window.removeEventListener(ACCOUNT_SUBSCRIPTION_EVENT, sync);
       window.removeEventListener(LIFETIME_EVENT, sync);
       window.removeEventListener(TRIAL_EVENT, sync);
+      window.removeEventListener(PENDING_PURCHASES_EVENT, refreshAndSync);
       window.removeEventListener("focus", sync);
       window.removeEventListener("storage", sync);
     };
@@ -654,11 +661,16 @@ export function useOfflineUnlocked(handle?: string | null): boolean {
       setUnlocked(hasOfflineAccess(handle));
       scheduleExpiry();
     };
+    const refreshAndSync = () => {
+      void refreshAccountSubscription(handle).then(sync);
+      void refreshLifetime(handle).then(sync);
+    };
     sync();
     window.addEventListener(EVT, sync);
     window.addEventListener(ACCOUNT_SUBSCRIPTION_EVENT, sync);
     window.addEventListener(LIFETIME_EVENT, sync);
     window.addEventListener(TRIAL_EVENT, sync);
+    window.addEventListener(PENDING_PURCHASES_EVENT, refreshAndSync);
     window.addEventListener("focus", sync);
     window.addEventListener("storage", sync);
     void refreshAccountSubscription(handle).then(sync);
@@ -670,6 +682,7 @@ export function useOfflineUnlocked(handle?: string | null): boolean {
       window.removeEventListener(ACCOUNT_SUBSCRIPTION_EVENT, sync);
       window.removeEventListener(LIFETIME_EVENT, sync);
       window.removeEventListener(TRIAL_EVENT, sync);
+      window.removeEventListener(PENDING_PURCHASES_EVENT, refreshAndSync);
       window.removeEventListener("focus", sync);
       window.removeEventListener("storage", sync);
     };
@@ -737,10 +750,15 @@ export function useSubscription(handle?: string | null) {
 
   useEffect(() => {
     const sync = () => setSub(getSubscription(handle));
+    const refreshFromAccount = () => {
+      void refreshAccountSubscription(handle).then(sync);
+      void refreshLifetime(handle).then(sync);
+    };
     sync();
     window.addEventListener(EVT, sync);
     window.addEventListener(ACCOUNT_SUBSCRIPTION_EVENT, sync);
     window.addEventListener(LIFETIME_EVENT, sync);
+    window.addEventListener(PENDING_PURCHASES_EVENT, refreshFromAccount);
     window.addEventListener("focus", sync);
     window.addEventListener("storage", sync);
     void refreshAccountSubscription(handle);
@@ -749,6 +767,7 @@ export function useSubscription(handle?: string | null) {
       window.removeEventListener(EVT, sync);
       window.removeEventListener(ACCOUNT_SUBSCRIPTION_EVENT, sync);
       window.removeEventListener(LIFETIME_EVENT, sync);
+      window.removeEventListener(PENDING_PURCHASES_EVENT, refreshFromAccount);
       window.removeEventListener("focus", sync);
       window.removeEventListener("storage", sync);
     };

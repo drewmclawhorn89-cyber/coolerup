@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CalendarDays, ExternalLink, Loader2, Wallet, X } from "lucide-react";
+import { CalendarDays, X } from "lucide-react";
 import { toast } from "sonner";
+import { ManualVenmoCheckout } from "@/components/ManualVenmoCheckout";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   creatorOfferAvailable,
@@ -13,21 +13,15 @@ import {
   useCreatorSubscriptionOffer,
 } from "@/lib/creatorSubscriptionSettings";
 import { paidMembershipActive } from "@/lib/creatorMembership";
+import { cancelCreatorMembership } from "@/lib/creatorMembership.functions";
 import {
-  cancelCreatorMembership,
-  chargeCreatorMembershipWithGooglePay,
-  createCreatorVenmoPayment,
-} from "@/lib/creatorMembership.functions";
-import { googlePayDiagnose } from "@/lib/googlepay";
-import {
-  PAYMENT_FAILED_MESSAGE,
-  PAYMENT_TIMEOUT_MS,
-  PAYMENTS_UNAVAILABLE_MESSAGE,
-  navigateBackToFeed,
-  withPaymentTimeout,
-} from "@/lib/paymentTimeout";
+  PAYMENT_NOT_FOUND_MESSAGE,
+  PENDING_PURCHASES_EVENT,
+  WAITING_FOR_APPROVAL_MESSAGE,
+  usePendingPurchaseStatus,
+} from "@/lib/pendingPurchases";
+import { PAYMENT_TIMEOUT_MS, withPaymentTimeout } from "@/lib/paymentTimeout";
 import { DEFAULT_VENMO_RECIPIENT } from "@/lib/venmo";
-import { payWithGooglePayFlow } from "@/lib/walletPay";
 
 export function CreatorSubscribeButton({
   creatorId,
@@ -43,21 +37,12 @@ export function CreatorSubscribeButton({
   const cache = useQueryClient();
 
   const [open, setOpen] = useState(false);
-  const [busyMode, setBusyMode] = useState<"cancel" | "venmo" | "gpay" | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [googlePayReady, setGooglePayReady] = useState(false);
-  const [venmoAvailable, setVenmoAvailable] = useState(Boolean(DEFAULT_VENMO_RECIPIENT));
-  const [failedMessage, setFailedMessage] = useState<string | null>(null);
-  const [venmoDone, setVenmoDone] = useState<{ url: string; recipient: string; amountUsd: string } | null>(
-    null,
-  );
+  const [busyCancel, setBusyCancel] = useState(false);
 
   const inFlightRef = useRef(false);
   const attemptIdRef = useRef(0);
 
   const cancel = useServerFn(cancelCreatorMembership);
-  const createVenmo = useServerFn(createCreatorVenmoPayment);
-  const chargeGooglePay = useServerFn(chargeCreatorMembershipWithGooglePay);
 
   const membership = useQuery({
     queryKey: ["my-creator-membership", creatorId, auth.user?.id],
@@ -81,61 +66,53 @@ export function CreatorSubscribeButton({
     void cache.invalidateQueries({ queryKey: ["creator-member-posts"] });
   }, [cache]);
 
+  const { purchase: pendingMembership } = usePendingPurchaseStatus({
+    userId: auth.user?.id,
+    itemType: "creator_membership",
+    itemId: creatorId,
+    enabled: Boolean(auth.user?.id && creatorId && !membership.data),
+    onApproved: () => {
+      invalidateMembershipQueries();
+      void membership.refetch();
+    },
+  });
+
+  useEffect(() => {
+    const onPending = () => {
+      invalidateMembershipQueries();
+      void membership.refetch();
+    };
+    window.addEventListener(PENDING_PURCHASES_EVENT, onPending);
+    return () => {
+      window.removeEventListener(PENDING_PURCHASES_EVENT, onPending);
+    };
+  }, [invalidateMembershipQueries, membership]);
+
   useEffect(() => {
     if (!open) {
       attemptIdRef.current += 1;
       inFlightRef.current = false;
-      setBusyMode(null);
-      setFailedMessage(null);
-      setVenmoDone(null);
-      return;
+      setBusyCancel(false);
     }
-
-    let alive = true;
-    setChecking(true);
-    setVenmoAvailable(Boolean(DEFAULT_VENMO_RECIPIENT));
-    withPaymentTimeout(googlePayDiagnose(), 4_000)
-      .then((diag) => {
-        if (alive) setGooglePayReady(diag.ready);
-      })
-      .catch(() => {
-        if (alive) setGooglePayReady(false);
-      })
-      .finally(() => {
-        if (alive) setChecking(false);
-      });
-
-    return () => {
-      alive = false;
-    };
   }, [open]);
 
   if (!creatorOfferAvailable(offer) && !membership.data) return null;
 
   const priceCents = offer?.monthly_price_cents ?? 0;
   const price = priceCents ? formatCreatorMonthlyPrice(priceCents) : "";
-  const busy = busyMode !== null;
-  const noMethodsAvailable = !checking && !venmoAvailable && !googlePayReady;
 
   const handleClose = () => {
     attemptIdRef.current += 1;
     inFlightRef.current = false;
-    setBusyMode(null);
-    setFailedMessage(null);
-    setVenmoDone(null);
+    setBusyCancel(false);
     setOpen(false);
-  };
-
-  const handleCloseToFeed = () => {
-    handleClose();
-    navigateBackToFeed();
   };
 
   async function cancelRenewal() {
     if (!membership.data || inFlightRef.current) return;
     inFlightRef.current = true;
     const myAttempt = ++attemptIdRef.current;
-    setBusyMode("cancel");
+    setBusyCancel(true);
     try {
       const result = await withPaymentTimeout(
         cancel({ data: { id: membership.data.id } }),
@@ -153,90 +130,35 @@ export function CreatorSubscribeButton({
     } finally {
       if (attemptIdRef.current === myAttempt) {
         inFlightRef.current = false;
-        setBusyMode(null);
+        setBusyCancel(false);
       }
     }
   }
 
-  async function payWithVenmo() {
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
-    const myAttempt = ++attemptIdRef.current;
-    setFailedMessage(null);
-    setBusyMode("venmo");
-    try {
-      const res = await withPaymentTimeout(
-        createVenmo({ data: { creatorId } }),
-        PAYMENT_TIMEOUT_MS,
-      );
-      if (attemptIdRef.current !== myAttempt) return;
-      if (!res.ok) {
-        setFailedMessage(res.message || PAYMENT_FAILED_MESSAGE);
-        return;
-      }
-      setVenmoDone({ url: res.venmoUrl, recipient: res.recipient, amountUsd: res.amountUsd });
-    } catch {
-      if (attemptIdRef.current === myAttempt) {
-        setFailedMessage(PAYMENT_FAILED_MESSAGE);
-      }
-    } finally {
-      if (attemptIdRef.current === myAttempt) {
-        inFlightRef.current = false;
-        setBusyMode(null);
-      }
-    }
-  }
-
-  async function payWithGooglePay() {
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
-    const myAttempt = ++attemptIdRef.current;
-    setFailedMessage(null);
-    setBusyMode("gpay");
-    try {
-      const out = await payWithGooglePayFlow({
-        amountUsd: priceCents / 100,
-        label: `@${username} Membership`,
-        timeoutMs: PAYMENT_TIMEOUT_MS,
-        execute: ({ paymentToken }) =>
-          chargeGooglePay({ data: { creatorId, paymentToken } }),
-      });
-      if (attemptIdRef.current !== myAttempt) return;
-      if (out.kind === "cancelled") return;
-      if (out.kind === "timeout" || out.kind === "error" || !out.result.ok) {
-        setFailedMessage(PAYMENT_FAILED_MESSAGE);
-        return;
-      }
-      invalidateMembershipQueries();
-      toast.success("Membership payment confirmed");
-      handleClose();
-    } catch {
-      if (attemptIdRef.current === myAttempt) {
-        setFailedMessage(PAYMENT_FAILED_MESSAGE);
-      }
-    } finally {
-      if (attemptIdRef.current === myAttempt) {
-        inFlightRef.current = false;
-        setBusyMode(null);
-      }
-    }
-  }
+  const buttonLabel = membership.data
+    ? "Subscribed"
+    : pendingMembership?.status === "pending"
+      ? WAITING_FOR_APPROVAL_MESSAGE
+      : pendingMembership?.status === "declined"
+        ? `${PAYMENT_NOT_FOUND_MESSAGE} · Retry`
+        : `Subscribe · ${price}/month`;
 
   return (
     <>
-      <Button
-        variant="outline"
-        className="max-w-full"
+      <button
+        type="button"
         onClick={() => setOpen(true)}
         aria-label={`Subscribe to @${username}`}
+        className="inline-flex h-9 max-w-full items-center justify-center gap-2 rounded-md border border-white/25 bg-black px-4 text-sm font-medium text-white"
       >
-        <CalendarDays className="size-4" />
-        {membership.data ? "Subscribed" : `Subscribe · ${price}/month`}
-      </Button>
+        <CalendarDays className="size-4 shrink-0" />
+        <span className="truncate">{buttonLabel}</span>
+      </button>
+
       <Dialog open={open} onOpenChange={(next) => !next && handleClose()}>
         <DialogContent
           hideClose
-          className="border-white/15 bg-black text-white sm:max-w-md"
+          className="max-h-[88dvh] overflow-y-auto border-white/20 bg-black text-white sm:max-w-md"
         >
           <div className="flex items-start justify-between gap-3">
             <DialogHeader className="text-left">
@@ -248,14 +170,14 @@ export function CreatorSubscribeButton({
               type="button"
               aria-label="Close"
               onClick={handleClose}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/20 bg-black text-white"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/25 bg-black text-white"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
           {membership.data ? (
-            <div className="space-y-3">
+            <div className="space-y-3 bg-black text-white">
               <p className="text-sm text-white/80">
                 Access until{" "}
                 {membership.data.paid_until
@@ -264,137 +186,78 @@ export function CreatorSubscribeButton({
               </p>
               <button
                 type="button"
-                disabled={busy || membership.data.cancel_at_period_end}
+                disabled={busyCancel || membership.data.cancel_at_period_end}
                 onClick={() => void cancelRenewal()}
-                className="h-11 w-full rounded-xl bg-white text-sm font-bold text-black disabled:opacity-50"
+                className="h-11 w-full rounded-xl border border-white/25 bg-black text-sm font-bold text-white disabled:opacity-50"
               >
-                {busyMode === "cancel"
+                {busyCancel
                   ? "Processing..."
                   : membership.data.cancel_at_period_end
                     ? "Renewal canceled"
                     : "Cancel monthly renewal"}
               </button>
-            </div>
-          ) : isOwn ? (
-            <p className="text-sm text-white/80">
-              This is your offer. You can&apos;t subscribe to yourself.
-            </p>
-          ) : !auth.user ? (
-            <button
-              type="button"
-              onClick={() => {
-                handleClose();
-                void auth.signIn();
-              }}
-              className="h-11 w-full rounded-xl bg-white text-sm font-bold text-black"
-            >
-              Sign in to subscribe
-            </button>
-          ) : noMethodsAvailable ? (
-            <div className="space-y-4">
-              <div className="rounded-xl border border-white/15 bg-zinc-950 p-4 text-center text-sm text-white">
-                {PAYMENTS_UNAVAILABLE_MESSAGE}
-              </div>
-              <button
-                type="button"
-                onClick={handleCloseToFeed}
-                className="h-11 w-full rounded-xl bg-white text-sm font-bold text-black"
-              >
-                Close
-              </button>
-            </div>
-          ) : failedMessage ? (
-            <div className="space-y-4">
-              <div className="rounded-xl border border-red-500/40 bg-zinc-950 p-4 text-center text-sm font-semibold text-white">
-                {failedMessage}
-              </div>
-              <button
-                type="button"
-                onClick={handleCloseToFeed}
-                className="h-11 w-full rounded-xl bg-white text-sm font-bold text-black"
-              >
-                Close
-              </button>
-            </div>
-          ) : venmoDone ? (
-            <div className="space-y-3">
-              <div className="rounded-xl border border-emerald-500/40 bg-zinc-950 p-3 text-sm text-white">
-                Send ${venmoDone.amountUsd} to @{venmoDone.recipient} on Venmo to complete your
-                membership for @{username}.
-              </div>
-              <a
-                href={venmoDone.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#3D95CE] text-sm font-bold text-white"
-              >
-                <Wallet className="h-4 w-4" />
-                Open Venmo
-                <ExternalLink className="h-4 w-4" />
-              </a>
               <button
                 type="button"
                 onClick={handleClose}
-                className="h-11 w-full rounded-xl bg-white text-sm font-bold text-black"
+                className="h-11 w-full rounded-xl border border-white/25 bg-black text-sm font-bold text-white"
+              >
+                Close
+              </button>
+            </div>
+          ) : isOwn ? (
+            <div className="space-y-3 bg-black text-white">
+              <p className="text-sm text-white/80">
+                This is your offer. You can&apos;t subscribe to yourself.
+              </p>
+              <button
+                type="button"
+                onClick={handleClose}
+                className="h-11 w-full rounded-xl border border-white/25 bg-black text-sm font-bold text-white"
+              >
+                Close
+              </button>
+            </div>
+          ) : !auth.user ? (
+            <div className="space-y-3 bg-black text-white">
+              <button
+                type="button"
+                onClick={() => {
+                  handleClose();
+                  void auth.signIn();
+                }}
+                className="h-11 w-full rounded-xl border border-white bg-black text-sm font-bold text-white"
+              >
+                Sign in to subscribe
+              </button>
+              <button
+                type="button"
+                onClick={handleClose}
+                className="h-11 w-full rounded-xl border border-white/25 bg-black text-sm font-bold text-white"
               >
                 Close
               </button>
             </div>
           ) : (
-            <div className="space-y-3">
-              <p className="text-lg font-semibold text-white">{price} / month</p>
-              <p className="text-sm text-white/70">
-                Exclusive posts from @{username}. Pay with Venmo or Google Pay.
-              </p>
-
-              {busy && (
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-white/20 bg-zinc-950 px-3 py-2.5 text-sm text-white">
-                  <span className="flex items-center gap-2">
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Processing...
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleClose}
-                    className="rounded-lg border border-white/25 bg-black px-3 py-1 text-xs font-bold text-white"
-                  >
-                    Close
-                  </button>
-                </div>
-              )}
-
-              <div className="space-y-2">
-                {venmoAvailable && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void payWithVenmo()}
-                    className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#3D95CE] text-sm font-bold text-white disabled:opacity-50"
-                  >
-                    {busyMode === "venmo" ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Wallet className="h-4 w-4" />
-                    )}
-                    {busyMode === "venmo" ? "Processing..." : "Pay with Venmo"}
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void payWithGooglePay()}
-                  className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-white text-sm font-bold text-black disabled:opacity-50"
-                >
-                  {busyMode === "gpay" ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Wallet className="h-4 w-4" />
-                  )}
-                  {busyMode === "gpay" ? "Processing..." : "Pay with Google Pay"}
-                </button>
-              </div>
-            </div>
+            <ManualVenmoCheckout
+              userId={auth.user.id}
+              itemType="creator_membership"
+              itemId={creatorId}
+              itemLabel={`@${username} Creator Membership`}
+              amountCents={priceCents}
+              venmoRecipient={DEFAULT_VENMO_RECIPIENT}
+              venmoAvailable={Boolean(DEFAULT_VENMO_RECIPIENT)}
+              note={`Coolerup @${username} Membership`}
+              metadata={{ creatorId, creatorHandle: username }}
+              onSignIn={() => {
+                handleClose();
+                void auth.signIn();
+              }}
+              onClose={handleClose}
+              onApproved={() => {
+                invalidateMembershipQueries();
+                void membership.refetch();
+              }}
+            />
           )}
         </DialogContent>
       </Dialog>

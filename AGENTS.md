@@ -55,4 +55,5 @@
 - Derive profile friendship from accepted follows in both directions, never pending requests or a stored friendship flag; this keeps the label aligned with existing follow and privacy rules.
 - Manual Venmo orders reuse pending_purchases with server-resolved prices; protected approval updates trigger atomic fulfillment with a fulfillment marker, so proof alone never unlocks purchases and later edits never restore canceled grants.
 - Keep browser frame targets separate from visited-address history so in-frame navigation supports Back/Forward without reloading each reported address; Netflix uses an external browser/app for DRM and never a shared proxied login.
+- Render browser home and text-search results locally using the existing public web-search function; Google search frames can fail with robot checks, so do not use them for the primary search flow.
 - Offline video saves use the account's server-returned allowance shared across short/full stores and serialize downloads to prevent concurrent saves exceeding the cap; existing downloads are never silently deleted after a downgrade.

@@ -34,7 +34,9 @@ import {
 } from "@/lib/coolerupBrowser";
 import { isProxyable, proxyUrlFor, targetFromProxyUrl } from "@/lib/browserProxy";
 import { ensureBrowserProxySession } from "@/lib/browserProxySession";
-import { appendBrowserAddress } from "@/lib/browserNavigation";
+import { appendBrowserAddress, browserSearchQuery } from "@/lib/browserNavigation";
+import { BrowserSearchView } from "@/components/BrowserSearchView";
+import { Button } from "@/components/ui/button";
 import { isTrustedNetflixAddress } from "@/lib/netflix";
 import { NetflixBrowserLink } from "@/components/NetflixBrowserLink";
 import {
@@ -271,6 +273,7 @@ export function CoolerupBrowser() {
 
   const embedSrc = embedUrlFor(frameUrl);
   const directFrame = isEmbeddable(frameUrl) && !embedSrc;
+  const searchQuery = browserSearchQuery(frameUrl);
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground">
@@ -297,7 +300,7 @@ export function CoolerupBrowser() {
             onSubmit={submit}
             className="mx-1 flex min-w-0 flex-1 items-center gap-2 rounded-full bg-white px-3 ring-1 ring-border"
           >
-            <Search className="h-4 w-4 shrink-0 text-black/70" />
+            <Button type="submit" variant="ghost" size="icon" aria-label="Go to address or search" className="shrink-0 text-background"><Search /></Button>
             <input
               value={address}
               onChange={(event) => setAddress(event.target.value)}
@@ -401,6 +404,8 @@ export function CoolerupBrowser() {
       <div className="relative min-h-0 flex-1 bg-white">
         {isBlockedUrl(frameUrl) ? (
           <BlockedView url={frameUrl} />
+        ) : searchQuery !== null ? (
+          <BrowserSearchView query={searchQuery} reloadKey={reloadKey} onNavigate={navigateToUrl} />
         ) : isTrustedNetflixAddress(frameUrl) ? (
           <NetflixBrowserLink url={frameUrl} />
         ) : directFrame ? (

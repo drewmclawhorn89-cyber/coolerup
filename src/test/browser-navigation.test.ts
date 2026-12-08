@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appendBrowserAddress } from "@/lib/browserNavigation";
+import { appendBrowserAddress, browserSearchQuery } from "@/lib/browserNavigation";
 
 describe("browser navigation history", () => {
   it("records frame navigation so Back returns to the previous page", () => {
@@ -12,5 +12,21 @@ describe("browser navigation history", () => {
     const nav = appendBrowserAddress({ entries: ["https://example.com/a","https://example.com/b"],index:0 }, "https://example.com/c");
     expect(nav.entries).toEqual(["https://example.com/a","https://example.com/c"]);
     expect(nav.index).toBe(1);
+  });
+});
+
+describe("browser local search routing", () => {
+  it("routes Google text searches to real local results instead of a blocked frame", () => {
+    expect(browserSearchQuery("https://www.google.com/search?igu=1&safe=active&q=cats%20and%20dogs")).toBe("cats and dogs");
+    expect(browserSearchQuery("https://www.google.co.uk/search?q=cats")).toBe("cats");
+  });
+  it("routes the home address to the working search form", () => {
+    expect(browserSearchQuery("https://www.google.com/webhp?igu=1")).toBe("");
+    expect(browserSearchQuery("https://google.com/")).toBe("");
+  });
+  it("keeps websites and image searches distinct from text search", () => {
+    expect(browserSearchQuery("https://en.wikipedia.org/wiki/Cat")).toBeNull();
+    expect(browserSearchQuery("https://google.com.evil.example/search?q=cats")).toBeNull();
+    expect(browserSearchQuery("https://www.google.com/search?q=cats&tbm=isch")).toBeNull();
   });
 });

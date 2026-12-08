@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Fix blocked Google-frame searches with existing real web results and a working home search form; verified a result opens, Back/Forward, and phone/desktop search buttons. Sites that reject embedded browsing still need the external browser.
+
 - [x] Limit Plus paid and trial offline libraries to 20 videos across short and full videos; preserve Pro/VIP's 50, serialize concurrent saves, show account allowance in Settings. Server allowance and boundary tests pass; real Plus meter reads 20. 134 focused tests pass.
 - [ ] Play Netflix inside the Netflix tab (blocked by Netflix's framing and protected-playback requirements; external app/browser path available).
 

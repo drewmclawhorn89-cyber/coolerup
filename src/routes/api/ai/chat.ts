@@ -1,8 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { GatewayError, streamResponse } from "@lovable.dev/ai-gateway";
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { callerFromRequest, jsonError } from "@/lib/tiktokLinkAuth.server";
-import { aiDailyLimit, aiLimitMessage } from "@/lib/aiMessageLimits";
+import { aiMessageAllowance, aiLimitMessage } from "@/lib/aiMessageLimits";
 import { AI_SYSTEM_PROMPT, threadTitleFrom } from "@/lib/coolerupAi";
 import { callerPlanId } from "@/lib/appEntitlements.server";
 
@@ -17,6 +16,7 @@ export const Route = createFileRoute("/api/ai/chat")({
       POST: async ({ request }) => {
         const caller = await callerFromRequest(request);
         if (!caller) return jsonError("Sign in to chat with Coolerup AI.", 401);
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
         let body: { threadId?: unknown; text?: unknown };
         try {
@@ -36,18 +36,18 @@ export const Route = createFileRoute("/api/ai/chat")({
           .maybeSingle();
         if (!thread) return jsonError("Chat not found.", 404);
 
-        // Daily allowance recognizes paid plans, account-backed trials and
-        // lifetime grants, counted server-side since UTC midnight.
+        // Paid plans, trials and lifetime grants count the current UTC month;
+        // free accounts keep their daily allowance. Existing messages still count.
         const planId = await callerPlanId(caller.userId);
-        const dayStart = new Date();
-        dayStart.setUTCHours(0, 0, 0, 0);
-        const { count: usedToday } = await supabaseAdmin
+        const allowance = aiMessageAllowance(planId);
+        const { count: used, error: countError } = await supabaseAdmin
           .from("ai_messages")
           .select("id", { count: "exact", head: true })
           .eq("user_id", caller.userId)
           .eq("role", "user")
-          .gte("created_at", dayStart.toISOString());
-        if ((usedToday ?? 0) >= aiDailyLimit(planId)) return jsonError(aiLimitMessage(planId), 429);
+          .gte("created_at", allowance.startsAt);
+        if (countError) return jsonError("Couldn't check your message allowance. Try again.", 503);
+        if ((used ?? 0) >= allowance.limit) return jsonError(aiLimitMessage(planId), 429);
 
         const { error: insErr } = await supabaseAdmin
           .from("ai_messages")

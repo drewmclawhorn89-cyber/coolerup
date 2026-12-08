@@ -1,5 +1,9 @@
 # Roadmap
 
+- [x] Change paid AI text allowances to 100/200/300 per UTC calendar month; free remains 20/day. Server quota boundary tests and signed-in phone plan cards verified.
+- [x] Show only included benefits on each subscription, removing excluded-benefit lines; phone cards verified.
+- [x] Verify Plus never advertises or grants ad-free viewing; Pro/VIP remain ad-free. Paid and trial entitlement tests pass.
+
 - [x] Switch the Browser tab to external Chrome opening with a regular-browser fallback; launch tests pass, external Wikipedia opens, phone layout verified. Native Chrome launching requires a real phone with Chrome installed.
 - [x] Add 20 offline music downloads to Plus subscriptions and trials, separate from videos; enforce allowance on downloads and file imports with concurrency tests. Real Plus trial and saved song readback verified; audio playback was not confirmed in the headless browser.
 - [x] Remove the Browser tab from app navigation; More menu verified.

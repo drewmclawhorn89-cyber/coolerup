@@ -1,5 +1,5 @@
-/** Daily Coolerup AI text messages per plan. Free accounts get 20. */
-export const AI_DAILY_LIMITS: Record<string, number> = {
+/** Free text allowance is daily; subscribed tiers share a UTC calendar-month allowance. */
+export const AI_MESSAGE_LIMITS: Record<string, number> = {
   free: 20,
   plus: 100,
   pro: 200,
@@ -7,17 +7,25 @@ export const AI_DAILY_LIMITS: Record<string, number> = {
   all: 300,
 };
 
-export function aiDailyLimit(planId: string | null | undefined): number {
-  return (planId && AI_DAILY_LIMITS[planId]) || 20;
+export function aiMessageAllowance(planId: string | null | undefined, now = new Date()) {
+  const monthly = planId === "plus" || planId === "pro" || planId === "vip" || planId === "all";
+  const startsAt = new Date(now);
+  startsAt.setUTCHours(0, 0, 0, 0);
+  if (monthly) startsAt.setUTCDate(1);
+  return {
+    limit: (planId && AI_MESSAGE_LIMITS[planId]) || 20,
+    period: monthly ? "month" as const : "day" as const,
+    startsAt: startsAt.toISOString(),
+  };
 }
 
 export function aiLimitMessage(planId: string | null | undefined): string {
-  const limit = aiDailyLimit(planId);
+  const { limit } = aiMessageAllowance(planId);
   if (planId === "vip" || planId === "all")
-    return `You've used all ${limit} Coolerup AI messages for today. More tomorrow.`;
+    return `You've used all ${limit} Coolerup AI messages for this month. Your allowance resets on the first of next month at midnight UTC.`;
   if (planId === "pro")
-    return `You've used all ${limit} messages for today. Get VIP for 300 a day.`;
+    return `You've used all ${limit} messages for this month. Get VIP for 300 per month.`;
   if (planId === "plus")
-    return `You've used all ${limit} messages for today. Get Pro for 200 a day or VIP for 300.`;
-  return `You've used your ${limit} free messages for today. Get Plus for 100 a day, Pro for 200 or VIP for 300.`;
+    return `You've used all ${limit} messages for this month. Get Pro for 200 per month or VIP for 300 per month.`;
+  return `You've used your ${limit} free messages for today. More tomorrow. Plus includes 100 per month, Pro 200 per month, and VIP 300 per month.`;
 }

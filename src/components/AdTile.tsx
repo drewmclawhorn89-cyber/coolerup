@@ -16,7 +16,7 @@ export function AdTile() {
         </p>
         <p className="mt-2 text-sm font-bold text-white">Coolerup Plus</p>
         <p className="mt-1 text-[12px] text-white/60">
-          100 AI messages a day, background play, and no ad breaks for $2.00/mo.
+          100 AI text messages per month and offline video and music downloads for $2.00/mo.
         </p>
       </div>
       <p className="mt-3 text-[12px] font-semibold text-[#ff2d55]">See plans</p>

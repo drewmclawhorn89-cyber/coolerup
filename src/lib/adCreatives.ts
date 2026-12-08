@@ -14,7 +14,7 @@ export type AdCreative = {
 export const AD_CREATIVES: AdCreative[] = [
   {
     title: "Coolerup Plus",
-    body: "100 AI messages a day instead of 20, plus background play.",
+    body: "100 AI text messages per month, plus offline video and music downloads.",
     to: "/paywall",
   },
   {

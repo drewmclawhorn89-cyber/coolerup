@@ -39,7 +39,7 @@ export type Plan = {
    * Whether the plan unlocks voice calls with Coolerup AI.
    *
    * Calling is a VIP-only perk (plus the lifetime "all access" grant). Plus
-   * and Pro keep their daily text-message allowance but cannot call.
+   * and Pro keep their monthly text-message allowance but cannot call.
    */
   aiCall: boolean;
 };
@@ -50,7 +50,7 @@ export const PLANS: Plan[] = [
     label: "Plus",
     emoji: "\u2b50",
     price: 2,
-    perks: ["Plus badge on your profile", "100 Coolerup AI text messages per day · resets at midnight UTC", "Save up to 20 videos offline on this device", "Save up to 20 songs offline on this device", "Ads remain on Plus", "AI voice and FaceTime calls not included", "Background music play not included"],
+    perks: ["Plus badge on your profile", "100 Coolerup AI text messages per month · resets on the 1st at midnight UTC", "Save up to 20 videos offline on this device", "Save up to 20 songs offline on this device"],
     offline: true,
     musicOffline: true,
     backgroundPlay: false,
@@ -63,13 +63,11 @@ export const PLANS: Plan[] = [
     price: 4,
     perks: [
       "Pro badge on your profile",
-      "200 Coolerup AI text messages per day · resets at midnight UTC",
+      "200 Coolerup AI text messages per month · resets on the 1st at midnight UTC",
       "Ad-free feed and Videos-tab viewing",
       "Save up to 50 videos offline on this device",
       "Save up to 20 songs offline on this device",
       "Exclusive profile tops and names",
-      "AI voice and FaceTime calls not included",
-      "Background music play not included",
     ],
     offline: true,
     musicOffline: true,
@@ -83,7 +81,7 @@ export const PLANS: Plan[] = [
     price: 6,
     perks: [
       "VIP badge on your profile",
-      "300 Coolerup AI text messages per day · resets at midnight UTC",
+      "300 Coolerup AI text messages per month · resets on the 1st at midnight UTC",
       "Ad-free feed and Videos-tab viewing",
       "Save up to 50 videos offline on this device",
       "Offline music downloads · no song-count limit",

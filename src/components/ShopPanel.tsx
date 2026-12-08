@@ -39,6 +39,7 @@ import {
   PAYMENT_NOT_FOUND_MESSAGE,
   PENDING_PURCHASES_EVENT,
   WAITING_FOR_APPROVAL_MESSAGE,
+  isUuid,
 } from "@/lib/pendingPurchases";
 import { GiftCardSheet } from "@/components/GiftCardSheet";
 import { SubscriptionGiftCardSheet } from "@/components/SubscriptionGiftCardSheet";
@@ -93,7 +94,7 @@ export function ShopPanel({
     window.addEventListener(PENDING_PURCHASES_EVENT, onChange);
 
     let channel: ReturnType<typeof supabase.channel> | null = null;
-    if (userId && typeof supabase.channel === "function") {
+    if (isUuid(userId) && typeof supabase.channel === "function") {
       try {
         channel = supabase
           .channel(`shop-gift-orders:${userId}`)
@@ -103,6 +104,16 @@ export function ShopPanel({
               event: "*",
               schema: "public",
               table: "pending_purchases",
+              filter: `user_id=eq.${userId}`,
+            },
+            () => void fetchOrders(),
+          )
+          .on(
+            "postgres_changes",
+            {
+              event: "*",
+              schema: "public",
+              table: "gift_card_orders",
               filter: `user_id=eq.${userId}`,
             },
             () => void fetchOrders(),
@@ -120,6 +131,14 @@ export function ShopPanel({
       }
     };
   }, [handle, userId, fetchOrders]);
+
+  const hasPendingOrders = orders.some((o) => o.status === "pending");
+
+  useEffect(() => {
+    if (!handle || !hasPendingOrders) return;
+    const timer = window.setInterval(() => void fetchOrders(), 6_000);
+    return () => window.clearInterval(timer);
+  }, [handle, hasPendingOrders, fetchOrders]);
 
   const openCheckout = (card: GiftCardBrand, amount?: number) => {
     setSelectedCard(card);

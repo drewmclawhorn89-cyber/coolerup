@@ -83,6 +83,15 @@ export function notifyPendingPurchasesChanged(): void {
   }
 }
 
+const notifiedApprovedIds = new Set<string>();
+
+/** Returns true the first time this purchase ID is toasted in the current tab. */
+export function claimApprovedNotification(purchaseId: string): boolean {
+  if (!purchaseId || notifiedApprovedIds.has(purchaseId)) return false;
+  notifiedApprovedIds.add(purchaseId);
+  return true;
+}
+
 export function buildPendingPurchaseVenmoLinks(opts: {
   recipient?: string | null;
   amountCents: number;

@@ -13,6 +13,7 @@ import {
   PURCHASE_APPROVED_MESSAGE,
   WAITING_FOR_APPROVAL_MESSAGE,
   buildPendingPurchaseVenmoLinks,
+  claimApprovedNotification,
   notifyPendingPurchasesChanged,
   usePendingPurchaseStatus,
   type PendingPurchaseItemType,
@@ -97,8 +98,15 @@ export function ManualVenmoCheckout({
       setFreshCheckout(false);
       if (approvedHandledRef.current !== row.id) {
         approvedHandledRef.current = row.id;
-        toast.success(`${itemLabel} approved!`);
+        if (claimApprovedNotification(row.id)) {
+          toast.success(
+            row.item_type === "subscription_gift" && row.metadata.generatedCode
+              ? `${itemLabel} approved! Code: ${row.metadata.generatedCode}`
+              : `${itemLabel} approved!`,
+          );
+        }
         onApproved?.(row);
+        notifyPendingPurchasesChanged();
       }
     },
     onDeclined: () => {

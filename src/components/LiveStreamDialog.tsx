@@ -306,12 +306,11 @@ export function LiveStreamDialog({
   }, []);
 
   /**
-   * While the Venmo sheet is open, check whether an admin has matched the
-   * payment. When it lands, refresh the wallet so the gift panel is usable
-   * immediately without reloading the stream.
+   * Check whether an admin has matched the payment. When it lands, refresh the
+   * wallet immediately without reloading the stream (even if checkout closed).
    */
   useEffect(() => {
-    if (!venmoOpen || !userId || !activeOrder) return;
+    if (!userId || !activeOrder) return;
     let alive = true;
     const check = async () => {
       try {
@@ -327,13 +326,9 @@ export function LiveStreamDialog({
           (row) =>
             row.status === "approved" &&
             row.amount_cents === activeOrder.amountCents &&
-            new Date(row.updated_at).getTime() >= Date.now() - 120_000,
+            new Date(row.updated_at).getTime() >= Date.now() - 300_000,
         );
         if (!paid && !approvedPending) return;
-        const coins = paid?.coins ?? approvedPending?.metadata.coins ?? 0;
-        if (coins > 0) {
-          toast.success(`+${coins.toLocaleString()} coins added`);
-        }
         notifyCoinsChanged();
         void wallet.refresh();
         setVenmoOpen(false);
@@ -344,12 +339,12 @@ export function LiveStreamDialog({
     };
     const onPendingChange = () => void check();
     window.addEventListener(PENDING_PURCHASES_EVENT, onPendingChange);
-    void check();
-    const timer = setInterval(() => void check(), 8000);
+    if (venmoOpen) void check();
+    const timer = venmoOpen ? setInterval(() => void check(), 8000) : null;
     return () => {
       alive = false;
       window.removeEventListener(PENDING_PURCHASES_EVENT, onPendingChange);
-      clearInterval(timer);
+      if (timer) clearInterval(timer);
     };
   }, [venmoOpen, userId, activeOrder, wallet]);
 

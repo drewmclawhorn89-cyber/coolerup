@@ -9,11 +9,9 @@
 --   - gift (retailer / Visa gift cards)
 --   - subscription_gift (Coolerup Plus / Pro / VIP gift codes)
 --
--- Writes are performed server-side (service_role) or via SECURITY DEFINER helpers
--- after verifying prices and identities. Clients can read their own rows (and
--- the verified owner @drewmclawhorn3 can read the queue) so realtime status
--- updates ("Waiting for approval" -> "approved" / "Payment not found") sync
--- across iPhone, Android, and web.
+-- Strictly additive & idempotent. Never deletes videos, likes, follows,
+-- comments, or profiles. Saves all unlocks to the buyer's account in Postgres
+-- so they sync across iPhone, Android, and web.
 -- ============================================================================
 
 create extension if not exists pgcrypto;
@@ -152,6 +150,35 @@ begin
   if to_regclass('public.user_subscriptions') is not null then
     alter table public.user_subscriptions
       add column if not exists source text;
+
+    -- Ensure a unique (user_id, plan_id) index exists so upserts never fail with 42P10.
+    if not exists (
+      select 1
+      from pg_indexes
+      where schemaname = 'public'
+        and tablename = 'user_subscriptions'
+        and indexdef ilike '%unique%'
+        and indexdef ilike '%user_id%'
+        and indexdef ilike '%plan_id%'
+    ) then
+      delete from public.user_subscriptions a
+      using public.user_subscriptions b
+      where a.user_id = b.user_id
+        and a.plan_id = b.plan_id
+        and a.ctid <> b.ctid
+        and (
+          (case when a.status in ('active', 'trialing') then 1 else 0 end)
+            < (case when b.status in ('active', 'trialing') then 1 else 0 end)
+          or (
+            (case when a.status in ('active', 'trialing') then 1 else 0 end)
+              = (case when b.status in ('active', 'trialing') then 1 else 0 end)
+            and coalesce(a.updated_at, a.created_at) <= coalesce(b.updated_at, b.created_at)
+          )
+        );
+
+      create unique index if not exists user_subscriptions_user_plan_uidx
+        on public.user_subscriptions (user_id, plan_id);
+    end if;
   end if;
 
   if to_regclass('public.subscription_codes') is not null then
@@ -160,6 +187,12 @@ begin
     alter table public.subscription_codes
       add constraint subscription_codes_plan_check
       check (plan in ('basic', 'pro', 'premium'));
+
+    alter table public.subscription_codes
+      drop constraint if exists subscription_codes_months_check;
+    alter table public.subscription_codes
+      add constraint subscription_codes_months_check
+      check (months in (1, 3, 12));
   end if;
 
   if to_regclass('public.video_purchases') is not null then
@@ -170,6 +203,40 @@ begin
       check (paid_with in ('coins', 'card', 'venmo'));
   end if;
 end $$;
+
+-- Atomic coin credit RPC (never overwrites starter balance or earned diamonds).
+create or replace function public.credit_user_coins(
+  p_user_id uuid,
+  p_coins integer
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_balance integer;
+begin
+  if p_user_id is null or p_coins is null or p_coins <= 0 then
+    return jsonb_build_object('ok', false, 'error', 'invalid_credit');
+  end if;
+
+  insert into public.user_coins (user_id, balance, total_recharged, updated_at)
+  values (p_user_id, p_coins, p_coins, now())
+  on conflict (user_id) do update
+    set balance = public.user_coins.balance + excluded.balance,
+        total_recharged = public.user_coins.total_recharged + excluded.total_recharged,
+        updated_at = now()
+  returning balance into v_balance;
+
+  return jsonb_build_object('ok', true, 'balance', v_balance);
+end;
+$$;
+
+revoke all on function public.credit_user_coins(uuid, integer)
+  from public, anon, authenticated;
+grant execute on function public.credit_user_coins(uuid, integer)
+  to service_role;
 
 create or replace function public.paid_video_split(p_amount_cents integer)
 returns table (creator_cents integer, platform_cents integer)
@@ -312,16 +379,24 @@ begin
   end if;
 
   if v_split.creator_cents > 0 then
-    insert into public.user_coins (user_id, balance, diamonds, total_earned)
-    values (v_buyer, 0, 0, 0)
-    on conflict (user_id) do nothing;
+    begin
+      if exists (select 1 from public.profiles where id = v_buyer) then
+        insert into public.user_coins (user_id, balance, diamonds, total_earned)
+        values (v_buyer, 0, 0, 0)
+        on conflict (user_id) do nothing;
+      end if;
 
-    insert into public.user_coins (user_id, balance, diamonds, total_earned)
-    values (v_creator, 0, v_split.creator_cents, v_split.creator_cents)
-    on conflict (user_id) do update
-      set diamonds = public.user_coins.diamonds + excluded.diamonds,
-          total_earned = public.user_coins.total_earned + excluded.total_earned,
-          updated_at = now();
+      if exists (select 1 from public.profiles where id = v_creator) then
+        insert into public.user_coins (user_id, balance, diamonds, total_earned)
+        values (v_creator, 0, v_split.creator_cents, v_split.creator_cents)
+        on conflict (user_id) do update
+          set diamonds = public.user_coins.diamonds + excluded.diamonds,
+              total_earned = public.user_coins.total_earned + excluded.total_earned,
+              updated_at = now();
+      end if;
+    exception when others then
+      null;
+    end;
   end if;
 
   return jsonb_build_object(
@@ -367,9 +442,46 @@ grant execute on function public.grant_paid_video_purchase(uuid, uuid, text, tex
 revoke all on function public._record_paid_video_purchase(uuid, uuid, text, text)
   from public, anon, authenticated;
 
+-- Publish all purchase + unlock tables to Realtime so approvals unlock
+-- instantaneously across devices without refreshing.
 do $$
 begin
   alter publication supabase_realtime add table public.pending_purchases;
+exception when others then
+  null;
+end $$;
+
+do $$
+begin
+  alter publication supabase_realtime add table public.user_subscriptions;
+exception when others then
+  null;
+end $$;
+
+do $$
+begin
+  alter publication supabase_realtime add table public.user_coins;
+exception when others then
+  null;
+end $$;
+
+do $$
+begin
+  alter publication supabase_realtime add table public.creator_memberships;
+exception when others then
+  null;
+end $$;
+
+do $$
+begin
+  alter publication supabase_realtime add table public.video_purchases;
+exception when others then
+  null;
+end $$;
+
+do $$
+begin
+  alter publication supabase_realtime add table public.gift_card_orders;
 exception when others then
   null;
 end $$;

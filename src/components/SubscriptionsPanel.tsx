@@ -9,6 +9,7 @@ import {
   PAYMENT_NOT_FOUND_MESSAGE,
   PENDING_PURCHASES_EVENT,
   WAITING_FOR_APPROVAL_MESSAGE,
+  isUuid,
   subscriptionItemTypeForPlan,
   type PendingPurchaseRow,
 } from "@/lib/pendingPurchases";
@@ -118,7 +119,7 @@ export function SubscriptionsPanel({
     window.addEventListener(PENDING_PURCHASES_EVENT, onChange);
 
     let channel: ReturnType<typeof supabase.channel> | null = null;
-    if (resolvedUserId && typeof supabase.channel === "function") {
+    if (isUuid(resolvedUserId) && typeof supabase.channel === "function") {
       try {
         channel = supabase
           .channel(`subs-pending:${resolvedUserId}`)
@@ -132,6 +133,19 @@ export function SubscriptionsPanel({
             },
             () => void loadPending(),
           )
+          .on(
+            "postgres_changes",
+            {
+              event: "*",
+              schema: "public",
+              table: "user_subscriptions",
+              filter: `user_id=eq.${resolvedUserId}`,
+            },
+            () => {
+              if (handle) void refreshAccountSubscription(handle);
+              void loadPending();
+            },
+          )
           .subscribe();
       } catch {
         // Realtime optional
@@ -144,7 +158,18 @@ export function SubscriptionsPanel({
         void supabase.removeChannel(channel);
       }
     };
-  }, [resolvedUserId, loadPending]);
+  }, [resolvedUserId, handle, loadPending]);
+
+  const hasPendingPlan = Object.values(pendingByPlan).some((r) => r.status === "pending");
+
+  useEffect(() => {
+    if (!resolvedUserId || !hasPendingPlan) return;
+    const timer = window.setInterval(() => {
+      void loadPending();
+      if (handle) void refreshAccountSubscription(handle);
+    }, 6_000);
+    return () => window.clearInterval(timer);
+  }, [resolvedUserId, handle, hasPendingPlan, loadPending]);
 
   const openSheet = (plan: Plan) => {
     if (!handle) {

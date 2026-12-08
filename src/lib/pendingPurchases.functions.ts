@@ -33,6 +33,8 @@ function resolveVenmoRecipient(): string | null {
 
 type ServerSupabaseAdmin = (typeof import("@/integrations/supabase/client.server"))["supabaseAdmin"];
 
+type DbErr = { code?: string; message?: string } | null;
+
 type UntypedTableQuery = {
   select: (columns?: string) => UntypedTableQuery;
   insert: (values: Record<string, unknown> | Array<Record<string, unknown>>) => UntypedTableQuery;
@@ -44,10 +46,10 @@ type UntypedTableQuery = {
   neq: (column: string, value: unknown) => UntypedTableQuery;
   order: (column: string, opts?: { ascending?: boolean }) => UntypedTableQuery;
   limit: (count: number) => UntypedTableQuery;
-  maybeSingle: () => Promise<{ data: Record<string, unknown> | null; error: { message?: string } | null }>;
-  single: () => Promise<{ data: Record<string, unknown> | null; error: { message?: string } | null }>;
+  maybeSingle: () => Promise<{ data: Record<string, unknown> | null; error: DbErr }>;
+  single: () => Promise<{ data: Record<string, unknown> | null; error: DbErr }>;
   then: (
-    onFulfilled?: ((value: { data: Array<Record<string, unknown>> | null; error: { message?: string } | null }) => unknown) | null,
+    onFulfilled?: ((value: { data: Array<Record<string, unknown>> | null; error: DbErr }) => unknown) | null,
     onRejected?: ((reason: unknown) => unknown) | null,
   ) => Promise<unknown>;
 };
@@ -57,8 +59,27 @@ type UntypedAdmin = {
   rpc: (
     fn: string,
     params?: Record<string, unknown>,
-  ) => Promise<{ data: unknown; error: { message?: string } | null }>;
+  ) => Promise<{ data: unknown; error: DbErr }>;
 };
+
+function isMissingColumnError(error: DbErr | undefined): boolean {
+  if (!error) return false;
+  if (error.code === "42703" || error.code === "PGRST204") return true;
+  const msg = (error.message ?? "").toLowerCase();
+  return (
+    msg.includes("does not exist") || msg.includes("schema cache") || msg.includes("could not find")
+  );
+}
+
+function addMonthsFrom(baseDate: Date, months: number, currentIso?: string | null): string {
+  const parsedCurrent = currentIso ? Date.parse(currentIso) : Number.NaN;
+  const start =
+    !Number.isNaN(parsedCurrent) && parsedCurrent > baseDate.getTime()
+      ? new Date(parsedCurrent)
+      : new Date(baseDate.getTime());
+  start.setMonth(start.getMonth() + months);
+  return start.toISOString();
+}
 
 function asUntyped(admin: ServerSupabaseAdmin): UntypedAdmin {
   return admin as unknown as UntypedAdmin;
@@ -604,7 +625,7 @@ export const createPendingPurchase = createServerFn({ method: "POST" })
             spec.itemType === "subscription_gift"
               ? `sub-${metadata.planId ?? "plus"}`
               : String(metadata.cardId ?? "gift");
-          const { data: orderRow } = await db
+          const { data: orderRow, error: orderErr } = await db
             .from("gift_card_orders")
             .insert({
               user_id: context.userId,
@@ -616,6 +637,9 @@ export const createPendingPurchase = createServerFn({ method: "POST" })
             })
             .select("id")
             .single();
+          if (orderErr) {
+            return { ok: false, message: orderErr.message ?? "Couldn't record gift card order." };
+          }
           if (orderRow?.["id"]) {
             metadata.giftCardOrderId = String(orderRow["id"]);
           }
@@ -794,23 +818,89 @@ async function unlockApprovedPurchase(
     const plan = planById(planId);
     const label = plan?.label ?? planId.toUpperCase();
 
-    const { error } = await db.from("user_subscriptions").upsert(
-      {
-        user_id: purchase.user_id,
-        plan_id: planId,
-        plan_name: label,
-        status: "active",
-        started_at: nowIso,
-        expires_at: oneMonthIso,
-        auto_renew: false,
-        source: "venmo",
-        updated_at: nowIso,
-      },
-      { onConflict: "user_id,plan_id" },
-    );
+    const { data: existingRows } = (await db
+      .from("user_subscriptions")
+      .select("id, status, started_at, expires_at")
+      .eq("user_id", purchase.user_id)
+      .eq("plan_id", planId)
+      .order("updated_at", { ascending: false })) as unknown as {
+      data: Array<Record<string, unknown>> | null;
+    };
 
-    if (error) {
-      return { ok: false, message: error.message ?? "Couldn't unlock subscription" };
+    const existing = existingRows?.[0] ?? null;
+    const isCurrentlyLive =
+      existing &&
+      (existing["status"] === "active" || existing["status"] === "trialing");
+    const nextExpiresIso = addMonthsFrom(
+      now,
+      1,
+      isCurrentlyLive ? ((existing?.["expires_at"] as string | null) ?? null) : null,
+    );
+    const startedAtIso =
+      isCurrentlyLive && typeof existing?.["started_at"] === "string"
+        ? String(existing["started_at"])
+        : nowIso;
+
+    const basePayload = {
+      user_id: purchase.user_id,
+      plan_id: planId,
+      plan_name: label,
+      status: "active",
+      started_at: startedAtIso,
+      expires_at: nextExpiresIso,
+      auto_renew: false,
+      updated_at: nowIso,
+    };
+    const extendedPayload = { ...basePayload, source: "venmo" };
+
+    let writeErr: DbErr = null;
+    if (existing?.["id"]) {
+      const first = (await db
+        .from("user_subscriptions")
+        .update(extendedPayload)
+        .eq("id", existing["id"])) as unknown as { error: DbErr };
+      writeErr = first.error;
+      if (isMissingColumnError(writeErr)) {
+        const retry = (await db
+          .from("user_subscriptions")
+          .update(basePayload)
+          .eq("id", existing["id"])) as unknown as { error: DbErr };
+        writeErr = retry.error;
+      }
+      // Deduplicate any stale duplicate rows for the same (user_id, plan_id)
+      if (!writeErr && existingRows && existingRows.length > 1) {
+        for (const extra of existingRows.slice(1)) {
+          if (extra["id"]) {
+            await db
+              .from("user_subscriptions")
+              .update({ status: "cancelled", auto_renew: false, updated_at: nowIso })
+              .eq("id", extra["id"]);
+          }
+        }
+      }
+    } else {
+      const first = (await db
+        .from("user_subscriptions")
+        .insert(extendedPayload)) as unknown as { error: DbErr };
+      writeErr = first.error;
+      if (isMissingColumnError(writeErr)) {
+        const retry = (await db
+          .from("user_subscriptions")
+          .insert(basePayload)) as unknown as { error: DbErr };
+        writeErr = retry.error;
+      }
+      if (writeErr?.code === "23505") {
+        const fallback = (await db
+          .from("user_subscriptions")
+          .update(basePayload)
+          .eq("user_id", purchase.user_id)
+          .eq("plan_id", planId)) as unknown as { error: DbErr };
+        writeErr = fallback.error;
+      }
+    }
+
+    if (writeErr) {
+      return { ok: false, message: writeErr.message ?? "Couldn't unlock subscription" };
     }
 
     await db
@@ -825,39 +915,56 @@ async function unlockApprovedPurchase(
   // 2. Creator Membership -> public.creator_memberships
   if (purchase.item_type === "creator_membership") {
     const creatorId = purchase.metadata.creatorId || purchase.item_id;
-    const { data: existing } = await db
+    if (!creatorId) {
+      return { ok: false, message: "Missing creator reference" };
+    }
+    await ensureProfileExists(admin, creatorId);
+
+    const { data: existing, error: selErr } = await db
       .from("creator_memberships")
-      .select("id")
+      .select("id, status, paid_until")
       .eq("creator_id", creatorId)
       .eq("subscriber_id", purchase.user_id)
       .eq("environment", "live")
+      .order("updated_at", { ascending: false })
+      .limit(1)
       .maybeSingle();
 
+    if (selErr) {
+      return { ok: false, message: selErr.message ?? "Couldn't check membership" };
+    }
+
+    const paidUntilIso = addMonthsFrom(
+      now,
+      1,
+      (existing?.["paid_until"] as string | null | undefined) ?? null,
+    );
+
     if (existing?.["id"]) {
-      const { error } = await db
+      const { error } = (await db
         .from("creator_memberships")
         .update({
           status: "active",
-          paid_until: oneMonthIso,
+          paid_until: paidUntilIso,
           cancel_at_period_end: false,
           stripe_customer_id: "venmo",
           stripe_subscription_id: `venmo:${purchase.id}`,
           updated_at: nowIso,
         })
-        .eq("id", existing["id"]);
+        .eq("id", existing["id"])) as unknown as { error: DbErr };
       if (error) return { ok: false, message: error.message ?? "Couldn't unlock membership" };
     } else {
-      const { error } = await db.from("creator_memberships").insert({
+      const { error } = (await db.from("creator_memberships").insert({
         creator_id: creatorId,
         subscriber_id: purchase.user_id,
         environment: "live",
         status: "active",
-        paid_until: oneMonthIso,
+        paid_until: paidUntilIso,
         cancel_at_period_end: false,
         stripe_customer_id: "venmo",
         stripe_subscription_id: `venmo:${purchase.id}`,
         updated_at: nowIso,
-      });
+      })) as unknown as { error: DbErr };
       if (error) return { ok: false, message: error.message ?? "Couldn't unlock membership" };
     }
 
@@ -879,6 +986,18 @@ async function unlockApprovedPurchase(
       return { ok: false, message: "Invalid paid video reference" };
     }
 
+    const table = kind === "full" ? "full_videos" : "videos";
+    const { data: videoRow } = await db
+      .from(table)
+      .select("id, user_id, is_paid, price_cents")
+      .eq("id", videoId)
+      .maybeSingle();
+
+    const creatorId = typeof videoRow?.["user_id"] === "string" ? videoRow["user_id"] : null;
+    if (creatorId) {
+      await ensureProfileExists(admin, creatorId);
+    }
+
     const { data: rpcRes, error: rpcErr } = await db.rpc("grant_paid_video_purchase", {
       p_buyer: purchase.user_id,
       p_video_id: videoId,
@@ -886,13 +1005,105 @@ async function unlockApprovedPurchase(
       p_payment_ref: `venmo:${purchase.id}`,
     });
 
-    if (rpcErr) {
-      return { ok: false, message: rpcErr.message ?? "Couldn't unlock paid video" };
-    }
     const row = (rpcRes ?? {}) as { ok?: boolean; error?: string };
-    if (!row.ok) {
-      return { ok: false, message: row.error ?? "Couldn't unlock paid video" };
+    if (!rpcErr && row.ok) {
+      return { ok: true };
     }
+
+    if (
+      !rpcErr &&
+      (row.error === "video_not_found" ||
+        row.error === "not_a_paid_video" ||
+        row.error === "cannot_buy_own_video")
+    ) {
+      return { ok: false, message: row.error };
+    }
+
+    // Fallback when RPC / schema is out of sync (e.g. old paid_with constraint before latest SQL):
+    // grant ownership directly in public.video_purchases so buyer is never left locked.
+    const { data: existingVideoPurchase } = await db
+      .from("video_purchases")
+      .select("id")
+      .eq("video_id", videoId)
+      .eq("kind", kind)
+      .eq("buyer_id", purchase.user_id)
+      .maybeSingle();
+    if (existingVideoPurchase?.["id"]) {
+      return { ok: true };
+    }
+
+    const priceCents = Number(videoRow?.["price_cents"] ?? purchase.amount_cents);
+    if (!videoRow || videoRow["is_paid"] !== true || !creatorId || priceCents <= 0) {
+      return {
+        ok: false,
+        message: rpcErr?.message ?? row.error ?? "Couldn't unlock paid video",
+      };
+    }
+    if (creatorId === purchase.user_id) {
+      return { ok: false, message: "cannot_buy_own_video" };
+    }
+
+    const creatorCents = Math.floor(priceCents * 0.8);
+    const platformCents = priceCents - creatorCents;
+
+    let { error: vpErr } = (await db.from("video_purchases").insert({
+      video_id: videoId,
+      kind,
+      buyer_id: purchase.user_id,
+      creator_id: creatorId,
+      amount_cents: priceCents,
+      creator_cents: creatorCents,
+      platform_cents: platformCents,
+      paid_with: "venmo",
+      coins_spent: 0,
+    })) as unknown as { error: DbErr };
+
+    if (vpErr?.code === "23514") {
+      // Older database migration before adding 'venmo' to video_purchases_paid_with_check
+      const retry = (await db.from("video_purchases").insert({
+        video_id: videoId,
+        kind,
+        buyer_id: purchase.user_id,
+        creator_id: creatorId,
+        amount_cents: priceCents,
+        creator_cents: creatorCents,
+        platform_cents: platformCents,
+        paid_with: "card",
+        coins_spent: 0,
+      })) as unknown as { error: DbErr };
+      vpErr = retry.error;
+    }
+
+    if (vpErr && vpErr.code !== "23505") {
+      return { ok: false, message: vpErr.message ?? "Couldn't unlock paid video" };
+    }
+
+    if (!vpErr && creatorCents > 0) {
+      const { data: creatorWallet } = await db
+        .from("user_coins")
+        .select("diamonds, total_earned")
+        .eq("user_id", creatorId)
+        .maybeSingle();
+      if (creatorWallet) {
+        await db
+          .from("user_coins")
+          .update({
+            diamonds: Number(creatorWallet["diamonds"] ?? 0) + creatorCents,
+            total_earned: Number(creatorWallet["total_earned"] ?? 0) + creatorCents,
+            updated_at: nowIso,
+          })
+          .eq("user_id", creatorId);
+      } else {
+        await db.from("user_coins").insert({
+          user_id: creatorId,
+          balance: 0,
+          diamonds: creatorCents,
+          total_earned: creatorCents,
+          updated_at: nowIso,
+        });
+      }
+    }
+
     return { ok: true };
   }
 
@@ -905,50 +1116,89 @@ async function unlockApprovedPurchase(
       return { ok: false, message: "Unknown coin pack" };
     }
 
-    const { data: wallet } = await db
-      .from("user_coins")
-      .select("balance, total_recharged")
-      .eq("user_id", purchase.user_id)
-      .maybeSingle();
+    const { data: creditRes, error: creditRpcErr } = await db.rpc("credit_user_coins", {
+      p_user_id: purchase.user_id,
+      p_coins: coins,
+    });
+    const creditOk =
+      !creditRpcErr &&
+      creditRes &&
+      typeof creditRes === "object" &&
+      (creditRes as { ok?: boolean }).ok === true;
 
-    if (wallet) {
-      const curBalance = Number(wallet["balance"] ?? 0);
-      const curRecharged = Number(wallet["total_recharged"] ?? 0);
-      const { error: walletErr } = await db
+    if (!creditOk) {
+      const { data: wallet, error: walletSelErr } = await db
         .from("user_coins")
-        .update({
-          balance: curBalance + coins,
-          total_recharged: curRecharged + coins,
-          updated_at: nowIso,
-        })
-        .eq("user_id", purchase.user_id);
-      if (walletErr) {
-        return { ok: false, message: walletErr.message ?? "Couldn't credit coins" };
+        .select("balance, total_recharged")
+        .eq("user_id", purchase.user_id)
+        .maybeSingle();
+
+      if (walletSelErr) {
+        return { ok: false, message: walletSelErr.message ?? "Couldn't read coin wallet" };
       }
-    } else {
-      const { error: walletErr } = await db.from("user_coins").insert({
-        user_id: purchase.user_id,
-        balance: coins,
-        total_recharged: coins,
-        updated_at: nowIso,
-      });
-      if (walletErr) {
-        return { ok: false, message: walletErr.message ?? "Couldn't credit coins" };
+
+      if (wallet) {
+        const curBalance = Number(wallet["balance"] ?? 0);
+        const curRecharged = Number(wallet["total_recharged"] ?? 0);
+        const { error: walletErr } = (await db
+          .from("user_coins")
+          .update({
+            balance: curBalance + coins,
+            total_recharged: curRecharged + coins,
+            updated_at: nowIso,
+          })
+          .eq("user_id", purchase.user_id)) as unknown as { error: DbErr };
+        if (walletErr) {
+          return { ok: false, message: walletErr.message ?? "Couldn't credit coins" };
+        }
+      } else {
+        const { error: walletErr } = (await db.from("user_coins").insert({
+          user_id: purchase.user_id,
+          balance: coins,
+          total_recharged: coins,
+          updated_at: nowIso,
+        })) as unknown as { error: DbErr };
+        if (walletErr?.code === "23505") {
+          const { data: racedWallet } = await db
+            .from("user_coins")
+            .select("balance, total_recharged")
+            .eq("user_id", purchase.user_id)
+            .maybeSingle();
+          const { error: retryErr } = (await db
+            .from("user_coins")
+            .update({
+              balance: Number(racedWallet?.["balance"] ?? 0) + coins,
+              total_recharged: Number(racedWallet?.["total_recharged"] ?? 0) + coins,
+              updated_at: nowIso,
+            })
+            .eq("user_id", purchase.user_id)) as unknown as { error: DbErr };
+          if (retryErr) {
+            return { ok: false, message: retryErr.message ?? "Couldn't credit coins" };
+          }
+        } else if (walletErr) {
+          return { ok: false, message: walletErr.message ?? "Couldn't credit coins" };
+        }
       }
     }
 
-    await db.from("coin_purchases").upsert(
-      {
+    const venmoRef = `venmo:${purchase.id}`;
+    const { data: existingReceipt } = await db
+      .from("coin_purchases")
+      .select("id")
+      .eq("stripe_session_id", venmoRef)
+      .maybeSingle();
+
+    if (!existingReceipt?.["id"]) {
+      await db.from("coin_purchases").insert({
         user_id: purchase.user_id,
         pack_id: pack.id,
         coins,
         amount_cents: purchase.amount_cents,
         status: "paid",
-        stripe_session_id: `venmo:${purchase.id}`,
+        stripe_session_id: venmoRef,
         paid_at: nowIso,
-      },
-      { onConflict: "stripe_session_id" },
-    );
+      });
+    }
 
     if (purchase.metadata.coinVenmoOrderId) {
       await db
@@ -972,64 +1222,145 @@ async function unlockApprovedPurchase(
       rawPlanId === "vip" ? "vip" : rawPlanId === "pro" ? "pro" : "plus";
     const months = Number(purchase.metadata.months ?? 1);
     const dbPlan = planId === "vip" ? "premium" : planId === "pro" ? "pro" : "basic";
-    const code = purchase.metadata.generatedCode || generateCoolerupGiftCode(planId);
 
-    const { error: codeErr } = await db.from("subscription_codes").insert({
-      code,
-      plan: dbPlan,
-      months,
-      max_uses: 1,
-      uses_count: 0,
-      active: true,
-      created_by: reviewerId,
-    });
-    if (codeErr) {
-      return { ok: false, message: codeErr.message ?? "Couldn't mint subscription gift code" };
+    let code = purchase.metadata.generatedCode || generateCoolerupGiftCode(planId);
+    let codeInserted = false;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const { error: codeErr } = (await db.from("subscription_codes").insert({
+        code,
+        plan: dbPlan,
+        months,
+        max_uses: 1,
+        uses_count: 0,
+        active: true,
+        created_by: `@${OWNER_HANDLE}`,
+      })) as unknown as { error: DbErr };
+
+      if (!codeErr) {
+        codeInserted = true;
+        break;
+      }
+      if (codeErr.code === "23505" && !purchase.metadata.generatedCode) {
+        code = generateCoolerupGiftCode(planId);
+        continue;
+      }
+      if (codeErr.code === "23505" && purchase.metadata.generatedCode) {
+        codeInserted = true;
+        break;
+      }
+      return {
+        ok: false,
+        message:
+          codeErr.code === "23514"
+            ? "Database needs the latest SQL migration to mint Pro subscription gift codes."
+            : (codeErr.message ?? "Couldn't mint subscription gift code"),
+      };
     }
 
-    if (purchase.metadata.giftCardOrderId) {
-      await db
+    if (!codeInserted) {
+      return { ok: false, message: "Couldn't mint subscription gift code" };
+    }
+
+    let orderId = purchase.metadata.giftCardOrderId;
+    if (orderId) {
+      const { data: updatedOrder, error: updErr } = await db
         .from("gift_card_orders")
         .update({
           status: "delivered",
           code,
           redemption_url: "/redeem",
         })
-        .eq("id", purchase.metadata.giftCardOrderId);
-    } else if (purchase.metadata.recipientEmail) {
-      await db.from("gift_card_orders").insert({
-        user_id: purchase.user_id,
-        card_id: `sub-${planId}`,
-        card_name: purchase.item_label,
-        amount_cents: purchase.amount_cents,
-        recipient_email: purchase.metadata.recipientEmail,
-        status: "delivered",
-        code,
-        redemption_url: "/redeem",
-      });
+        .eq("id", orderId)
+        .select("id")
+        .maybeSingle();
+      if (updErr) {
+        return { ok: false, message: updErr.message ?? "Couldn't deliver gift card order" };
+      }
+      if (!updatedOrder?.["id"]) {
+        orderId = undefined;
+      }
     }
 
-    return { ok: true, updatedMetadata: { ...purchase.metadata, generatedCode: code } };
+    if (!orderId) {
+      const recipientEmail = purchase.metadata.recipientEmail || `${purchase.user_id}@coolerup.app`;
+      const { data: insertedOrder, error: insErr } = await db
+        .from("gift_card_orders")
+        .insert({
+          user_id: purchase.user_id,
+          card_id: `sub-${planId}`,
+          card_name: purchase.item_label,
+          amount_cents: purchase.amount_cents,
+          recipient_email: recipientEmail,
+          status: "delivered",
+          code,
+          redemption_url: "/redeem",
+        })
+        .select("id")
+        .single();
+      if (insErr) {
+        return { ok: false, message: insErr.message ?? "Couldn't save gift card order" };
+      }
+      if (insertedOrder?.["id"]) {
+        orderId = String(insertedOrder["id"]);
+      }
+    }
+
+    return {
+      ok: true,
+      updatedMetadata: {
+        ...purchase.metadata,
+        generatedCode: code,
+        ...(orderId ? { giftCardOrderId: orderId } : {}),
+      },
+    };
   }
 
   // 6. Retailer / Visa Gift Card -> gift_card_orders
   if (purchase.item_type === "gift") {
-    if (purchase.metadata.giftCardOrderId) {
-      await db
+    let orderId = purchase.metadata.giftCardOrderId;
+    if (orderId) {
+      const { data: updatedOrder, error: updErr } = await db
         .from("gift_card_orders")
         .update({ status: "delivered" })
-        .eq("id", purchase.metadata.giftCardOrderId);
-    } else if (purchase.metadata.recipientEmail) {
-      await db.from("gift_card_orders").insert({
-        user_id: purchase.user_id,
-        card_id: purchase.metadata.cardId ?? "gift",
-        card_name: purchase.item_label,
-        amount_cents: purchase.amount_cents,
-        recipient_email: purchase.metadata.recipientEmail,
-        status: "delivered",
-      });
+        .eq("id", orderId)
+        .select("id")
+        .maybeSingle();
+      if (updErr) {
+        return { ok: false, message: updErr.message ?? "Couldn't deliver gift card order" };
+      }
+      if (!updatedOrder?.["id"]) {
+        orderId = undefined;
+      }
     }
-    return { ok: true };
+
+    if (!orderId) {
+      const recipientEmail = purchase.metadata.recipientEmail || `${purchase.user_id}@coolerup.app`;
+      const { data: insertedOrder, error: insErr } = await db
+        .from("gift_card_orders")
+        .insert({
+          user_id: purchase.user_id,
+          card_id: purchase.metadata.cardId ?? "gift",
+          card_name: purchase.item_label,
+          amount_cents: purchase.amount_cents,
+          recipient_email: recipientEmail,
+          status: "delivered",
+        })
+        .select("id")
+        .single();
+      if (insErr) {
+        return { ok: false, message: insErr.message ?? "Couldn't deliver gift card order" };
+      }
+      if (insertedOrder?.["id"]) {
+        orderId = String(insertedOrder["id"]);
+      }
+    }
+
+    return {
+      ok: true,
+      ...(orderId && orderId !== purchase.metadata.giftCardOrderId
+        ? { updatedMetadata: { ...purchase.metadata, giftCardOrderId: orderId } }
+        : {}),
+    };
   }
 
   return { ok: false, message: "Unsupported purchase type" };
@@ -1141,11 +1472,16 @@ export const adminReviewPendingPurchase = createServerFn({ method: "POST" })
           if (updatedRow) finalPurchase = normalizeRow(updatedRow);
         }
 
+        const notificationText =
+          finalPurchase.item_type === "subscription_gift" && finalPurchase.metadata.generatedCode
+            ? `Approved! Your ${finalPurchase.item_label} code is ${finalPurchase.metadata.generatedCode}. Redeem it in Shop or /redeem.`
+            : `Approved! ${finalPurchase.item_label} is now unlocked on your account.`;
+
         await insertNotification(supabaseAdmin, {
           target_user_id: purchase.user_id,
           actor_user_id: context.userId,
           type: "gift",
-          text: `Approved! ${purchase.item_label} is now unlocked on your account.`,
+          text: notificationText,
           video_id: purchase.metadata.kind === "short" ? purchase.metadata.videoId ?? null : null,
         });
 

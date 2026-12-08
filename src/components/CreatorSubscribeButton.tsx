@@ -16,6 +16,7 @@ import { paidMembershipActive } from "@/lib/creatorMembership";
 import { cancelCreatorMembership } from "@/lib/creatorMembership.functions";
 import {
   PAYMENT_NOT_FOUND_MESSAGE,
+  PENDING_PURCHASES_EVENT,
   WAITING_FOR_APPROVAL_MESSAGE,
   usePendingPurchaseStatus,
 } from "@/lib/pendingPurchases";
@@ -75,6 +76,17 @@ export function CreatorSubscribeButton({
       void membership.refetch();
     },
   });
+
+  useEffect(() => {
+    const onPending = () => {
+      invalidateMembershipQueries();
+      void membership.refetch();
+    };
+    window.addEventListener(PENDING_PURCHASES_EVENT, onPending);
+    return () => {
+      window.removeEventListener(PENDING_PURCHASES_EVENT, onPending);
+    };
+  }, [invalidateMembershipQueries, membership]);
 
   useEffect(() => {
     if (!open) {

@@ -319,6 +319,7 @@ export function GiftCardSheet({
                 }}
                 onApproved={async (row) => {
                   notifyPendingPurchasesChanged();
+                  let nextOrder: GiftCardOrder | null = null;
                   if (row.metadata.giftCardOrderId && typeof supabase?.from === "function") {
                     const { data } = await supabase
                       .from("gift_card_orders")
@@ -326,11 +327,24 @@ export function GiftCardSheet({
                       .eq("id", row.metadata.giftCardOrderId)
                       .maybeSingle();
                     if (data) {
-                      const nextOrder = data as unknown as GiftCardOrder;
-                      if (nextOrder.code) setDeliveredOrder(nextOrder);
-                      onPurchased?.(nextOrder);
+                      nextOrder = data as unknown as GiftCardOrder;
                     }
                   }
+                  if (!nextOrder) {
+                    nextOrder = {
+                      id: row.metadata.giftCardOrderId ?? row.id,
+                      card_id: card.id,
+                      card_name: row.item_label,
+                      amount_cents: row.amount_cents,
+                      recipient_email: row.metadata.recipientEmail ?? trimmedEmail,
+                      status: "delivered",
+                      code: row.metadata.generatedCode ?? null,
+                      redemption_url: null,
+                      created_at: row.created_at,
+                    };
+                  }
+                  setDeliveredOrder(nextOrder);
+                  onPurchased?.(nextOrder);
                 }}
               />
             )}

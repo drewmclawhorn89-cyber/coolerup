@@ -1,9 +1,10 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Loader2, Music, Play, X } from "lucide-react";
+import { ArrowLeft, Camera, Loader2, Music, Play, X } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
 import { VideoCard } from "@/components/VideoCard";
 import { RecordDialog } from "@/components/RecordDialog";
+import { PhotoDialog } from "@/components/PhotoDialog";
 import { UploadDialog } from "@/components/UploadDialog";
 import {
   fetchMyLikes,
@@ -87,6 +88,7 @@ function SoundPage() {
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
   const [muted, setMuted] = useState(false);
   const [recordingOpen, setRecordingOpen] = useState(false);
+  const [photoOpen, setPhotoOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const viewerRef = useRef<HTMLDivElement>(null);
 
@@ -129,6 +131,14 @@ function SoundPage() {
       return;
     }
     setRecordingOpen(true);
+  };
+
+  const startPhotoWithSound = () => {
+    if (!auth.user) {
+      void auth.signIn();
+      return;
+    }
+    setPhotoOpen(true);
   };
 
   const uses = sound?.uses_count ?? videos?.length ?? 0;
@@ -175,14 +185,24 @@ function SoundPage() {
           </div>
         </section>
 
-        <button
-          type="button"
-          onClick={startWithSound}
-          className="mt-5 flex w-full items-center justify-center gap-2 rounded-full bg-[#fe2c55] py-3 text-[15px] font-bold text-white shadow-[0_10px_30px_-12px_#fe2c55] transition hover:brightness-110 active:scale-[0.99]"
-        >
-          <Music className="h-5 w-5" />
-          Use this sound
-        </button>
+        <div className="mt-5 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={startWithSound}
+            className="flex flex-1 items-center justify-center gap-2 rounded-full bg-[#fe2c55] px-4 py-3 text-[15px] font-bold text-white shadow-[0_10px_30px_-12px_#fe2c55]"
+          >
+            <Music className="h-5 w-5" />
+            Use this sound
+          </button>
+          <button
+            type="button"
+            onClick={startPhotoWithSound}
+            className="flex items-center justify-center gap-2 rounded-full border border-white/25 bg-white/10 px-4 py-3 text-[15px] font-bold text-white"
+          >
+            <Camera className="h-5 w-5" />
+            Post photo
+          </button>
+        </div>
 
         <p className="mt-2 text-center text-[11px] leading-tight text-white/45">
           Original sounds only — recorded by Coolerup creators, never commercial music.
@@ -291,6 +311,14 @@ function SoundPage() {
           setRecordingOpen(false);
           setUploadOpen(true);
         }}
+        onPosted={load}
+      />
+
+      <PhotoDialog
+        open={photoOpen}
+        onOpenChange={setPhotoOpen}
+        username={auth.handle}
+        sound={sound}
         onPosted={load}
       />
 

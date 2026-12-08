@@ -10,9 +10,11 @@ import { isBlockedUrl } from "@/lib/coolerupBrowser";
 import {
   isFacebookFamilyHost,
   isMobilePreferredHost,
+  isNetflixFamilyHost,
   proxyCookieJar,
   readRequestCookie,
   readSetCookieHeaders,
+  sessionIdForHost,
 } from "@/lib/proxyCookies";
 import {
   PROXY_PASS_COOKIE,
@@ -91,7 +93,18 @@ async function handle(request: Request): Promise<Response> {
 
   const targetUrl = new URL(target);
   const isFb = isFacebookFamilyHost(targetUrl.hostname);
+  const isNetflix = isNetflixFamilyHost(targetUrl.hostname);
   const method = request.method.toUpperCase();
+  if (method === "OPTIONS" && isNetflix) {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        "access-control-allow-origin": "*",
+        "access-control-allow-methods": "GET, HEAD, POST, OPTIONS",
+        "access-control-allow-headers": request.headers.get("access-control-request-headers") ?? "*",
+      },
+    });
+  }
   if (method !== "GET" && method !== "HEAD" && method !== "POST") {
     return errorResponse(
       "Coolerup Browser only supports browsing and form submissions.",
@@ -110,6 +123,7 @@ async function handle(request: Request): Promise<Response> {
   const existingSid = readRequestCookie(request.headers.get("cookie"), SID_COOKIE);
   const sid = existingSid ?? crypto.randomUUID();
   const isNewSid = !existingSid;
+  const cookieSessionId = sessionIdForHost(sid, targetUrl.hostname);
 
   const outbound = new Headers();
   outbound.set("user-agent", isMobilePreferredHost(targetUrl.hostname) ? MOBILE_UA : DESKTOP_UA);
@@ -137,7 +151,22 @@ async function handle(request: Request): Promise<Response> {
     }
   }
 
-  const cookieHeader = proxyCookieJar.getCookieHeader(sid, targetUrl);
+  if (isNetflix) {
+    outbound.set("referer", `${targetUrl.origin}/`);
+    if (method === "POST") outbound.set("origin", targetUrl.origin);
+    for (const [key, value] of request.headers.entries()) {
+      const lower = key.toLowerCase();
+      if (
+        lower.startsWith("x-netflix") ||
+        lower === "x-requested-with" ||
+        lower === "x-csrf-token"
+      ) {
+        outbound.set(lower, value);
+      }
+    }
+  }
+
+  const cookieHeader = proxyCookieJar.getCookieHeader(cookieSessionId, targetUrl);
   if (cookieHeader) {
     outbound.set("cookie", cookieHeader);
   }
@@ -171,7 +200,7 @@ async function handle(request: Request): Promise<Response> {
 
   const setCookies = readSetCookieHeaders(upstream.headers);
   if (setCookies.length > 0) {
-    proxyCookieJar.setFromHeaders(sid, targetUrl, setCookies);
+    proxyCookieJar.setFromHeaders(cookieSessionId, targetUrl, setCookies);
   }
 
   const headers = sanitizeHeaders(upstream.headers);

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Camera, CameraOff, Mic, MicOff, PhoneOff, Shield, UserX } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { guestGridClass, guestName, type LiveGuest } from "@/lib/liveJoin";
+import { replaceVideoTrackOnPeers } from "@/lib/liveScreenShare";
 
 const ICE: RTCConfiguration = {
   iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
@@ -27,6 +28,7 @@ function VideoTile({
   label,
   isHost,
   isSelf,
+  contain,
   micOn,
   camOn,
   canRemove,
@@ -39,6 +41,7 @@ function VideoTile({
   label: string;
   isHost?: boolean;
   isSelf?: boolean;
+  contain?: boolean;
   micOn: boolean;
   camOn: boolean;
   canRemove?: boolean;
@@ -63,7 +66,7 @@ function VideoTile({
         autoPlay
         playsInline
         muted={isSelf}
-        className={`h-full w-full object-cover ${camOn ? "" : "opacity-0"}`}
+        className={`h-full w-full ${contain ? "object-contain" : "object-cover"} ${camOn ? "" : "opacity-0"}`}
       />
       {!camOn && (
         <div className="absolute inset-0 flex items-center justify-center bg-neutral-900">
@@ -151,6 +154,7 @@ export function LiveMultiGuest({
   selfName,
   role,
   localStream,
+  hostSharingScreen = false,
   guests,
   onRemoveGuest,
   onLeaveStage,
@@ -160,6 +164,7 @@ export function LiveMultiGuest({
   selfName: string;
   role: "host" | "guest";
   localStream: MediaStream | null;
+  hostSharingScreen?: boolean;
   guests: LiveGuest[];
   onRemoveGuest?: (userId: string) => void;
   onLeaveStage?: () => void;
@@ -174,6 +179,15 @@ export function LiveMultiGuest({
   const [camOn, setCamOn] = useState(true);
 
   localRef.current = localStream;
+
+  // When the host switches between camera and screen share, push the new video
+  // track to every stage peer without tearing down the WebRTC mesh.
+  useEffect(() => {
+    const nextVideoTrack = localStream?.getVideoTracks()[0];
+    if (!nextVideoTrack || peers.current.size === 0) return;
+    const pcs = Array.from(peers.current.values()).map((peer) => peer.pc);
+    void replaceVideoTrackOnPeers(pcs, nextVideoTrack, localStream ?? undefined);
+  }, [localStream]);
 
   const nameFor = useCallback(
     (userId: string) => {
@@ -359,6 +373,7 @@ export function LiveMultiGuest({
         label={`@${nameFor(liveId)}`}
         isHost
         isSelf={role === "host"}
+        contain={hostSharingScreen}
         micOn={hostMedia.micOn}
         camOn={hostMedia.camOn}
         {...(role === "host" ? { onToggleMic: toggleMic, onToggleCam: toggleCam } : {})}

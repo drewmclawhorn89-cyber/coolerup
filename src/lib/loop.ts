@@ -726,10 +726,10 @@ export async function uploadVideo(
         user_id: uploader.id,
         username,
         caption:
-          withSong(caption, file.type.startsWith("image/") ? song : null) +
+          withSong(caption, file.type.startsWith("image/") && !soundId ? song : null) +
           (full && isVideo ? "[[full]]" : ""),
         video_url: STORAGE_PREFIX + path,
-        sound_id: isVideo ? (soundId ?? null) : null,
+        sound_id: soundId ?? null,
         ...(renditions ? qualityColumns(renditions) : {}),
         ...extra,
       })

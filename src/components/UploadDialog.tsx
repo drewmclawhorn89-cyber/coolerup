@@ -102,6 +102,7 @@ export function UploadDialog({
       return;
     }
     setSong({ id: t.id, title: t.title, artist: t.artist });
+    setChosenSound(null);
     const a = new Audio(songStreamUrl(t.id));
     audioRef.current = a;
     setPreviewId(t.id);
@@ -110,10 +111,10 @@ export function UploadDialog({
 
   // After choosing a video, ask "Add sound?" once (TikTok's post-upload step).
   useEffect(() => {
-    if (!file || isPhoto || autoOpenedSound.current) return;
+    if (!file || isPhoto || autoOpenedSound.current || chosenSound) return;
     autoOpenedSound.current = true;
     setSoundPickerOpen(true);
-  }, [file, isPhoto]);
+  }, [file, isPhoto, chosenSound]);
 
   useEffect(() => {
     if (!file) return;
@@ -203,9 +204,9 @@ export function UploadDialog({
             f,
             name,
             cap,
-            f.type.startsWith("image/") ? chosenSong : null,
+            f.type.startsWith("image/") && !chosenSound ? chosenSong : null,
             full,
-            isVid ? (chosenSound?.id ?? null) : null,
+            chosenSound?.id ?? null,
             paidForPost ? { isPaid: true, priceCents } : null,
             matureForPost,
             kidsForPost && isVid ? { kidSafe: true, kidAgeGroup } : null,
@@ -320,7 +321,7 @@ export function UploadDialog({
                 className="mt-1 w-full resize-none rounded-lg bg-secondary px-3 py-2 font-normal outline-none focus:ring-2 focus:ring-ring"
               />
             </label>
-            {!isPhoto && (
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setSoundPickerOpen(true)}
@@ -328,11 +329,27 @@ export function UploadDialog({
               >
                 <Music className="h-4 w-4 shrink-0 text-primary" />
                 <span className="min-w-0 truncate">
-                  {chosenSound ? chosenSound.title : "Original sound"}
+                  {chosenSound
+                    ? chosenSound.title
+                    : isPhoto
+                      ? "Add a Coolerup sound"
+                      : "Original sound"}
                 </span>
-                <span className="shrink-0 text-muted-foreground">· Change</span>
+                <span className="shrink-0 text-muted-foreground">
+                  {chosenSound || !isPhoto ? "· Change" : "· Browse"}
+                </span>
               </button>
-            )}
+              {isPhoto && chosenSound && (
+                <button
+                  type="button"
+                  onClick={() => setChosenSound(null)}
+                  aria-label="Remove sound"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-secondary text-muted-foreground hover:bg-accent"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
             {isPhoto && (
               <div className="min-w-0 text-sm">
                 <div className="mb-1 flex items-center gap-2 font-semibold">
@@ -468,8 +485,21 @@ export function UploadDialog({
         open={soundPickerOpen}
         onOpenChange={setSoundPickerOpen}
         selectedSound={chosenSound}
-        onSelect={setChosenSound}
-        originalLabel={`Original sound - @${username}`}
+        onSelect={(next) => {
+          setChosenSound(next);
+          if (next) {
+            audioRef.current?.pause();
+            setSong(null);
+            setPreviewId("");
+          }
+        }}
+        noneHeading={isPhoto ? "No sound" : "Keep original sound"}
+        originalLabel={isPhoto ? "Post photo without a sound" : `Original sound - @${username}`}
+        description={
+          isPhoto
+            ? "Pick an original sound from another Coolerup video to play on your photo."
+            : "Keep your voice, or use an original sound from another Coolerup video."
+        }
       />
     </>
   );

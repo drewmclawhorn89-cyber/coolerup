@@ -10,6 +10,8 @@ import { canBakeFilters, filterById } from "@/lib/filters";
 import { songStreamUrl, uploadVideo, type Song } from "@/lib/loop";
 import { describeUploadError, withUploadRetry } from "@/lib/uploadErrors";
 import { fetchTracks, type Track } from "@/components/MusicPlayer";
+import { SoundPickerDialog } from "@/components/SoundPickerDialog";
+import { soundAudioUrl, type Sound } from "@/lib/sounds";
 
 const MGK_QUERY = "mgk machine gun kelly";
 
@@ -19,11 +21,14 @@ export function PhotoDialog({
   open,
   onOpenChange,
   username,
+  sound,
   onPosted,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   username?: string | null;
+  /** Pre-selected sound ("Use this sound" from a sound page). */
+  sound?: Sound | null;
   onPosted?: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -41,12 +46,18 @@ export function PhotoDialog({
   const [caption, setCaption] = useState("");
   const [posting, setPosting] = useState(false);
   const [song, setSong] = useState<Song | null>(null);
+  const [chosenSound, setChosenSound] = useState<Sound | null>(sound ?? null);
+  const [soundPickerOpen, setSoundPickerOpen] = useState(false);
   const [songQ, setSongQ] = useState(MGK_QUERY);
   const [results, setResults] = useState<Track[]>([]);
   const [searching, setSearching] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const bake = canBakeFilters();
+
+  useEffect(() => {
+    if (open) setChosenSound(sound ?? null);
+  }, [open, sound]);
 
   async function findSongs(query: string) {
     setSongQ(query);
@@ -66,11 +77,40 @@ export function PhotoDialog({
       setSong(null);
       return;
     }
+    setChosenSound(null);
     setSong({ id: t.id, title: t.title, artist: t.artist });
     const a = new Audio(songStreamUrl(t.id));
     audioRef.current = a;
     void a.play().catch(() => {});
   }
+
+  function chooseSound(next: Sound | null) {
+    audioRef.current?.pause();
+    audioRef.current = null;
+    setChosenSound(next);
+    if (next) {
+      setSong(null);
+      setPickerOpen(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!open || !photo || !chosenSound) return;
+    let cancelled = false;
+    void soundAudioUrl(chosenSound).then((url) => {
+      if (cancelled || !url) return;
+      audioRef.current?.pause();
+      const a = new Audio(url);
+      a.loop = true;
+      audioRef.current = a;
+      void a.play().catch(() => {});
+    });
+    return () => {
+      cancelled = true;
+      audioRef.current?.pause();
+      audioRef.current = null;
+    };
+  }, [open, photo, chosenSound]);
 
   useEffect(() => {
     if (photo && pickerOpen && results.length === 0) void findSongs(MGK_QUERY);
@@ -157,8 +197,11 @@ export function PhotoDialog({
     setFilterId("none");
     setAnimalId("");
     audioRef.current?.pause();
+    audioRef.current = null;
     setSong(null);
+    setChosenSound(sound ?? null);
     setPickerOpen(false);
+    setSoundPickerOpen(false);
   }
 
   function handleOpenChange(next: boolean) {
@@ -179,7 +222,16 @@ export function PhotoDialog({
     try {
       const file = new File([photo], `photo-${Date.now()}.jpg`, { type: "image/jpeg" });
       const finalCaption = caption.trim().slice(0, 500);
-      await withUploadRetry(() => uploadVideo(file, username, finalCaption, song));
+      await withUploadRetry(() =>
+        uploadVideo(
+          file,
+          username,
+          finalCaption,
+          chosenSound ? null : song,
+          false,
+          chosenSound?.id ?? null,
+        ),
+      );
       toast.success("Your photo is posted!");
       reset();
       onOpenChange(false);
@@ -299,11 +351,34 @@ export function PhotoDialog({
                   aria-label="Caption"
                   className="w-full rounded-full bg-white/15 px-4 py-3 text-base text-white outline-none placeholder:text-white/60 focus:ring-2 focus:ring-white/70"
                 />
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPickerOpen(false);
+                      setSoundPickerOpen(true);
+                    }}
+                    className="flex min-w-0 max-w-full items-center gap-2 rounded-full bg-white/15 px-4 py-2 text-sm font-semibold text-white"
+                  >
+                    <Music className="h-4 w-4 shrink-0" />
+                    <span className="truncate">
+                      {chosenSound ? chosenSound.title : "Add a sound"}
+                    </span>
+                  </button>
+                  {chosenSound && (
+                    <button
+                      type="button"
+                      onClick={() => chooseSound(null)}
+                      aria-label="Remove sound"
+                      className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-white"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setPickerOpen((v) => !v)}
-                    className="flex min-w-0 items-center gap-2 rounded-full bg-white/15 px-4 py-2 text-sm font-semibold"
+                    className="flex min-w-0 max-w-full items-center gap-2 rounded-full bg-white/15 px-4 py-2 text-sm font-semibold text-white"
                   >
                     <Music className="h-4 w-4 shrink-0" />{" "}
                     <span className="truncate">{song ? song.title : "Add a song"}</span>
@@ -316,7 +391,7 @@ export function PhotoDialog({
                         setSong(null);
                       }}
                       aria-label="Remove song"
-                      className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15"
+                      className="flex h-8 w-8 items-center justify-center rounded-full bg-white/15 text-white"
                     >
                       <X className="h-4 w-4" />
                     </button>
@@ -398,6 +473,15 @@ export function PhotoDialog({
           </div>
         </div>
       </DialogContent>
+      <SoundPickerDialog
+        open={soundPickerOpen}
+        onOpenChange={setSoundPickerOpen}
+        selectedSound={chosenSound}
+        onSelect={chooseSound}
+        noneHeading="No sound"
+        originalLabel="Post photo without a sound"
+        description="Pick an original sound from another Coolerup video to play on your photo."
+      />
     </Dialog>
   );
 }

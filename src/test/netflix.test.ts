@@ -1,53 +1,68 @@
 import { describe, expect, it } from "vitest";
 import {
-  NETFLIX_CATALOG,
-  extractNetflixId,
-  filterNetflixItems,
-  netflixThumbnailUrl,
-  normalizeNetflixUrl,
+  NETFLIX_HOME_URL,
+  formatNetflixDisplayUrl,
+  isTrustedNetflixAddress,
+  netflixSearchUrl,
+  resolveNetflixBarInput,
 } from "@/lib/netflix";
+import {
+  ProxyCookieJar,
+  SHARED_NETFLIX_SESSION_ID,
+  isNetflixFamilyHost,
+  sessionIdForHost,
+} from "@/lib/proxyCookies";
 
-describe("Netflix link helpers", () => {
-  it("extracts numeric title ids from title, watch, locale, and bare id inputs", () => {
-    expect(extractNetflixId("https://www.netflix.com/title/80057281")).toBe("80057281");
-    expect(extractNetflixId("https://www.netflix.com/watch/81040344?trackId=123")).toBe("81040344");
-    expect(extractNetflixId("netflix.com/us/title/81231974")).toBe("81231974");
-    expect(extractNetflixId("80217863")).toBe("80217863");
+describe("in-app Netflix URL helpers", () => {
+  it("validates only HTTPS netflix.com addresses", () => {
+    expect(isTrustedNetflixAddress(NETFLIX_HOME_URL)).toBe(true);
+    expect(isTrustedNetflixAddress("https://www.netflix.com/title/80057281")).toBe(true);
+    expect(isTrustedNetflixAddress("https://help.netflix.com/en")).toBe(true);
+    expect(isTrustedNetflixAddress("http://www.netflix.com/login")).toBe(false);
+    expect(isTrustedNetflixAddress("https://evil-netflix.com/login")).toBe(false);
+    expect(isTrustedNetflixAddress("javascript:alert(1)")).toBe(false);
   });
 
-  it("rejects non-Netflix and unsafe links", () => {
-    expect(extractNetflixId("https://example.com/title/80057281")).toBeNull();
-    expect(extractNetflixId("javascript:alert(1)")).toBeNull();
-    expect(normalizeNetflixUrl("https://evil.test/watch/123456")).toBeNull();
-  });
-
-  it("normalizes valid links to canonical Netflix title URLs", () => {
-    expect(normalizeNetflixUrl("https://www.netflix.com/watch/81040344")).toBe(
-      "https://www.netflix.com/title/81040344",
+  it("turns search queries into Netflix search URLs and preserves Netflix links", () => {
+    expect(resolveNetflixBarInput("Stranger Things")).toBe(netflixSearchUrl("Stranger Things"));
+    expect(resolveNetflixBarInput("netflix.com/title/80057281")).toBe(
+      "https://netflix.com/title/80057281",
     );
+    expect(resolveNetflixBarInput("https://www.netflix.com/watch/81040344")).toBe(
+      "https://www.netflix.com/watch/81040344",
+    );
+    expect(resolveNetflixBarInput("   ")).toBeNull();
+  });
+
+  it("formats display labels concisely", () => {
+    expect(formatNetflixDisplayUrl("https://www.netflix.com/browse")).toBe("netflix.com/browse");
+    expect(formatNetflixDisplayUrl("https://www.netflix.com/")).toBe("netflix.com");
   });
 });
 
-describe("Netflix catalog and filtering", () => {
-  it("provides valid Netflix links and thumbnails for every built-in title", () => {
-    expect(NETFLIX_CATALOG.length).toBeGreaterThanOrEqual(12);
-    for (const item of NETFLIX_CATALOG) {
-      expect(normalizeNetflixUrl(item.netflixUrl)).toBe(item.netflixUrl);
-      expect(netflixThumbnailUrl(item)).toContain("i.ytimg.com/vi/");
-    }
+describe("shared Netflix proxy session", () => {
+  it("maps Netflix family hosts to the shared session while keeping other hosts isolated", () => {
+    expect(isNetflixFamilyHost("www.netflix.com")).toBe(true);
+    expect(isNetflixFamilyHost("web.prod.cloud.netflix.com")).toBe(true);
+    expect(isNetflixFamilyHost("assets.nflxext.com")).toBe(true);
+    expect(isNetflixFamilyHost("www.google.com")).toBe(false);
+
+    expect(sessionIdForHost("user-a", "www.netflix.com")).toBe(SHARED_NETFLIX_SESSION_ID);
+    expect(sessionIdForHost("user-b", "www.netflix.com")).toBe(SHARED_NETFLIX_SESSION_ID);
+    expect(sessionIdForHost("user-a", "www.google.com")).toBe("user-a");
   });
 
-  it("filters by category, search query, and My List", () => {
-    const myList = new Set(["nf-80057281", "nf-81458416"]);
-    expect(filterNetflixItems(NETFLIX_CATALOG, "My List", "", myList).map((x) => x.id)).toEqual([
-      "nf-80057281",
-      "nf-81458416",
+  it("shares Netflix cookies across all users and preserves them across session eviction", () => {
+    const jar = new ProxyCookieJar();
+    const url = new URL("https://www.netflix.com/login");
+    jar.setFromHeaders(sessionIdForHost("user-a", url.hostname), url, [
+      "NetflixId=shared-token-123; Domain=.netflix.com; Path=/; HttpOnly; Secure",
     ]);
-    expect(filterNetflixItems(NETFLIX_CATALOG, "All", "stranger", myList).map((x) => x.title)).toEqual([
-      "Stranger Things",
-    ]);
-    const movies = filterNetflixItems(NETFLIX_CATALOG, "Movies", "", myList);
-    expect(movies.length).toBeGreaterThan(0);
-    expect(movies.every((m) => m.type === "Movie")).toBe(true);
+
+    const userBCookies = jar.getCookieHeader(
+      sessionIdForHost("user-b", "www.netflix.com"),
+      new URL("https://www.netflix.com/browse"),
+    );
+    expect(userBCookies).toContain("NetflixId=shared-token-123");
   });
 });

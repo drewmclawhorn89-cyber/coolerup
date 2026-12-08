@@ -44,6 +44,30 @@ export function isFacebookFamilyHost(hostname: string): boolean {
   );
 }
 
+/** Shared server-side cookie session key so one Netflix sign-in persists for everyone in Coolerup. */
+export const SHARED_NETFLIX_SESSION_ID = "coolerup-shared-netflix";
+
+export function isNetflixFamilyHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return (
+    host === "netflix.com" ||
+    host.endsWith(".netflix.com") ||
+    host === "nflxext.com" ||
+    host.endsWith(".nflxext.com") ||
+    host === "nflxvideo.net" ||
+    host.endsWith(".nflxvideo.net") ||
+    host === "nflxso.net" ||
+    host.endsWith(".nflxso.net") ||
+    host === "nflximg.net" ||
+    host.endsWith(".nflximg.net")
+  );
+}
+
+/** Resolve which server-side cookie jar session to use for a proxied host. */
+export function sessionIdForHost(sid: string, hostname: string): string {
+  return isNetflixFamilyHost(hostname) ? SHARED_NETFLIX_SESSION_ID : sid;
+}
+
 function defaultPathFor(pathname: string): string {
   if (!pathname || pathname === "/") return "/";
   const idx = pathname.lastIndexOf("/");
@@ -149,8 +173,12 @@ export class ProxyCookieJar {
       return jar;
     }
     if (this.sessions.size >= MAX_SESSIONS) {
-      const oldest = this.sessions.keys().next().value;
-      if (oldest) this.sessions.delete(oldest);
+      for (const candidate of this.sessions.keys()) {
+        if (candidate !== SHARED_NETFLIX_SESSION_ID) {
+          this.sessions.delete(candidate);
+          break;
+        }
+      }
     }
     jar = new Map();
     this.sessions.set(sessionId, jar);

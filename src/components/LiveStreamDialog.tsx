@@ -10,6 +10,8 @@ import {
   Lock,
   MessageCircle,
   MessageSquareOff,
+  MonitorOff,
+  MonitorUp,
   MoreVertical,
   Pin,
   PinOff,
@@ -38,6 +40,12 @@ import { LiveMultiGuest } from "@/components/LiveMultiGuest";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 
 import { supabase } from "@/integrations/supabase/client";
+import {
+  buildBroadcastStream,
+  replaceVideoTrackOnPeers,
+  stopStreamTracks,
+  supportsScreenShare,
+} from "@/lib/liveScreenShare";
 import { useLiveDirectory, type LiveHost } from "@/lib/liveDirectory";
 import {
   fetchGoLiveEligibility,
@@ -211,10 +219,16 @@ export function LiveStreamDialog({
   const [hearts, setHearts] = useState<{ id: number; drift: number }[]>([]);
   const [following, setFollowing] = useState(false);
   const [followBusy, setFollowBusy] = useState(false);
+  const [sharingScreen, setSharingScreen] = useState(false);
+  const [remoteSharingScreen, setRemoteSharingScreen] = useState(false);
+  const [localStreamState, setLocalStreamState] = useState<MediaStream | null>(null);
   const chatEnd = useRef<HTMLDivElement>(null);
   const localVideo = useRef<HTMLVideoElement>(null);
   const remoteVideo = useRef<HTMLVideoElement>(null);
   const localStream = useRef<MediaStream | null>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+  const screenStreamRef = useRef<MediaStream | null>(null);
+  const sharingScreenRef = useRef(false);
   const room = useRef<RealtimeChannel | null>(null);
   const peers = useRef<Map<string, RTCPeerConnection>>(new Map());
   const viewerToken = useRef(viewerId());
@@ -439,7 +453,9 @@ export function LiveStreamDialog({
           stream.getTracks().forEach((track) => track.stop());
           return;
         }
+        cameraStreamRef.current = stream;
         localStream.current = stream;
+        setLocalStreamState(stream);
         if (localVideo.current) localVideo.current.srcObject = stream;
         setCameraReady(true);
       })
@@ -447,8 +463,15 @@ export function LiveStreamDialog({
     return () => {
       cancelled = true;
       if (!broadcasting) {
-        localStream.current?.getTracks().forEach((track) => track.stop());
+        stopStreamTracks(screenStreamRef.current);
+        screenStreamRef.current = null;
+        stopStreamTracks(cameraStreamRef.current);
+        cameraStreamRef.current = null;
+        stopStreamTracks(localStream.current);
         localStream.current = null;
+        setLocalStreamState(null);
+        sharingScreenRef.current = false;
+        setSharingScreen(false);
       }
     };
   }, [mode]);
@@ -469,7 +492,9 @@ export function LiveStreamDialog({
           stream.getTracks().forEach((track) => track.stop());
           return;
         }
+        cameraStreamRef.current = stream;
         localStream.current = stream;
+        setLocalStreamState(stream);
         setCameraReady(true);
       })
       .catch(() => setCameraError("Camera and microphone access is needed to join the stage."));
@@ -481,7 +506,7 @@ export function LiveStreamDialog({
   useEffect(() => {
     if (localVideo.current && localStream.current)
       localVideo.current.srcObject = localStream.current;
-  }, [cameraReady, mode]);
+  }, [cameraReady, mode, localStreamState]);
 
   useEffect(() => {
     if (remoteVideo.current && remoteStream) remoteVideo.current.srcObject = remoteStream;
@@ -563,6 +588,113 @@ export function LiveStreamDialog({
     setViewers(0);
   }
 
+  async function stopScreenShare(silent = false) {
+    const activeScreen = screenStreamRef.current;
+    screenStreamRef.current = null;
+    if (activeScreen) {
+      activeScreen.getVideoTracks().forEach((track) => {
+        track.onended = null;
+      });
+      stopStreamTracks(activeScreen);
+    }
+
+    let camStream = cameraStreamRef.current;
+    const hasLiveCamVideo = Boolean(
+      camStream?.getVideoTracks().some((track) => track.readyState === "live"),
+    );
+
+    if (!hasLiveCamVideo && navigator.mediaDevices?.getUserMedia) {
+      try {
+        camStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: true,
+        });
+        cameraStreamRef.current = camStream;
+      } catch {
+        // Keep whatever camera stream existed if re-acquiring fails.
+      }
+    }
+
+    if (camStream) {
+      localStream.current = camStream;
+      setLocalStreamState(camStream);
+      if (localVideo.current) localVideo.current.srcObject = camStream;
+      const camVideoTrack = camStream.getVideoTracks()[0];
+      if (camVideoTrack) {
+        await replaceVideoTrackOnPeers(peers.current.values(), camVideoTrack, camStream);
+      }
+    } else {
+      localStream.current = null;
+      setLocalStreamState(null);
+      if (localVideo.current) localVideo.current.srcObject = null;
+      setCameraReady(false);
+    }
+
+    const wasSharing = sharingScreenRef.current;
+    sharingScreenRef.current = false;
+    setSharingScreen(false);
+    if (wasSharing && broadcasting && !silent) {
+      broadcast("screen-share-state", { sharing: false });
+      announce("Host stopped sharing their screen");
+    }
+  }
+
+  async function startScreenShare() {
+    if (mode !== "host") return;
+    if (!supportsScreenShare()) {
+      toast.error("Screen sharing isn't supported on this browser or device.");
+      return;
+    }
+    try {
+      const screenStream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 30 } },
+        audio: false,
+      });
+      const screenTrack = screenStream.getVideoTracks()[0];
+      if (!screenTrack) {
+        stopStreamTracks(screenStream);
+        toast.error("No screen video was selected.");
+        return;
+      }
+      try {
+        screenTrack.contentHint = "detail";
+      } catch {
+        // Not all browsers allow setting contentHint.
+      }
+      if (screenStreamRef.current) stopStreamTracks(screenStreamRef.current);
+      screenStreamRef.current = screenStream;
+
+      const combined = buildBroadcastStream(
+        screenTrack,
+        cameraStreamRef.current ?? localStream.current,
+      );
+      localStream.current = combined;
+      setLocalStreamState(combined);
+      setCameraReady(true);
+      setCameraError("");
+      if (localVideo.current) localVideo.current.srcObject = combined;
+
+      await replaceVideoTrackOnPeers(peers.current.values(), screenTrack, combined);
+
+      screenTrack.onended = () => {
+        void stopScreenShare();
+      };
+
+      sharingScreenRef.current = true;
+      setSharingScreen(true);
+      if (broadcasting) {
+        broadcast("screen-share-state", { sharing: true });
+        announce("Host started sharing their screen");
+      } else {
+        toast.success("Screen ready to stream");
+      }
+    } catch (error) {
+      const name = error instanceof DOMException ? error.name : "";
+      if (name === "AbortError" || name === "NotAllowedError") return;
+      toast.error("Couldn't start screen sharing.");
+    }
+  }
+
   function finish() {
     if (mode === "host") {
       broadcast("stream-ended", { hostId: userId });
@@ -574,8 +706,21 @@ export function LiveStreamDialog({
     closePeers();
     if (room.current) void supabase.removeChannel(room.current);
     room.current = null;
-    localStream.current?.getTracks().forEach((track) => track.stop());
+    if (screenStreamRef.current) {
+      screenStreamRef.current.getVideoTracks().forEach((track) => {
+        track.onended = null;
+      });
+      stopStreamTracks(screenStreamRef.current);
+      screenStreamRef.current = null;
+    }
+    stopStreamTracks(cameraStreamRef.current);
+    cameraStreamRef.current = null;
+    stopStreamTracks(localStream.current);
     localStream.current = null;
+    setLocalStreamState(null);
+    sharingScreenRef.current = false;
+    setSharingScreen(false);
+    setRemoteSharingScreen(false);
     setRemoteStream(null);
     setBroadcasting(false);
     setCameraReady(false);
@@ -639,6 +784,9 @@ export function LiveStreamDialog({
         viewerSet.current.add(payload.viewerId);
         setViewers(viewerSet.current.size);
         void createHostPeer(payload.viewerId);
+        if (sharingScreenRef.current) {
+          broadcast("screen-share-state", { to: payload.viewerId, sharing: true });
+        }
       },
     );
     channel.on(
@@ -752,7 +900,16 @@ export function LiveStreamDialog({
       setEnded(true);
       setConnecting(false);
       setRemoteStream(null);
+      setRemoteSharingScreen(false);
     });
+    channel.on(
+      "broadcast",
+      { event: "screen-share-state" },
+      ({ payload }: { payload: { to?: string; sharing?: boolean } }) => {
+        if (payload?.to && payload.to !== viewerToken.current) return;
+        setRemoteSharingScreen(Boolean(payload?.sharing));
+      },
+    );
     channel.on("broadcast", { event: "chat-message" }, ({ payload }: { payload: ChatMessage }) => {
       if (!payload?.id || (!payload.body && !payload.gif)) return;
       pushMessage({
@@ -1382,7 +1539,8 @@ export function LiveStreamDialog({
                   selfId={userId ?? viewerToken.current}
                   selfName={username ?? "you"}
                   role={mode === "host" ? "host" : "guest"}
-                  localStream={localStream.current}
+                  localStream={localStreamState ?? localStream.current}
+                  hostSharingScreen={mode === "host" ? sharingScreen : remoteSharingScreen}
                   guests={joinState.guests}
                   {...(mode === "host"
                     ? {
@@ -1401,14 +1559,14 @@ export function LiveStreamDialog({
                 autoPlay
                 muted
                 playsInline
-                className="h-full w-full object-cover"
+                className={`h-full w-full bg-black ${sharingScreen ? "object-contain" : "object-cover"}`}
               />
             ) : (
               <video
                 ref={remoteVideo}
                 autoPlay
                 playsInline
-                className="h-full w-full object-cover"
+                className={`h-full w-full bg-black ${remoteSharingScreen ? "object-contain" : "object-cover"}`}
               />
             )}
             {giftEvents.map((event) => (
@@ -1474,6 +1632,23 @@ export function LiveStreamDialog({
               </div>
 
               <div className="flex items-center justify-end gap-2">
+                {mode === "host" && (
+                  <button
+                    type="button"
+                    onClick={() => void (sharingScreen ? stopScreenShare() : startScreenShare())}
+                    aria-label={sharingScreen ? "Stop sharing screen" : "Share screen"}
+                    aria-pressed={sharingScreen}
+                    className={`flex h-9 w-9 items-center justify-center rounded-full backdrop-blur-md transition active:scale-95 ${
+                      sharingScreen ? "bg-[#FE2C55] text-white" : "bg-black/50 text-white"
+                    }`}
+                  >
+                    {sharingScreen ? (
+                      <MonitorOff className="h-5 w-5" />
+                    ) : (
+                      <MonitorUp className="h-5 w-5" />
+                    )}
+                  </button>
+                )}
                 <button
                   onClick={() => {
                     setChatOpen((value) => !value);
@@ -1512,7 +1687,13 @@ export function LiveStreamDialog({
                 <p className="truncate text-[13px] font-bold text-white [text-shadow:0_1px_4px_rgba(0,0,0,0.85)]">
                   @{hostUsername}
                 </p>
-                {mode === "host" && <p className="text-[10px] font-semibold text-white/70">Host</p>}
+                {(mode === "host" ? sharingScreen : remoteSharingScreen) ? (
+                  <p className="flex items-center gap-1 text-[10px] font-bold text-white">
+                    <MonitorUp className="h-3 w-3" /> Sharing screen
+                  </p>
+                ) : (
+                  mode === "host" && <p className="text-[10px] font-semibold text-white/70">Host</p>
+                )}
               </div>
               {mode === "viewer" && (
                 <button
@@ -1566,24 +1747,43 @@ export function LiveStreamDialog({
                 />
                 <div className="absolute right-3 top-[calc(env(safe-area-inset-top)+3.5rem)] z-40 w-56 overflow-hidden rounded-2xl border border-white/10 bg-black/60 p-1.5 text-sm text-white shadow-2xl backdrop-blur-xl">
                   {mode === "host" ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        setJoinSheetOpen(true);
-                      }}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left font-semibold hover:bg-white/10"
-                    >
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-black/50">
-                        <Users className="h-4 w-4 text-white" />
-                      </span>{" "}
-                      Guests
-                      {joinState.pending.length > 0 && (
-                        <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-[#FE2C55] px-1 text-[10px] font-extrabold">
-                          {joinState.pending.length}
-                        </span>
-                      )}
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          void (sharingScreen ? stopScreenShare() : startScreenShare());
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left font-semibold text-white"
+                      >
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-black/50">
+                          {sharingScreen ? (
+                            <MonitorOff className="h-4 w-4 text-white" />
+                          ) : (
+                            <MonitorUp className="h-4 w-4 text-white" />
+                          )}
+                        </span>{" "}
+                        {sharingScreen ? "Stop sharing screen" : "Share screen"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          setJoinSheetOpen(true);
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left font-semibold hover:bg-white/10"
+                      >
+                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-black/50">
+                          <Users className="h-4 w-4 text-white" />
+                        </span>{" "}
+                        Guests
+                        {joinState.pending.length > 0 && (
+                          <span className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-[#FE2C55] px-1 text-[10px] font-extrabold">
+                            {joinState.pending.length}
+                          </span>
+                        )}
+                      </button>
+                    </>
                   ) : myJoin.status === "accepted" ? (
                     <button
                       type="button"
@@ -1811,6 +2011,24 @@ export function LiveStreamDialog({
                       <Heart className="h-5 w-5" />
                     </button>
 
+                    {mode === "host" && (
+                      <button
+                        type="button"
+                        onClick={() => void (sharingScreen ? stopScreenShare() : startScreenShare())}
+                        aria-label={sharingScreen ? "Stop sharing screen" : "Share screen"}
+                        aria-pressed={sharingScreen}
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full backdrop-blur-md transition active:scale-90 ${
+                          sharingScreen ? "bg-[#FE2C55] text-white" : "bg-black/50 text-white"
+                        }`}
+                      >
+                        {sharingScreen ? (
+                          <MonitorOff className="h-5 w-5" />
+                        ) : (
+                          <MonitorUp className="h-5 w-5" />
+                        )}
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => void shareLive()}
@@ -1830,13 +2048,30 @@ export function LiveStreamDialog({
                     placeholder="What are you going live about?"
                     className="w-full rounded-full bg-[#1A1A1A] px-4 py-3 text-base text-white outline-none placeholder:text-white/50"
                   />
-                  <button
-                    onClick={() => void startBroadcast()}
-                    disabled={!cameraReady || Boolean(cameraError)}
-                    className="w-full rounded-full bg-[#FE2C55] py-3.5 font-extrabold text-white disabled:opacity-50"
-                  >
-                    {cameraReady ? "Start live stream" : "Camera required"}
-                  </button>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void (sharingScreen ? stopScreenShare() : startScreenShare())}
+                      className="flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-4 py-3.5 text-sm font-bold text-white"
+                    >
+                      {sharingScreen ? (
+                        <>
+                          <MonitorOff className="h-4 w-4" /> Stop screen
+                        </>
+                      ) : (
+                        <>
+                          <MonitorUp className="h-4 w-4" /> Share screen
+                        </>
+                      )}
+                    </button>
+                    <button
+                      onClick={() => void startBroadcast()}
+                      disabled={!cameraReady && !sharingScreen}
+                      className="flex-1 rounded-full bg-[#FE2C55] py-3.5 font-extrabold text-white disabled:opacity-50"
+                    >
+                      {cameraReady || sharingScreen ? "Start live stream" : "Camera required"}
+                    </button>
+                  </div>
                 </div>
               )}
             </div>

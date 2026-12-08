@@ -96,6 +96,7 @@ export function SoundPickerDialog({
   selectedSound,
   onSelect,
   originalLabel,
+  noneHeading = "Keep original sound",
   title = "Add sound?",
   description = "Keep your voice, or use an original sound from another Coolerup video.",
 }: {
@@ -105,6 +106,8 @@ export function SoundPickerDialog({
   onSelect: (sound: Sound | null) => void;
   /** e.g. "Your voice" or "Original sound - @you" */
   originalLabel?: string;
+  /** Heading for the no-sound / original-sound option. */
+  noneHeading?: string;
   title?: string;
   description?: string;
 }) {
@@ -211,7 +214,7 @@ export function SoundPickerDialog({
               <Volume2 className="h-5 w-5" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-sm font-bold">Keep original sound</span>
+              <span className="block text-sm font-bold">{noneHeading}</span>
               <span className="block truncate text-xs text-muted-foreground">
                 {originalLabel || "Your voice"}
               </span>

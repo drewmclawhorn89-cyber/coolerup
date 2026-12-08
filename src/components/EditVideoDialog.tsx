@@ -214,6 +214,7 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
       return;
     }
     setSong({ id: t.id, title: t.title, artist: t.artist });
+    setChosenSound(null);
     const a = new Audio(songStreamUrl(t.id));
     audioRef.current = a;
     void a.play().catch(() => {});
@@ -271,11 +272,11 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
       return;
     }
 
-    // Photos carry their song in the caption tag; videos use the sound_id column.
+    // Photos can use either a Coolerup sound (sound_id) or a song tag in caption.
     const nextCaption = isImage
-      ? rebuildCaption(caption, video.caption, { song })
+      ? rebuildCaption(caption, video.caption, { song: chosenSound ? null : song })
       : rebuildCaption(caption, video.caption, { dropSong: true });
-    const nextSoundId = isImage ? null : (chosenSound?.id ?? null);
+    const nextSoundId = chosenSound?.id ?? null;
     const paidPatch = isImage
       ? { is_paid: false, price_cents: null }
       : { is_paid: isPaid, price_cents: isPaid ? priceCents : null };
@@ -437,8 +438,8 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
                 </span>
               </label>
 
-              {/* VIDEO: sound picker, identical to the post form's chip. */}
-              {!isImage && (
+              {/* Sound picker — available for both videos and photos. */}
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setSoundPickerOpen(true)}
@@ -447,11 +448,28 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
                 >
                   <Music className="h-4 w-4 shrink-0 text-primary" />
                   <span className="min-w-0 truncate">
-                    {chosenSound ? chosenSound.title : "Original sound"}
+                    {chosenSound
+                      ? chosenSound.title
+                      : isImage
+                        ? "Add a Coolerup sound"
+                        : "Original sound"}
                   </span>
-                  <span className="shrink-0 text-muted-foreground">· Change</span>
+                  <span className="shrink-0 text-muted-foreground">
+                    {chosenSound || !isImage ? "· Change" : "· Browse"}
+                  </span>
                 </button>
-              )}
+                {isImage && chosenSound && (
+                  <button
+                    type="button"
+                    onClick={() => setChosenSound(null)}
+                    disabled={saving}
+                    aria-label="Remove sound"
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-secondary text-muted-foreground hover:bg-accent"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
 
               {/* PHOTO: song search, identical to the post form's list. */}
               {isImage && (
@@ -663,8 +681,22 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
         open={soundPickerOpen}
         onOpenChange={setSoundPickerOpen}
         selectedSound={chosenSound}
-        onSelect={setChosenSound}
-        originalLabel={`Original sound - @${username || video.username}`}
+        onSelect={(next) => {
+          setChosenSound(next);
+          if (next) {
+            audioRef.current?.pause();
+            setSong(null);
+          }
+        }}
+        noneHeading={isImage ? "No sound" : "Keep original sound"}
+        originalLabel={
+          isImage ? "Photo without a sound" : `Original sound - @${username || video.username}`
+        }
+        description={
+          isImage
+            ? "Pick an original sound from another Coolerup video to play on your photo."
+            : "Keep your voice, or use an original sound from another Coolerup video."
+        }
       />
     </div>
   );

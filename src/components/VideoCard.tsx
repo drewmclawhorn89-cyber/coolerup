@@ -528,30 +528,31 @@ function VideoCardImpl({
 
   // Load the sound row (feed rows embed it; profile grids don't).
   useEffect(() => {
-    if (!video.sound_id) {
+    const activeSoundId = currentVideo.sound_id ?? null;
+    if (!activeSoundId) {
       setSound(null);
       return;
     }
-    if (video.sound) {
+    if (video.sound && video.sound_id === activeSoundId) {
       const embedded = video.sound as Sound;
       cacheSound(embedded);
       setSound(embedded);
       return;
     }
-    const cached = getCachedSound(video.sound_id);
+    const cached = getCachedSound(activeSoundId);
     if (cached) {
       setSound(cached);
       return;
     }
     if (!isNearOrActive) return;
     let active = true;
-    void getSound(video.sound_id).then((row) => {
+    void getSound(activeSoundId).then((row) => {
       if (active) setSound(row);
     });
     return () => {
       active = false;
     };
-  }, [video.sound_id, video.sound, isNearOrActive]);
+  }, [currentVideo.sound_id, video.sound_id, video.sound, isNearOrActive]);
 
   // Resolve the audio source for a borrowed sound (handles storage: URLs).
   useEffect(() => {
@@ -568,18 +569,18 @@ function VideoCardImpl({
     };
   }, [sound?.id, sound?.audio_url, sound?.source]);
 
-  // Keep the overlay audio in step with the video.
+  // Keep the overlay audio in step with the video (or play standalone on photos).
   const syncSound = useCallback(
     (playing: boolean) => {
       const a = soundAudioRef.current;
-      const v = ref.current;
-      if (!a || !v || !hasBorrowedSound) return;
+      if (!a || !hasBorrowedSound) return;
       if (!playing) {
         a.pause();
         return;
       }
+      const v = ref.current;
       try {
-        if (a.readyState > 0) {
+        if (v && a.readyState > 0) {
           const duration = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
           const target = duration ? v.currentTime % duration : v.currentTime;
           if (Math.abs(a.currentTime - target) > 0.35) a.currentTime = target;
@@ -592,24 +593,6 @@ function VideoCardImpl({
     },
     [hasBorrowedSound, muted],
   );
-
-  // Start/stop the overlay as the card enters and leaves the viewport.
-  useEffect(() => {
-    const el = cardRef.current;
-    const a = soundAudioRef.current;
-    if (!el || !a || !hasBorrowedSound) return;
-    return observeIntersection(
-      el,
-      (e) => {
-        if (e && e.isIntersecting && e.intersectionRatio > 0.6) {
-          if (ref.current && !ref.current.paused) syncSound(true);
-        } else {
-          a.pause();
-        }
-      },
-      { threshold: [0, 0.6, 1] },
-    );
-  }, [hasBorrowedSound, soundSrc, syncSound]);
 
   useEffect(() => {
     if (soundAudioRef.current) soundAudioRef.current.muted = muted;
@@ -1067,6 +1050,8 @@ function VideoCardImpl({
   useEffect(() => {
     if (matureLocked) {
       ref.current?.pause();
+      soundAudioRef.current?.pause();
+      songRef.current?.pause();
       releaseActivePlayback(ref.current);
     }
   }, [matureLocked]);
@@ -1076,6 +1061,47 @@ function VideoCardImpl({
     return () => releaseActivePlayback(el);
   }, []);
 
+  // Start/stop borrowed sound overlay for both videos and photos as the card
+  // becomes active or enters/leaves the viewport.
+  useEffect(() => {
+    const el = cardRef.current;
+    const a = soundAudioRef.current;
+    if (!el || !a || !hasBorrowedSound || !soundSrc) return;
+    if (preloadMode !== undefined) {
+      if (preloadMode === "active" && !matureLocked) {
+        if (isImage) {
+          syncSound(true);
+        } else if (ref.current && !ref.current.paused) {
+          syncSound(true);
+        }
+      } else {
+        a.pause();
+      }
+      return () => {
+        a.pause();
+      };
+    }
+    const stop = observeIntersection(
+      el,
+      (e) => {
+        if (e && e.isIntersecting && e.intersectionRatio > 0.6 && !matureLocked) {
+          if (isImage) {
+            syncSound(true);
+          } else if (ref.current && !ref.current.paused) {
+            syncSound(true);
+          }
+        } else {
+          a.pause();
+        }
+      },
+      { threshold: [0, 0.6, 1] },
+    );
+    return () => {
+      stop();
+      a.pause();
+    };
+  }, [hasBorrowedSound, soundSrc, isImage, matureLocked, preloadMode, syncSound]);
+
   useEffect(() => {
     const el = cardRef.current;
     const a = songRef.current;
@@ -1083,7 +1109,7 @@ function VideoCardImpl({
     const stop = observeIntersection(
       el,
       (e) => {
-        if (e && e.isIntersecting && e.intersectionRatio > 0.6) {
+        if (e && e.isIntersecting && e.intersectionRatio > 0.6 && !matureLocked) {
           a.currentTime = 0;
           a.play().catch(() => {});
         } else a.pause();
@@ -1094,7 +1120,7 @@ function VideoCardImpl({
       stop();
       a.pause();
     };
-  }, [song?.id]);
+  }, [song?.id, matureLocked]);
 
   const togglePlay = () => {
     // A long press opens the "..." menu; don't also pause/play the video.
@@ -1704,16 +1730,29 @@ function VideoCardImpl({
               </button>
             )}
 
-            {!isImage && !isTikTok && !matureLocked && (
+            {(!isImage || hasBorrowedSound || Boolean(song)) && !isTikTok && !matureLocked && (
               <button
                 type="button"
                 aria-label={muted ? "Tap for sound" : "Mute sound"}
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
+                  const nextMuted = !muted;
                   onToggleMute();
                   const v = ref.current;
                   if (v && isCardActive && v.paused) playVideoSafely(v);
+                  if (isImage && isCardActive && !nextMuted) {
+                    const sa = soundAudioRef.current;
+                    if (sa && hasBorrowedSound) {
+                      sa.muted = false;
+                      void sa.play().catch(() => {});
+                    }
+                    const songEl = songRef.current;
+                    if (songEl && song) {
+                      songEl.muted = false;
+                      void songEl.play().catch(() => {});
+                    }
+                  }
                 }}
                 className="absolute right-3 top-[calc(env(safe-area-inset-top)+4rem)] z-20 flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1.5 text-xs font-semibold text-white backdrop-blur-sm md:top-3"
               >

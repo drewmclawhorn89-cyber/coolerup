@@ -63,7 +63,7 @@ function ClaimRow({ row, now }: { row: FreeCoinClaim; now: number }) {
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-bold">@{row.username || "guest"}</p>
         <p className="text-xs text-muted-foreground">
-          Got {row.coins_given ?? FREE_COINS_AMOUNT} coins via Venmo
+          Got {row.coins_given ?? FREE_COINS_AMOUNT} free coins
         </p>
       </div>
       <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
@@ -122,7 +122,7 @@ export function FreeCoinClaimsPanel({ limit = 200 }: { limit?: number }) {
           setRows((cur) => [row, ...cur].slice(0, limit));
           setNow(Date.now());
           toast(
-            `@${row.username || "someone"} got ${row.coins_given ?? FREE_COINS_AMOUNT} free coins via Venmo 🪙`,
+            `@${row.username || "someone"} got ${row.coins_given ?? FREE_COINS_AMOUNT} free free coins 🪙`,
           );
         },
       )
@@ -141,7 +141,7 @@ export function FreeCoinClaimsPanel({ limit = 200 }: { limit?: number }) {
         <div>
           <h2 className="font-display text-lg font-extrabold">Free Coins Claims</h2>
           <p className="text-xs text-muted-foreground">
-            Live feed of everyone claiming the daily Venmo drop.
+            Live feed of everyone claiming the daily free-coin drop.
           </p>
         </div>
         <Button

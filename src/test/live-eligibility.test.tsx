@@ -56,7 +56,6 @@ vi.mock("@/components/MusicPlayer", () => ({
 vi.mock("@/components/GiftAnimation", () => ({ GiftAnimation: () => null }));
 vi.mock("@/components/LiveGiftPanel", () => ({ LiveGiftPanel: () => null }));
 vi.mock("@/components/LiveCoinSheet", () => ({ LiveCoinSheet: () => null }));
-vi.mock("@/components/CoinVenmoSheet", () => ({ CoinVenmoSheet: () => null }));
 vi.mock("@/components/LiveModPanel", () => ({ LiveModPanel: () => null }));
 vi.mock("@/components/GifPicker", () => ({ GifPicker: () => null }));
 vi.mock("@/components/LiveJoinRequest", () => ({

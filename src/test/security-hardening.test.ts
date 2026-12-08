@@ -374,7 +374,7 @@ describe("payments fail closed when no gateway is configured", () => {
 });
 
 describe("unauthenticated server functions require auth", () => {
-  it("gates the coin payment status (it exposes the Venmo handle)", () => {
+  it("gates the coin payment status (it exposes the Stripe publishable key)", () => {
     const coins = read("src/lib/coins.functions.ts");
     expect(coins).toMatch(
       /coinPaymentStatus = createServerFn\(\{ method: "GET" \}\)\s*\n\s*\.middleware\(\[requireSupabaseAuth\]\)/,

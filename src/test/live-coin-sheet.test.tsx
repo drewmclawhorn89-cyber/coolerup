@@ -1,29 +1,22 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const mocks = vi.hoisted(() => ({
-  createCoinVenmoOrder: vi.fn(async () => ({
-    ok: true as const,
-    orderId: "order-1",
-    referenceCode: "CU-ABC234",
-    amountCents: 99,
-    amountUsd: "0.99",
-    note: "Coolerup coins CU-ABC234",
-    recipient: "Drew-McLawhorn-2",
-    venmoUrl: "https://venmo.com/?txn=pay",
-    appUrl: "venmo://paycharge",
-  })),
+  stripeConfigured: true,
+  googlePayReady: false,
 }));
 
 vi.mock("@/lib/googlepay", () => ({
-  googlePayDiagnose: async () => ({ ready: false, reason: "no-api" }),
+  googlePayDiagnose: async () => ({
+    ready: mocks.googlePayReady,
+    reason: mocks.googlePayReady ? "ready" : "no-api",
+  }),
   requestGooglePay: async () => ({ ok: false, reason: "cancelled" }),
 }));
 
 vi.mock("@/lib/coins.functions", () => ({
   coinPaymentStatus: async () => ({
-    venmoConfigured: true,
-    venmoRecipient: "Drew-McLawhorn-2",
+    stripeConfigured: mocks.stripeConfigured,
     packs: [],
   }),
   chargeCoinPackWithToken: async () => ({
@@ -31,50 +24,40 @@ vi.mock("@/lib/coins.functions", () => ({
     configured: false,
     message: "Payment did not go through",
   }),
-  createCoinVenmoOrder: mocks.createCoinVenmoOrder,
+}));
+
+vi.mock("@/lib/stripeConfig", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/stripeConfig")>("@/lib/stripeConfig");
+  return { ...actual, stripeConfigured: () => mocks.stripeConfigured };
+});
+
+vi.mock("@/components/StripeCardForm", () => ({
+  StripePayButton: ({ label }: { label: string }) => <button type="button">{label}</button>,
 }));
 
 import { LiveCoinSheet } from "@/components/LiveCoinSheet";
 
 /**
- * Buying coins inside a LIVE stream must start a real Venmo order without
- * navigating away, show ONLY Venmo and Google Pay, and keep X working even
- * while processing.
+ * Buying coins inside a LIVE stream must open a real card checkout (Stripe)
+ * without navigating away, offer Google Pay as the only alternative, and keep
+ * X working even while processing.
  */
 describe("LiveCoinSheet", () => {
-  beforeEach(() => {
-    mocks.createCoinVenmoOrder.mockClear();
-  });
-
-  it("starts a Venmo order for the chosen pack and shows only Venmo + Google Pay", async () => {
-    const onOrderCreated = vi.fn();
+  it("opens a card checkout for the chosen pack and offers only Card + Google Pay", async () => {
     render(
-      <LiveCoinSheet
-        open
-        onOpenChange={() => {}}
-        balance={100}
-        signedIn
-        onOrderCreated={onOrderCreated}
-        onSignIn={() => {}}
-      />,
+      <LiveCoinSheet open onOpenChange={() => {}} balance={100} signedIn onSignIn={() => {}} />,
     );
 
-    expect(await screen.findByRole("button", { name: /^Venmo$/i })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Card$/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Google Pay$/i })).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: /Card|Apple Pay|Cash App|PayPal|Stripe/i }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Venmo/i })).not.toBeInTheDocument();
 
     const pack = await screen.findByRole("button", { name: /100 coins/i });
     await waitFor(() => expect(pack).toBeEnabled());
     fireEvent.click(pack);
 
-    await waitFor(() =>
-      expect(mocks.createCoinVenmoOrder).toHaveBeenCalledWith({ data: { packId: "coins-100" } }),
-    );
-    expect(onOrderCreated).toHaveBeenCalledWith(
-      expect.objectContaining({ ok: true, referenceCode: "CU-ABC234" }),
-    );
+    expect(await screen.findByRole("button", { name: /Pay with card/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Back to packs/i })).toBeInTheDocument();
   });
 
   it("asks a signed-out viewer to sign in instead of buying", async () => {
@@ -85,7 +68,6 @@ describe("LiveCoinSheet", () => {
         onOpenChange={() => {}}
         balance={null}
         signedIn={false}
-        onOrderCreated={() => {}}
         onSignIn={onSignIn}
       />,
     );
@@ -95,32 +77,19 @@ describe("LiveCoinSheet", () => {
     fireEvent.click(pack);
 
     expect(onSignIn).toHaveBeenCalled();
-    expect(mocks.createCoinVenmoOrder).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /Pay with card/i })).not.toBeInTheDocument();
   });
 
-  it("shows an error message instead of unlocking when createCoinVenmoOrder fails", async () => {
-    mocks.createCoinVenmoOrder.mockResolvedValueOnce({
-      ok: false as const,
-      message: "Couldn't start that order. Try again.",
-    } as never);
-    const onOrderCreated = vi.fn();
+  it("shows an unavailable message when neither Stripe nor Google Pay is configured", async () => {
+    mocks.stripeConfigured = false;
+    mocks.googlePayReady = false;
 
     render(
-      <LiveCoinSheet
-        open
-        onOpenChange={() => {}}
-        balance={100}
-        signedIn
-        onOrderCreated={onOrderCreated}
-        onSignIn={() => {}}
-      />,
+      <LiveCoinSheet open onOpenChange={() => {}} balance={100} signedIn onSignIn={() => {}} />,
     );
 
-    const pack = await screen.findByRole("button", { name: /100 coins/i });
-    await waitFor(() => expect(pack).toBeEnabled());
-    fireEvent.click(pack);
+    expect(await screen.findByText("Payments are unavailable right now")).toBeInTheDocument();
 
-    expect(await screen.findByText("Couldn't start that order. Try again.")).toBeInTheDocument();
-    expect(onOrderCreated).not.toHaveBeenCalled();
+    mocks.stripeConfigured = true;
   });
 });

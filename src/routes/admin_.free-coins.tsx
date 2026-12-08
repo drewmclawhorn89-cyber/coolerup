@@ -10,9 +10,9 @@ export const Route = createFileRoute("/admin_/free-coins")({
   head: () => ({
     meta: [
       { title: "Free coin claims — Coolerup" },
-      { name: "description", content: "Live feed of free coin claims via Venmo." },
+      { name: "description", content: "Live feed of free coin claims." },
       { property: "og:title", content: "Free coin claims \u2014 Coolerup" },
-      { property: "og:description", content: "Live feed of free coin claims via Venmo." },
+      { property: "og:description", content: "Live feed of free coin claims." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "robots", content: "noindex, follow" },

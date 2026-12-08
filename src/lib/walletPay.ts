@@ -38,7 +38,7 @@ export async function payWithGooglePayFlow<
         kind: "error",
         message:
           outcome.reason === "unavailable"
-            ? "Google Pay is unavailable in this browser. Use Venmo instead."
+            ? "Google Pay is unavailable in this browser. Use a card instead."
             : (outcome.message ?? PAYMENT_FAILED_MESSAGE),
       };
     }

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Tests for the direct Google Pay client (Venmo + Google Pay only, zero Stripe).
+ * Tests for the direct Google Pay client (Google Pay alongside Stripe card checkout).
  *
  * The client must only ever open Google's own sheet, only for a real merchant
  * and gateway, and must ask Google for a wallet card that already exists.

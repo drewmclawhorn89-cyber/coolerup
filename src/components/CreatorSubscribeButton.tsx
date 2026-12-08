@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CalendarDays, ExternalLink, Loader2, Wallet, X } from "lucide-react";
+import { CalendarDays, X } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
@@ -15,8 +15,6 @@ import { paidMembershipActive } from "@/lib/creatorMembership";
 import {
   cancelCreatorMembership,
   chargeCreatorMembershipWithGooglePay,
-  createCreatorVenmoPayment,
-  type CreatorMembershipVenmoResult,
 } from "@/lib/creatorMembership.functions";
 import { googlePayDiagnose, type GooglePayDiagnosis } from "@/lib/googlepay";
 import {
@@ -26,8 +24,8 @@ import {
 } from "@/lib/paymentTimeout";
 import { payWithGooglePayFlow } from "@/lib/walletPay";
 import { GooglePayButton } from "@/components/GooglePayButton";
-
-type ReadyVenmo = Extract<CreatorMembershipVenmoResult, { ok: true }>;
+import { StripePayButton } from "@/components/StripeCardForm";
+import { stripeConfigured } from "@/lib/stripeConfig";
 
 export function CreatorSubscribeButton({
   creatorId,
@@ -44,9 +42,8 @@ export function CreatorSubscribeButton({
 
   const [open, setOpen] = useState(false);
   const [busyCancel, setBusyCancel] = useState(false);
-  const [busyPay, setBusyPay] = useState<"venmo" | "gpay" | null>(null);
+  const [busyPay, setBusyPay] = useState<"gpay" | null>(null);
   const [gpDiag, setGpDiag] = useState<GooglePayDiagnosis | null>(null);
-  const [venmoReady, setVenmoReady] = useState<ReadyVenmo | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const inFlightRef = useRef(false);
@@ -82,7 +79,6 @@ export function CreatorSubscribeButton({
       inFlightRef.current = false;
       setBusyCancel(false);
       setBusyPay(null);
-      setVenmoReady(null);
       setError(null);
       return;
     }
@@ -109,7 +105,6 @@ export function CreatorSubscribeButton({
     inFlightRef.current = false;
     setBusyCancel(false);
     setBusyPay(null);
-    setVenmoReady(null);
     setError(null);
     setOpen(false);
   };
@@ -137,35 +132,6 @@ export function CreatorSubscribeButton({
       if (attemptIdRef.current === myAttempt) {
         inFlightRef.current = false;
         setBusyCancel(false);
-      }
-    }
-  }
-
-  async function startVenmo() {
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
-    const myAttempt = ++attemptIdRef.current;
-    setBusyPay("venmo");
-    setError(null);
-    try {
-      const res = await withPaymentTimeout(
-        createCreatorVenmoPayment({ data: { creatorId } }),
-        PAYMENT_TIMEOUT_MS,
-      );
-      if (attemptIdRef.current !== myAttempt) return;
-      if (!res.ok) {
-        setError(res.message || PAYMENT_FAILED_MESSAGE);
-        return;
-      }
-      setVenmoReady(res);
-    } catch {
-      if (attemptIdRef.current === myAttempt) {
-        setError(PAYMENT_FAILED_MESSAGE);
-      }
-    } finally {
-      if (attemptIdRef.current === myAttempt) {
-        inFlightRef.current = false;
-        setBusyPay(null);
       }
     }
   }
@@ -302,54 +268,27 @@ export function CreatorSubscribeButton({
                 Close
               </button>
             </div>
-          ) : venmoReady ? (
-            <div className="space-y-3 bg-black text-white">
-              <div className="rounded-xl border border-white/20 bg-black p-4 text-sm">
-                <p className="font-semibold text-white">
-                  Send ${venmoReady.amountUsd} to @{venmoReady.recipient} on Venmo
-                </p>
-                <p className="mt-1 text-xs text-white/70">
-                  For @{venmoReady.creatorHandle} monthly membership.
-                </p>
-              </div>
-              <a
-                href={venmoReady.venmoUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white bg-black text-sm font-bold text-white"
-              >
-                Open Venmo <ExternalLink className="h-4 w-4" />
-              </a>
-              <button
-                type="button"
-                onClick={handleClose}
-                className="h-11 w-full rounded-xl border border-white/25 bg-black text-sm font-bold text-white"
-              >
-                Close
-              </button>
-            </div>
           ) : (
             <div className="space-y-3 bg-black text-white">
               <p className="text-sm text-white/80">
                 {price}/month &mdash; unlock members-only posts from @{username}.
               </p>
 
-              <button
-                type="button"
-                disabled={busyPay !== null}
-                onClick={() => void startVenmo()}
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#008CFF] text-sm font-extrabold text-white disabled:opacity-60"
-              >
-                {busyPay === "venmo" ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" /> Processing...
-                  </>
-                ) : (
-                  <>
-                    <Wallet className="h-4 w-4" /> Pay with Venmo
-                  </>
-                )}
-              </button>
+              {stripeConfigured() && (
+                <StripePayButton
+                  request={{ purpose: "membership", creatorId }}
+                  amountLabel={`${price}/month`}
+                  label="Pay with card"
+                  disabled={busyPay !== null}
+                  onPaid={async () => {
+                    invalidateMembershipQueries();
+                    await membership.refetch();
+                    toast.success(`Subscribed to @${username}!`);
+                    handleClose();
+                  }}
+                  onError={setError}
+                />
+              )}
 
               {gpDiag?.ready && (
                 <GooglePayButton

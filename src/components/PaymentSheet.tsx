@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, ExternalLink, Loader2, ShieldCheck, Wallet, X } from "lucide-react";
+import { Loader2, ShieldCheck, Wallet, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   Dialog,
@@ -10,21 +10,20 @@ import {
 } from "@/components/ui/dialog";
 import { googlePayDiagnose, type GooglePayDiagnosis } from "@/lib/googlepay";
 import { GooglePayButton } from "@/components/GooglePayButton";
+import { StripePayButton, StripeTrialButton } from "@/components/StripeCardForm";
 import {
   PAYMENT_FAILED_MESSAGE,
   PAYMENT_TIMEOUT_MS,
   PAYMENTS_UNAVAILABLE_MESSAGE,
   withPaymentTimeout,
 } from "@/lib/paymentTimeout";
-import { chargePlanWithGooglePay, paymentStatus, saveCardForTrial } from "@/lib/payments.functions";
+import { chargePlanWithGooglePay, paymentStatus } from "@/lib/payments.functions";
+import { stripeConfigured } from "@/lib/stripeConfig";
 import {
-  VENMO_HANDLE,
   activatePaidSubscription,
   cancelSubscription,
-  confirmPayment,
   maskCard,
-  requestPayment,
-  venmoUrl,
+  type CardBrand,
   type PaymentMethod,
   type Plan,
   type Subscription,
@@ -44,11 +43,44 @@ type Props = {
   onTrialMethodSaved?: ((pm: PaymentMethod) => void) | undefined;
 };
 
+function mapBrand(brand: string): CardBrand {
+  switch (brand.toLowerCase()) {
+    case "visa":
+      return "visa";
+    case "mastercard":
+      return "mastercard";
+    case "amex":
+      return "amex";
+    case "discover":
+      return "discover";
+    default:
+      return "card";
+  }
+}
+
+function cardPaymentMethod(card: {
+  last4: string;
+  brand: string;
+  expMonth: number;
+  expYear: number;
+}): PaymentMethod {
+  return {
+    brand: mapBrand(card.brand),
+    last4: card.last4,
+    expMonth: card.expMonth,
+    expYear: card.expYear,
+    holder: "",
+    addedAt: new Date().toISOString(),
+    provider: "card",
+  };
+}
+
 /**
  * Payment sheet for Coolerup subscriptions (Plus / Pro / VIP).
  *
- * Uses Venmo + Google Pay only (zero Stripe). Enforces a strict 10-second
- * timeout, double-submit protection, and an always-working X / Close button.
+ * Two rails: a card through Stripe, and a card already saved in Google Wallet
+ * through Google Pay. Venmo has been removed. Enforces a strict timeout,
+ * double-submit protection, and an always-working X / Close button.
  */
 export function PaymentSheet({
   plan,
@@ -65,11 +97,8 @@ export function PaymentSheet({
   );
 
   const [checking, setChecking] = useState(false);
-  const [venmoAvailable, setVenmoAvailable] = useState<boolean>(Boolean(VENMO_HANDLE));
-  const [venmoRecipient, setVenmoRecipient] = useState<string | null>(VENMO_HANDLE);
   const [gpDiag, setGpDiag] = useState<GooglePayDiagnosis | null>(null);
-  const [busy, setBusy] = useState<"venmo" | "gpay" | null>(null);
-  const [venmoPending, setVenmoPending] = useState(false);
+  const [busy, setBusy] = useState<"gpay" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const inFlightRef = useRef(false);
@@ -81,7 +110,6 @@ export function PaymentSheet({
       inFlightRef.current = false;
       setBusy(null);
       setError(null);
-      setVenmoPending(false);
       return;
     }
 
@@ -89,17 +117,12 @@ export function PaymentSheet({
     inFlightRef.current = false;
     setBusy(null);
     setError(null);
-    setVenmoPending(Boolean(sub && sub.planId === plan.id && sub.status === "pending"));
     setChecking(true);
 
     let alive = true;
     withPaymentTimeout(
       Promise.all([
-        paymentStatus().catch(() => ({
-          configured: false,
-          venmoConfigured: Boolean(VENMO_HANDLE),
-          venmoRecipient: VENMO_HANDLE,
-        })),
+        paymentStatus().catch(() => ({ configured: false, googlePayConfigured: false })),
         googlePayDiagnose().catch((): GooglePayDiagnosis => ({
           ready: false,
           reason: "unsupported",
@@ -107,16 +130,12 @@ export function PaymentSheet({
       ]),
       4_000,
     )
-      .then(([status, diag]) => {
+      .then(([, diag]) => {
         if (!alive) return;
-        setVenmoAvailable(status?.venmoConfigured !== false);
-        setVenmoRecipient(status?.venmoRecipient ?? VENMO_HANDLE);
         setGpDiag(diag);
       })
       .catch(() => {
         if (!alive) return;
-        setVenmoAvailable(Boolean(VENMO_HANDLE));
-        setVenmoRecipient(VENMO_HANDLE);
         setGpDiag({ ready: false, reason: "unsupported" });
       })
       .finally(() => {
@@ -131,9 +150,8 @@ export function PaymentSheet({
   if (!plan) return null;
 
   const googlePayReady = Boolean(gpDiag?.ready);
-  const noMethodsAvailable = !checking && !venmoAvailable && !googlePayReady;
-  const venmoHref = venmoUrl(plan, handle);
-  const recipient = venmoRecipient ?? VENMO_HANDLE;
+  const cardReady = stripeConfigured();
+  const noMethodsAvailable = !checking && !cardReady && !googlePayReady;
 
   const handleClose = () => {
     attemptIdRef.current += 1;
@@ -142,39 +160,6 @@ export function PaymentSheet({
     setError(null);
     onClose();
   };
-
-  async function payWithVenmo() {
-    if (!plan || inFlightRef.current) return;
-    if (!handle) {
-      onSignIn?.();
-      return;
-    }
-    inFlightRef.current = true;
-    const myAttempt = ++attemptIdRef.current;
-    setBusy("venmo");
-    setError(null);
-    try {
-      requestPayment(handle, plan.id);
-      if (attemptIdRef.current !== myAttempt) return;
-      setVenmoPending(true);
-    } catch {
-      if (attemptIdRef.current === myAttempt) {
-        setError(PAYMENT_FAILED_MESSAGE);
-      }
-    } finally {
-      if (attemptIdRef.current === myAttempt) {
-        inFlightRef.current = false;
-        setBusy(null);
-      }
-    }
-  }
-
-  function confirmVenmoSent() {
-    if (!plan || !handle) return;
-    confirmPayment(handle);
-    toast.success(`${plan.label} unlocked!`);
-    handleClose();
-  }
 
   async function payWithGooglePay() {
     if (!plan || inFlightRef.current) return;
@@ -188,25 +173,6 @@ export function PaymentSheet({
     setError(null);
 
     try {
-      if (hasTrial) {
-        const out = await payWithGooglePayFlow({
-          amountUsd: 0,
-          label: `${plan.label} free trial`,
-          timeoutMs: PAYMENT_TIMEOUT_MS,
-          execute: ({ paymentToken }) =>
-            saveCardForTrial({ data: { planId: plan.id, paymentToken } }),
-        });
-        if (attemptIdRef.current !== myAttempt) return;
-        if (out.kind === "cancelled") return;
-        if (out.kind !== "done") {
-          setError(out.message || PAYMENT_FAILED_MESSAGE);
-          return;
-        }
-        onTrialMethodSaved?.(out.paymentMethod);
-        handleClose();
-        return;
-      }
-
       const out = await payWithGooglePayFlow({
         amountUsd: plan.price,
         label: `Coolerup ${plan.label}`,
@@ -310,64 +276,37 @@ export function PaymentSheet({
               Close
             </button>
           </div>
-        ) : venmoPending ? (
-          <div className="space-y-3">
-            <div className="rounded-xl border border-white/20 bg-black p-4 text-sm text-white">
-              <p className="font-semibold">
-                Send ${plan.price.toFixed(2)} to @{recipient} on Venmo
-              </p>
-              <p className="mt-1 text-xs text-white/70">
-                Include your Coolerup handle{handle ? ` (@${handle})` : ""} in the payment note.
-              </p>
-            </div>
-
-            <a
-              href={venmoHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white bg-black text-sm font-bold text-white"
-            >
-              Open Venmo <ExternalLink className="h-4 w-4" />
-            </a>
-
-            <button
-              type="button"
-              onClick={confirmVenmoSent}
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#fe2c55] text-sm font-extrabold text-white"
-            >
-              <Check className="h-4 w-4" /> I sent the Venmo payment
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (handle) cancelSubscription(handle);
-                setVenmoPending(false);
-              }}
-              className="h-10 w-full rounded-xl border border-white/25 bg-black text-xs font-semibold text-white/75"
-            >
-              Cancel pending payment
-            </button>
-          </div>
         ) : (
           <div className="space-y-3">
-            {venmoAvailable && (
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => void payWithVenmo()}
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#008CFF] text-sm font-extrabold text-white disabled:opacity-60"
-              >
-                {busy === "venmo" ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" /> Processing...
-                  </>
-                ) : (
-                  <>
-                    <Wallet className="h-4 w-4" /> Pay with Venmo
-                  </>
-                )}
-              </button>
+            {hasTrial ? (
+              <StripeTrialButton
+                planId={plan.id}
+                label={`Start ${plan.label} free trial`}
+                onStarted={() => {
+                  toast.success(`${plan.label} trial started!`);
+                  handleClose();
+                }}
+                onError={setError}
+              />
+            ) : (
+              <StripePayButton
+                request={{ purpose: "plan", planId: plan.id }}
+                amountLabel={`$${plan.price.toFixed(2)}`}
+                label={`Pay with card`}
+                onPaid={(result) => {
+                  if (!handle) return;
+                  if (result.ok && result.kind === "plan") {
+                    activatePaidSubscription(handle, {
+                      planId: plan.id,
+                      paymentMethod: result.card ? cardPaymentMethod(result.card) : null,
+                      expiresAt: result.expiresAt ?? null,
+                    });
+                    toast.success(`${plan.label} unlocked!`);
+                    handleClose();
+                  }
+                }}
+                onError={setError}
+              />
             )}
 
             {googlePayReady && (
@@ -410,4 +349,13 @@ export function PaymentSheet({
 /** Small helper for panels that just want to show the stored method. */
 export function StoredMethod({ pm }: { pm: PaymentMethod }) {
   return <span className="text-xs">{maskCard(pm)}</span>;
+}
+
+/** Kept for panels that render a wallet hint next to the card button. */
+export function WalletHint() {
+  return (
+    <p className="flex items-center justify-center gap-1.5 text-[11px] text-white/60">
+      <Wallet className="h-3.5 w-3.5" /> Cards are charged securely through Stripe.
+    </p>
+  );
 }

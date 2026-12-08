@@ -1331,8 +1331,7 @@ function Index() {
       key: "netflix",
       label: "Netflix",
       icon: <Tv className="size-3.5" />,
-      onClick: () =>
-        void navigate({ to: "/browser", search: { url: "https://www.netflix.com" } }),
+      onClick: () => void navigate({ to: "/netflix" }),
       active: false,
     },
     {

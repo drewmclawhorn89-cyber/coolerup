@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Bookmark,
   Clock,
+  ExternalLink,
   Globe2,
   Home,
   Loader2,
@@ -16,7 +17,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
 import {
   GOOGLE_HOME,
   GOOGLE_SEARCH,
@@ -33,6 +33,7 @@ import {
   type BrowserBookmarkRow,
 } from "@/lib/coolerupBrowser";
 import { isProxyable, proxyUrlFor, targetFromProxyUrl } from "@/lib/browserProxy";
+import { ensureBrowserProxySession } from "@/lib/browserProxySession";
 import {
   createWatchDurationTracker,
   detectExternalVideoSource,
@@ -50,22 +51,43 @@ function sameSite(next: string, current: string): boolean {
   }
 }
 
-/** True when the URL is Google's embeddable search/home endpoint. */
-function isDirectGoogleUrl(url: string): boolean {
+/**
+ * Normalize bare Google URLs (like `https://google.com`) to Google's
+ * frame-friendly `igu=1` endpoint so they load directly in the browser without
+ * hitting server-side CAPTCHAs.
+ */
+function normalizeBrowserUrl(url: string): string {
   try {
     const parsed = new URL(url);
     const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
-    return (host === "google.com" || host === "google.co.uk") && isEmbeddable(url);
+    if (host === "google.com" || host === "google.co.uk") {
+      const path = parsed.pathname.toLowerCase();
+      if (path === "/" || path === "" || path === "/webhp") {
+        parsed.hostname = `www.${host}`;
+        parsed.pathname = "/webhp";
+        if (!parsed.searchParams.has("igu")) parsed.searchParams.set("igu", "1");
+        return parsed.toString();
+      }
+      if (path === "/search" || path === "/imghp") {
+        parsed.hostname = `www.${host}`;
+        if (!parsed.searchParams.has("igu")) parsed.searchParams.set("igu", "1");
+        if (path === "/search" && !parsed.searchParams.has("safe")) {
+          parsed.searchParams.set("safe", "active");
+        }
+        return parsed.toString();
+      }
+    }
+    return url;
   } catch {
-    return false;
+    return url;
   }
 }
 
 /**
  * Coolerup Browser — runs Google directly inside an in-app frame, with a
  * compact Coolerup top bar for navigation, search/URL input, refresh,
- * bookmarks, and history. Deep links (?url=... such as eBay from More) still
- * open cleanly in-app.
+ * bookmarks, and history. Deep links (?url=... such as eBay or Netflix from
+ * More) open cleanly inside the browser.
  */
 export function CoolerupBrowser() {
   const navigate = useNavigate();
@@ -73,22 +95,26 @@ export function CoolerupBrowser() {
   const { q: deepQuery, url: deepUrl } = useSearch({ from: "/browser/" });
 
   const initialUrl = (() => {
-    if (deepUrl && isProxyable(deepUrl) && !isBlockedUrl(deepUrl)) return deepUrl;
+    if (deepUrl && isProxyable(deepUrl) && !isBlockedUrl(deepUrl)) {
+      return normalizeBrowserUrl(deepUrl);
+    }
     if (deepQuery && deepQuery.trim()) return GOOGLE_SEARCH(deepQuery.trim());
     return GOOGLE_HOME;
   })();
 
-  const [entries, setEntries] = useState<string[]>(() => [initialUrl]);
-  const [index, setIndex] = useState(0);
+  const [nav, setNav] = useState<{ entries: string[]; index: number }>(() => ({
+    entries: [initialUrl],
+    index: 0,
+  }));
+  const [liveUrl, setLiveUrl] = useState<string>(initialUrl);
   const [address, setAddress] = useState(() => (initialUrl === GOOGLE_HOME ? "" : initialUrl));
   const [reloadKey, setReloadKey] = useState(0);
   const [bookmarks, setBookmarks] = useState<BrowserBookmarkRow[]>([]);
-  const [trackedSiteUrl, setTrackedSiteUrl] = useState<string | null>(initialUrl);
 
-  const currentUrl = entries[index] ?? GOOGLE_HOME;
-  const canBack = index > 0;
-  const canForward = index < entries.length - 1;
-  const saved = !isInternalUrl(currentUrl) && bookmarks.some((b) => b.url === currentUrl);
+  const frameUrl = nav.entries[nav.index] ?? GOOGLE_HOME;
+  const canBack = nav.index > 0;
+  const canForward = nav.index < nav.entries.length - 1;
+  const saved = !isInternalUrl(liveUrl) && bookmarks.some((b) => b.url === liveUrl);
 
   const refreshBookmarks = useCallback(async () => {
     const b = await listBookmarks();
@@ -100,25 +126,28 @@ export function CoolerupBrowser() {
   }, [refreshBookmarks]);
 
   useEffect(() => {
-    setAddress(currentUrl === GOOGLE_HOME ? "" : currentUrl);
-    setTrackedSiteUrl(currentUrl);
-  }, [currentUrl]);
+    setLiveUrl(frameUrl);
+    setAddress(frameUrl === GOOGLE_HOME ? "" : frameUrl);
+  }, [frameUrl]);
 
-  const navigateToUrl = useCallback(
-    (url: string, query?: string) => {
-      if (!isProxyable(url) || isBlockedUrl(url)) {
-        toast.error("That site is blocked in Coolerup Browser.");
-        return;
+  const navigateToUrl = useCallback((rawUrl: string, query?: string) => {
+    const url = normalizeBrowserUrl(rawUrl);
+    if (!isProxyable(url) || isBlockedUrl(url)) {
+      toast.error("That site is blocked in Coolerup Browser.");
+      return;
+    }
+    setNav((prev) => {
+      const sliced = prev.entries.slice(0, prev.index + 1);
+      if (sliced[sliced.length - 1] === url) {
+        return prev;
       }
-      setEntries((prev) => {
-        const next = [...prev.slice(0, index + 1), url];
-        setIndex(next.length - 1);
-        return next;
-      });
-      void saveHistory(query ? { url, query } : { url });
-    },
-    [index],
-  );
+      const entries = [...sliced, url];
+      return { entries, index: entries.length - 1 };
+    });
+    setLiveUrl(url);
+    setAddress(url === GOOGLE_HOME ? "" : url);
+    void saveHistory(query ? { url, query } : { url });
+  }, []);
 
   // Sync deep links (?q=... or ?url=...) if search params change while mounted.
   const deepRan = useRef<string | null>(
@@ -138,8 +167,8 @@ export function CoolerupBrowser() {
 
   // Record watch history when viewing YouTube/TikTok inside the browser.
   useEffect(() => {
-    if (!auth.user?.id || !trackedSiteUrl || isBlockedUrl(trackedSiteUrl)) return;
-    const detected = detectExternalVideoSource(trackedSiteUrl);
+    if (!auth.user?.id || !liveUrl || isBlockedUrl(liveUrl)) return;
+    const detected = detectExternalVideoSource(liveUrl);
     if (!detected) return;
 
     const uid = auth.user.id;
@@ -161,7 +190,7 @@ export function CoolerupBrowser() {
       document.removeEventListener("visibilitychange", syncVisibility);
       tracker.dispose();
     };
-  }, [auth.user?.id, trackedSiteUrl]);
+  }, [auth.user?.id, liveUrl]);
 
   // Keep proxied frame link clicks inside Coolerup Browser.
   useEffect(() => {
@@ -176,17 +205,13 @@ export function CoolerupBrowser() {
     return () => window.removeEventListener("message", onMessage);
   }, [navigateToUrl]);
 
+  // Update the address bar when a proxied page navigates internally without
+  // remounting the active iframe.
   const lastFrameUrl = useRef<string | null>(null);
-  const handleFrameNavigate = useCallback((url: string) => {
+  const handleFrameAddressChange = useCallback((url: string) => {
     if (!isProxyable(url) || isBlockedUrl(url)) return;
-    setAddress(url);
-    setTrackedSiteUrl(url);
-    setEntries((prev) => {
-      if (prev[prev.length - 1] === url) return prev;
-      const next = [...prev, url];
-      setIndex(next.length - 1);
-      return next;
-    });
+    setLiveUrl(url);
+    setAddress(url === GOOGLE_HOME ? "" : url);
     if (lastFrameUrl.current === url) return;
     lastFrameUrl.current = url;
     void saveHistory({ url });
@@ -206,8 +231,18 @@ export function CoolerupBrowser() {
     }
   };
 
+  const goBack = () => {
+    if (!canBack) return;
+    setNav((prev) => ({ ...prev, index: Math.max(0, prev.index - 1) }));
+  };
+
+  const goForward = () => {
+    if (!canForward) return;
+    setNav((prev) => ({ ...prev, index: Math.min(prev.entries.length - 1, prev.index + 1) }));
+  };
+
   const goHome = () => {
-    if (currentUrl === GOOGLE_HOME) {
+    if (frameUrl === GOOGLE_HOME) {
       setReloadKey((k) => k + 1);
       return;
     }
@@ -215,12 +250,12 @@ export function CoolerupBrowser() {
   };
 
   const saveCurrent = async () => {
-    if (!currentUrl || isInternalUrl(currentUrl)) return;
+    if (!liveUrl || isInternalUrl(liveUrl)) return;
     if (!auth.user) {
       void auth.signIn();
       return;
     }
-    const ok = await addBookmark(currentUrl, displayTitle(currentUrl));
+    const ok = await addBookmark(liveUrl, displayTitle(liveUrl));
     if (ok) {
       toast.success("Saved to Coolerup bookmarks");
       await refreshBookmarks();
@@ -229,8 +264,8 @@ export function CoolerupBrowser() {
     }
   };
 
-  const embedSrc = embedUrlFor(currentUrl);
-  const directGoogle = isDirectGoogleUrl(currentUrl);
+  const embedSrc = embedUrlFor(frameUrl);
+  const directFrame = isEmbeddable(frameUrl) && !embedSrc;
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground">
@@ -283,7 +318,7 @@ export function CoolerupBrowser() {
           <div className="flex shrink-0 items-center gap-0.5">
             <button
               type="button"
-              onClick={() => canBack && setIndex((i) => Math.max(0, i - 1))}
+              onClick={goBack}
               disabled={!canBack}
               aria-label="Back"
               className="flex h-8 w-8 items-center justify-center rounded-full text-white disabled:opacity-35"
@@ -292,7 +327,7 @@ export function CoolerupBrowser() {
             </button>
             <button
               type="button"
-              onClick={() => canForward && setIndex((i) => Math.min(entries.length - 1, i + 1))}
+              onClick={goForward}
               disabled={!canForward}
               aria-label="Forward"
               className="flex h-8 w-8 items-center justify-center rounded-full text-white disabled:opacity-35"
@@ -315,6 +350,18 @@ export function CoolerupBrowser() {
             >
               <Home className="h-4 w-4" />
             </button>
+            {isProxyable(liveUrl) && (
+              <a
+                href={liveUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Open in external browser"
+                title="Open in external browser"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-white"
+              >
+                <ExternalLink className="h-4 w-4" />
+              </a>
+            )}
             <button
               type="button"
               onClick={() => void saveCurrent()}
@@ -347,22 +394,22 @@ export function CoolerupBrowser() {
 
       {/* Full-screen Google / Web viewport */}
       <div className="relative min-h-0 flex-1 bg-white">
-        {isBlockedUrl(currentUrl) ? (
-          <BlockedView url={currentUrl} />
-        ) : directGoogle ? (
+        {isBlockedUrl(frameUrl) ? (
+          <BlockedView url={frameUrl} />
+        ) : directFrame ? (
           <iframe
-            key={`${currentUrl}-${reloadKey}`}
-            src={currentUrl}
-            title="Google — Coolerup Browser"
+            key={`${frameUrl}-${reloadKey}`}
+            src={frameUrl}
+            title={`${displayTitle(frameUrl)} — Coolerup Browser`}
             className="h-full w-full border-0 bg-white"
-            referrerPolicy="strict-origin-when-cross-origin"
+            referrerPolicy="no-referrer"
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation"
             allow="clipboard-write; encrypted-media; picture-in-picture; fullscreen"
             allowFullScreen
           />
         ) : embedSrc ? (
           <iframe
-            key={`${currentUrl}-${reloadKey}`}
+            key={`${frameUrl}-${reloadKey}`}
             src={embedSrc}
             title="Coolerup Browser player"
             className="h-full w-full border-0 bg-black"
@@ -373,9 +420,10 @@ export function CoolerupBrowser() {
           />
         ) : (
           <SiteView
-            url={currentUrl}
+            url={frameUrl}
             reloadKey={reloadKey}
-            onAddressChange={handleFrameNavigate}
+            userId={auth.user?.id ?? null}
+            onAddressChange={handleFrameAddressChange}
           />
         )}
       </div>
@@ -396,53 +444,46 @@ function BlockedView({ url }: { url: string }) {
   );
 }
 
-let proxyPassAt = 0;
-async function ensureProxyPass(): Promise<void> {
-  if (Date.now() - proxyPassAt < 6 * 60 * 60 * 1000) return;
-  const { data } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
-  if (!token) return;
-  const res = await fetch("/api/browser/session", {
-    method: "POST",
-    headers: { authorization: `Bearer ${token}` },
-    credentials: "same-origin",
-  }).catch(() => null);
-  if (res?.ok) proxyPassAt = Date.now();
-}
-
 function SiteView({
   url,
   reloadKey,
+  userId,
   onAddressChange,
 }: {
   url: string;
   reloadKey: number;
+  userId: string | null;
   onAddressChange: (url: string) => void;
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const lastTarget = useRef<string>(url);
   const [status, setStatus] = useState<"loading" | "ready">("loading");
-  const [passReady, setPassReady] = useState(false);
+  const [sessionState, setSessionState] = useState<"pending" | "ready" | "error">("pending");
+  const [retryTick, setRetryTick] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    void ensureProxyPass().finally(() => {
-      if (!cancelled) setPassReady(true);
+    setSessionState("pending");
+    void ensureBrowserProxySession(userId, { force: reloadKey > 0 || retryTick > 0 }).then((ok) => {
+      if (cancelled) return;
+      setSessionState(ok ? "ready" : "error");
     });
     return () => {
       cancelled = true;
     };
-  }, [reloadKey]);
+  }, [userId, reloadKey, retryTick]);
 
   useEffect(() => {
-    if (lastTarget.current === url) return;
-    setStatus("loading");
     lastTarget.current = url;
-  }, [url]);
-
-  useEffect(() => {
     setStatus("loading");
-  }, [reloadKey]);
+  }, [url, reloadKey, retryTick]);
+
+  // Never let a stalled third-party script keep the loading veil over a painted page.
+  useEffect(() => {
+    if (status !== "loading" || sessionState !== "ready") return;
+    const timer = window.setTimeout(() => setStatus("ready"), 5000);
+    return () => window.clearTimeout(timer);
+  }, [status, sessionState, url, reloadKey]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
@@ -456,6 +497,7 @@ function SiteView({
         sameSite(data.coolerupAddress, lastTarget.current)
       ) {
         lastTarget.current = data.coolerupAddress;
+        setStatus("ready");
         onAddressChange(data.coolerupAddress);
       }
     };
@@ -477,18 +519,49 @@ function SiteView({
     }
   };
 
+  if (sessionState === "error") {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 bg-background px-6 text-center text-white">
+        <Globe2 className="h-9 w-9 text-white/80" />
+        <p className="text-sm font-bold">Could not start browser session</p>
+        <p className="max-w-sm text-xs text-white/60">
+          Tap Retry to load {hostLabel(url)} inside Coolerup, or open it directly in your browser.
+        </p>
+        <div className="mt-1 flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setRetryTick((t) => t + 1)}
+            className="rounded-full bg-white px-4 py-2 text-xs font-bold text-black"
+          >
+            Retry
+          </button>
+          {isProxyable(url) && (
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rounded-full border border-white/25 px-4 py-2 text-xs font-bold text-white"
+            >
+              Open directly
+            </a>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="relative h-full w-full bg-white">
-      {status === "loading" && (
+      {(sessionState === "pending" || status === "loading") && (
         <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-background/90">
           <Loader2 className="h-6 w-6 animate-spin text-white" />
           <p className="text-xs text-white/70">Opening {hostLabel(url)} in Coolerup…</p>
         </div>
       )}
-      {passReady && (
+      {sessionState === "ready" && (
         <iframe
           ref={frameRef}
-          key={`${url}-${reloadKey}`}
+          key={`${url}-${reloadKey}-${retryTick}`}
           src={proxyUrlFor(url)}
           title={`Coolerup Browser — ${hostLabel(url)}`}
           className="h-full w-full border-0 bg-white"

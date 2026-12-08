@@ -217,6 +217,7 @@ export const PROXY_SHIM = `<script>(function(){
     window.fetch = function(input, init){
       try {
         if (typeof input === "string") input = prox(input);
+        else if (input instanceof URL) input = prox(input.href);
         else if (input && input.url) input = new Request(prox(input.url), input);
       } catch(e){}
       return f.call(this, input, init);
@@ -425,6 +426,7 @@ const DROP_HEADERS = new Set([
   "cross-origin-opener-policy",
   "cross-origin-embedder-policy",
   "cross-origin-resource-policy",
+  "access-control-allow-credentials",
 ]);
 
 /** Copy a site's headers, dropping the ones that would block or corrupt us. */
@@ -442,6 +444,9 @@ export function sanitizeHeaders(source: Headers): Headers {
 export function proxyErrorPage(message: string, target: string): string {
   const safeMessage = escapeAttr(message);
   const safeTarget = escapeAttr(target);
+  const openLink = isProxyable(target)
+    ? `<a href="${safeTarget}" target="_blank" rel="noopener noreferrer">Open the site directly</a>`
+    : "";
   return `<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Coolerup Browser</title>
@@ -461,6 +466,6 @@ export function proxyErrorPage(message: string, target: string): string {
   <h1>Coolerup Browser couldn't load this page</h1>
   <p>${safeMessage}</p>
   <code>${safeTarget}</code>
-  <a href="${safeTarget}" target="_blank" rel="noreferrer">Open the site directly</a>
+  ${openLink}
 </div></body></html>`;
 }

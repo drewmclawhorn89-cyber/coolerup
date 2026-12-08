@@ -6,6 +6,7 @@ import {
   rewriteHtml,
   sanitizeHeaders,
 } from "@/lib/browserProxy";
+import { isBlockedUrl } from "@/lib/coolerupBrowser";
 import {
   isFacebookFamilyHost,
   isMobilePreferredHost,
@@ -13,7 +14,13 @@ import {
   readRequestCookie,
   readSetCookieHeaders,
 } from "@/lib/proxyCookies";
-import { PROXY_PASS_COOKIE, verifyProxyPass } from "@/lib/browserProxyAuth.server";
+import {
+  PROXY_PASS_COOKIE,
+  externalOrigin,
+  isHttpsRequest,
+  isSameOriginRequest,
+  verifyProxyPass,
+} from "@/lib/browserProxyAuth.server";
 
 /**
  * Coolerup Browser reverse proxy.
@@ -32,6 +39,9 @@ const TIMEOUT_MS = 20_000;
 const MAX_POST_BYTES = 2_000_000;
 const SID_COOKIE = "coolerup_proxy_sid";
 
+const BOT_BLOCK_RE =
+  /<title>[^<]*(error page|access denied|just a moment|attention required|verify you are human|pardon our interruption|robot check)/i;
+
 const errorResponse = (message: string, target: string, status = 502) =>
   new Response(proxyErrorPage(message, target), {
     status,
@@ -41,8 +51,20 @@ const errorResponse = (message: string, target: string, status = 502) =>
     },
   });
 
+function sidCookieHeader(sid: string, isHttps: boolean): string {
+  const attrs = [`${SID_COOKIE}=${sid}`, "Path=/api/browser/proxy", "HttpOnly"];
+  if (isHttps) {
+    attrs.push("Secure", "SameSite=None", "Partitioned");
+  } else {
+    attrs.push("SameSite=Lax");
+  }
+  return attrs.join("; ");
+}
+
 async function handle(request: Request): Promise<Response> {
   const requestUrl = new URL(request.url);
+  const publicOrigin = externalOrigin(request, requestUrl);
+  const isHttps = isHttpsRequest(request);
   const target = requestUrl.searchParams.get("url");
 
   if (!target || !isProxyable(target)) {
@@ -53,10 +75,18 @@ async function handle(request: Request): Promise<Response> {
     );
   }
 
-  // Only signed-in Coolerup accounts may make the server fetch other sites.
+  if (isBlockedUrl(target)) {
+    return errorResponse("Coolerup Browser blocks that site for safety.", target, 403);
+  }
+
+  // Require a signed pass issued by Coolerup's same-origin session endpoint.
   const pass = readRequestCookie(request.headers.get("cookie"), PROXY_PASS_COOKIE);
   if (!(await verifyProxyPass(pass))) {
-    return errorResponse("Sign in to Coolerup to use the built-in browser.", target, 401);
+    return errorResponse(
+      "Your browser session expired. Tap Refresh to reload this page.",
+      target,
+      401,
+    );
   }
 
   const targetUrl = new URL(target);
@@ -72,9 +102,7 @@ async function handle(request: Request): Promise<Response> {
   if (method === "POST") {
     // A cross-site caller must not be able to use a visitor's isolated proxy
     // session to submit forms. Real frames send at least one of these headers.
-    const origin = request.headers.get("origin");
-    const fetchSite = request.headers.get("sec-fetch-site");
-    if (origin !== requestUrl.origin && fetchSite !== "same-origin") {
+    if (!isSameOriginRequest(request, requestUrl)) {
       return errorResponse("This form submission could not be verified.", target, 403);
     }
   }
@@ -148,13 +176,10 @@ async function handle(request: Request): Promise<Response> {
 
   const headers = sanitizeHeaders(upstream.headers);
   if (isNewSid) {
-    headers.append(
-      "set-cookie",
-      `${SID_COOKIE}=${sid}; Path=/api/browser/proxy; HttpOnly; SameSite=Lax`,
-    );
+    headers.append("set-cookie", sidCookieHeader(sid, isHttps));
   }
 
-  // Redirects: keep the browser inside the proxy.
+  // Redirects: keep the browser inside the proxy and block unsafe targets.
   if (upstream.status >= 300 && upstream.status < 400) {
     const location = upstream.headers.get("location");
     if (location) {
@@ -162,9 +187,12 @@ async function handle(request: Request): Promise<Response> {
       try {
         next = new URL(location, target).href;
       } catch {
-        next = location;
+        return errorResponse("The site sent an invalid redirect.", target, 502);
       }
-      headers.set("location", isProxyable(next) ? proxyUrlFor(next) : next);
+      if (!isProxyable(next) || isBlockedUrl(next)) {
+        return errorResponse("Coolerup Browser blocked that redirect.", target, 403);
+      }
+      headers.set("location", proxyUrlFor(next));
     }
     headers.set("cache-control", "no-store");
     return new Response(null, { status: upstream.status, headers });
@@ -179,9 +207,21 @@ async function handle(request: Request): Promise<Response> {
 
   if (/text\/html|application\/xhtml\+xml/i.test(type)) {
     const html = await upstream.text().catch(() => "");
+    // Sites like eBay or Cloudflare-protected pages return a 403/429 bot wall
+    // to server proxies. Show a clean Coolerup page with a 1-tap direct link.
+    if (
+      (upstream.status === 403 || upstream.status === 429) &&
+      (html.length < 12_000 || BOT_BLOCK_RE.test(html))
+    ) {
+      return errorResponse(
+        `${targetUrl.hostname.replace(/^www\./, "")} blocks in-app preview proxies. Tap below to open it directly in your browser.`,
+        target,
+        200,
+      );
+    }
     headers.set("content-type", "text/html; charset=utf-8");
     headers.set("cache-control", "no-store");
-    return new Response(rewriteHtml(html, target, requestUrl.origin), {
+    return new Response(rewriteHtml(html, target, publicOrigin), {
       status: upstream.status,
       headers,
     });

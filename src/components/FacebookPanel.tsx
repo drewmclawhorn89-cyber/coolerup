@@ -19,6 +19,7 @@ import { toast } from "sonner";
 import { FacebookPlayer } from "@/components/FacebookPlayer";
 import { useAuth } from "@/hooks/useAuth";
 import { proxyUrlFor, targetFromProxyUrl } from "@/lib/browserProxy";
+import { ensureBrowserProxySession } from "@/lib/browserProxySession";
 
 /** Only real Facebook addresses may drive the address bar and watch history. */
 function isTrustedFacebookAddress(url: string): boolean {
@@ -79,7 +80,18 @@ export function FacebookPanel() {
   const [barInput, setBarInput] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [passReady, setPassReady] = useState(false);
   const [mode, setMode] = useState<"app" | "saved">("app");
+
+  useEffect(() => {
+    let cancelled = false;
+    void ensureBrowserProxySession(auth.user?.id ?? null, { force: reloadKey > 0 }).finally(() => {
+      if (!cancelled) setPassReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [auth.user?.id, reloadKey]);
 
   const [savedLinks, setSavedLinks] = useState<string[]>(() =>
     typeof window !== "undefined" ? readSavedLinks() : [],
@@ -394,18 +406,20 @@ export function FacebookPanel() {
               <p className="text-xs font-semibold text-white/80">Opening Facebook in Coolerup…</p>
             </div>
           )}
-          <iframe
-            ref={frameRef}
-            key={`${currentFrameTarget}-${reloadKey}`}
-            src={proxyUrlFor(currentFrameTarget)}
-            title="Facebook inside Coolerup"
-            className="h-full w-full border-0 bg-white"
-            referrerPolicy="no-referrer"
-            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-presentation allow-downloads"
-            allow="clipboard-write; encrypted-media; picture-in-picture; fullscreen; autoplay"
-            allowFullScreen
-            onLoad={onFrameLoad}
-          />
+          {passReady && (
+            <iframe
+              ref={frameRef}
+              key={`${currentFrameTarget}-${reloadKey}`}
+              src={proxyUrlFor(currentFrameTarget)}
+              title="Facebook inside Coolerup"
+              className="h-full w-full border-0 bg-white"
+              referrerPolicy="no-referrer"
+              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-presentation allow-downloads"
+              allow="clipboard-write; encrypted-media; picture-in-picture; fullscreen; autoplay"
+              allowFullScreen
+              onLoad={onFrameLoad}
+            />
+          )}
         </div>
       ) : (
         <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto px-3 pb-24 pt-3 text-white">

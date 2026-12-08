@@ -43,6 +43,9 @@ export function StoryViewer({
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [burst, setBurst] = useState(false);
   const burstTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 0 → 1 progress of the story currently on screen. */
+  const [progress, setProgress] = useState(0);
+  const progressRef = useRef(0);
   const story = stories[index];
 
   useEffect(() => {
@@ -74,14 +77,66 @@ export function StoryViewer({
     };
   }, [story?.id]);
 
-  const next = () => (index + 1 < stories.length ? setIndex(index + 1) : onClose());
-  const prev = () => setIndex((i) => Math.max(0, i - 1));
+  // Every new story starts from zero progress.
+  useEffect(() => {
+    progressRef.current = 0;
+    setProgress(0);
+  }, [story?.id]);
 
+  const next = useCallback(
+    () => (index + 1 < stories.length ? setIndex(index + 1) : onClose()),
+    [index, stories.length, onClose],
+  );
+  // Keep the timer/keyboard callbacks pointed at the freshest `next` without
+  // restarting them on every render.
+  const nextRef = useRef(next);
+  useEffect(() => {
+    nextRef.current = next;
+  }, [next]);
+
+  const restart = useCallback(() => {
+    progressRef.current = 0;
+    setProgress(0);
+    const video = videoRef.current;
+    if (video) {
+      try {
+        video.currentTime = 0;
+      } catch {
+        // Some browsers refuse a seek before metadata is ready; harmless.
+      }
+      if (!paused) void video.play().catch(() => {});
+    }
+  }, [paused]);
+
+  // TikTok behaviour: tapping the left edge rewinds the current story, and on
+  // the very first story it simply starts that story over.
+  const prev = useCallback(() => {
+    if (index === 0) {
+      restart();
+      return;
+    }
+    setIndex((i) => Math.max(0, i - 1));
+  }, [index, restart]);
+
+  // Images advance on a wall-clock timer that can be paused and resumed, and
+  // the progress bar is driven by the same clock so it always matches.
   useEffect(() => {
     if (!story || !src || story.media_type === "video" || paused) return;
-    const t = setTimeout(next, IMAGE_MS);
-    return () => clearTimeout(t);
-  }, [story?.id, src, paused]);
+    const startedAt = performance.now() - progressRef.current * IMAGE_MS;
+    let frame = 0;
+    const tick = (now: number) => {
+      const ratio = Math.min(1, (now - startedAt) / IMAGE_MS);
+      progressRef.current = ratio;
+      setProgress(ratio);
+      if (ratio >= 1) {
+        nextRef.current();
+        return;
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [story?.id, story?.media_type, src, paused]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -90,20 +145,48 @@ export function StoryViewer({
     else void video.play().catch(() => {});
   }, [paused, src]);
 
-  useEffect(() => { setReply(""); setReplyFocused(false); }, [story?.id]);
+  useEffect(() => {
+    setReply("");
+    setReplyFocused(false);
+  }, [story?.id]);
+
+  // Arrow keys mirror the tap zones; Escape closes, like every other overlay.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "ArrowRight") {
+        event.preventDefault();
+        nextRef.current();
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        prev();
+      } else if (event.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [prev, onClose]);
 
   async function submitReply() {
     if (!story || sending) return;
-    if (!auth.user || !auth.handle) { auth.signIn(); return; }
+    if (!auth.user || !auth.handle) {
+      auth.signIn();
+      return;
+    }
     setSending(true);
     try {
       const result = await sendStoryReply(story, { id: auth.user.id, handle: auth.handle }, reply);
-      if (!result.ok) { toast.error(result.error || "Couldn't send reply"); return; }
+      if (!result.ok) {
+        toast.error(result.error || "Couldn't send reply");
+        return;
+      }
       setReply("");
       toast.success("Reply sent to their inbox");
     } catch {
       toast.error("Couldn't send reply. Try again.");
-    } finally { setSending(false); }
+    } finally {
+      setSending(false);
+    }
   }
 
   useEffect(() => {
@@ -183,19 +266,27 @@ export function StoryViewer({
       }}
     >
       <div
-        className="absolute inset-x-2 z-10 flex gap-1"
+        className="absolute inset-x-2 z-20 flex gap-1"
         style={{ top: "calc(env(safe-area-inset-top) + 8px)" }}
       >
-        {stories.map((s, i) => (
-          <div key={s.id} className="h-1 flex-1 overflow-hidden rounded bg-white/30">
-            <div className={`h-full bg-white ${i < index ? "w-full" : "w-0"}`} />
-          </div>
-        ))}
+        {stories.map((s, i) => {
+          const width = i < index ? 100 : i === index ? progress * 100 : 0;
+          return (
+            <div
+              key={s.id}
+              data-testid="story-progress"
+              data-active={i === index ? "true" : "false"}
+              className="h-1 flex-1 overflow-hidden rounded bg-white/30"
+            >
+              <div className="h-full bg-white" style={{ width: `${width}%` }} />
+            </div>
+          );
+        })}
       </div>
       <button
         aria-label="Close story"
         onClick={onClose}
-        className="absolute right-3 z-20 text-white"
+        className="absolute right-3 z-30 text-white"
         style={{ top: "calc(env(safe-area-inset-top) + 20px)" }}
       >
         <X />
@@ -204,7 +295,7 @@ export function StoryViewer({
         <button
           aria-label="Delete story"
           onClick={remove}
-          className="absolute left-3 z-20 text-white"
+          className="absolute left-3 z-30 text-white"
           style={{ top: "calc(env(safe-area-inset-top) + 20px)" }}
         >
           <Trash2 className="h-5 w-5" />
@@ -218,7 +309,16 @@ export function StoryViewer({
             src={src}
             autoPlay
             playsInline
-            onEnded={() => { if (!paused) next(); }}
+            onEnded={() => {
+              if (!paused) next();
+            }}
+            onTimeUpdate={(event) => {
+              const video = event.currentTarget;
+              if (!video.duration || !Number.isFinite(video.duration)) return;
+              const ratio = Math.min(1, video.currentTime / video.duration);
+              progressRef.current = ratio;
+              setProgress(ratio);
+            }}
             onDoubleClick={() => void toggleLike(story)}
             className="max-h-dvh w-full object-contain"
           />
@@ -241,24 +341,57 @@ export function StoryViewer({
         </div>
       )}
 
-      <button aria-label="Previous" onClick={prev} className="absolute inset-y-16 left-0 w-1/3" />
-      <button aria-label="Next" onClick={next} className="absolute inset-y-16 right-0 w-1/3" />
+      {/* Tap zones sit above the media but below the reply form and like button,
+          so tapping the sides always moves between stories. */}
+      <button
+        type="button"
+        aria-label="Previous"
+        onClick={prev}
+        className="absolute inset-y-16 left-0 z-20 w-1/3"
+      />
+      <button
+        type="button"
+        aria-label="Next"
+        onClick={next}
+        className="absolute inset-y-16 right-0 z-20 w-1/3"
+      />
 
       {!isOwn && (
-        <form onSubmit={(event) => { event.preventDefault(); void submitReply(); }}
-          className="absolute bottom-[calc(env(safe-area-inset-bottom)+24px)] left-3 right-20 z-30 flex min-w-0 items-center gap-2 rounded-md bg-background p-2">
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submitReply();
+          }}
+          className="absolute bottom-[calc(env(safe-area-inset-bottom)+24px)] left-3 right-20 z-30 flex min-w-0 items-center gap-2 rounded-md bg-background p-2"
+        >
           {auth.user ? (
             <>
-              <Input aria-label="Reply to story" placeholder="Reply to story…" value={reply}
-                maxLength={MAX_STORY_REPLY_LENGTH} disabled={sending}
+              <Input
+                aria-label="Reply to story"
+                placeholder="Reply to story…"
+                value={reply}
+                maxLength={MAX_STORY_REPLY_LENGTH}
+                disabled={sending}
                 onChange={(event) => setReply(event.target.value)}
-                onFocus={() => setReplyFocused(true)} onBlur={() => setReplyFocused(false)}
-                className="min-w-0 flex-1" />
-              <Button type="submit" variant="ghost" size="icon" aria-label="Send story reply" disabled={sending || !reply.trim()}>
+                onFocus={() => setReplyFocused(true)}
+                onBlur={() => setReplyFocused(false)}
+                className="min-w-0 flex-1"
+              />
+              <Button
+                type="submit"
+                variant="ghost"
+                size="icon"
+                aria-label="Send story reply"
+                disabled={sending || !reply.trim()}
+              >
                 {sending ? <Loader2 className="size-5 animate-spin" /> : <Send className="size-5" />}
               </Button>
             </>
-          ) : <Button type="button" variant="ghost" className="w-full" onClick={() => auth.signIn()}>Sign in to reply</Button>}
+          ) : (
+            <Button type="button" variant="ghost" className="w-full" onClick={() => auth.signIn()}>
+              Sign in to reply
+            </Button>
+          )}
         </form>
       )}
 

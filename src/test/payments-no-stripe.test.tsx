@@ -5,14 +5,17 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 
 const mocks = vi.hoisted(() => ({
   venmoConfigured: true,
-  pendingRows: [] as Array<Record<string, unknown>>,
-  createPendingPurchase: vi.fn(),
+  googlePayReady: true,
+  requestGooglePay: vi.fn(),
+  chargePlanWithGooglePay: vi.fn(),
 }));
 
-vi.mock("@/integrations/supabase/client", () => ({
-  supabase: {
-    auth: { getUser: async () => ({ data: { user: { id: "user-1", email: "alex@example.com" } } }) },
-  },
+vi.mock("@/lib/googlepay", () => ({
+  googlePayDiagnose: async () =>
+    mocks.googlePayReady
+      ? { ready: true, reason: "ready" }
+      : { ready: false, reason: "unsupported" },
+  requestGooglePay: mocks.requestGooglePay,
 }));
 
 vi.mock("@/lib/payments.functions", () => ({
@@ -21,13 +24,8 @@ vi.mock("@/lib/payments.functions", () => ({
     venmoConfigured: mocks.venmoConfigured,
     venmoRecipient: mocks.venmoConfigured ? "Drew-McLawhorn-2" : null,
   }),
-  chargePlanWithGooglePay: vi.fn(async () => ({ ok: false, configured: false, message: "not used" })),
-  saveCardForTrial: vi.fn(async () => ({ ok: false, configured: false, message: "not used" })),
-}));
-
-vi.mock("@/lib/pendingPurchases.functions", () => ({
-  createPendingPurchase: mocks.createPendingPurchase,
-  myPendingPurchases: vi.fn(async () => mocks.pendingRows),
+  chargePlanWithGooglePay: mocks.chargePlanWithGooglePay,
+  saveCardForTrial: vi.fn(async () => ({ ok: false, configured: false, message: "Payment did not go through" })),
 }));
 
 vi.mock("@/lib/accountSubscriptions", () => ({
@@ -42,7 +40,6 @@ import {
   PaymentTimeoutError,
   withPaymentTimeout,
 } from "@/lib/paymentTimeout";
-import { PAYMENT_NOT_FOUND_MESSAGE, WAITING_FOR_APPROVAL_MESSAGE } from "@/lib/pendingPurchases";
 import { PLANS } from "@/lib/subscriptions";
 
 function walkFiles(dir: string): string[] {
@@ -128,101 +125,42 @@ describe("PaymentSheet safeguards", () => {
   beforeEach(() => {
     vi.useRealTimers();
     mocks.venmoConfigured = true;
-    mocks.pendingRows = [];
-    mocks.createPendingPurchase.mockReset();
+    mocks.googlePayReady = true;
+    mocks.requestGooglePay.mockReset();
+    mocks.chargePlanWithGooglePay.mockReset();
   });
 
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it("shows ONLY manual Venmo instructions, exact amount, item, and I Paid button", async () => {
-    render(<PaymentSheet plan={plusPlan} handle="alex" userId="user-1" sub={null} onClose={() => {}} />);
+  it("shows ONLY Venmo and Google Pay options", async () => {
+    render(<PaymentSheet plan={plusPlan} handle="alex" sub={null} onClose={() => {}} />);
 
-    expect(await screen.findByText(/Venmo payment instructions/i)).toBeInTheDocument();
-    expect(screen.getByText(/Coolerup Plus \(Monthly\)/i)).toBeInTheDocument();
-    expect(screen.getAllByText("$2.00").length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: /^I Paid$/i })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Pay with Venmo/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Pay with Google Pay/i })).toBeInTheDocument();
     expect(
-      screen.queryByText(/Apple Pay|Cash App|PayPal|Stripe|with Card|Pay with Google Pay/i),
+      screen.queryByText(/Apple Pay|Cash App|PayPal|Stripe|with Card/i),
     ).not.toBeInTheDocument();
   });
 
-  it("submits pending purchase on I Paid and shows Waiting for approval", async () => {
-    mocks.createPendingPurchase.mockResolvedValue({
-      ok: true,
-      alreadyPending: false,
-      purchase: {
-        id: "pp-1",
-        user_id: "user-1",
-        item_type: "plus",
-        item_id: "plus",
-        item_label: "Coolerup Plus (Monthly)",
-        amount: 2,
-        amount_cents: 200,
-        status: "pending",
-        metadata: { planId: "plus" },
-        reviewed_by: null,
-        reviewed_at: null,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-    });
-
-    render(<PaymentSheet plan={plusPlan} handle="alex" userId="user-1" sub={null} onClose={() => {}} />);
-
-    const iPaidBtn = await screen.findByRole("button", { name: /^I Paid$/i });
-    fireEvent.click(iPaidBtn);
-
-    expect(await screen.findByText(WAITING_FOR_APPROVAL_MESSAGE)).toBeInTheDocument();
-    expect(mocks.createPendingPurchase).toHaveBeenCalledWith({
-      data: {
-        itemType: "plus",
-        itemId: "plus",
-        metadata: { planId: "plus" },
-      },
-    });
-  });
-
-  it("shows Payment not found when the purchase is declined", async () => {
-    mocks.pendingRows = [
-      {
-        id: "pp-declined",
-        user_id: "user-1",
-        item_type: "plus",
-        item_id: "plus",
-        item_label: "Coolerup Plus (Monthly)",
-        amount: 5,
-        amount_cents: 500,
-        status: "declined",
-        metadata: { planId: "plus" },
-        reviewed_by: "owner-1",
-        reviewed_at: new Date().toISOString(),
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      },
-    ];
-
-    render(<PaymentSheet plan={plusPlan} handle="alex" userId="user-1" sub={null} onClose={() => {}} />);
-    expect(await screen.findByText(PAYMENT_NOT_FOUND_MESSAGE)).toBeInTheDocument();
-  });
-
   it("prevents double-charging and allows closing via X while Processing...", async () => {
-    mocks.createPendingPurchase.mockImplementation(() => new Promise(() => {}));
+    mocks.requestGooglePay.mockImplementation(() => new Promise(() => {}));
     const onClose = vi.fn();
 
-    render(<PaymentSheet plan={plusPlan} handle="alex" userId="user-1" sub={null} onClose={onClose} />);
+    render(<PaymentSheet plan={plusPlan} handle="alex" sub={null} onClose={onClose} />);
 
-    const iPaidBtn = await screen.findByRole("button", { name: /^I Paid$/i });
-    fireEvent.click(iPaidBtn);
-    fireEvent.click(iPaidBtn);
+    const gpayBtn = await screen.findByRole("button", { name: /Pay with Google Pay/i });
+    fireEvent.click(gpayBtn);
+    fireEvent.click(gpayBtn);
 
     await waitFor(() => {
       expect(screen.getAllByText(/Processing\.\.\./i).length).toBeGreaterThan(0);
     });
-    expect(iPaidBtn).toBeDisabled();
-    expect(mocks.createPendingPurchase).toHaveBeenCalledTimes(1);
+    expect(gpayBtn).toBeDisabled();
+    expect(mocks.requestGooglePay).toHaveBeenCalledTimes(1);
 
+    // Both the top X button and inline Processing Close button ALWAYS work even while Processing...
     const closeButtons = screen.getAllByRole("button", { name: /^Close$/i });
     expect(closeButtons.length).toBeGreaterThanOrEqual(2);
     for (const btn of closeButtons) {
@@ -234,18 +172,18 @@ describe("PaymentSheet safeguards", () => {
 
   it("times out after 10 seconds and shows 'Payment did not go through' with a Close button", async () => {
     vi.useFakeTimers();
-    mocks.createPendingPurchase.mockImplementation(() => new Promise(() => {}));
+    mocks.requestGooglePay.mockImplementation(() => new Promise(() => {}));
 
-    render(<PaymentSheet plan={plusPlan} handle="alex" userId="user-1" sub={null} onClose={() => {}} />);
+    render(<PaymentSheet plan={plusPlan} handle="alex" sub={null} onClose={() => {}} />);
 
+    // Flush initial status check
     await act(async () => {
-      await Promise.resolve();
       await Promise.resolve();
       await Promise.resolve();
     });
 
-    const iPaidBtn = screen.getByRole("button", { name: /^I Paid$/i });
-    fireEvent.click(iPaidBtn);
+    const gpayBtn = screen.getByRole("button", { name: /Pay with Google Pay/i });
+    fireEvent.click(gpayBtn);
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(PAYMENT_TIMEOUT_MS + 100);
@@ -255,10 +193,11 @@ describe("PaymentSheet safeguards", () => {
     expect(screen.getAllByRole("button", { name: /Close/i }).length).toBeGreaterThan(0);
   });
 
-  it("shows 'Payments are unavailable right now' with a Close button when Venmo is unavailable", async () => {
+  it("shows 'Payments are unavailable right now' with a Close button when no method is available", async () => {
     mocks.venmoConfigured = false;
+    mocks.googlePayReady = false;
 
-    render(<PaymentSheet plan={plusPlan} handle="alex" userId="user-1" sub={null} onClose={() => {}} />);
+    render(<PaymentSheet plan={plusPlan} handle="alex" sub={null} onClose={() => {}} />);
 
     expect(await screen.findByText(PAYMENTS_UNAVAILABLE_MESSAGE)).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /Close/i }).length).toBeGreaterThan(0);

@@ -642,7 +642,7 @@ function Settings() {
             <h1 className="font-display text-2xl text-white">Subscriptions</h1>
           </div>
           <Suspense fallback={<PanelSkeleton />}>
-            <SubscriptionsPanel handle={auth.handle} userId={auth.user?.id} onSignIn={auth.signIn} />
+            <SubscriptionsPanel handle={auth.handle} onSignIn={auth.signIn} />
           </Suspense>
         </div>
       </div>

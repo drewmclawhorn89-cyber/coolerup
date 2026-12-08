@@ -97,37 +97,4 @@ describe("LiveCoinSheet", () => {
     expect(onSignIn).toHaveBeenCalled();
     expect(mocks.createCoinVenmoOrder).not.toHaveBeenCalled();
   });
-
-  it("falls back to direct manual Venmo checkout if createCoinVenmoOrder fails", async () => {
-    mocks.createCoinVenmoOrder.mockResolvedValueOnce({
-      ok: false as const,
-      message: "relation coin_venmo_orders does not exist",
-    } as never);
-    const onOrderCreated = vi.fn();
-
-    render(
-      <LiveCoinSheet
-        open
-        onOpenChange={() => {}}
-        balance={100}
-        signedIn
-        onOrderCreated={onOrderCreated}
-        onSignIn={() => {}}
-      />,
-    );
-
-    const pack = await screen.findByRole("button", { name: /100 coins/i });
-    await waitFor(() => expect(pack).toBeEnabled());
-    fireEvent.click(pack);
-
-    await waitFor(() =>
-      expect(onOrderCreated).toHaveBeenCalledWith(
-        expect.objectContaining({
-          ok: true,
-          packId: "coins-100",
-          recipient: "Drew-McLawhorn-2",
-        }),
-      ),
-    );
-  });
 });

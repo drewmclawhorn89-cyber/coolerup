@@ -39,8 +39,6 @@ import { LiveGiftPanel } from "@/components/LiveGiftPanel";
 import { LiveCoinSheet } from "@/components/LiveCoinSheet";
 import { CoinVenmoSheet } from "@/components/CoinVenmoSheet";
 import { myCoinVenmoOrders, type CoinVenmoOrderResult } from "@/lib/coins.functions";
-import { PENDING_PURCHASES_EVENT } from "@/lib/pendingPurchases";
-import { myPendingPurchases } from "@/lib/pendingPurchases.functions";
 import { LiveModPanel } from "@/components/LiveModPanel";
 import { GifPicker } from "@/components/GifPicker";
 import { LiveJoinBanner, LiveJoinRequestSheet } from "@/components/LiveJoinRequest";
@@ -306,29 +304,22 @@ export function LiveStreamDialog({
   }, []);
 
   /**
-   * Check whether an admin has matched the payment. When it lands, refresh the
-   * wallet immediately without reloading the stream (even if checkout closed).
+   * While the Venmo sheet is open, check whether an admin has matched the
+   * payment. When it lands, refresh the wallet so the gift panel is usable
+   * immediately without reloading the stream.
    */
   useEffect(() => {
-    if (!userId || !activeOrder) return;
+    if (!venmoOpen || !userId || !activeOrder) return;
     let alive = true;
     const check = async () => {
       try {
-        const [orders, pendingRows] = await Promise.all([
-          activeOrder.orderId ? myCoinVenmoOrders().catch(() => []) : Promise.resolve([]),
-          myPendingPurchases({ data: { itemType: "coins" } }).catch(() => []),
-        ]);
+        const orders = await myCoinVenmoOrders();
         if (!alive) return;
-        const paid = activeOrder.orderId
-          ? orders.find((order) => order.id === activeOrder.orderId && order.status === "paid")
-          : null;
-        const approvedPending = pendingRows.find(
-          (row) =>
-            row.status === "approved" &&
-            row.amount_cents === activeOrder.amountCents &&
-            new Date(row.updated_at).getTime() >= Date.now() - 300_000,
+        const paid = orders.find(
+          (order) => order.id === activeOrder.orderId && order.status === "paid",
         );
-        if (!paid && !approvedPending) return;
+        if (!paid) return;
+        toast.success(`+${paid.coins.toLocaleString()} coins added`);
         notifyCoinsChanged();
         void wallet.refresh();
         setVenmoOpen(false);
@@ -337,14 +328,11 @@ export function LiveStreamDialog({
         // Polling is best-effort; a failure shouldn't interrupt the stream.
       }
     };
-    const onPendingChange = () => void check();
-    window.addEventListener(PENDING_PURCHASES_EVENT, onPendingChange);
-    if (venmoOpen) void check();
-    const timer = venmoOpen ? setInterval(() => void check(), 8000) : null;
+    void check();
+    const timer = setInterval(() => void check(), 8000);
     return () => {
       alive = false;
-      window.removeEventListener(PENDING_PURCHASES_EVENT, onPendingChange);
-      if (timer) clearInterval(timer);
+      clearInterval(timer);
     };
   }, [venmoOpen, userId, activeOrder, wallet]);
 
@@ -2544,19 +2532,13 @@ export function LiveStreamDialog({
 
       <CoinVenmoSheet
         order={activeOrder}
-        userId={userId}
         open={venmoOpen}
         onOpenChange={(next) => {
           setVenmoOpen(next);
           if (!next) setActiveOrder(null);
         }}
-        onSignIn={() => {
-          setVenmoOpen(false);
-          openAuthDialog();
-        }}
         onSubmitted={() => {
-          notifyCoinsChanged();
-          void wallet.refresh();
+          toast.success("Payment sent \u2014 we're matching it now");
         }}
       />
     </>

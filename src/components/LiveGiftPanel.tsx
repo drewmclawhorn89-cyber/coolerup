@@ -163,7 +163,7 @@ export function LiveGiftPanel({
                 }
                 onRecharge();
               }}
-              className="shrink-0 rounded-full bg-[#FE2C55] px-4 py-2 text-xs font-extrabold text-white"
+              className="shrink-0 rounded-full bg-[#FE2C55] px-4 py-2 text-xs font-extrabold text-white transition active:scale-95"
             >
               Recharge
             </button>
@@ -173,7 +173,7 @@ export function LiveGiftPanel({
             <button
               type="button"
               onClick={onOpenDashboard}
-              className="mb-2 flex w-full shrink-0 items-center justify-center gap-2 rounded-full bg-[#2A2A2A] py-2 text-xs font-extrabold text-white"
+              className="mb-2 flex w-full shrink-0 items-center justify-center gap-2 rounded-full bg-[#2A2A2A] py-2 text-xs font-extrabold text-white transition active:scale-[0.99]"
             >
               <Coins className="h-3.5 w-3.5 text-[#FFC107]" /> Gift dashboard
             </button>
@@ -192,10 +192,10 @@ export function LiveGiftPanel({
                 role="tab"
                 aria-selected={category === tab.id}
                 onClick={() => setCategory(tab.id)}
-                className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-extrabold ${
+                className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] font-extrabold transition ${
                   category === tab.id
                     ? "bg-black text-white"
-                    : "bg-black/[0.06] text-neutral-600"
+                    : "bg-black/[0.06] text-neutral-600 hover:bg-black/10"
                 }`}
               >
                 {tab.label}
@@ -215,10 +215,10 @@ export function LiveGiftPanel({
                     onClick={() => setGiftId(gift.id)}
                     aria-pressed={active}
                     aria-label={`${gift.name}, ${gift.coins} coins`}
-                    className={`relative flex flex-col items-center gap-1 rounded-2xl border p-2 ${
+                    className={`relative flex flex-col items-center gap-1 rounded-2xl border p-2 transition active:scale-95 ${
                       active
                         ? "border-[#FE2C55] bg-[#FE2C55]/10"
-                        : "border-black/10 bg-black/[0.04]"
+                        : "border-black/10 bg-black/[0.04] hover:bg-black/[0.07]"
                     }`}
                   >
                     <span
@@ -263,7 +263,7 @@ export function LiveGiftPanel({
                     type="button"
                     onClick={() => setQuantity(count)}
                     aria-pressed={quantity === count}
-                    className={`min-w-11 rounded-full px-3 py-1.5 text-xs font-extrabold ${
+                    className={`min-w-11 rounded-full px-3 py-1.5 text-xs font-extrabold transition ${
                       quantity === count ? "bg-black text-white" : "text-neutral-600"
                     }`}
                   >
@@ -290,7 +290,7 @@ export function LiveGiftPanel({
               <button
                 type="button"
                 onClick={onRecharge}
-                className="flex w-full items-center justify-center gap-2 rounded-full bg-[#FFC107] py-3.5 text-sm font-extrabold text-black"
+                className="flex w-full items-center justify-center gap-2 rounded-full bg-[#FFC107] py-3.5 text-sm font-extrabold text-black transition active:scale-[0.99]"
               >
                 Not enough coins — Recharge
               </button>
@@ -299,7 +299,7 @@ export function LiveGiftPanel({
                 type="button"
                 disabled={sending || !signedIn || !selected}
                 onClick={handleSend}
-                className="flex w-full items-center justify-center gap-2 rounded-full bg-[#FE2C55] py-3.5 text-sm font-extrabold text-white disabled:opacity-50"
+                className="flex w-full items-center justify-center gap-2 rounded-full bg-[#FE2C55] py-3.5 text-sm font-extrabold text-white transition active:scale-[0.99] disabled:opacity-50"
               >
                 {sending ? (
                   <Loader2 className="h-4 w-4 animate-spin" />

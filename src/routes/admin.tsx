@@ -26,10 +26,6 @@ import { TikTokSyncPanel } from "@/components/TikTokSyncPanel";
 import { AgeVerificationAdminPanel } from "@/components/AgeVerificationAdminPanel";
 import { AccountVerificationAdmin } from "@/components/AccountVerificationAdmin";
 import { KidsSafeAdminPanel } from "@/components/KidsSafeAdminPanel";
-import { PendingPurchasesAdminPanel } from "@/components/PendingPurchasesAdminPanel";
-import { useAuth } from "@/hooks/useAuth";
-import { isOwnerHandle } from "@/lib/pendingPurchases";
-import { adminListPendingPurchases } from "@/lib/pendingPurchases.functions";
 import {
   adminCoinVenmoOrders,
   adminReviewCoinVenmoOrder,
@@ -74,7 +70,6 @@ export const Route = createFileRoute("/admin")({
   validateSearch: (search: Record<string, unknown>): { tab?: Tab } => {
     const raw = search["tab"];
     if (
-      raw === "purchases" ||
       raw === "reports" ||
       raw === "hidden" ||
       raw === "bans" ||
@@ -110,7 +105,6 @@ export const Route = createFileRoute("/admin")({
 });
 
 type Tab =
-  | "purchases"
   | "reports"
   | "hidden"
   | "review"
@@ -348,8 +342,6 @@ function SafetyScanPanel({ onDone }: { onDone: () => void }) {
 
 function AdminPage() {
   const { tab: initialTab } = Route.useSearch();
-  const auth = useAuth();
-  const isOwner = isOwnerHandle(auth.handle);
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
   const [tab, setTab] = useState<Tab>(initialTab ?? "reports");
   const [reports, setReports] = useState<AdminReport[]>([]);
@@ -359,7 +351,6 @@ function AdminPage() {
   const [warningRows, setWarningRows] = useState<WarningRow[]>([]);
   const [log, setLog] = useState<ModerationLogRow[]>([]);
   const [coinOrders, setCoinOrders] = useState<AdminVenmoOrder[]>([]);
-  const [pendingPurchasesCount, setPendingPurchasesCount] = useState<number>(0);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [status, setStatus] = useState<AppStatus | null>(null);
@@ -389,16 +380,6 @@ function AdminPage() {
         // Coin orders are optional; a failure here shouldn't blank moderation.
         setCoinOrders([]);
       }
-      if (isOwner) {
-        try {
-          const pp = await adminListPendingPurchases();
-          if (pp.ok) {
-            setPendingPurchasesCount(pp.rows.filter((row) => row.status === "pending").length);
-          }
-        } catch {
-          setPendingPurchasesCount(0);
-        }
-      }
       const s = await fetchAppStatus();
       setStatus(s);
       if (s?.message) setStatusMsg(s.message);
@@ -407,7 +388,7 @@ function AdminPage() {
     } finally {
       setLoading(false);
     }
-  }, [isOwner]);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -532,12 +513,9 @@ function AdminPage() {
         </Button>
       </header>
 
-      <div className="mb-4 flex flex-wrap gap-1 rounded-lg bg-black border border-white/15 p-1">
+      <div className="mb-4 flex flex-wrap gap-1 rounded-lg bg-muted p-1">
         {(
           [
-            ...(isOwner
-              ? ([["purchases", `Pending Purchases (${pendingPurchasesCount})`]] as const)
-              : []),
             ["reports", `Reports (${pending.length})`],
             ["hidden", `Hidden / Taken Down (${hiddenItems.length})`],
             ["review", `Review Queue (${reviewItems.length})`],
@@ -557,20 +535,14 @@ function AdminPage() {
             key={id}
             type="button"
             onClick={() => setTab(id)}
-            className={`flex-1 whitespace-nowrap rounded-md px-2 py-2 text-xs font-semibold ${
-              tab === id ? "border border-white/40 bg-black text-white" : "bg-black text-white/65"
+            className={`flex-1 whitespace-nowrap rounded-md px-2 py-2 text-xs font-semibold transition ${
+              tab === id ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"
             }`}
           >
             {label}
           </button>
         ))}
       </div>
-
-      {tab === "purchases" && isOwner && (
-        <section className="space-y-3">
-          <PendingPurchasesAdminPanel viewerHandle={auth.handle} />
-        </section>
-      )}
 
       {tab === "reports" && (
         <section className="space-y-3 rounded-2xl bg-black p-1 text-white">

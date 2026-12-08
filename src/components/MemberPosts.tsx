@@ -18,7 +18,6 @@ import {
   MEMBER_MEDIA_BUCKET,
   type MemberPost,
 } from "@/lib/memberPosts";
-import { PENDING_PURCHASES_EVENT } from "@/lib/pendingPurchases";
 import { toast } from "sonner";
 
 function MemberMedia({ post }: { post: MemberPost }) {
@@ -112,17 +111,6 @@ export function MemberPosts({ creatorId, isOwn }: { creatorId: string; isOwn: bo
     },
     refetchInterval: 45000,
   });
-
-  useEffect(() => {
-    const onPending = () => {
-      void cache.invalidateQueries({ queryKey: ["creator-member-access", creatorId] });
-      void cache.invalidateQueries({ queryKey: ["creator-member-posts", creatorId] });
-    };
-    window.addEventListener(PENDING_PURCHASES_EVENT, onPending);
-    return () => {
-      window.removeEventListener(PENDING_PURCHASES_EVENT, onPending);
-    };
-  }, [cache, creatorId]);
   async function publish() {
     if (!auth.user || !file) return;
     if (!offerReady) {

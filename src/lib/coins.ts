@@ -13,7 +13,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { untypedDb } from "@/lib/untypedDb";
-import { PENDING_PURCHASES_EVENT, isUuid } from "@/lib/pendingPurchases";
 
 /* -------------------------------------------------------------------------- */
 /*  Gifts                                                                     */
@@ -409,32 +408,19 @@ export function useCoins(userId?: string | null): CoinWallet {
     if (!userId) return;
     const onChange = () => void refresh();
     window.addEventListener(COINS_EVENT, onChange);
-    window.addEventListener(PENDING_PURCHASES_EVENT, onChange);
     window.addEventListener("focus", onChange);
-
-    let channel: ReturnType<typeof supabase.channel> | null = null;
-    try {
-      if (isUuid(userId) && typeof supabase.channel === "function") {
-        channel = supabase
-          .channel(`coins-${userId}`)
-          .on(
-            "postgres_changes",
-            { event: "*", schema: "public", table: "user_coins", filter: `user_id=eq.${userId}` },
-            () => void refresh(),
-          )
-          .subscribe();
-      }
-    } catch {
-      // Realtime optional in tests / offline mode
-    }
-
+    const channel = supabase
+      .channel(`coins-${userId}`)
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "user_coins", filter: `user_id=eq.${userId}` },
+        () => void refresh(),
+      )
+      .subscribe();
     return () => {
       window.removeEventListener(COINS_EVENT, onChange);
-      window.removeEventListener(PENDING_PURCHASES_EVENT, onChange);
       window.removeEventListener("focus", onChange);
-      if (channel && typeof supabase.removeChannel === "function") {
-        void supabase.removeChannel(channel);
-      }
+      void supabase.removeChannel(channel);
     };
   }, [userId, refresh]);
 

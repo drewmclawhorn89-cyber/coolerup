@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { PaidVideoFields, paidSelectionInvalid } from "@/components/PaidVideoFields";
+import { PrivateVideoFields } from "@/components/PrivateVideoFields";
 import { uploadCreatorAd, validateCreatorAd } from "@/lib/creatorVideoAds";
 import {
   FULL_VIDEO_CATEGORIES,
@@ -43,6 +44,8 @@ export function EditFullVideoDialog({ video, userId, open, onClose, onSaved, onD
   const [tags, setTags] = useState<string[]>(video.tags ?? []);
   // Paid switch, seeded from the row so an existing paid video opens as ON.
   const [isPaid, setIsPaid] = useState(Boolean(video.is_paid));
+  // Private switch, seeded from the row so a private video opens as ON.
+  const [isPrivate, setIsPrivate] = useState(Boolean(video.is_private));
   const [priceCents, setPriceCents] = useState<number | null>(video.price_cents ?? null);
   const [adUrl, setAdUrl] = useState<string | null>(video.ad_video_url ?? null);
   const [adFile, setAdFile] = useState<File | null>(null);
@@ -67,6 +70,7 @@ export function EditFullVideoDialog({ video, userId, open, onClose, onSaved, onD
     setTagInput("");
     setIsPaid(Boolean(video.is_paid));
     setPriceCents(video.price_cents ?? null);
+    setIsPrivate(Boolean(video.is_private));
     setAdUrl(video.ad_video_url ?? null);
     setAdFile(null);
     setAdProgress(null);
@@ -149,6 +153,7 @@ export function EditFullVideoDialog({ video, userId, open, onClose, onSaved, onD
         ...(thumbnailUrl !== undefined ? { thumbnailUrl } : {}),
         isPaid,
         priceCents: isPaid ? priceCents : null,
+        isPrivate,
       });
       onSaved(next);
       toast.success("Video updated");
@@ -336,6 +341,12 @@ export function EditFullVideoDialog({ video, userId, open, onClose, onSaved, onD
               </div>
             )}
           </div>
+
+          <PrivateVideoFields
+            key={`private-${video.id}`}
+            enabled={isPrivate}
+            onEnabledChange={setIsPrivate}
+          />
 
           <PaidVideoFields
             key={video.id}

@@ -6,6 +6,12 @@ import { requestOfflineSync } from "./offlineEvents";
 import { paidColumns } from "./paidVideos";
 import { detectExternalWatermark } from "./smartWatermark";
 import { filterVideosForPrivacy } from "./privateAccount";
+import {
+  currentViewerId,
+  filterPrivateVideos,
+  missingPrivateColumn,
+  applyPrivacyFilter,
+} from "./videoPrivacy";
 import { kickMediaScan } from "./safetyScan";
 import { isLiteMode } from "./network";
 
@@ -23,6 +29,12 @@ export type Video = {
   is_live?: boolean | null;
   /** True when the creator marked this video 18+ (mature). */
   is_mature?: boolean | null;
+  /**
+   * True when the creator marked this one post Private. Private rows are
+   * visible only to their owner — the feed, profile and search skip them for
+   * everyone else. Independent of the account-wide private switch.
+   */
+  is_private?: boolean | null;
   /** True when the creator is selling this video. */
   is_paid?: boolean | null;
   /** Price in cents when `is_paid`; null/undefined for a free video. */
@@ -302,15 +314,27 @@ const ID_PAGE_SIZE = 1000;
 
 async function loadVideoIds(): Promise<string[]> {
   const ids: string[] = [];
+  const viewerId = await currentViewerId();
+  // Private posts are not part of anyone else's feed, so they are left out of
+  // the shuffle entirely. If the privacy migration hasn't run yet the column
+  // is missing; the filter is then dropped and every row stays public.
+  let applyPrivacy = true;
   for (let from = 0; ; from += ID_PAGE_SIZE) {
-    // Only feed videos that are not hidden (banned authors' rows are hidden).
-    const { data, error } = await supabase
-      .from("videos")
-      .select("id")
-      .eq("hidden", false)
-      .is("hidden_at", null)
-      .order("id", { ascending: true })
-      .range(from, from + ID_PAGE_SIZE - 1);
+    const build = (withPrivacy: boolean) => {
+      // Only feed videos that are not hidden (banned authors' rows are hidden).
+      let query = supabase
+        .from("videos")
+        .select("id")
+        .eq("hidden", false)
+        .is("hidden_at", null);
+      if (withPrivacy) query = applyPrivacyFilter(query, viewerId);
+      return query.order("id", { ascending: true }).range(from, from + ID_PAGE_SIZE - 1);
+    };
+    let { data, error } = await build(applyPrivacy);
+    if (error && applyPrivacy && missingPrivateColumn(error)) {
+      applyPrivacy = false;
+      ({ data, error } = await build(false));
+    }
     if (error) throw error;
     const batch = (data ?? []).map((row) => row.id as string);
     ids.push(...batch);
@@ -356,12 +380,16 @@ export async function fetchVideos(page = 0, pageSize = 20) {
   // cannot tell an ingested clip from a normal upload: it would try to play the
   // TikTok share URL as a media file and silently fail.
   const withSound =
-    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature, sounds!videos_sound_id_fkey(id, original_video_id, audio_url, title, creator_username, uses_count)";
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature, is_private, sounds!videos_sound_id_fkey(id, original_video_id, audio_url, title, creator_username, uses_count)";
   const withoutSound =
-    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature";
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature, is_private";
   // Fallback when views_count migration hasn't been applied to the remote DB yet.
   const withoutViews =
-    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature";
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature, is_private";
+  // Fallback when the per-video privacy migration hasn't been applied yet:
+  // without the column every row is public, which is the old behaviour.
+  const withoutPrivate =
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature";
   // Used only when the TikTok columns are absent from the database. `is_mature`
   // is kept here on purpose: dropping it would silently un-gate every 18+
   // video, so the feed would play adult content with no lock.
@@ -386,6 +414,13 @@ export async function fetchVideos(page = 0, pageSize = 20) {
     const retry = await untypedDb.from("videos").select(withoutSound).in("id", ids);
     rows = (retry.data ?? []) as unknown as FetchedVideoRow[];
     error = retry.error;
+  }
+
+  // Graceful fallback if the per-video privacy column is not present yet.
+  if (error && /is_private/i.test(error.message ?? "")) {
+    const noPrivate = await untypedDb.from("videos").select(withoutPrivate).in("id", ids);
+    rows = (noPrivate.data ?? []) as unknown as FetchedVideoRow[];
+    error = noPrivate.error;
   }
 
   // Graceful fallback if views_count column is not present yet.
@@ -433,7 +468,9 @@ export async function fetchVideos(page = 0, pageSize = 20) {
       reposts: v.reposts_count ?? 0,
       sound: Array.isArray(v.sounds) ? (v.sounds[0] ?? null) : (v.sounds ?? null),
     })) as Video[];
-  const visible = await filterVideosForPrivacy(mapped);
+  // Private posts belong to their owner alone: drop everyone else's before the
+  // feed ever renders a card.
+  const visible = await filterVideosForPrivacy(await filterPrivateVideos(mapped));
   void prewarmVideoUrls(
     visible
       .filter((v) => !(v.is_tiktok && v.tiktok_id))
@@ -661,6 +698,11 @@ export async function uploadVideo(
   mature = false,
   /** Creator-marked Coolerup Kids video. OFF by default. */
   kids?: { kidSafe: boolean; kidAgeGroup?: "all" | "younger" | "older" | "tween" } | null,
+  /**
+   * Private post: only the creator can see it. OFF by default, so every
+   * existing caller keeps posting publicly.
+   */
+  isPrivate = false,
 ): Promise<string | null> {
   // Fail before the bytes leave the device. The `videos` bucket caps objects at
   // 1 GiB (see 20261122000000_videos_bucket_size_limit.sql); without this guard
@@ -713,6 +755,7 @@ export async function uploadVideo(
     ...(mature ? { is_mature: true } : {}),
     ...(externalWatermark.detected ? { has_external_watermark: true } : {}),
     ...(allowKidSafe ? { kid_safe: true, kid_age_group: kidAgeGroup } : {}),
+    ...(isPrivate ? { is_private: true } : {}),
     ...(fingerprint ? { content_hash: fingerprint } : {}),
   };
   let kidsColumnsDropped = false;
@@ -768,6 +811,10 @@ export async function uploadVideo(
     }
     if (/content_hash/i.test(errText) && "content_hash" in currentExtra) {
       delete currentExtra["content_hash"];
+      changed = true;
+    }
+    if (/is_private/i.test(errText) && "is_private" in currentExtra) {
+      delete currentExtra["is_private"];
       changed = true;
     }
     if (!changed) break;
@@ -1054,6 +1101,8 @@ export type VideoEditPatch = {
   price_cents?: number | null;
   kid_safe?: boolean;
   kid_age_group?: string;
+  /** Private switch. Omitted means "leave it as it is". */
+  is_private?: boolean;
 };
 
 type PaidEditColumns = { is_paid?: boolean; price_cents?: number | null };
@@ -1071,6 +1120,15 @@ function kidsEditColumns(patch: VideoEditPatch): KidsEditColumns {
   const cols: KidsEditColumns = {};
   if (patch.kid_safe !== undefined) cols.kid_safe = patch.kid_safe;
   if (patch.kid_age_group !== undefined) cols.kid_age_group = patch.kid_age_group;
+  return cols;
+}
+
+type PrivateEditColumns = { is_private?: boolean };
+
+/** Only sent when the editor actually flipped the Private switch. */
+function privateEditColumns(patch: VideoEditPatch): PrivateEditColumns {
+  const cols: PrivateEditColumns = {};
+  if (patch.is_private !== undefined) cols.is_private = patch.is_private;
   return cols;
 }
 
@@ -1095,6 +1153,7 @@ export async function updateVideoDetails(videoId: string, patch: VideoEditPatch)
   const currentExtra: Record<string, unknown> = {
     ...paidEditColumns(patch),
     ...kidsEditColumns(patch),
+    ...privateEditColumns(patch),
   };
   let kidsColumnsDropped = false;
 
@@ -1130,6 +1189,10 @@ export async function updateVideoDetails(videoId: string, patch: VideoEditPatch)
     }
     if (/content_hash/i.test(errText) && "content_hash" in currentExtra) {
       delete currentExtra["content_hash"];
+      changed = true;
+    }
+    if (/is_private/i.test(errText) && "is_private" in currentExtra) {
+      delete currentExtra["is_private"];
       changed = true;
     }
     if (!changed) break;
@@ -1207,6 +1270,7 @@ export async function replaceVideoFile(
   const currentExtra: Record<string, unknown> = {
     ...paidEditColumns(patch),
     ...kidsEditColumns(patch),
+    ...privateEditColumns(patch),
     has_external_watermark: externalWatermark.detected,
     ...(replacementFingerprint ? { content_hash: replacementFingerprint } : {}),
   };
@@ -1248,6 +1312,10 @@ export async function replaceVideoFile(
     }
     if (/content_hash/i.test(errText) && "content_hash" in currentExtra) {
       delete currentExtra["content_hash"];
+      changed = true;
+    }
+    if (/is_private/i.test(errText) && "is_private" in currentExtra) {
+      delete currentExtra["is_private"];
       changed = true;
     }
     if (!changed) break;

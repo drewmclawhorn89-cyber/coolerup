@@ -70,16 +70,24 @@ export const Route = createFileRoute("/sitemap.xml")({
         const watchRoute = "/watch/$id";
         if (isSitemapRouteIncluded(router.routesById[watchRoute])) {
           for (let offset = 0; ; ) {
-            const { data, error } = await supabase
-              .from("full_videos")
-              .select("id, title, description, thumbnail_url, duration, created_at")
-              .eq("status", "ready")
-              .eq("hidden", false)
-              .eq("is_paid", false)
-              .eq("is_mature", false)
-              .order("id")
-              .range(offset, offset + PAGE_SIZE - 1);
+            // Private videos have no public watch page, so they stay out of the
+            // sitemap. If the privacy migration hasn't run yet the column is
+            // missing; the query is retried without it rather than failing.
+            const build = (withPrivacy: boolean) => {
+              let query = supabase
+                .from("full_videos")
+                .select("id, title, description, thumbnail_url, duration, created_at")
+                .eq("status", "ready")
+                .eq("hidden", false)
+                .eq("is_paid", false)
+                .eq("is_mature", false);
+              if (withPrivacy) query = query.eq("is_private", false);
+              return query.order("id").range(offset, offset + PAGE_SIZE - 1);
+            };
+            let { data, error } = await build(true);
+            if (error && /is_private/i.test(error.message ?? "")) ({ data, error } = await build(false));
             if (error) throw error;
+            data = data ?? [];
             if (data.length === 0) break;
             for (const row of data) {
               const location = router.buildLocation({

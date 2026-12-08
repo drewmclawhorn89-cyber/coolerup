@@ -5,6 +5,7 @@ import { requestOfflineSync } from "./offlineEvents";
 import { untypedDb } from "@/lib/untypedDb";
 import { isBannedAuthor, loadBannedHandles } from "@/lib/safety";
 import { filterVideosForPrivacy } from "@/lib/privateAccount";
+import { filterPrivateVideos } from "@/lib/videoPrivacy";
 
 /**
  * Long-form ("YouTube style") videos.
@@ -92,6 +93,12 @@ export type FullVideo = {
   tiktok_author?: string | null;
   /** True when the creator marked this video 18+ (mature). */
   is_mature?: boolean | null;
+  /**
+   * True when the creator marked this video Private. Only the owner (and
+   * admins) can read it — the Videos tab, search, related rail and sitemap
+   * skip it for everyone else.
+   */
+  is_private?: boolean | null;
   /** Creator-uploaded pre-roll, shown only when opened from Videos. */
   ad_video_url?: string | null;
   /** True when the creator is selling this video. */
@@ -285,14 +292,18 @@ export async function listFullVideos(opts: ListOptions = {}): Promise<FullVideo[
 
   if (error) throw error;
   const visible = await withoutBannedAuthors(withoutHidden((data ?? []) as FullVideo[]));
-  return filterVideosForPrivacy(visible);
+  // Private long-form videos belong to their owner alone.
+  return filterPrivateVideos(await filterVideosForPrivacy(visible), viewerId);
 }
 
 export async function getFullVideo(id: string): Promise<FullVideo | null> {
   const { data, error } = await db.from("full_videos").select("*").eq("id", id).maybeSingle();
   if (error) throw error;
   const [video] = await withoutBannedAuthors(data ? withoutHidden([data as FullVideo]) : []);
-  return video ?? null;
+  if (!video) return null;
+  // A private video has no public watch page: only its owner can open it.
+  const [visible] = await filterPrivateVideos([video]);
+  return visible ?? null;
 }
 
 /**
@@ -305,7 +316,7 @@ export async function listFullVideosByIds(ids: string[]): Promise<FullVideo[]> {
   if (unique.length === 0) return [];
   const { data, error } = await db.from("full_videos").select("*").in("id", unique);
   if (error) throw error;
-  return withoutBannedAuthors(withoutHidden((data ?? []) as FullVideo[]));
+  return filterPrivateVideos(await withoutBannedAuthors(withoutHidden((data ?? []) as FullVideo[])));
 }
 
 /** Related videos for the "Up Next" rail: same category first, then recent. */
@@ -327,7 +338,7 @@ export async function listRelatedVideos(video: FullVideo, limit = 10): Promise<F
   if (error) throw error;
 
   const bannedFiltered = await withoutBannedAuthors(withoutHidden((data ?? []) as FullVideo[]));
-  const rows = await filterVideosForPrivacy(bannedFiltered);
+  const rows = await filterPrivateVideos(await filterVideosForPrivacy(bannedFiltered));
   // Same-category matches float to the top, keeping recency within each group.
   return [...rows]
     .sort((a, b) => {
@@ -568,6 +579,8 @@ export type FullVideoEdit = {
    */
   isPaid?: boolean;
   priceCents?: number | null;
+  /** Private switch. Omitted means "leave it as it is". */
+  isPrivate?: boolean;
 };
 
 /**
@@ -595,6 +608,7 @@ export async function updateFullVideo(
   };
   if (patch.thumbnailUrl !== undefined) row["thumbnail_url"] = patch.thumbnailUrl;
   if (patch.adVideoUrl !== undefined) row["ad_video_url"] = patch.adVideoUrl;
+  if (patch.isPrivate !== undefined) row["is_private"] = patch.isPrivate;
 
   if (patch.isPaid !== undefined) {
     if (patch.isPaid) {
@@ -1204,6 +1218,7 @@ const OPTIONAL_COLUMNS = [
   "price_cents",
   "is_mature",
   "has_external_watermark",
+  "is_private",
 ] as const;
 
 type PgError = { message?: string; details?: string; hint?: string; code?: string } | null;
@@ -1261,6 +1276,8 @@ export type CreateFullVideoInput = {
   priceCents?: number | null;
   /** Mark this video 18+. Omitted/false leaves it safe for everyone. */
   isMature?: boolean;
+  /** Publish this video Private: only the creator can see it. */
+  isPrivate?: boolean;
   /** True when upload detection found a TikTok/Instagram/YouTube watermark. */
   hasExternalWatermark?: boolean;
   /** Uploaded and validated before the initial post is created. */
@@ -1291,6 +1308,8 @@ export async function createFullVideo(input: CreateFullVideoInput): Promise<Full
 
   // Same rule for 18+: only write the column when the creator opted in.
   if (input.isMature) payload["is_mature"] = true;
+  // And for Private: a public upload never writes the column at all.
+  if (input.isPrivate) payload["is_private"] = true;
   if (input.hasExternalWatermark) payload["has_external_watermark"] = true;
   if (input.adVideoUrl) payload["ad_video_url"] = input.adVideoUrl;
 

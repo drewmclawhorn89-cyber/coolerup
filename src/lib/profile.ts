@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Video } from "@/lib/loop";
+import { currentViewerId, filterPrivateVideos } from "@/lib/videoPrivacy";
 
 /**
  * Profile data layer.
@@ -61,11 +62,24 @@ async function headCount(table: CountTable, column: string, value: string): Prom
  * uploads that predate the `user_id` backfill). Quoting the handle keeps dots
  * in handles from being parsed as filter separators.
  */
-async function headCountOr(table: CountTable, filter: string): Promise<number> {
-  const { count, error } = await supabase
-    .from(table)
-    .select("*", { count: "exact", head: true })
-    .or(filter);
+async function headCountOr(
+  table: CountTable,
+  filter: string,
+  publicOnly = false,
+): Promise<number> {
+  const build = (withPrivacy: boolean) => {
+    const query = supabase.from(table).select("*", { count: "exact", head: true }).or(filter);
+    if (!withPrivacy) return query;
+    // `is_private` only exists on `videos`, so the shared count helper casts
+    // just for this one optional filter.
+    const eq = (query as unknown as { eq?: (column: string, value: boolean) => typeof query }).eq;
+    if (typeof eq !== "function") return query;
+    return eq.call(query, "is_private", false);
+  };
+  let { count, error } = await build(publicOnly);
+  // An un-migrated database has no `is_private` column: count everything, which
+  // is exactly what the profile showed before per-video privacy existed.
+  if (error && publicOnly) ({ count, error } = await build(false));
   if (error) return 0;
   return count ?? 0;
 }
@@ -109,10 +123,13 @@ export async function fetchProfileCounts(
   profileId: string,
   username: string,
 ): Promise<ProfileCounts> {
+  const isOwnProfile = Boolean(profileId) && (await currentViewerId()) === profileId;
   const [videos, likes, reposts, saved, followers, following, likesReceived] = await Promise.all([
     // Same predicate as `fetchProfileVideosPage` — one source for top + tab.
+    // Private posts are only counted for their owner, so the header number
+    // always matches the grid a visitor can actually scroll.
     profileId
-      ? headCountOr("videos", videoOwnerFilter(profileId, username))
+      ? headCountOr("videos", videoOwnerFilter(profileId, username), !isOwnProfile)
       : headCount("videos", "username", username),
     // Likes the profile GAVE (their Liked tab), not likes received.
     headCount("likes", "user_id", profileId),
@@ -147,7 +164,9 @@ export async function fetchProfileVideosPage(
     .range(offset, offset + limit - 1);
   if (error) throw error;
   const rows = (data ?? []) as unknown as Video[];
-  return { rows, hasMore: rows.length === limit };
+  // Private posts stay on the owner's own shelf and never reach a visitor.
+  const visible = await filterPrivateVideos(rows);
+  return { rows: visible, hasMore: rows.length === limit };
 }
 
 /** One page of videos a user liked, newest like first. */

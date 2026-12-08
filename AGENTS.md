@@ -26,6 +26,7 @@
 - Home-screen installation uses existing manifest metadata and a Settings guide available signed out; do not add offline caching or alter messaging workers for install-only requests.
 - Published phone and desktop experiences must share the same account and content backend; avoid separate user databases so accounts, videos, and messages remain consistent.
 - Every route sets staticData.sitemap; /sitemap.xml is a server route that lists public profiles and free, ready full videos via the publishable key, so Google sees new content without edits.
+- Per-video privacy is a row flag (`videos.is_private`, `full_videos.is_private`) separate from whole-account `profiles.is_private`: private rows are visible only to their owner (plus admins/owner) via a restrictive select policy, stay out of feeds, profile grids, counts, related lists, and /sitemap.xml, and default OFF so existing posts are unaffected.
 - Profile full-length videos have their own tab and reuse the filtered full-video query scoped by account UUID and existing watch cards; this preserves takedowns, privacy, and playback gates.
 - Profile GIFs/stickers have their own tab using public GIF rows scoped by account UUID behind the profile privacy gate; private creations stay out of public profiles.
 - Creator offers, memberships, and member posts stay separate from app plans; verified paid invoices grant environment-scoped access enforced by database and private-storage policies, never by the browser. Keep live checkout blocked until creator payouts and tax setup are implemented.

@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { PaidVideoFields, paidSelectionInvalid } from "@/components/PaidVideoFields";
 import { KidsVideoFields } from "@/components/KidsVideoFields";
+import { PrivateVideoFields } from "@/components/PrivateVideoFields";
 import { SoundPickerDialog } from "@/components/SoundPickerDialog";
 import { fetchTracks, type Track } from "@/components/MusicPlayer";
 import { getSound, type Sound } from "@/lib/sounds";
@@ -35,6 +36,7 @@ type Props = {
     price_cents?: number | null;
     kid_safe?: boolean;
     kid_age_group?: string;
+    is_private?: boolean;
     video_url?: string;
   }) => void;
 };
@@ -89,6 +91,8 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
   const [saving, setSaving] = useState(false);
   const [progress, setProgress] = useState<TrimProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Private switch, seeded from the row so a private post opens as ON.
+  const [isPrivate, setIsPrivate] = useState(Boolean(video.is_private));
 
   // Re-seed whenever a different video (or a fresh open) comes in.
   useEffect(() => {
@@ -102,6 +106,7 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
     setEnd(0);
     setIsPaid(Boolean(video.is_paid));
     setPriceCents(video.price_cents ?? null);
+    setIsPrivate(Boolean(video.is_private));
     setKidSafe(Boolean(video.kid_safe));
     setKidAgeGroup(
       video.kid_age_group === "younger" ||
@@ -122,6 +127,7 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
     video.username,
     video.is_paid,
     video.price_cents,
+    video.is_private,
     video.kid_safe,
     video.kid_age_group,
   ]);
@@ -284,6 +290,9 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
       isImage || isTikTok
         ? {}
         : { kid_safe: kidsRequested, kid_age_group: kidsRequested ? kidAgeGroup : "all" };
+    // Private is a per-post switch, so it applies to photos and TikTok imports
+    // exactly the same way it does to an uploaded clip.
+    const privatePatch = { is_private: isPrivate };
 
     setSaving(true);
     try {
@@ -301,6 +310,7 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
           sound_id: nextSoundId,
           ...paidPatch,
           ...kidsPatch,
+          ...privatePatch,
         });
         onSaved({
           caption: nextCaption,
@@ -308,6 +318,7 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
           sound_id: nextSoundId,
           ...paidPatch,
           ...kidsPatch,
+          ...privatePatch,
           video_url: next.video_url,
         });
         toast.success("Video updated");
@@ -318,6 +329,7 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
           sound_id: nextSoundId,
           ...paidPatch,
           ...kidsPatch,
+          ...privatePatch,
         });
         onSaved({
           caption: nextCaption,
@@ -325,6 +337,7 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
           sound_id: nextSoundId,
           ...paidPatch,
           ...kidsPatch,
+          ...privatePatch,
         });
         toast.success("Video updated");
       }
@@ -600,6 +613,13 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
                   )}
                 </div>
               )}
+
+              {/* Private — hide this one post from everyone but its owner. */}
+              <PrivateVideoFields
+                enabled={isPrivate}
+                mediaKind={isImage ? "photo" : "video"}
+                onEnabledChange={setIsPrivate}
+              />
 
               {/* Paid — same switch and price picker as the post form. */}
               {!isImage && (

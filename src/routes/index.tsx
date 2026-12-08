@@ -22,6 +22,7 @@ import {
   Search,
   ShoppingBag,
   Store,
+  Tag,
   User,
   Users,
   Wifi,
@@ -1309,7 +1310,7 @@ function Index() {
   // One shared top tab bar (Home | Following | For You | Videos | Music | Browser | Marketplace | Groups | LIVE | Codes | Explore).
   // It renders on every screen and at every breakpoint, scrolls smoothly with touch/wheel,
   // and steps left/right with the always-visible arrows so no tab is ever unreachable.
-  // Browser, Shop, Marketplace, Groups, Dating, LIVE, Codes and Explore sit inside one "More" menu.
+  // Browser, Shop, eBay, Marketplace, Groups, Dating, LIVE, Codes and Explore sit inside one "More" menu.
   const moreTabItems: TopTabItem[] = [
     {
       key: "shop",
@@ -1317,6 +1318,13 @@ function Index() {
       icon: <ShoppingBag className="size-3.5" />,
       onClick: () => setTab("shop"),
       active: topTab === "shop",
+    },
+    {
+      key: "ebay",
+      label: "eBay",
+      icon: <Tag className="size-3.5" />,
+      onClick: () => void navigate({ to: "/browser", search: { url: "https://www.ebay.com" } }),
+      active: false,
     },
     {
       key: "browser",

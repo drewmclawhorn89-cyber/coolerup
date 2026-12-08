@@ -16,6 +16,7 @@ import {
   venmoAppUrl,
   venmoPayUrl,
 } from "@/lib/venmo";
+import { chargeGooglePayToken } from "@/lib/googlepay.server";
 
 /**
  * Coin purchasing (Venmo + Google Pay only, no Stripe) and streamer cashouts.
@@ -76,16 +77,58 @@ export const chargeCoinPackWithToken = createServerFn({ method: "POST" })
     }
     return d;
   })
-  .handler(async ({ data }): Promise<CoinDirectChargeResult> => {
+  .handler(async ({ data, context }): Promise<CoinDirectChargeResult> => {
     const pack = packById(data.packId);
     if (!pack) {
       return { ok: false, configured: false, message: "That coin pack isn't available" };
     }
-    return {
-      ok: false,
-      configured: false,
-      message: "Payment did not go through",
+
+    const charge = await chargeGooglePayToken({
+      token: data.paymentToken,
+      amountCents: pack.cents,
+      description: `Coolerup ${pack.label} (${pack.coins.toLocaleString()} coins)`,
+      reference: `coins:${pack.id}:${context.userId}`,
+      idempotencySeed: `${context.userId}:${pack.id}:${data.paymentToken}`,
+    });
+    if (!charge.ok) {
+      return { ok: false, configured: charge.configured, message: charge.message };
+    }
+
+    // Coins are only credited after the processor confirms the capture.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = supabaseAdmin as unknown as {
+      from: (table: string) => {
+        select: (cols: string) => {
+          eq: (
+            col: string,
+            val: unknown,
+          ) => { maybeSingle: () => Promise<{ data: { balance?: number | null } | null }> };
+        };
+        upsert: (
+          values: Record<string, unknown>,
+          options?: { onConflict?: string },
+        ) => Promise<{ error: { message?: string } | null }>;
+      };
     };
+
+    const { data: wallet } = await admin
+      .from("user_coins")
+      .select("balance")
+      .eq("user_id", context.userId)
+      .maybeSingle();
+    const balance = Number(wallet?.balance ?? 0) + pack.coins;
+
+    const { error } = await admin
+      .from("user_coins")
+      .upsert(
+        { user_id: context.userId, balance, updated_at: new Date().toISOString() },
+        { onConflict: "user_id" },
+      );
+    if (error) {
+      return { ok: false, configured: true, message: "Payment did not go through" };
+    }
+
+    return { ok: true, coins: pack.coins, balance };
   });
 
 /* -------------------------------------------------------------------------- */

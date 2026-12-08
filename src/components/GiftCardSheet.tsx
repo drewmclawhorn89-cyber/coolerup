@@ -26,6 +26,7 @@ import {
 } from "@/lib/paymentTimeout";
 import { DEFAULT_VENMO_RECIPIENT } from "@/lib/venmo";
 import { payWithGooglePayFlow } from "@/lib/walletPay";
+import { GooglePayButton } from "@/components/GooglePayButton";
 
 type Props = {
   /** The card being bought. `null` closes the sheet. */
@@ -481,20 +482,11 @@ export function GiftCardSheet({
                 )}
 
                 {googlePayReady && (
-                  <button
-                    type="button"
-                    disabled={busy !== null}
+                  <GooglePayButton
                     onClick={() => void payWithGooglePay()}
-                    className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white bg-black text-sm font-extrabold text-white disabled:opacity-60"
-                  >
-                    {busy === "gpay" ? (
-                      <>
-                        <Loader2 className="h-4 w-4 animate-spin" /> Processing...
-                      </>
-                    ) : (
-                      "Pay with Google Pay"
-                    )}
-                  </button>
+                    disabled={busy !== null}
+                    busy={busy === "gpay"}
+                  />
                 )}
               </div>
             )}

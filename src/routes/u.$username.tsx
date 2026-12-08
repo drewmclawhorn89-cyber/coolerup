@@ -101,17 +101,19 @@ import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { getPublicProfileSummary } from "@/lib/publicProfile.functions";
 import { profileSearchHead } from "@/lib/profileSeo";
 
-const publicProfileOptions = (handle: string) => queryOptions({
-  queryKey: ["public-profile-search", handle],
-  queryFn: () => getPublicProfileSummary({ data: handle }),
-  staleTime: 0,
-});
+const publicProfileOptions = (handle: string) =>
+  queryOptions({
+    queryKey: ["public-profile-search", handle],
+    queryFn: () => getPublicProfileSummary({ data: handle }),
+    staleTime: 0,
+  });
 
 const FOLLOW_PAGE_SIZE = 10;
 
 export const Route = createFileRoute("/u/$username")({
   staticData: { sitemap: true },
-  loader: ({ params, context }) => context.queryClient.ensureQueryData(publicProfileOptions(params.username)),
+  loader: ({ params, context }) =>
+    context.queryClient.ensureQueryData(publicProfileOptions(params.username)),
   head: ({ params, loaderData }) => profileSearchHead(params.username, loaderData ?? null),
   errorComponent: () => <p role="alert">Unable to load this profile. Please try again.</p>,
   notFoundComponent: () => <p>Profile not found.</p>,
@@ -196,11 +198,15 @@ type FollowingUser = {
   avatar: string | null;
 };
 
-type TabKey = "videos" | "full_videos" | "gifs" | "members" | "reposts" | "liked" | "saved";
+type TabKey =
+  "videos" | "private" | "full_videos" | "gifs" | "members" | "reposts" | "liked" | "saved";
 
 /** Each media format has its own profile tab. */
 const TABS = [
   { key: "videos", label: "Videos", icon: Grid3x3 },
+  // Owner-only: their own private posts get a shelf of their own instead of
+  // sitting mixed into the public Videos grid.
+  { key: "private", label: "Private videos", icon: EyeOff },
   { key: "full_videos", label: "Full videos", icon: Film },
   { key: "gifs", label: "GIFs & stickers", icon: Sticker },
   { key: "members", label: "Members", icon: Lock },
@@ -357,6 +363,7 @@ function Profile() {
   const lite = isLiteMode(net);
   const [counts, setCounts] = useState<ProfileCounts | null>(null);
   const [videos, setVideos] = useState<Video[] | null>(null);
+  const [privateVideos, setPrivateVideos] = useState<Video[] | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   const [viewerActiveIndex, setViewerActiveIndex] = useState(0);
   const [profile, setProfile] = useState<ProfileRow | null>(null);
@@ -372,6 +379,7 @@ function Profile() {
   /** Whether another page exists per tab (drives infinite scroll). */
   const [hasMore, setHasMore] = useState<Record<TabKey, boolean>>({
     videos: true,
+    private: true,
     full_videos: false,
     gifs: false,
     members: false,
@@ -474,13 +482,15 @@ function Profile() {
       void Promise.all([
         getFollowRelation(auth.user?.id, username),
         profileFollowsViewer(profile?.id ?? null, auth.handle ?? null),
-      ]).then(([status, reverse]) => {
-        if (!active) return;
-        setFollowStatus(status);
-        setFollowsViewer(reverse);
-      }).catch(() => {
-        if (active) setFollowsViewer(false);
-      });
+      ])
+        .then(([status, reverse]) => {
+          if (!active) return;
+          setFollowStatus(status);
+          setFollowsViewer(reverse);
+        })
+        .catch(() => {
+          if (active) setFollowsViewer(false);
+        });
     };
     refreshRelation();
     window.addEventListener(FOLLOW_REQUESTS_CHANGED_EVENT, refreshRelation);
@@ -887,7 +897,12 @@ function Profile() {
       if ((key === "videos" && !canSeeShortVideos) || (key === "reposts" && !canSeeReposts))
         return { rows: [], hasMore: false };
       if (key === "videos")
-        return fetchProfileVideosPage(username, offset, PROFILE_PAGE_SIZE, profile?.id);
+        return fetchProfileVideosPage(username, offset, PROFILE_PAGE_SIZE, profile?.id, "public");
+      // The Private tab is the owner's own shelf — nobody else can ever load it.
+      if (key === "private") {
+        if (!isOwn) return { rows: [], hasMore: false };
+        return fetchProfileVideosPage(username, offset, PROFILE_PAGE_SIZE, profile?.id, "private");
+      }
       if (!profile?.id) return { rows: [], hasMore: false };
       if (key === "liked") {
         if (!canSeeLiked) return { rows: [], hasMore: false };
@@ -910,6 +925,7 @@ function Profile() {
       return [...base, ...rows.filter((r) => !seen.has(r.id))];
     };
     if (key === "videos") setVideos(merge);
+    else if (key === "private") setPrivateVideos(merge);
     else if (key === "liked") setLikedVideos(merge);
     else if (key === "saved") setSaved(merge);
     else setReposts(merge);
@@ -952,7 +968,15 @@ function Profile() {
   const loadMore = useCallback(async () => {
     if (loadingMore || !hasMore[tab]) return;
     const current =
-      tab === "videos" ? videos : tab === "liked" ? likedVideos : tab === "saved" ? saved : reposts;
+      tab === "videos"
+        ? videos
+        : tab === "private"
+          ? privateVideos
+          : tab === "liked"
+            ? likedVideos
+            : tab === "saved"
+              ? saved
+              : reposts;
     const offset = current?.length ?? 0;
     const key = tab;
     setLoadingMore(true);
@@ -965,7 +989,18 @@ function Profile() {
     } finally {
       setLoadingMore(false);
     }
-  }, [loadingMore, hasMore, tab, videos, likedVideos, saved, reposts, loadPage, applyRows]);
+  }, [
+    loadingMore,
+    hasMore,
+    tab,
+    videos,
+    privateVideos,
+    likedVideos,
+    saved,
+    reposts,
+    loadPage,
+    applyRows,
+  ]);
 
   useEffect(() => {
     fetchMyLikes()
@@ -978,7 +1013,7 @@ function Profile() {
   }, [tab]);
   // Vault/Saved is owner-only, so a non-owner can never be left on that tab.
   useEffect(() => {
-    if (tab === "saved" && !isOwn) setTab("videos");
+    if ((tab === "saved" || tab === "private") && !isOwn) setTab("videos");
   }, [tab, isOwn]);
   const viewerScrollTimerRef = useRef<number | null>(null);
   useEffect(() => {
@@ -999,6 +1034,8 @@ function Profile() {
   // used to freeze at 1000. Header formats compact, tabs stay exact, but the
   // underlying number is the same variable.
   const videoCount = isLockedPrivate || !canSeeShortVideos ? 0 : (counts?.videos ?? 0);
+  // Private posts are counted separately and only ever for the owner.
+  const privateVideoCount = isOwn && !isLockedPrivate ? (counts?.privateVideos ?? 0) : 0;
   // Liked tab is private when the owner hides it — don't leak the number either.
   const likesGivenCount = isLockedPrivate ? 0 : canSeeLiked ? (counts?.likes ?? 0) : 0;
   const likesReceivedCount = isLockedPrivate ? 0 : (counts?.likesReceived ?? 0);
@@ -1015,6 +1052,7 @@ function Profile() {
         followers: followerDisplayCount,
         following: isLockedPrivate ? 0 : counts.following,
         videos: videoCount,
+        privateVideos: privateVideoCount,
         likes: likesGivenCount,
         likesReceived: likesReceivedCount,
         reposts: repostsCount,
@@ -1028,15 +1066,17 @@ function Profile() {
       : null;
   const shownVideos = isLockedPrivate
     ? []
-    : tab === "saved"
-      ? saved
-      : tab === "reposts"
-        ? reposts
-        : tab === "liked"
-          ? canSeeLiked
-            ? (likedVideos ?? [])
-            : []
-          : videos;
+    : tab === "private"
+      ? privateVideos
+      : tab === "saved"
+        ? saved
+        : tab === "reposts"
+          ? reposts
+          : tab === "liked"
+            ? canSeeLiked
+              ? (likedVideos ?? [])
+              : []
+            : videos;
   const displayName = profile?.display_name || publicSummary?.display_name || username;
   const shownBio = profile ? profile.bio : publicSummary?.bio;
   const rawAvatar = avatar;
@@ -1192,9 +1232,7 @@ function Profile() {
               </div>
             )}
           </div>
-          {shownBio && (
-            <p className="max-w-lg break-words text-sm text-white/80">{shownBio}</p>
-          )}
+          {shownBio && <p className="max-w-lg break-words text-sm text-white/80">{shownBio}</p>}
           {profile?.links && Object.keys(profile.links).length > 0 && (
             <div className="flex flex-wrap justify-start gap-2">
               {LINK_FIELDS.filter(
@@ -1291,10 +1329,10 @@ function Profile() {
           role="tablist"
           aria-label="Profile posts"
           className={`mt-4 grid w-full border-b border-border ${
-            isOwn ? "grid-cols-7" : "grid-cols-6"
+            isOwn ? "grid-cols-8" : "grid-cols-6"
           }`}
         >
-          {TABS.filter((t) => t.key !== "saved" || isOwn).map((t) => {
+          {TABS.filter((t) => (t.key !== "saved" && t.key !== "private") || isOwn).map((t) => {
             const active = tab === t.key;
             const Icon = t.icon;
             // Exact totals — the very same variables the header uses, so the
@@ -1302,17 +1340,19 @@ function Profile() {
             const n =
               t.key === "videos"
                 ? videoCount
-                : t.key === "reposts"
-                  ? repostsCount
-                  : t.key === "liked"
-                    ? likesGivenCount
-                    : t.key === "saved"
-                      ? savedCount
-                      : t.key === "full_videos"
-                        ? mediaCounts.full
-                        : t.key === "gifs"
-                          ? mediaCounts.gifs
-                          : null;
+                : t.key === "private"
+                  ? privateVideoCount
+                  : t.key === "reposts"
+                    ? repostsCount
+                    : t.key === "liked"
+                      ? likesGivenCount
+                      : t.key === "saved"
+                        ? savedCount
+                        : t.key === "full_videos"
+                          ? mediaCounts.full
+                          : t.key === "gifs"
+                            ? mediaCounts.gifs
+                            : null;
             return (
               <Button
                 variant="ghost"
@@ -1335,11 +1375,13 @@ function Profile() {
                 <span className="max-w-full truncate text-[10px] font-bold leading-tight tracking-tight tabular-nums sm:text-xs sm:tracking-normal">
                   {t.key === "members"
                     ? "Members"
-                    : t.key === "full_videos" || t.key === "gifs"
-                      ? (n ?? "–")
-                      : counts === null
-                        ? "–"
-                        : n}
+                    : t.key === "private"
+                      ? "Private"
+                      : t.key === "full_videos" || t.key === "gifs"
+                        ? (n ?? "–")
+                        : counts === null
+                          ? "–"
+                          : n}
                 </span>
               </Button>
             );
@@ -1399,6 +1441,16 @@ function Profile() {
               {isOwn
                 ? "Videos you like will appear here."
                 : `Videos @${username} likes will appear here.`}
+            </p>
+          </div>
+        ) : tab === "private" && counts !== null && privateVideoCount === 0 ? (
+          <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
+            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
+              <EyeOff className="h-7 w-7 text-muted-foreground" />
+            </span>
+            <p className="text-base font-bold">No private videos</p>
+            <p className="max-w-xs text-sm text-muted-foreground">
+              Posts you mark Private live here. Only you can see them.
             </p>
           </div>
         ) : tab === "saved" && savedCount === 0 ? (
@@ -1559,11 +1611,7 @@ function Profile() {
             {shownVideos.map((v, i) => {
               const preloadMode = preloadModeFor(i, viewerActiveIndex, { lite });
               return (
-                <div
-                  key={v.id}
-                  data-feed-slot="true"
-                  className="h-dvh snap-start snap-always"
-                >
+                <div key={v.id} data-feed-slot="true" className="h-dvh snap-start snap-always">
                   <VideoCard
                     video={v}
                     liked={likedIds.has(v.id)}

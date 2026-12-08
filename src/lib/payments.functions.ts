@@ -2,14 +2,25 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { planById, planPriceCents } from "@/lib/plans";
 import { DEFAULT_VENMO_RECIPIENT, amountString, normalizeVenmoHandle } from "@/lib/venmo";
+import { persistServerAppSubscription } from "@/lib/appSubscription.server";
+import {
+  chargeGooglePayToken,
+  googlePayProcessorConfigured,
+  googlePayProcessorStatus,
+  saveGooglePayCardOnFile,
+} from "@/lib/googlepay.server";
 
 /**
  * Server-side payment handling for Coolerup subscriptions and paid videos.
  *
  * All prices are resolved strictly on the server from the catalogue or database.
  * Stripe has been removed completely; payments use Venmo and Google Pay only.
- * Direct Google Pay charges fail closed when no processor is attached so an
- * unverified client token can never unlock paid access.
+ *
+ * Google Pay charges are captured by the gateway adapter in
+ * `googlepay.server.ts`, which talks to Square or Adyen with the token Google
+ * produced for the buyer's wallet card. Nothing is unlocked until the
+ * processor confirms the capture, so an unverified client token can never
+ * grant paid access.
  */
 
 function resolveVenmoRecipient(): string | null {
@@ -40,8 +51,8 @@ export type ChargeResult =
     };
 
 /**
- * Fails closed when no server-side Google Pay processor is configured so a
- * client token can never grant an unpaid plan.
+ * Charges the buyer's Google Pay wallet card for a plan and only then grants
+ * the subscription. The amount always comes from the server catalogue.
  */
 export const chargePlanWithGooglePay = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -52,16 +63,46 @@ export const chargePlanWithGooglePay = createServerFn({ method: "POST" })
     }
     return d;
   })
-  .handler(async ({ data }): Promise<ChargeResult> => {
+  .handler(async ({ data, context }): Promise<ChargeResult> => {
     const plan = planById(data.planId);
     const amountCents = planPriceCents(data.planId);
     if (!plan || amountCents == null) {
       return { ok: false, configured: false, message: "Unknown plan" };
     }
+
+    const charge = await chargeGooglePayToken({
+      token: data.paymentToken,
+      amountCents,
+      description: `Coolerup ${plan.label} subscription`,
+      reference: `plan:${data.planId}:${context.userId}`,
+      idempotencySeed: `${context.userId}:${data.planId}:${data.paymentToken}`,
+    });
+    if (!charge.ok) {
+      return { ok: false, configured: charge.configured, message: charge.message };
+    }
+
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    try {
+      await persistServerAppSubscription({
+        userId: context.userId,
+        planId: data.planId,
+        planName: plan.label,
+        status: "active",
+        expiresAt,
+        source: "googlepay",
+      });
+    } catch {
+      return { ok: false, configured: true, message: "Payment did not go through" };
+    }
+
     return {
-      ok: false,
-      configured: false,
-      message: "Payment did not go through",
+      ok: true,
+      configured: true,
+      status: charge.status,
+      paymentIntentId: charge.processorId,
+      amountCents,
+      expiresAt,
+      card: charge.card,
     };
   });
 
@@ -122,6 +163,11 @@ export type SaveCardResult =
   | { ok: true; configured: true; customerId: string; paymentMethodId: string; card: CardSummary }
   | { ok: false; configured: boolean; message: string };
 
+/**
+ * Saves the wallet card on file for a free trial without taking money. The
+ * processor verifies the card, so a trial can only start with a real card from
+ * the buyer's Google Wallet.
+ */
 export const saveCardForTrial = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((d: { planId: string; paymentToken: string }) => {
@@ -131,13 +177,24 @@ export const saveCardForTrial = createServerFn({ method: "POST" })
     }
     return d;
   })
-  .handler(async ({ data }): Promise<SaveCardResult> => {
+  .handler(async ({ data, context }): Promise<SaveCardResult> => {
     const plan = planById(data.planId);
     if (!plan) return { ok: false, configured: false, message: "Unknown plan" };
+
+    const saved = await saveGooglePayCardOnFile({
+      token: data.paymentToken,
+      userId: context.userId,
+    });
+    if (!saved.ok) {
+      return { ok: false, configured: saved.configured, message: saved.message };
+    }
+
     return {
-      ok: false,
-      configured: false,
-      message: "Payment did not go through",
+      ok: true,
+      configured: true,
+      customerId: saved.customerId,
+      paymentMethodId: saved.paymentMethodId,
+      card: saved.card,
     };
   });
 
@@ -146,10 +203,13 @@ export const paymentStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async () => {
     const venmoRecipient = resolveVenmoRecipient();
+    const processor = googlePayProcessorStatus();
     return {
-      configured: false,
+      configured: processor.configured,
       venmoConfigured: Boolean(venmoRecipient),
       venmoRecipient,
+      googlePayConfigured: processor.configured,
+      googlePayProcessor: processor.processor,
     };
   });
 
@@ -193,10 +253,51 @@ export const chargeVideoWithGooglePay = createServerFn({ method: "POST" })
       return { ok: false, configured: false, message: "This video is free" };
     }
 
+    const charge = await chargeGooglePayToken({
+      token: data.paymentToken,
+      amountCents: priceCents,
+      description: `Coolerup paid video (${data.kind})`,
+      reference: `video:${data.kind}:${data.videoId}:${context.userId}`,
+      idempotencySeed: `${context.userId}:${data.videoId}:${data.paymentToken}`,
+    });
+    if (!charge.ok) {
+      return { ok: false, configured: charge.configured, message: charge.message };
+    }
+
+    // Only the service role may grant a card-funded purchase; the RPC checks
+    // ownership and records the entitlement atomically.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const rpc = (
+      supabaseAdmin as unknown as {
+        rpc: (
+          fn: string,
+          args: Record<string, unknown>,
+        ) => Promise<{ data: unknown; error: { message?: string } | null }>;
+      }
+    ).rpc;
+    const { data: granted, error: grantError } = await rpc("grant_paid_video_purchase", {
+      p_buyer: context.userId,
+      p_video_id: data.videoId,
+      p_kind: data.kind,
+      p_payment_ref: charge.processorId,
+    });
+    if (grantError) {
+      return { ok: false, configured: true, message: "Payment did not go through" };
+    }
+
+    const record = (Array.isArray(granted) ? granted[0] : granted) as Record<
+      string,
+      unknown
+    > | null;
+    if (!record || record["ok"] !== true) {
+      return { ok: false, configured: true, message: "Payment did not go through" };
+    }
+
     return {
-      ok: false,
-      configured: false,
-      message: "Payment did not go through",
+      ok: true,
+      amountCents: priceCents,
+      purchaseId: String(record["purchaseId"] ?? charge.processorId),
+      alreadyOwned: Boolean(record["alreadyOwned"]),
     };
   });
 

@@ -1,5 +1,18 @@
-import { PAYMENT_FAILED_MESSAGE, PAYMENT_TIMEOUT_MS, PaymentTimeoutError, withPaymentTimeout } from "@/lib/paymentTimeout";
+import {
+  PAYMENT_FAILED_MESSAGE,
+  PAYMENT_TIMEOUT_MS,
+  PaymentTimeoutError,
+  withPaymentTimeout,
+} from "@/lib/paymentTimeout";
 import type { PaymentMethod } from "@/lib/subscriptions";
+import {
+  GOOGLE_PAY_ENV,
+  GOOGLE_PAY_GATEWAY,
+  GOOGLE_PAY_GATEWAY_MERCHANT_ID,
+  GOOGLE_PAY_MERCHANT_ID,
+  googlePayConfigured,
+  missingGooglePayConfig,
+} from "@/lib/googlepayConfig";
 
 /**
  * Direct Google Pay integration (no Stripe).
@@ -7,30 +20,26 @@ import type { PaymentMethod } from "@/lib/subscriptions";
  * Uses Google Pay JS (`pay.google.com/gp/p/js/pay.js`) with strict timeouts so
  * readiness checks and payment sheets can never leave a screen stuck on
  * "Processing...".
+ *
+ * This is a *real* integration: the payment sheet is Google's own sheet, so the
+ * only cards a buyer can pick are the cards already saved in their Google
+ * Wallet. There is no card-number form anywhere in the app, and the token is
+ * produced by Google for a registered gateway merchant - never by us.
  */
 
 type AnyRecord = Record<string, unknown>;
 
-const CONFIGURED_GOOGLE_PAY_MERCHANT_ID = (
-  ((import.meta as { env?: Record<string, unknown> }).env?.["VITE_GOOGLE_PAY_MERCHANT_ID"] as
-    | string
-    | undefined) ?? ""
-).trim();
-
-export const GOOGLE_PAY_ENV: "TEST" | "PRODUCTION" = CONFIGURED_GOOGLE_PAY_MERCHANT_ID
-  ? "PRODUCTION"
-  : "TEST";
-
-const GATEWAY = "example";
-const GATEWAY_MERCHANT_ID = CONFIGURED_GOOGLE_PAY_MERCHANT_ID || "exampleGatewayMerchantId";
 const SCRIPT_SRC = "https://pay.google.com/gp/p/js/pay.js";
 const MERCHANT_NAME = "Coolerup";
 const SCRIPT_LOAD_TIMEOUT_MS = 4_000;
 const READY_CHECK_TIMEOUT_MS = 4_000;
 
+export { GOOGLE_PAY_ENV, googlePayConfigured, missingGooglePayConfig };
+
 type PaymentsClientInstance = AnyRecord & {
   isReadyToPay: (req: AnyRecord) => Promise<{ result?: boolean } | undefined>;
   loadPaymentData: (req: AnyRecord) => Promise<AnyRecord | undefined>;
+  createButton?: (opts: AnyRecord) => HTMLElement;
 };
 
 type PaymentsClientCtor = new (opts: AnyRecord) => PaymentsClientInstance;
@@ -112,7 +121,10 @@ function baseCardPaymentMethod() {
     parameters: {
       allowedAuthMethods: ["PAN_ONLY", "CRYPTOGRAM_3DS"],
       allowedCardNetworks: ALLOWED_CARD_NETWORKS,
-      billingAddressRequired: false,
+      // Processors (Square, Adyen, ...) run address verification, so Google
+      // must hand back the billing address the wallet already holds.
+      billingAddressRequired: true,
+      billingAddressParameters: { format: "FULL" },
     },
   };
 }
@@ -121,14 +133,20 @@ function tokenizationSpecification() {
   return {
     type: "PAYMENT_GATEWAY",
     parameters: {
-      gateway: GATEWAY,
-      gatewayMerchantId: GATEWAY_MERCHANT_ID,
+      gateway: GOOGLE_PAY_GATEWAY,
+      gatewayMerchantId: GOOGLE_PAY_GATEWAY_MERCHANT_ID,
     },
   };
 }
 
-/** True when this browser can show the Google Pay sheet. */
+/**
+ * True when this browser can show the Google Pay sheet *and* the app is wired
+ * to a real merchant. `existingPaymentMethodRequired: true` is what makes the
+ * sheet list the cards already in the buyer's Google Wallet instead of
+ * offering a "add a new card" flow.
+ */
 export async function googlePayAvailable(): Promise<boolean> {
+  if (!googlePayConfigured()) return false;
   const ok = await loadGooglePay();
   if (!ok) return false;
   const client = paymentsClient();
@@ -138,7 +156,7 @@ export async function googlePayAvailable(): Promise<boolean> {
       client.isReadyToPay({
         apiVersion: 2,
         apiVersionMinor: 0,
-        existingPaymentMethodRequired: false,
+        existingPaymentMethodRequired: true,
         allowedPaymentMethods: [baseCardPaymentMethod()],
       }),
       READY_CHECK_TIMEOUT_MS,
@@ -195,13 +213,17 @@ function readToken(raw: string): TokenDetails {
   }
 }
 
-export type GooglePayReason = "ready" | "no-api" | "script-blocked" | "no-wallet" | "unsupported";
+export type GooglePayReason =
+  "ready" | "no-api" | "script-blocked" | "no-wallet" | "not-configured" | "unsupported";
 
 export type GooglePayDiagnosis = { ready: boolean; reason: GooglePayReason };
 
 export async function googlePayDiagnose(): Promise<GooglePayDiagnosis> {
   if (typeof window === "undefined" || typeof document === "undefined") {
     return { ready: false, reason: "unsupported" };
+  }
+  if (!googlePayConfigured()) {
+    return { ready: false, reason: "not-configured" };
   }
   const ok = await loadGooglePay();
   if (!ok) {
@@ -214,7 +236,7 @@ export async function googlePayDiagnose(): Promise<GooglePayDiagnosis> {
       client.isReadyToPay({
         apiVersion: 2,
         apiVersionMinor: 0,
-        existingPaymentMethodRequired: false,
+        existingPaymentMethodRequired: true,
         allowedPaymentMethods: [baseCardPaymentMethod()],
       }),
       READY_CHECK_TIMEOUT_MS,
@@ -236,6 +258,36 @@ export function resetGooglePay(): void {
   }
 }
 
+/**
+ * Builds Google's official "Buy with Google Pay" button. Google renders the
+ * button (and the wallet card picker) itself, which is the only supported way
+ * to surface the buyer's real saved cards.
+ */
+export async function googlePayButton(opts: {
+  onClick: () => void;
+  buttonType?: "buy" | "plain" | "pay" | "checkout" | "book" | "donate" | "order";
+  buttonColor?: "default" | "black" | "white";
+  buttonLocale?: string;
+}): Promise<HTMLElement | null> {
+  if (!googlePayConfigured()) return null;
+  const ok = await loadGooglePay();
+  if (!ok) return null;
+  const client = paymentsClient();
+  if (!client?.createButton) return null;
+  try {
+    return client.createButton({
+      onClick: opts.onClick,
+      buttonType: opts.buttonType ?? "pay",
+      buttonColor: opts.buttonColor ?? "black",
+      buttonLocale: opts.buttonLocale ?? "en",
+      buttonSizeMode: "fill",
+      allowedPaymentMethods: [baseCardPaymentMethod()],
+    });
+  } catch {
+    return null;
+  }
+}
+
 export type GooglePayOutcome =
   | { ok: true; paymentMethod: PaymentMethod; token: string }
   | {
@@ -247,8 +299,13 @@ export type GooglePayOutcome =
 /**
  * Opens the native Google Pay sheet with a 10-second timeout and returns a
  * PaymentMethod record plus the gateway token.
+ *
+ * The sheet is only opened when the merchant and gateway are configured, so a
+ * buyer is never shown a placeholder gateway or a fake card list.
  */
 export async function requestGooglePay(price: number, label: string): Promise<GooglePayOutcome> {
+  if (!googlePayConfigured()) return { ok: false, reason: "unavailable" };
+
   const ok = await loadGooglePay();
   const client = ok ? paymentsClient(GOOGLE_PAY_ENV) : null;
   if (!client) return { ok: false, reason: "unavailable" };
@@ -283,14 +340,17 @@ export async function requestGooglePay(price: number, label: string): Promise<Go
     transactionInfo,
     merchantInfo: {
       merchantName: MERCHANT_NAME,
-      ...(GOOGLE_PAY_ENV === "PRODUCTION" && CONFIGURED_GOOGLE_PAY_MERCHANT_ID
-        ? { merchantId: CONFIGURED_GOOGLE_PAY_MERCHANT_ID }
+      ...(GOOGLE_PAY_ENV === "PRODUCTION" && GOOGLE_PAY_MERCHANT_ID
+        ? { merchantId: GOOGLE_PAY_MERCHANT_ID }
         : {}),
     },
   };
 
   try {
-    const paymentData = await withPaymentTimeout(client.loadPaymentData(request), PAYMENT_TIMEOUT_MS);
+    const paymentData = await withPaymentTimeout(
+      client.loadPaymentData(request),
+      PAYMENT_TIMEOUT_MS,
+    );
     if (!paymentData) return { ok: false, reason: "cancelled" };
 
     const rawMethodData = paymentData["paymentMethodData"];

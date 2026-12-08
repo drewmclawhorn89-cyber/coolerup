@@ -26,6 +26,7 @@ vi.mock("@/lib/googlepay", () => ({
     reason: mocks.googlePayReady ? "ready" : "no-api",
   }),
   requestGooglePay: mocks.requestGooglePay,
+  googlePayButton: () => null,
 }));
 
 vi.mock("@/lib/accountSubscriptions", () => ({

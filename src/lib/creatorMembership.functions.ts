@@ -3,6 +3,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { paidMembershipActive } from "@/lib/creatorMembership";
 import { DEFAULT_VENMO_RECIPIENT, amountString, normalizeVenmoHandle } from "@/lib/venmo";
+import { chargeGooglePayToken } from "@/lib/googlepay.server";
 
 function resolveVenmoRecipient(): string | null {
   return (
@@ -105,8 +106,9 @@ export const createCreatorVenmoPayment = createServerFn({ method: "POST" })
   });
 
 /**
- * Google Pay creator membership charge — fails closed when no card processor
- * is connected so an unverified token can never unlock member content.
+ * Google Pay creator membership charge. The wallet card is charged the
+ * creator's server-side price, then the membership is written with a paid
+ * through date one month out.
  */
 export const chargeCreatorMembershipWithGooglePay = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -120,7 +122,57 @@ export const chargeCreatorMembershipWithGooglePay = createServerFn({ method: "PO
     if (context.userId === data.creatorId) {
       return { ok: false, message: "You can't subscribe to yourself." };
     }
-    return { ok: false, message: "Payment did not go through" };
+
+    const { data: offer, error } = await context.supabase
+      .from("creator_subscription_settings")
+      .select("enabled, monthly_price_cents")
+      .eq("creator_id", data.creatorId)
+      .maybeSingle();
+    const priceCents = Number(offer?.monthly_price_cents ?? 0);
+    if (error || !offer?.enabled || priceCents <= 0) {
+      return { ok: false, message: "This creator is not accepting subscriptions." };
+    }
+
+    const charge = await chargeGooglePayToken({
+      token: data.paymentToken,
+      amountCents: priceCents,
+      description: "Coolerup creator membership",
+      reference: `membership:${data.creatorId}:${context.userId}`,
+      idempotencySeed: `${context.userId}:${data.creatorId}:${data.paymentToken}`,
+    });
+    if (!charge.ok) {
+      return { ok: false, message: charge.message };
+    }
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const paidUntil = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const { data: existing } = await context.supabase
+      .from("creator_memberships")
+      .select("id")
+      .eq("creator_id", data.creatorId)
+      .eq("subscriber_id", context.userId)
+      .maybeSingle();
+
+    const row = {
+      creator_id: data.creatorId,
+      subscriber_id: context.userId,
+      status: "active",
+      environment: "live",
+      paid_until: paidUntil,
+      cancel_at_period_end: false,
+      stripe_customer_id: "",
+      stripe_subscription_id: charge.processorId,
+      updated_at: new Date().toISOString(),
+    };
+
+    const { error: writeError } = existing?.id
+      ? await supabaseAdmin.from("creator_memberships").update(row).eq("id", existing.id)
+      : await supabaseAdmin.from("creator_memberships").insert(row);
+    if (writeError) {
+      return { ok: false, message: "Payment did not go through" };
+    }
+
+    return { ok: true, message: "Membership active" };
   });
 
 export const cancelCreatorMembership = createServerFn({ method: "POST" })

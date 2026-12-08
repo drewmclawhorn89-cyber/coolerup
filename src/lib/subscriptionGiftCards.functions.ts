@@ -9,6 +9,7 @@ import {
   type SubscriptionGiftPlanId,
 } from "@/lib/subscriptionGiftCards";
 import { DEFAULT_VENMO_RECIPIENT, amountString, normalizeVenmoHandle } from "@/lib/venmo";
+import { chargeGooglePayToken } from "@/lib/googlepay.server";
 
 /**
  * Server-side purchase handling for Coolerup Subscription Gift Cards
@@ -139,23 +140,25 @@ export type GooglePaySubGiftResult =
     };
 
 /**
- * Direct Google Pay subscription gift card purchase — fails closed when no
- * processor is configured so an unverified token can never mint a code.
+ * Direct Google Pay subscription gift card purchase. The wallet card is
+ * charged first, then a single-use code is minted and stored as delivered.
  */
 export const purchaseSubscriptionGiftWithGooglePay = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((d: { planId: string; months: number; recipientEmail: string; paymentToken: string }) => {
-    if (!d?.planId || typeof d.planId !== "string") throw new Error("Choose a Coolerup plan");
-    if (!isSubscriptionGiftMonths(d?.months)) throw new Error("Choose 1, 3, or 12 months");
-    if (!d?.recipientEmail || !isEmail(d.recipientEmail)) {
-      throw new Error("Enter a valid email address");
-    }
-    if (!d?.paymentToken || typeof d.paymentToken !== "string") {
-      throw new Error("Missing payment token");
-    }
-    return d;
-  })
-  .handler(async ({ data }): Promise<GooglePaySubGiftResult> => {
+  .validator(
+    (d: { planId: string; months: number; recipientEmail: string; paymentToken: string }) => {
+      if (!d?.planId || typeof d.planId !== "string") throw new Error("Choose a Coolerup plan");
+      if (!isSubscriptionGiftMonths(d?.months)) throw new Error("Choose 1, 3, or 12 months");
+      if (!d?.recipientEmail || !isEmail(d.recipientEmail)) {
+        throw new Error("Enter a valid email address");
+      }
+      if (!d?.paymentToken || typeof d.paymentToken !== "string") {
+        throw new Error("Missing payment token");
+      }
+      return d;
+    },
+  )
+  .handler(async ({ data, context }): Promise<GooglePaySubGiftResult> => {
     const card = subscriptionGiftCardByPlanId(data.planId);
     const amountCents = subscriptionGiftPriceCents(data.planId, data.months);
     if (!card || !isSubscriptionGiftMonths(data.months) || amountCents == null) {
@@ -166,9 +169,44 @@ export const purchaseSubscriptionGiftWithGooglePay = createServerFn({ method: "P
       };
     }
 
+    const durationLabel = subscriptionGiftDurationLabel(data.months);
+    const cardLabel = `${card.name} Code (${durationLabel})`;
+    const charge = await chargeGooglePayToken({
+      token: data.paymentToken,
+      amountCents,
+      description: cardLabel,
+      reference: `subgift:${data.planId}:${data.months}:${context.userId}`,
+      idempotencySeed: `${context.userId}:${data.planId}:${data.months}:${data.paymentToken}`,
+    });
+    if (!charge.ok) {
+      return { ok: false, configured: charge.configured, message: charge.message };
+    }
+
+    const email = data.recipientEmail.trim().toLowerCase();
+    const code = generateCoolerupGiftCode(data.planId as SubscriptionGiftPlanId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: inserted, error } = await supabaseAdmin
+      .from("gift_card_orders")
+      .insert({
+        user_id: context.userId,
+        card_id: card.id,
+        card_name: cardLabel,
+        amount_cents: amountCents,
+        recipient_email: email,
+        status: "delivered",
+        code,
+        payment_intent_id: charge.processorId,
+      })
+      .select("*")
+      .single();
+
+    if (error || !inserted) {
+      return { ok: false, configured: true, message: "Payment did not go through" };
+    }
+
     return {
-      ok: false,
-      configured: false,
-      message: "Payment did not go through",
+      ok: true,
+      order: toOrder(inserted as unknown as Record<string, unknown>),
+      card: charge.card,
     };
   });

@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { googlePayDiagnose, type GooglePayDiagnosis } from "@/lib/googlepay";
+import { GooglePayButton } from "@/components/GooglePayButton";
 import {
   PAYMENT_FAILED_MESSAGE,
   PAYMENT_TIMEOUT_MS,
@@ -370,20 +371,16 @@ export function PaymentSheet({
             )}
 
             {googlePayReady && (
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => void payWithGooglePay()}
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white bg-black text-sm font-extrabold text-white disabled:opacity-60"
-              >
-                {busy === "gpay" ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" /> Processing...
-                  </>
-                ) : (
-                  "Pay with Google Pay"
-                )}
-              </button>
+              <div className="space-y-1.5">
+                <GooglePayButton
+                  onClick={() => void payWithGooglePay()}
+                  disabled={busy !== null}
+                  busy={busy === "gpay"}
+                />
+                <p className="text-center text-[11px] text-white/60">
+                  Pay with a card already saved in your Google Wallet.
+                </p>
+              </div>
             )}
 
             {error && (

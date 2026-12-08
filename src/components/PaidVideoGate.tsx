@@ -29,6 +29,7 @@ import {
 } from "@/lib/payments.functions";
 import { DEFAULT_VENMO_RECIPIENT } from "@/lib/venmo";
 import { payWithGooglePayFlow } from "@/lib/walletPay";
+import { GooglePayButton } from "@/components/GooglePayButton";
 
 const GOLD = "#FFC107";
 const RED = "#FE2C55";
@@ -480,20 +481,11 @@ function PurchaseSheet({
             )}
 
             {googlePayReady && (
-              <button
-                type="button"
-                disabled={busy !== null}
+              <GooglePayButton
                 onClick={() => void payWithGooglePay()}
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white bg-black text-sm font-extrabold text-white disabled:opacity-60"
-              >
-                {busy === "gpay" ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" /> Processing...
-                  </>
-                ) : (
-                  "Pay with Google Pay"
-                )}
-              </button>
+                disabled={busy !== null}
+                busy={busy === "gpay"}
+              />
             )}
 
             {!venmoAvailable && !googlePayReady && !hasEnoughCoins && (

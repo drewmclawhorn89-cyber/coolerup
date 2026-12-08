@@ -25,6 +25,7 @@ import {
   withPaymentTimeout,
 } from "@/lib/paymentTimeout";
 import { payWithGooglePayFlow } from "@/lib/walletPay";
+import { GooglePayButton } from "@/components/GooglePayButton";
 
 type ReadyVenmo = Extract<CreatorMembershipVenmoResult, { ok: true }>;
 
@@ -351,20 +352,11 @@ export function CreatorSubscribeButton({
               </button>
 
               {gpDiag?.ready && (
-                <button
-                  type="button"
-                  disabled={busyPay !== null}
+                <GooglePayButton
                   onClick={() => void startGooglePay()}
-                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white bg-black text-sm font-extrabold text-white disabled:opacity-60"
-                >
-                  {busyPay === "gpay" ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" /> Processing...
-                    </>
-                  ) : (
-                    "Pay with Google Pay"
-                  )}
-                </button>
+                  disabled={busyPay !== null}
+                  busy={busyPay === "gpay"}
+                />
               )}
 
               {error && (

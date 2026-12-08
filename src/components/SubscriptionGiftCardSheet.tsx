@@ -1,7 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Check, Copy, Gift, Loader2, Sparkles, X } from "lucide-react";
-import { ManualVenmoCheckout } from "@/components/ManualVenmoCheckout";
+import {
+  Check,
+  Copy,
+  ExternalLink,
+  Gift,
+  Loader2,
+  ShieldCheck,
+  Sparkles,
+  Wallet,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
 import {
   Dialog,
   DialogContent,
@@ -12,12 +22,13 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { redeemCode } from "@/lib/codes";
 import { formatUsd, isEmail, type GiftCardOrder } from "@/lib/giftcards";
+import { googlePayDiagnose, type GooglePayDiagnosis } from "@/lib/googlepay";
 import {
   PAYMENT_FAILED_MESSAGE,
   PAYMENT_TIMEOUT_MS,
+  PAYMENTS_UNAVAILABLE_MESSAGE,
   withPaymentTimeout,
 } from "@/lib/paymentTimeout";
-import { notifyPendingPurchasesChanged } from "@/lib/pendingPurchases";
 import {
   SUBSCRIPTION_GIFT_MONTHS,
   subscriptionGiftDurationLabel,
@@ -25,9 +36,13 @@ import {
   type SubscriptionGiftCard,
   type SubscriptionGiftMonths,
 } from "@/lib/subscriptionGiftCards";
-import { subscriptionGiftCheckoutStatus } from "@/lib/subscriptionGiftCards.functions";
+import {
+  purchaseSubscriptionGiftWithGooglePay,
+  reserveSubscriptionGiftOrder,
+  subscriptionGiftCheckoutStatus,
+} from "@/lib/subscriptionGiftCards.functions";
 import { DEFAULT_VENMO_RECIPIENT } from "@/lib/venmo";
-import { toast } from "sonner";
+import { payWithGooglePayFlow } from "@/lib/walletPay";
 
 type Props = {
   /** The Coolerup subscription gift card being bought. `null` closes the sheet. */
@@ -44,17 +59,13 @@ type Props = {
 };
 
 /**
- * Coolerup Subscription Gift Card checkout via manual Venmo approval.
- *
- * Black background, white text, zero Stripe, no button tap color change,
- * always-working X / Close button, 10-second timeout.
+ * Coolerup Subscription Gift Card checkout (Venmo + Google Pay only, no Stripe).
  */
 export function SubscriptionGiftCardSheet({
   card,
   initialMonths,
   completedOrder,
   handle,
-  userId,
   onClose,
   onPurchased,
   onSignIn,
@@ -63,12 +74,17 @@ export function SubscriptionGiftCardSheet({
   const [months, setMonths] = useState<SubscriptionGiftMonths>(1);
   const [email, setEmail] = useState("");
   const [checking, setChecking] = useState(false);
+  const [busy, setBusy] = useState<"venmo" | "gpay" | null>(null);
   const [redeeming, setRedeeming] = useState(false);
   const [venmoAvailable, setVenmoAvailable] = useState<boolean>(Boolean(DEFAULT_VENMO_RECIPIENT));
-  const [venmoRecipient, setVenmoRecipient] = useState<string | null>(DEFAULT_VENMO_RECIPIENT);
-  const [sessionUserId, setSessionUserId] = useState<string | null>(null);
+  const [gpDiag, setGpDiag] = useState<GooglePayDiagnosis | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<GiftCardOrder | null>(null);
+  const [reservedVenmo, setReservedVenmo] = useState<{
+    order: GiftCardOrder;
+    venmoUrl: string;
+    recipient: string;
+  } | null>(null);
   const [copied, setCopied] = useState(false);
   const [redeemed, setRedeemed] = useState(false);
 
@@ -79,6 +95,7 @@ export function SubscriptionGiftCardSheet({
     if (!open) {
       attemptIdRef.current += 1;
       inFlightRef.current = false;
+      setBusy(null);
       setRedeeming(false);
       return;
     }
@@ -86,29 +103,37 @@ export function SubscriptionGiftCardSheet({
     inFlightRef.current = false;
     setMonths(initialMonths ?? 1);
     setError(null);
+    setBusy(null);
     setRedeeming(false);
     setCopied(false);
     setRedeemed(false);
+    setReservedVenmo(null);
     setOrder(completedOrder ?? null);
     setChecking(true);
 
     let alive = true;
     withPaymentTimeout(
-      subscriptionGiftCheckoutStatus().catch(() => ({
-        venmoConfigured: Boolean(DEFAULT_VENMO_RECIPIENT),
-        venmoRecipient: DEFAULT_VENMO_RECIPIENT,
-      })),
+      Promise.all([
+        subscriptionGiftCheckoutStatus().catch(() => ({
+          venmoConfigured: Boolean(DEFAULT_VENMO_RECIPIENT),
+          venmoRecipient: DEFAULT_VENMO_RECIPIENT,
+        })),
+        googlePayDiagnose().catch((): GooglePayDiagnosis => ({
+          ready: false,
+          reason: "unsupported",
+        })),
+      ]),
       4_000,
     )
-      .then((status) => {
+      .then(([status, diag]) => {
         if (!alive) return;
-        setVenmoAvailable(status?.venmoConfigured !== false);
-        setVenmoRecipient(status?.venmoRecipient ?? DEFAULT_VENMO_RECIPIENT);
+        setVenmoAvailable(Boolean(status?.venmoConfigured && status?.venmoRecipient));
+        setGpDiag(diag);
       })
       .catch(() => {
         if (!alive) return;
         setVenmoAvailable(Boolean(DEFAULT_VENMO_RECIPIENT));
-        setVenmoRecipient(DEFAULT_VENMO_RECIPIENT);
+        setGpDiag({ ready: false, reason: "unsupported" });
       })
       .finally(() => {
         if (alive) setChecking(false);
@@ -119,7 +144,6 @@ export function SubscriptionGiftCardSheet({
         .getUser()
         .then(({ data }) => {
           if (!alive) return;
-          if (data.user?.id) setSessionUserId(data.user.id);
           const accountEmail = data.user?.email;
           if (accountEmail) setEmail((cur) => cur || accountEmail);
         })
@@ -137,11 +161,13 @@ export function SubscriptionGiftCardSheet({
   const priceCents = activeCard ? (subscriptionGiftPriceCents(activeCard.planId, months) ?? 0) : 0;
   const trimmedEmail = email.trim().toLowerCase();
   const emailOk = isEmail(trimmedEmail);
-  const resolvedUserId = userId ?? sessionUserId ?? null;
+  const googlePayReady = Boolean(gpDiag?.ready);
+  const noMethodsAvailable = !checking && !venmoAvailable && !googlePayReady;
 
   const handleClose = () => {
     attemptIdRef.current += 1;
     inFlightRef.current = false;
+    setBusy(null);
     setRedeeming(false);
     setError(null);
     onClose();
@@ -194,6 +220,105 @@ export function SubscriptionGiftCardSheet({
     }
   };
 
+  async function payWithVenmo() {
+    if (!activeCard || inFlightRef.current) return;
+    if (!handle) {
+      onSignIn?.();
+      return;
+    }
+    if (!emailOk) {
+      setError("Enter a valid receipt email address first");
+      return;
+    }
+
+    inFlightRef.current = true;
+    const myAttempt = ++attemptIdRef.current;
+    setBusy("venmo");
+    setError(null);
+
+    try {
+      const res = await withPaymentTimeout(
+        reserveSubscriptionGiftOrder({
+          data: { planId: activeCard.planId, months, recipientEmail: trimmedEmail },
+        }),
+        PAYMENT_TIMEOUT_MS,
+      );
+      if (attemptIdRef.current !== myAttempt) return;
+      if (!res.ok) {
+        setError(res.message || PAYMENT_FAILED_MESSAGE);
+        return;
+      }
+      setReservedVenmo({ order: res.order, venmoUrl: res.venmoUrl, recipient: res.recipient });
+      onPurchased?.(res.order);
+      toast.success("Order placed — complete your Venmo payment");
+    } catch {
+      if (attemptIdRef.current === myAttempt) {
+        setError(PAYMENT_FAILED_MESSAGE);
+      }
+    } finally {
+      if (attemptIdRef.current === myAttempt) {
+        inFlightRef.current = false;
+        setBusy(null);
+      }
+    }
+  }
+
+  async function payWithGooglePay() {
+    if (!activeCard || inFlightRef.current) return;
+    if (!handle) {
+      onSignIn?.();
+      return;
+    }
+    if (!emailOk) {
+      setError("Enter a valid receipt email address first");
+      return;
+    }
+
+    inFlightRef.current = true;
+    const myAttempt = ++attemptIdRef.current;
+    setBusy("gpay");
+    setError(null);
+
+    try {
+      const out = await payWithGooglePayFlow({
+        amountUsd: priceCents / 100,
+        label: `${activeCard.name} (${subscriptionGiftDurationLabel(months)})`,
+        timeoutMs: PAYMENT_TIMEOUT_MS,
+        execute: ({ paymentToken }) =>
+          purchaseSubscriptionGiftWithGooglePay({
+            data: {
+              planId: activeCard.planId,
+              months,
+              recipientEmail: trimmedEmail,
+              paymentToken,
+            },
+          }),
+      });
+      if (attemptIdRef.current !== myAttempt) return;
+      if (out.kind === "cancelled") return;
+      if (out.kind !== "done") {
+        setError(out.message || PAYMENT_FAILED_MESSAGE);
+        return;
+      }
+      if (!out.result.ok) {
+        setError(out.result.message || PAYMENT_FAILED_MESSAGE);
+        return;
+      }
+      setOrder(out.result.order);
+      onPurchased?.(out.result.order);
+      toast.success("Coolerup gift card ready!");
+    } catch {
+      if (attemptIdRef.current === myAttempt) {
+        setError(PAYMENT_FAILED_MESSAGE);
+      }
+    } finally {
+      if (attemptIdRef.current === myAttempt) {
+        inFlightRef.current = false;
+        setBusy(null);
+      }
+    }
+  }
+
   return (
     <Dialog open={open} onOpenChange={(next) => !next && handleClose()}>
       <DialogContent
@@ -206,12 +331,16 @@ export function SubscriptionGiftCardSheet({
               <Gift className="h-5 w-5 text-white" />
               {order?.code
                 ? "Your Coolerup Code"
-                : `${activeCard?.name ?? "Coolerup"} Gift Card`}
+                : reservedVenmo
+                  ? "Complete Venmo payment"
+                  : `${activeCard?.name ?? "Coolerup"} Gift Card`}
             </DialogTitle>
             <DialogDescription className="text-white/70">
               {order?.code
                 ? "Single-use Coolerup subscription code — redeem it now or send it to a friend."
-                : "Buy a real, single-use Coolerup subscription code. No auto-renewal."}
+                : reservedVenmo
+                  ? `Order saved for ${reservedVenmo.order.recipient_email}`
+                  : "Buy a real, single-use Coolerup subscription code. No auto-renewal."}
             </DialogDescription>
           </DialogHeader>
           <button
@@ -297,6 +426,33 @@ export function SubscriptionGiftCardSheet({
               Close
             </button>
           </div>
+        ) : reservedVenmo ? (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-white/20 bg-black p-4 text-sm text-white">
+              <p className="font-semibold">
+                Send {formatUsd(reservedVenmo.order.amount_cents)} to @{reservedVenmo.recipient} on
+                Venmo
+              </p>
+              <p className="mt-1 text-xs text-white/70">
+                Your order saves in My Gift Cards while waiting for payment confirmation.
+              </p>
+            </div>
+            <a
+              href={reservedVenmo.venmoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white bg-black text-sm font-bold text-white"
+            >
+              Open Venmo <ExternalLink className="h-4 w-4" />
+            </a>
+            <button
+              type="button"
+              onClick={handleClose}
+              className="h-11 w-full rounded-xl border border-white/25 bg-black text-sm font-bold text-white"
+            >
+              Close
+            </button>
+          </div>
         ) : activeCard ? (
           <div className="space-y-4">
             <div
@@ -333,7 +489,9 @@ export function SubscriptionGiftCardSheet({
                       type="button"
                       onClick={() => setMonths(m)}
                       className={`rounded-xl border bg-black px-2 py-3 text-center text-white ${
-                        selected ? "border-white underline underline-offset-4" : "border-white/20 text-white/75"
+                        selected
+                          ? "border-white underline underline-offset-4"
+                          : "border-white/20 text-white/75"
                       }`}
                     >
                       <span className="block text-xs font-semibold">
@@ -366,7 +524,7 @@ export function SubscriptionGiftCardSheet({
                 className="w-full rounded-lg border border-white/25 bg-black px-3 py-2 text-sm text-white placeholder:text-white/40 outline-none"
               />
               <p className="mt-1 text-xs text-white/60">
-                Your order saves in My Gift Cards on your account once approved.
+                Your order saves in My Gift Cards on your account.
               </p>
             </div>
 
@@ -389,82 +547,85 @@ export function SubscriptionGiftCardSheet({
               </div>
             </div>
 
-            {(!handle || !resolvedUserId) && (
-              <div className="space-y-2 rounded-xl border border-white/20 bg-black p-3 text-sm text-white">
-                <p>Sign in first so this subscription gift saves to your account.</p>
+            {!handle ? (
+              <button
+                type="button"
+                onClick={() => onSignIn?.()}
+                className="h-11 w-full rounded-xl border border-white bg-black text-sm font-bold text-white"
+              >
+                Sign in to buy
+              </button>
+            ) : checking ? (
+              <div className="flex items-center justify-center gap-2 py-3 text-sm text-white/70">
+                <Loader2 className="h-4 w-4 animate-spin" /> Checking payment options…
+              </div>
+            ) : noMethodsAvailable ? (
+              <div className="space-y-3 rounded-xl border border-white/20 bg-black p-4 text-center">
+                <p className="text-sm font-semibold text-white">{PAYMENTS_UNAVAILABLE_MESSAGE}</p>
                 <button
                   type="button"
-                  onClick={() => onSignIn?.()}
-                  className="h-10 w-full rounded-xl border border-white bg-black text-sm font-bold text-white"
+                  onClick={handleClose}
+                  className="h-10 w-full rounded-xl border border-white/25 bg-black text-sm font-bold text-white"
                 >
-                  Sign in
+                  Close
                 </button>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {venmoAvailable && (
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() => void payWithVenmo()}
+                    className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#008CFF] text-sm font-extrabold text-white disabled:opacity-60"
+                  >
+                    {busy === "venmo" ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" /> Processing...
+                      </>
+                    ) : (
+                      <>
+                        <Wallet className="h-4 w-4" /> Pay with Venmo
+                      </>
+                    )}
+                  </button>
+                )}
+
+                {googlePayReady && (
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() => void payWithGooglePay()}
+                    className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white bg-black text-sm font-extrabold text-white disabled:opacity-60"
+                  >
+                    {busy === "gpay" ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" /> Processing...
+                      </>
+                    ) : (
+                      "Pay with Google Pay"
+                    )}
+                  </button>
+                )}
               </div>
             )}
 
-            {checking ? (
-              <div className="py-2 text-center text-sm text-white/70">Loading payment details…</div>
-            ) : (
-              <ManualVenmoCheckout
-                userId={resolvedUserId}
-                itemType="subscription_gift"
-                itemId={`${activeCard.planId}:${months}:${trimmedEmail || "recipient"}`}
-                itemLabel={`${activeCard.name} (${subscriptionGiftDurationLabel(months)})`}
-                amountCents={priceCents}
-                venmoRecipient={venmoRecipient}
-                venmoAvailable={venmoAvailable}
-                note={`${activeCard.name} (${subscriptionGiftDurationLabel(months)}) for ${trimmedEmail || "recipient"}`}
-                metadata={{ planId: activeCard.planId, months, recipientEmail: trimmedEmail }}
-                disabled={!emailOk}
-                disabledMessage={
-                  email.trim() && !emailOk
-                    ? "Enter a valid email address for your receipt."
-                    : !email.trim()
-                      ? "Enter a receipt email above before tapping I Paid."
-                      : null
-                }
-                repeatable
-                onSignIn={onSignIn}
-                onClose={handleClose}
-                onSubmitted={(row) => {
-                  notifyPendingPurchasesChanged();
-                  const nextOrder: GiftCardOrder = {
-                    id: row.metadata.giftCardOrderId ?? row.id,
-                    card_id: `sub-${activeCard.planId}`,
-                    card_name: row.item_label,
-                    amount_cents: row.amount_cents,
-                    recipient_email: trimmedEmail,
-                    status: "pending",
-                    code: null,
-                    redemption_url: null,
-                    created_at: row.created_at,
-                  };
-                  onPurchased?.(nextOrder);
-                }}
-                onApproved={(row) => {
-                  notifyPendingPurchasesChanged();
-                  if (row.metadata.generatedCode) {
-                    const readyOrder: GiftCardOrder = {
-                      id: row.metadata.giftCardOrderId ?? row.id,
-                      card_id: `sub-${activeCard.planId}`,
-                      card_name: row.item_label,
-                      amount_cents: row.amount_cents,
-                      recipient_email: trimmedEmail,
-                      status: "delivered",
-                      code: row.metadata.generatedCode,
-                      redemption_url: "/redeem",
-                      created_at: row.created_at,
-                    };
-                    setOrder(readyOrder);
-                    onPurchased?.(readyOrder);
-                  }
-                }}
-              />
+            {error && (
+              <p className="rounded-lg border border-red-500/40 bg-black px-3 py-2 text-center text-xs text-red-400">
+                {error}
+              </p>
             )}
 
-            <p className="text-[11px] leading-relaxed text-white/60">
-              Each code is single-use, never auto-renews, and adds its months on top of any active
-              plan once approved.
+            <button
+              type="button"
+              onClick={handleClose}
+              className="h-11 w-full rounded-xl border border-white/25 bg-black text-sm font-bold text-white"
+            >
+              Close
+            </button>
+
+            <p className="flex items-center justify-center gap-1.5 text-[11px] text-white/60">
+              <ShieldCheck className="h-3.5 w-3.5" /> Each code is single-use and never auto-renews.
             </p>
           </div>
         ) : null}

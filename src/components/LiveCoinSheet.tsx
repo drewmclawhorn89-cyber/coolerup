@@ -18,7 +18,6 @@ import {
   PaymentTimeoutError,
   withPaymentTimeout,
 } from "@/lib/paymentTimeout";
-import { buildPendingPurchaseVenmoLinks } from "@/lib/pendingPurchases";
 import { DEFAULT_VENMO_RECIPIENT } from "@/lib/venmo";
 import { payWithGooglePayFlow } from "@/lib/walletPay";
 
@@ -79,9 +78,10 @@ export function LiveCoinSheet({
           venmoRecipient: DEFAULT_VENMO_RECIPIENT,
           packs: [],
         })),
-        googlePayDiagnose().catch(
-          (): GooglePayDiagnosis => ({ ready: false, reason: "unsupported" }),
-        ),
+        googlePayDiagnose().catch((): GooglePayDiagnosis => ({
+          ready: false,
+          reason: "unsupported",
+        })),
       ]),
       4_000,
     )
@@ -108,7 +108,9 @@ export function LiveCoinSheet({
     };
   }, [open]);
 
-  const venmoReady = status ? Boolean(status.venmoConfigured && status.venmoRecipient) : Boolean(DEFAULT_VENMO_RECIPIENT);
+  const venmoReady = status
+    ? Boolean(status.venmoConfigured && status.venmoRecipient)
+    : Boolean(DEFAULT_VENMO_RECIPIENT);
   const googlePayReady = Boolean(gpDiag?.ready);
   const recipient = status?.venmoRecipient ?? DEFAULT_VENMO_RECIPIENT;
   const noMethodsAvailable = !loadingStatus && !venmoReady && !googlePayReady;
@@ -194,24 +196,9 @@ export function LiveCoinSheet({
         return;
       }
 
-      // Direct manual Venmo checkout fallback when coin_venmo_orders RPC/table is unavailable.
-      const links = buildPendingPurchaseVenmoLinks({
-        recipient,
-        amountCents: pack.cents,
-        note: `Coolerup ${pack.label}`,
-      });
-      onOrderCreated({
-        ok: true,
-        orderId: "",
-        referenceCode: "",
-        packId: pack.id,
-        amountCents: pack.cents,
-        amountUsd: links.amountUsd,
-        note: `Coolerup ${pack.label}`,
-        recipient: links.recipient,
-        venmoUrl: links.venmoUrl,
-        appUrl: links.appUrl,
-      });
+      setFailedMessage(
+        result && !result.ok && result.message ? result.message : PAYMENT_FAILED_MESSAGE,
+      );
     } catch {
       if (attemptIdRef.current === myAttempt) {
         setFailedMessage(PAYMENT_FAILED_MESSAGE);

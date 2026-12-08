@@ -1,19 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { PaymentSheet } from "@/components/PaymentSheet";
 import { RedeemCodeBox } from "@/components/RedeemCodeBox";
 import { LifetimeBanner } from "@/components/LifetimeBadge";
-import { supabase } from "@/integrations/supabase/client";
 import { refreshAccountSubscription } from "@/lib/accountSubscriptions";
-import {
-  PAYMENT_NOT_FOUND_MESSAGE,
-  PENDING_PURCHASES_EVENT,
-  WAITING_FOR_APPROVAL_MESSAGE,
-  isUuid,
-  subscriptionItemTypeForPlan,
-  type PendingPurchaseRow,
-} from "@/lib/pendingPurchases";
-import { myPendingPurchases } from "@/lib/pendingPurchases.functions";
 import { startSubscriptionTrial } from "@/lib/subscriptionTrials.functions";
 import {
   PLANS,
@@ -34,11 +24,10 @@ import {
   useTrial,
 } from "@/lib/trial";
 
-function StatusBadge({ label, tone }: { label: string; tone: "active" | "pending" | "declined" | "expired" }) {
+function StatusBadge({ label, tone }: { label: string; tone: "active" | "pending" | "expired" }) {
   const styles = {
     active: "border border-emerald-500/40 bg-black text-emerald-400",
     pending: "border border-amber-500/40 bg-black text-amber-300",
-    declined: "border border-red-500/40 bg-black text-red-400",
     expired: "border border-white/20 bg-black text-white/70",
   } as const;
   return (
@@ -61,115 +50,6 @@ export function SubscriptionsPanel({
 
   const [sheetPlan, setSheetPlan] = useState<Plan | null>(null);
   const [startingTrial, setStartingTrial] = useState<string | null>(null);
-  const [resolvedUserId, setResolvedUserId] = useState<string | null>(userId ?? null);
-  const [pendingByPlan, setPendingByPlan] = useState<Record<string, PendingPurchaseRow>>({});
-
-  useEffect(() => {
-    if (userId) {
-      setResolvedUserId(userId);
-      return;
-    }
-    if (!handle || typeof supabase?.auth?.getUser !== "function") {
-      setResolvedUserId(null);
-      return;
-    }
-    let alive = true;
-    supabase.auth
-      .getUser()
-      .then(({ data }) => {
-        if (alive) setResolvedUserId(data.user?.id ?? null);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [userId, handle]);
-
-  const loadPending = useCallback(async () => {
-    if (!resolvedUserId && !handle) {
-      setPendingByPlan({});
-      return;
-    }
-    try {
-      const rows = await myPendingPurchases({ data: {} });
-      const map: Record<string, PendingPurchaseRow> = {};
-      for (const row of rows) {
-        if (
-          row.item_type === "plus" ||
-          row.item_type === "pro" ||
-          row.item_type === "vip" ||
-          row.item_type === "subscription"
-        ) {
-          const planId = (row.metadata.planId || row.item_id || row.item_type).toLowerCase();
-          if (!map[planId]) map[planId] = row;
-        }
-      }
-      setPendingByPlan(map);
-      if (handle && rows.some((r) => r.status === "approved")) {
-        void refreshAccountSubscription(handle);
-      }
-    } catch {
-      // ignore read errors when offline
-    }
-  }, [resolvedUserId, handle]);
-
-  useEffect(() => {
-    void loadPending();
-    const onChange = () => void loadPending();
-    window.addEventListener(PENDING_PURCHASES_EVENT, onChange);
-
-    let channel: ReturnType<typeof supabase.channel> | null = null;
-    if (isUuid(resolvedUserId) && typeof supabase.channel === "function") {
-      try {
-        channel = supabase
-          .channel(`subs-pending:${resolvedUserId}`)
-          .on(
-            "postgres_changes",
-            {
-              event: "*",
-              schema: "public",
-              table: "pending_purchases",
-              filter: `user_id=eq.${resolvedUserId}`,
-            },
-            () => void loadPending(),
-          )
-          .on(
-            "postgres_changes",
-            {
-              event: "*",
-              schema: "public",
-              table: "user_subscriptions",
-              filter: `user_id=eq.${resolvedUserId}`,
-            },
-            () => {
-              if (handle) void refreshAccountSubscription(handle);
-              void loadPending();
-            },
-          )
-          .subscribe();
-      } catch {
-        // Realtime optional
-      }
-    }
-
-    return () => {
-      window.removeEventListener(PENDING_PURCHASES_EVENT, onChange);
-      if (channel && typeof supabase.removeChannel === "function") {
-        void supabase.removeChannel(channel);
-      }
-    };
-  }, [resolvedUserId, handle, loadPending]);
-
-  const hasPendingPlan = Object.values(pendingByPlan).some((r) => r.status === "pending");
-
-  useEffect(() => {
-    if (!resolvedUserId || !hasPendingPlan) return;
-    const timer = window.setInterval(() => {
-      void loadPending();
-      if (handle) void refreshAccountSubscription(handle);
-    }, 6_000);
-    return () => window.clearInterval(timer);
-  }, [resolvedUserId, handle, hasPendingPlan, loadPending]);
 
   const openSheet = (plan: Plan) => {
     if (!handle) {
@@ -220,8 +100,8 @@ export function SubscriptionsPanel({
     <div className="mx-auto w-full max-w-2xl space-y-3 bg-black p-4 pb-24 text-white">
       <h2 className="text-xl font-bold text-white">Subscriptions</h2>
       <p className="text-sm text-white/70">
-        Pick a plan to see Venmo payment instructions, or start a one-year free trial &mdash;
-        everything saves directly to your account.
+        Pick a plan to pay with Venmo or Google Pay, or start a one-year free trial &mdash;
+        everything saves to your account.
       </p>
       {!handle && <p className="text-sm text-white/70">Sign in to subscribe.</p>}
 
@@ -249,19 +129,14 @@ export function SubscriptionsPanel({
             {planById(trial.planId)?.label ?? trial.planId} 1-year free trial active &middot;{" "}
             {trial.label} left
           </p>
-          <p className="text-xs text-white/70">
-            All perks in this plan are unlocked for 1 year.
-          </p>
+          <p className="text-xs text-white/70">All perks in this plan are unlocked for 1 year.</p>
         </div>
       )}
 
       {PLANS.map((p) => {
         const current = sub?.planId === p.id;
         const trialing = isTrialActive(handle, p.id);
-        const pendingRow = pendingByPlan[p.id] ?? pendingByPlan[subscriptionItemTypeForPlan(p.id)];
-        const dbPending = pendingRow?.status === "pending";
-        const dbDeclined = pendingRow?.status === "declined" && !(current && sub?.status === "active");
-        const pending = dbPending || (current && sub?.status === "pending");
+        const pending = current && sub?.status === "pending";
         const active = current && sub?.status === "active" && !trialing;
         const expired = current && sub?.status === "expired";
         const planTrialLabel = trialing ? formatTrialRemaining(trialRemainingMs(handle, p.id)) : "";
@@ -299,10 +174,7 @@ export function SubscriptionsPanel({
               <div className="flex flex-wrap items-center gap-2 text-lg font-semibold text-white">
                 <span>{p.emoji}</span>
                 <span>{p.label}</span>
-                {pending && <StatusBadge label={WAITING_FOR_APPROVAL_MESSAGE} tone="pending" />}
-                {dbDeclined && !pending && (
-                  <StatusBadge label={PAYMENT_NOT_FOUND_MESSAGE} tone="declined" />
-                )}
+                {pending && <StatusBadge label="Payment pending" tone="pending" />}
                 {active && <StatusBadge label="Active" tone="active" />}
                 {trialing && !active && <StatusBadge label="Free trial" tone="active" />}
                 {expired && <StatusBadge label="Inactive" tone="expired" />}
@@ -329,15 +201,14 @@ export function SubscriptionsPanel({
             ) : pending ? (
               <div className="mt-3 space-y-2">
                 <p className="text-sm text-white/80">
-                  {WAITING_FOR_APPROVAL_MESSAGE} &mdash; your plan activates on your account as soon as
-                  your Venmo payment is approved.
+                  Finish your Venmo payment to unlock {p.label} on your account.
                 </p>
                 <button
                   type="button"
                   onClick={() => openSheet(p)}
                   className="h-10 w-full rounded-xl border border-white bg-black text-sm font-bold text-white"
                 >
-                  View payment status
+                  Finish payment
                 </button>
               </div>
             ) : active ? (
@@ -352,7 +223,7 @@ export function SubscriptionsPanel({
                       className="font-medium text-white underline underline-offset-2"
                       onClick={() => openSheet(p)}
                     >
-                      View
+                      Manage
                     </button>
                   </div>
                 )}
@@ -391,11 +262,9 @@ export function SubscriptionsPanel({
                   }}
                   className="mt-2 h-10 w-full rounded-xl border border-white bg-black text-sm font-bold text-white"
                 >
-                  {dbDeclined
-                    ? `Try ${p.label} again \u2014 $${p.price.toFixed(2)}/mo`
-                    : sub?.status === "active" && !trialing
-                      ? `Switch to ${p.label} \u2014 $${p.price.toFixed(2)}/mo`
-                      : `Buy ${p.label} \u2014 $${p.price.toFixed(2)}/mo`}
+                  {sub?.status === "active" && !trialing
+                    ? `Switch to ${p.label} \u2014 $${p.price.toFixed(2)}/mo`
+                    : `Subscribe \u2014 $${p.price.toFixed(2)}/mo`}
                 </button>
               </>
             )}
@@ -403,17 +272,12 @@ export function SubscriptionsPanel({
         );
       })}
 
-      <p className="pt-1 text-center text-xs text-white/65">
-        Plans unlock on your account once approved and transfer automatically when you switch
-        devices.
-      </p>
-
       <RedeemCodeBox handle={handle} onSignIn={onSignIn} className="mt-1" />
 
       <PaymentSheet
         plan={sheetPlan}
         handle={handle}
-        userId={resolvedUserId}
+        userId={userId}
         sub={sub}
         onClose={() => setSheetPlan(null)}
         onSignIn={onSignIn ?? undefined}

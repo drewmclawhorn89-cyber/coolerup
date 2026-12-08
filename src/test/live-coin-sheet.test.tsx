@@ -98,10 +98,10 @@ describe("LiveCoinSheet", () => {
     expect(mocks.createCoinVenmoOrder).not.toHaveBeenCalled();
   });
 
-  it("falls back to direct manual Venmo checkout if createCoinVenmoOrder fails", async () => {
+  it("shows an error message instead of unlocking when createCoinVenmoOrder fails", async () => {
     mocks.createCoinVenmoOrder.mockResolvedValueOnce({
       ok: false as const,
-      message: "relation coin_venmo_orders does not exist",
+      message: "Couldn't start that order. Try again.",
     } as never);
     const onOrderCreated = vi.fn();
 
@@ -120,14 +120,7 @@ describe("LiveCoinSheet", () => {
     await waitFor(() => expect(pack).toBeEnabled());
     fireEvent.click(pack);
 
-    await waitFor(() =>
-      expect(onOrderCreated).toHaveBeenCalledWith(
-        expect.objectContaining({
-          ok: true,
-          packId: "coins-100",
-          recipient: "Drew-McLawhorn-2",
-        }),
-      ),
-    );
+    expect(await screen.findByText("Couldn't start that order. Try again.")).toBeInTheDocument();
+    expect(onOrderCreated).not.toHaveBeenCalled();
   });
 });

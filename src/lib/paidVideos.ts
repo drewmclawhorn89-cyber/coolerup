@@ -15,7 +15,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { untypedDb } from "@/lib/untypedDb";
 import { COINS_EVENT, notifyCoinsChanged, usdFromCents } from "@/lib/coins";
-import { PENDING_PURCHASES_EVENT } from "@/lib/pendingPurchases";
 
 /* -------------------------------------------------------------------------- */
 /*  Pricing                                                                   */
@@ -299,12 +298,10 @@ export function useVideoOwnership(
       }
     };
     window.addEventListener(PAID_VIDEO_EVENT, onChange);
-    window.addEventListener(PENDING_PURCHASES_EVENT, onChange);
 
     return () => {
       ownershipListeners.delete(sync);
       window.removeEventListener(PAID_VIDEO_EVENT, onChange);
-      window.removeEventListener(PENDING_PURCHASES_EVENT, onChange);
     };
   }, [key, videoId, kind, isPaid]);
 

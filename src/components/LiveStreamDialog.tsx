@@ -39,8 +39,6 @@ import { LiveGiftPanel } from "@/components/LiveGiftPanel";
 import { LiveCoinSheet } from "@/components/LiveCoinSheet";
 import { CoinVenmoSheet } from "@/components/CoinVenmoSheet";
 import { myCoinVenmoOrders, type CoinVenmoOrderResult } from "@/lib/coins.functions";
-import { PENDING_PURCHASES_EVENT } from "@/lib/pendingPurchases";
-import { myPendingPurchases } from "@/lib/pendingPurchases.functions";
 import { LiveModPanel } from "@/components/LiveModPanel";
 import { GifPicker } from "@/components/GifPicker";
 import { LiveJoinBanner, LiveJoinRequestSheet } from "@/components/LiveJoinRequest";
@@ -310,25 +308,16 @@ export function LiveStreamDialog({
    * wallet immediately without reloading the stream (even if checkout closed).
    */
   useEffect(() => {
-    if (!userId || !activeOrder) return;
+    if (!venmoOpen || !userId || !activeOrder) return;
     let alive = true;
     const check = async () => {
       try {
-        const [orders, pendingRows] = await Promise.all([
-          activeOrder.orderId ? myCoinVenmoOrders().catch(() => []) : Promise.resolve([]),
-          myPendingPurchases({ data: { itemType: "coins" } }).catch(() => []),
-        ]);
+        const orders = await myCoinVenmoOrders();
         if (!alive) return;
-        const paid = activeOrder.orderId
-          ? orders.find((order) => order.id === activeOrder.orderId && order.status === "paid")
-          : null;
-        const approvedPending = pendingRows.find(
-          (row) =>
-            row.status === "approved" &&
-            row.amount_cents === activeOrder.amountCents &&
-            new Date(row.updated_at).getTime() >= Date.now() - 300_000,
+        const paid = orders.find(
+          (order) => order.id === activeOrder.orderId && order.status === "paid",
         );
-        if (!paid && !approvedPending) return;
+        if (!paid) return;
         notifyCoinsChanged();
         void wallet.refresh();
         setVenmoOpen(false);
@@ -337,14 +326,11 @@ export function LiveStreamDialog({
         // Polling is best-effort; a failure shouldn't interrupt the stream.
       }
     };
-    const onPendingChange = () => void check();
-    window.addEventListener(PENDING_PURCHASES_EVENT, onPendingChange);
-    if (venmoOpen) void check();
-    const timer = venmoOpen ? setInterval(() => void check(), 8000) : null;
+    void check();
+    const timer = setInterval(() => void check(), 8000);
     return () => {
       alive = false;
-      window.removeEventListener(PENDING_PURCHASES_EVENT, onPendingChange);
-      if (timer) clearInterval(timer);
+      clearInterval(timer);
     };
   }, [venmoOpen, userId, activeOrder, wallet]);
 
@@ -2194,7 +2180,9 @@ export function LiveStreamDialog({
                     {mode === "host" && (
                       <button
                         type="button"
-                        onClick={() => void (sharingScreen ? stopScreenShare() : startScreenShare())}
+                        onClick={() =>
+                          void (sharingScreen ? stopScreenShare() : startScreenShare())
+                        }
                         aria-label={sharingScreen ? "Stop sharing screen" : "Share screen"}
                         aria-pressed={sharingScreen}
                         className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full backdrop-blur-md transition active:scale-90 ${
@@ -2268,9 +2256,7 @@ export function LiveStreamDialog({
                   <div className="mb-3 flex items-center justify-between">
                     <div className="flex items-center gap-2">
                       <Smartphone className="h-5 w-5 text-white" />
-                      <h3 className="text-base font-extrabold text-white">
-                        Share from your phone
-                      </h3>
+                      <h3 className="text-base font-extrabold text-white">Share from your phone</h3>
                     </div>
                     <button
                       type="button"

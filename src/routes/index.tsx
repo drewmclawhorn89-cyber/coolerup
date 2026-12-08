@@ -110,7 +110,6 @@ import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { InboxNotificationCard } from "@/components/InboxNotificationCard";
-import { PendingPurchasesAdminPanel } from "@/components/PendingPurchasesAdminPanel";
 import {
   hydrateNotificationActors,
   hydrateNotificationVideos,
@@ -150,14 +149,7 @@ export const Route = createFileRoute("/")({
 });
 
 type Tab =
-  | "foryou"
-  | "explore"
-  | "following"
-  | "liked"
-  | "saved"
-  | "inbox"
-  | "subscriptions"
-  | "shop";
+  "foryou" | "explore" | "following" | "liked" | "saved" | "inbox" | "subscriptions" | "shop";
 type FeedTab =
   | "home"
   | "following"
@@ -1886,7 +1878,6 @@ function Index() {
               </div>
 
               <div className="mx-auto w-full max-w-2xl space-y-3 px-6 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-6">
-                <PendingPurchasesAdminPanel viewerHandle={me} compact />
                 {followRequests.length > 0 && (
                   <section
                     aria-label="Follow Requests"

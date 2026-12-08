@@ -35,15 +35,11 @@ import {
   type SubscriptionGiftMonths,
 } from "@/lib/subscriptionGiftCards";
 import { redeemCode } from "@/lib/codes";
-import {
-  PAYMENT_NOT_FOUND_MESSAGE,
-  PENDING_PURCHASES_EVENT,
-  WAITING_FOR_APPROVAL_MESSAGE,
-  isUuid,
-} from "@/lib/pendingPurchases";
 import { GiftCardSheet } from "@/components/GiftCardSheet";
 import { SubscriptionGiftCardSheet } from "@/components/SubscriptionGiftCardSheet";
 import { supabase } from "@/integrations/supabase/client";
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function ShopPanel({
   handle,
@@ -78,7 +74,9 @@ export function ShopPanel({
     }
     const { data } = await supabase
       .from("gift_card_orders")
-      .select("id, card_id, card_name, amount_cents, recipient_email, status, code, redemption_url, created_at")
+      .select(
+        "id, card_id, card_name, amount_cents, recipient_email, status, code, redemption_url, created_at",
+      )
       .order("created_at", { ascending: false })
       .limit(12);
     if (data) {
@@ -90,24 +88,11 @@ export function ShopPanel({
     void fetchOrders();
     if (!handle) return;
 
-    const onChange = () => void fetchOrders();
-    window.addEventListener(PENDING_PURCHASES_EVENT, onChange);
-
     let channel: ReturnType<typeof supabase.channel> | null = null;
-    if (isUuid(userId) && typeof supabase.channel === "function") {
+    if (userId && UUID_RE.test(userId) && typeof supabase.channel === "function") {
       try {
         channel = supabase
           .channel(`shop-gift-orders:${userId}`)
-          .on(
-            "postgres_changes",
-            {
-              event: "*",
-              schema: "public",
-              table: "pending_purchases",
-              filter: `user_id=eq.${userId}`,
-            },
-            () => void fetchOrders(),
-          )
           .on(
             "postgres_changes",
             {
@@ -125,7 +110,6 @@ export function ShopPanel({
     }
 
     return () => {
-      window.removeEventListener(PENDING_PURCHASES_EVENT, onChange);
       if (channel && typeof supabase.removeChannel === "function") {
         void supabase.removeChannel(channel);
       }
@@ -265,7 +249,8 @@ export function ShopPanel({
         <h2 className="font-display text-2xl text-white md:text-3xl">Shop</h2>
         <p className="text-sm text-white/70">
           Buy Coolerup subscription gift cards, real Visa Prepaid gift cards, and retailer gift
-          cards with Venmo — or equip profile unlocks from your {posts} video{posts === 1 ? "" : "s"}.
+          cards with Venmo — or equip profile unlocks from your {posts} video
+          {posts === 1 ? "" : "s"}.
         </p>
       </div>
 
@@ -373,7 +358,10 @@ export function ShopPanel({
                   <CreditCard className="h-3.5 w-3.5" />
                   Official Virtual Prepaid
                 </div>
-                <h3 id="visa-gift-cards-heading" className="font-display text-2xl font-bold sm:text-3xl">
+                <h3
+                  id="visa-gift-cards-heading"
+                  className="font-display text-2xl font-bold sm:text-3xl"
+                >
                   Real Visa Gift Cards
                 </h3>
                 <p className="max-w-lg text-sm text-blue-100/80">
@@ -409,9 +397,7 @@ export function ShopPanel({
                     <span className="block font-display text-2xl font-extrabold leading-none text-white">
                       ${amount}
                     </span>
-                    <span className="mt-1 block text-[11px] text-white/80">
-                      Buy now
-                    </span>
+                    <span className="mt-1 block text-[11px] text-white/80">Buy now</span>
                   </div>
                 </button>
               ))}
@@ -445,10 +431,10 @@ export function ShopPanel({
               const revealed = revealedIds.has(order.id);
               const statusLabel =
                 order.status === "delivered"
-                  ? "Approved · Delivered"
+                  ? "Delivered"
                   : order.status === "failed"
-                    ? PAYMENT_NOT_FOUND_MESSAGE
-                    : WAITING_FOR_APPROVAL_MESSAGE;
+                    ? "Failed"
+                    : "Pending";
               const statusColor =
                 order.status === "delivered"
                   ? "text-emerald-400"
@@ -465,9 +451,7 @@ export function ShopPanel({
                       <p className="font-bold text-white">
                         {order.card_name} · {formatUsd(order.amount_cents)}
                       </p>
-                      <p className="text-xs text-white/65">
-                        Sent to {order.recipient_email}
-                      </p>
+                      <p className="text-xs text-white/65">Sent to {order.recipient_email}</p>
                     </div>
                     <span className={`text-xs font-bold ${statusColor}`}>{statusLabel}</span>
                   </div>
@@ -481,7 +465,11 @@ export function ShopPanel({
                         onClick={() => toggleReveal(order.id)}
                         className="inline-flex items-center gap-1 rounded-md border border-white/25 bg-black px-2 py-1 text-xs font-semibold text-white"
                       >
-                        {revealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                        {revealed ? (
+                          <EyeOff className="h-3.5 w-3.5" />
+                        ) : (
+                          <Eye className="h-3.5 w-3.5" />
+                        )}
                         {revealed ? "Hide" : "Reveal"}
                       </button>
                       <button

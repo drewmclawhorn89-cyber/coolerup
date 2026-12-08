@@ -1,39 +1,46 @@
-import { useEffect, useState } from "react";
-import { Lock, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { Coins, ExternalLink, Loader2, Lock, Wallet, X } from "lucide-react";
 import { toast } from "sonner";
-import { ManualVenmoCheckout } from "@/components/ManualVenmoCheckout";
 import { useAuth } from "@/hooks/useAuth";
+import { useCoins } from "@/lib/coins";
+import { googlePayDiagnose, type GooglePayDiagnosis } from "@/lib/googlepay";
 import {
   FREE_PREVIEW_SECONDS,
+  coinsForPriceCents,
   formatPriceCents,
   notifyPaidVideoChanged,
+  purchasePaidVideoWithCoins,
   rememberOwned,
   useVideoOwnership,
   type PaidVideoKind,
 } from "@/lib/paidVideos";
-import { withPaymentTimeout } from "@/lib/paymentTimeout";
-import { paymentStatus } from "@/lib/payments.functions";
 import {
-  PAYMENT_NOT_FOUND_MESSAGE,
-  WAITING_FOR_APPROVAL_MESSAGE,
-  usePendingPurchaseStatus,
-} from "@/lib/pendingPurchases";
+  PAYMENT_FAILED_MESSAGE,
+  PAYMENT_TIMEOUT_MS,
+  PAYMENTS_UNAVAILABLE_MESSAGE,
+  withPaymentTimeout,
+} from "@/lib/paymentTimeout";
+import {
+  chargeVideoWithGooglePay,
+  createPaidVideoVenmoLink,
+  paymentStatus,
+  type PaidVideoVenmoResult,
+} from "@/lib/payments.functions";
 import { DEFAULT_VENMO_RECIPIENT } from "@/lib/venmo";
+import { payWithGooglePayFlow } from "@/lib/walletPay";
 
 const GOLD = "#FFC107";
 const RED = "#FE2C55";
 
+type ReadyVenmo = Extract<PaidVideoVenmoResult, { ok: true }>;
+
 /**
  * The lock that sits on a paid video.
  *
- * Manual Venmo approval flow:
- *  1. User taps Buy ("Pay to Watch") -> sees Venmo instructions + exact amount + item + "I Paid"
- *  2. Tapping "I Paid" creates a pending_purchases row and shows "Waiting for approval"
- *  3. When approved, grants ownership in video_purchases and unlocks forever across devices
- *  4. When declined, shows "Payment not found"
- *
- * Black background, white text, zero Stripe, no button tap color change,
- * working X / Close button, 10-second timeout.
+ * Supports Coin wallet unlock (`purchasePaidVideoWithCoins`), Venmo link
+ * (`createPaidVideoVenmoLink`), and Google Pay (`chargeVideoWithGooglePay`).
+ * Zero Stripe, strict 10-second timeout, working X / Close button.
  */
 export function PaidVideoGate({
   videoId,
@@ -54,32 +61,10 @@ export function PaidVideoGate({
   variant?: "fill" | "compact" | undefined;
   className?: string | undefined;
 }) {
-  const auth = useAuth();
   const owned = useVideoOwnership(videoId, kind, true);
   const [sheetOpen, setSheetOpen] = useState(false);
 
-  const canonicalItemId = `${kind}:${videoId}`;
-  const { purchase: pendingPurchase } = usePendingPurchaseStatus({
-    userId: auth.user?.id,
-    itemType: "paid_video",
-    itemId: canonicalItemId,
-    enabled: Boolean(auth.user?.id && !owned),
-    onApproved: () => {
-      rememberOwned(kind, videoId);
-      notifyPaidVideoChanged();
-      toast.success("Unlocked — this video is yours forever.");
-      onUnlocked?.();
-    },
-  });
-
   if (owned) return null;
-
-  const buttonLabel =
-    pendingPurchase?.status === "pending"
-      ? WAITING_FOR_APPROVAL_MESSAGE
-      : pendingPurchase?.status === "declined"
-        ? PAYMENT_NOT_FOUND_MESSAGE
-        : "Pay to Watch";
 
   return (
     <>
@@ -142,7 +127,7 @@ export function PaidVideoGate({
             }`}
             style={{ backgroundColor: RED }}
           >
-            {buttonLabel}
+            Pay to Watch
           </button>
         </div>
       </div>
@@ -180,30 +165,46 @@ function PurchaseSheet({
   onUnlocked: () => void;
 }) {
   const auth = useAuth();
+  const wallet = useCoins(auth.user?.id);
   const [checking, setChecking] = useState(true);
   const [venmoAvailable, setVenmoAvailable] = useState(Boolean(DEFAULT_VENMO_RECIPIENT));
-  const [venmoRecipient, setVenmoRecipient] = useState<string | null>(DEFAULT_VENMO_RECIPIENT);
+  const [gpDiag, setGpDiag] = useState<GooglePayDiagnosis | null>(null);
+  const [venmoLink, setVenmoLink] = useState<ReadyVenmo | null>(null);
+  const [busy, setBusy] = useState<"coins" | "venmo" | "gpay" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const inFlightRef = useRef(false);
+  const attemptIdRef = useRef(0);
 
   useEffect(() => {
     let alive = true;
+    attemptIdRef.current += 1;
+    inFlightRef.current = false;
     setChecking(true);
+
     withPaymentTimeout(
-      paymentStatus().catch(() => ({
-        configured: false,
-        venmoConfigured: Boolean(DEFAULT_VENMO_RECIPIENT),
-        venmoRecipient: DEFAULT_VENMO_RECIPIENT,
-      })),
+      Promise.all([
+        paymentStatus().catch(() => ({
+          configured: false,
+          venmoConfigured: Boolean(DEFAULT_VENMO_RECIPIENT),
+          venmoRecipient: DEFAULT_VENMO_RECIPIENT,
+        })),
+        googlePayDiagnose().catch((): GooglePayDiagnosis => ({
+          ready: false,
+          reason: "unsupported",
+        })),
+      ]),
       4_000,
     )
-      .then((status) => {
+      .then(([status, diag]) => {
         if (!alive) return;
         setVenmoAvailable(status?.venmoConfigured !== false);
-        setVenmoRecipient(status?.venmoRecipient ?? DEFAULT_VENMO_RECIPIENT);
+        setGpDiag(diag);
       })
       .catch(() => {
         if (!alive) return;
         setVenmoAvailable(Boolean(DEFAULT_VENMO_RECIPIENT));
-        setVenmoRecipient(DEFAULT_VENMO_RECIPIENT);
+        setGpDiag({ ready: false, reason: "unsupported" });
       })
       .finally(() => {
         if (alive) setChecking(false);
@@ -214,6 +215,18 @@ function PurchaseSheet({
     };
   }, []);
 
+  const coinCost = coinsForPriceCents(priceCents);
+  const hasEnoughCoins = (wallet.balance ?? 0) >= coinCost;
+  const googlePayReady = Boolean(gpDiag?.ready);
+
+  const handleClose = () => {
+    attemptIdRef.current += 1;
+    inFlightRef.current = false;
+    setBusy(null);
+    setError(null);
+    onClose();
+  };
+
   const finish = () => {
     rememberOwned(kind, videoId);
     notifyPaidVideoChanged();
@@ -221,12 +234,117 @@ function PurchaseSheet({
     onUnlocked();
   };
 
-  const itemLabel = title ? `Paid Video: ${title}` : "Paid video";
+  async function payWithCoins() {
+    if (inFlightRef.current) return;
+    if (!auth.user) {
+      handleClose();
+      void auth.signIn();
+      return;
+    }
+    inFlightRef.current = true;
+    const myAttempt = ++attemptIdRef.current;
+    setBusy("coins");
+    setError(null);
+    try {
+      const res = await withPaymentTimeout(
+        purchasePaidVideoWithCoins(videoId, kind),
+        PAYMENT_TIMEOUT_MS,
+      );
+      if (attemptIdRef.current !== myAttempt) return;
+      if (!res.ok) {
+        setError(res.message || PAYMENT_FAILED_MESSAGE);
+        return;
+      }
+      void wallet.refresh();
+      finish();
+    } catch {
+      if (attemptIdRef.current === myAttempt) {
+        setError(PAYMENT_FAILED_MESSAGE);
+      }
+    } finally {
+      if (attemptIdRef.current === myAttempt) {
+        inFlightRef.current = false;
+        setBusy(null);
+      }
+    }
+  }
+
+  async function payWithVenmo() {
+    if (inFlightRef.current) return;
+    if (!auth.user) {
+      handleClose();
+      void auth.signIn();
+      return;
+    }
+    inFlightRef.current = true;
+    const myAttempt = ++attemptIdRef.current;
+    setBusy("venmo");
+    setError(null);
+    try {
+      const res = await withPaymentTimeout(
+        createPaidVideoVenmoLink({ data: { videoId, kind } }),
+        PAYMENT_TIMEOUT_MS,
+      );
+      if (attemptIdRef.current !== myAttempt) return;
+      if (!res.ok) {
+        setError(res.message || PAYMENT_FAILED_MESSAGE);
+        return;
+      }
+      setVenmoLink(res);
+    } catch {
+      if (attemptIdRef.current === myAttempt) {
+        setError(PAYMENT_FAILED_MESSAGE);
+      }
+    } finally {
+      if (attemptIdRef.current === myAttempt) {
+        inFlightRef.current = false;
+        setBusy(null);
+      }
+    }
+  }
+
+  async function payWithGooglePay() {
+    if (inFlightRef.current) return;
+    if (!auth.user) {
+      handleClose();
+      void auth.signIn();
+      return;
+    }
+    inFlightRef.current = true;
+    const myAttempt = ++attemptIdRef.current;
+    setBusy("gpay");
+    setError(null);
+    try {
+      const out = await payWithGooglePayFlow({
+        amountUsd: priceCents / 100,
+        label: title || "Coolerup paid video",
+        timeoutMs: PAYMENT_TIMEOUT_MS,
+        execute: ({ paymentToken }) =>
+          chargeVideoWithGooglePay({ data: { videoId, kind, paymentToken } }),
+      });
+      if (attemptIdRef.current !== myAttempt) return;
+      if (out.kind === "cancelled") return;
+      if (out.kind !== "done") {
+        setError(out.message || PAYMENT_FAILED_MESSAGE);
+        return;
+      }
+      finish();
+    } catch {
+      if (attemptIdRef.current === myAttempt) {
+        setError(PAYMENT_FAILED_MESSAGE);
+      }
+    } finally {
+      if (attemptIdRef.current === myAttempt) {
+        inFlightRef.current = false;
+        setBusy(null);
+      }
+    }
+  }
 
   return (
     <div
       className="fixed inset-0 z-[70] flex items-end justify-center bg-black/80 p-3 sm:items-center"
-      onClick={onClose}
+      onClick={handleClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -238,7 +356,7 @@ function PurchaseSheet({
         <div className="mb-4 flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-wide" style={{ color: GOLD }}>
-              Paid video
+              Paid video · {formatPriceCents(priceCents)}
             </p>
             <h2 className="mt-1 truncate text-lg font-bold text-white">
               {title || "Unlock this video"}
@@ -249,7 +367,7 @@ function PurchaseSheet({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Close"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/25 bg-black text-white"
           >
@@ -257,42 +375,145 @@ function PurchaseSheet({
           </button>
         </div>
 
-        {!auth.user && (
-          <div className="mb-3 space-y-2 rounded-xl border border-white/20 bg-black p-3 text-sm text-white">
-            <p>Sign in first so this unlocked video saves to your account.</p>
+        {!auth.user ? (
+          <div className="space-y-3">
+            <p className="text-sm text-white/80">
+              Sign in first so this unlocked video saves to your account.
+            </p>
             <button
               type="button"
               onClick={() => {
-                onClose();
+                handleClose();
                 void auth.signIn();
               }}
-              className="h-10 w-full rounded-xl border border-white bg-black text-sm font-bold text-white"
+              className="h-11 w-full rounded-xl border border-white bg-black text-sm font-bold text-white"
             >
               Sign in
             </button>
+            <button
+              type="button"
+              onClick={handleClose}
+              className="h-11 w-full rounded-xl border border-white/25 bg-black text-sm font-bold text-white"
+            >
+              Close
+            </button>
           </div>
-        )}
-
-        {checking ? (
-          <div className="py-4 text-center text-sm text-white/70">Loading payment details…</div>
+        ) : checking ? (
+          <div className="flex items-center justify-center gap-2 py-6 text-sm text-white/70">
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading payment options…
+          </div>
+        ) : venmoLink ? (
+          <div className="space-y-3">
+            <div className="rounded-xl border border-white/20 bg-black p-4 text-sm text-white">
+              <p className="font-semibold">
+                Send ${venmoLink.amountUsd} to @{venmoLink.recipient} on Venmo
+              </p>
+              <p className="mt-1 text-xs text-white/70">
+                Or unlock instantly anytime using {coinCost.toLocaleString()} coins.
+              </p>
+            </div>
+            <a
+              href={venmoLink.venmoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white bg-black text-sm font-bold text-white"
+            >
+              Open Venmo <ExternalLink className="h-4 w-4" />
+            </a>
+            <button
+              type="button"
+              onClick={handleClose}
+              className="h-11 w-full rounded-xl border border-white/25 bg-black text-sm font-bold text-white"
+            >
+              Close
+            </button>
+          </div>
         ) : (
-          <ManualVenmoCheckout
-            userId={auth.user?.id}
-            itemType="paid_video"
-            itemId={`${kind}:${videoId}`}
-            itemLabel={itemLabel}
-            amountCents={priceCents}
-            venmoRecipient={venmoRecipient}
-            venmoAvailable={venmoAvailable}
-            note={`Coolerup paid video (${kind}) #${videoId.slice(0, 8)}`}
-            metadata={{ videoId, kind, ...(title ? { title } : {}) }}
-            onSignIn={() => {
-              onClose();
-              void auth.signIn();
-            }}
-            onClose={onClose}
-            onApproved={finish}
-          />
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => void payWithCoins()}
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#fe2c55] text-sm font-extrabold text-white disabled:opacity-60"
+            >
+              {busy === "coins" ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" /> Processing...
+                </>
+              ) : (
+                <>
+                  <Coins className="h-4 w-4" /> Unlock with {coinCost.toLocaleString()} coins
+                </>
+              )}
+            </button>
+
+            {!hasEnoughCoins && (
+              <p className="text-center text-xs text-white/70">
+                Balance: {(wallet.balance ?? 0).toLocaleString()} coins ·{" "}
+                <Link
+                  to="/coins/recharge"
+                  onClick={handleClose}
+                  className="font-semibold text-white underline"
+                >
+                  Get coins
+                </Link>
+              </p>
+            )}
+
+            {venmoAvailable && (
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => void payWithVenmo()}
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#008CFF] text-sm font-extrabold text-white disabled:opacity-60"
+              >
+                {busy === "venmo" ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" /> Processing...
+                  </>
+                ) : (
+                  <>
+                    <Wallet className="h-4 w-4" /> Pay with Venmo
+                  </>
+                )}
+              </button>
+            )}
+
+            {googlePayReady && (
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => void payWithGooglePay()}
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-white bg-black text-sm font-extrabold text-white disabled:opacity-60"
+              >
+                {busy === "gpay" ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" /> Processing...
+                  </>
+                ) : (
+                  "Pay with Google Pay"
+                )}
+              </button>
+            )}
+
+            {!venmoAvailable && !googlePayReady && !hasEnoughCoins && (
+              <p className="text-center text-xs text-white/75">{PAYMENTS_UNAVAILABLE_MESSAGE}</p>
+            )}
+
+            {error && (
+              <p className="rounded-lg border border-red-500/40 bg-black px-3 py-2 text-center text-xs text-red-400">
+                {error}
+              </p>
+            )}
+
+            <button
+              type="button"
+              onClick={handleClose}
+              className="h-11 w-full rounded-xl border border-white/25 bg-black text-sm font-bold text-white"
+            >
+              Close
+            </button>
+          </div>
         )}
       </div>
     </div>

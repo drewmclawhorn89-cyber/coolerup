@@ -1,25 +1,37 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Check, Coins, Loader2, Lock, Sparkles, Wallet, X } from "lucide-react";
 import { toast } from "sonner";
 import { CoinVenmoSheet } from "@/components/CoinVenmoSheet";
 import { VenmoFreeCoins } from "@/components/VenmoFreeCoins";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
 import { COIN_PACKS, notifyCoinsChanged, usdFromCents, useCoins, type CoinPack } from "@/lib/coins";
-import { coinPaymentStatus, type CoinPaymentStatus, type CoinVenmoOrderResult } from "@/lib/coins.functions";
 import {
-  PAYMENT_NOT_FOUND_MESSAGE,
-  PENDING_PURCHASES_EVENT,
-  PURCHASE_APPROVED_MESSAGE,
-  WAITING_FOR_APPROVAL_MESSAGE,
-  buildPendingPurchaseVenmoLinks,
-  isUuid,
-  type PendingPurchaseRow,
-} from "@/lib/pendingPurchases";
-import { myPendingPurchases } from "@/lib/pendingPurchases.functions";
-import { PAYMENTS_UNAVAILABLE_MESSAGE, withPaymentTimeout } from "@/lib/paymentTimeout";
-import { DEFAULT_VENMO_RECIPIENT } from "@/lib/venmo";
+  chargeCoinPackWithToken,
+  coinPaymentStatus,
+  createCoinVenmoOrder,
+  myCoinVenmoOrders,
+  type CoinPaymentStatus,
+  type CoinVenmoOrderResult,
+  type VenmoOrderRow,
+} from "@/lib/coins.functions";
+import { googlePayDiagnose, type GooglePayDiagnosis } from "@/lib/googlepay";
+import {
+  PAYMENT_FAILED_MESSAGE,
+  PAYMENT_TIMEOUT_MS,
+  PAYMENTS_UNAVAILABLE_MESSAGE,
+  withPaymentTimeout,
+} from "@/lib/paymentTimeout";
+import {
+  DEFAULT_VENMO_RECIPIENT,
+  amountString,
+  buildVenmoNote,
+  isVenmoOrderOpen,
+  venmoAppUrl,
+  venmoPayUrl,
+  venmoStatusLabel,
+} from "@/lib/venmo";
+import { payWithGooglePayFlow } from "@/lib/walletPay";
 
 export const Route = createFileRoute("/coins/recharge")({
   staticData: { sitemap: false },
@@ -38,40 +50,54 @@ export const Route = createFileRoute("/coins/recharge")({
 });
 
 type ReadyOrder = Extract<CoinVenmoOrderResult, { ok: true }> & { packId?: string };
+type PayMethod = "venmo" | "gpay";
 
-/**
- * Coin purchases via manual Venmo approval.
- *
- * Black background, white text, zero Stripe, no button tap color changes,
- * working Back/Close buttons, 10-second timeout inside checkout sheet.
- */
 function RechargePage() {
   const auth = useAuth();
   const navigate = useNavigate();
   const wallet = useCoins(auth.user?.id);
   const [payStatus, setPayStatus] = useState<CoinPaymentStatus | null>(null);
+  const [gpDiag, setGpDiag] = useState<GooglePayDiagnosis | null>(null);
   const [checkingStatus, setCheckingStatus] = useState(true);
-  const [pendingOrders, setPendingOrders] = useState<PendingPurchaseRow[]>([]);
+  const [payMethod, setPayMethod] = useState<PayMethod>("venmo");
+  const [buyingPackId, setBuyingPackId] = useState<string | null>(null);
+  const [orders, setOrders] = useState<VenmoOrderRow[]>([]);
   const [activeOrder, setActiveOrder] = useState<ReadyOrder | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
 
+  const inFlightRef = useRef(false);
+  const attemptIdRef = useRef(0);
+
   const userId = auth.user?.id;
   const recipient = payStatus?.venmoRecipient ?? DEFAULT_VENMO_RECIPIENT;
-  const venmoReady = payStatus ? Boolean(payStatus.venmoConfigured && recipient) : Boolean(recipient);
-  const noMethodsAvailable = !checkingStatus && !venmoReady;
+  const venmoReady = payStatus
+    ? Boolean(payStatus.venmoConfigured && recipient)
+    : Boolean(recipient);
+  const googlePayReady = Boolean(gpDiag?.ready);
+  const noMethodsAvailable = !checkingStatus && !venmoReady && !googlePayReady;
 
   useEffect(() => {
     let alive = true;
     setCheckingStatus(true);
     withPaymentTimeout(
-      coinPaymentStatus().catch(() => null),
+      Promise.all([
+        coinPaymentStatus().catch(() => null),
+        googlePayDiagnose().catch((): GooglePayDiagnosis => ({
+          ready: false,
+          reason: "unsupported",
+        })),
+      ]),
       4_000,
     )
-      .then((status) => {
-        if (alive) setPayStatus(status);
+      .then(([status, diag]) => {
+        if (!alive) return;
+        setPayStatus(status);
+        setGpDiag(diag);
       })
       .catch(() => {
-        if (alive) setPayStatus(null);
+        if (!alive) return;
+        setPayStatus(null);
+        setGpDiag({ ready: false, reason: "unsupported" });
       })
       .finally(() => {
         if (alive) setCheckingStatus(false);
@@ -83,12 +109,11 @@ function RechargePage() {
 
   const refreshOrders = useCallback(async () => {
     if (!userId) {
-      setPendingOrders([]);
+      setOrders([]);
       return;
     }
     try {
-      const rows = await myPendingPurchases({ data: { itemType: "coins" } });
-      setPendingOrders(rows);
+      setOrders(await myCoinVenmoOrders());
     } catch {
       // ignore offline read errors
     }
@@ -96,80 +121,98 @@ function RechargePage() {
 
   useEffect(() => {
     void refreshOrders();
-    const onChange = () => {
-      void refreshOrders();
-      void wallet.refresh();
-    };
-    window.addEventListener(PENDING_PURCHASES_EVENT, onChange);
+  }, [refreshOrders]);
 
-    let channel: ReturnType<typeof supabase.channel> | null = null;
-    if (isUuid(userId) && typeof supabase.channel === "function") {
-      try {
-        channel = supabase
-          .channel(`coins-pending:${userId}`)
-          .on(
-            "postgres_changes",
-            {
-              event: "*",
-              schema: "public",
-              table: "pending_purchases",
-              filter: `user_id=eq.${userId}`,
-            },
-            () => {
-              void refreshOrders();
-              void wallet.refresh();
-              notifyCoinsChanged();
-            },
-          )
-          .subscribe();
-      } catch {
-        // Realtime optional
-      }
-    }
-    return () => {
-      window.removeEventListener(PENDING_PURCHASES_EVENT, onChange);
-      if (channel && typeof supabase.removeChannel === "function") {
-        void supabase.removeChannel(channel);
-      }
-    };
-  }, [userId, refreshOrders, wallet]);
-
-  const hasPending = pendingOrders.some((o) => o.status === "pending");
+  const hasOpenOrders = orders.some((o) => isVenmoOrderOpen(o.status));
 
   useEffect(() => {
-    if (!userId || !hasPending) return;
+    if (!userId || !hasOpenOrders) return;
     const timer = window.setInterval(() => {
       void refreshOrders();
       void wallet.refresh();
-    }, 6_000);
+    }, 8_000);
     return () => window.clearInterval(timer);
-  }, [userId, hasPending, refreshOrders, wallet]);
+  }, [userId, hasOpenOrders, refreshOrders, wallet]);
 
   const goBackToFeed = () => {
     void navigate({ to: "/" });
   };
 
-  function handleBuyPack(pack: CoinPack) {
+  async function handleBuyPack(pack: CoinPack) {
+    if (inFlightRef.current) return;
     if (!auth.user) {
       void auth.signIn();
       return;
     }
-    const links = buildPendingPurchaseVenmoLinks({
-      recipient,
-      amountCents: pack.cents,
-      note: `Coolerup ${pack.label}`,
-    });
+
+    inFlightRef.current = true;
+    const myAttempt = ++attemptIdRef.current;
+    setBuyingPackId(pack.id);
+
+    try {
+      if (payMethod === "gpay") {
+        const out = await payWithGooglePayFlow({
+          amountUsd: pack.cents / 100,
+          label: pack.label,
+          timeoutMs: PAYMENT_TIMEOUT_MS,
+          execute: ({ paymentToken }) =>
+            chargeCoinPackWithToken({ data: { packId: pack.id, paymentToken } }),
+        });
+        if (attemptIdRef.current !== myAttempt) return;
+        if (out.kind === "cancelled") return;
+        if (out.kind !== "done") {
+          toast.error(out.message || PAYMENT_FAILED_MESSAGE);
+          return;
+        }
+        if (out.result.ok) {
+          notifyCoinsChanged();
+          void wallet.refresh();
+          toast.success(`+${out.result.coins.toLocaleString()} coins added!`);
+        } else {
+          toast.error(out.result.message || PAYMENT_FAILED_MESSAGE);
+        }
+        return;
+      }
+
+      const result = await withPaymentTimeout(
+        createCoinVenmoOrder({ data: { packId: pack.id } }),
+        PAYMENT_TIMEOUT_MS,
+      );
+      if (attemptIdRef.current !== myAttempt) return;
+      if (!result.ok) {
+        toast.error(result.message || PAYMENT_FAILED_MESSAGE);
+        return;
+      }
+
+      setActiveOrder({ ...result, packId: pack.id });
+      setSheetOpen(true);
+      void refreshOrders();
+    } catch {
+      if (attemptIdRef.current === myAttempt) {
+        toast.error(PAYMENT_FAILED_MESSAGE);
+      }
+    } finally {
+      if (attemptIdRef.current === myAttempt) {
+        inFlightRef.current = false;
+        setBuyingPackId(null);
+      }
+    }
+  }
+
+  function reopenOrder(order: VenmoOrderRow) {
+    const rec = recipient || DEFAULT_VENMO_RECIPIENT;
+    const link = { handle: rec, cents: order.amount_cents, referenceCode: order.reference_code };
     setActiveOrder({
       ok: true,
-      orderId: "",
-      referenceCode: "",
-      packId: pack.id,
-      amountCents: pack.cents,
-      amountUsd: links.amountUsd,
-      note: `Coolerup ${pack.label}`,
-      recipient: links.recipient,
-      venmoUrl: links.venmoUrl,
-      appUrl: links.appUrl,
+      orderId: order.id,
+      referenceCode: order.reference_code,
+      packId: order.pack_id,
+      amountCents: order.amount_cents,
+      amountUsd: amountString(order.amount_cents),
+      note: buildVenmoNote(order.reference_code),
+      recipient: rec,
+      venmoUrl: venmoPayUrl(link),
+      appUrl: venmoAppUrl(link),
     });
     setSheetOpen(true);
   }
@@ -200,14 +243,16 @@ function RechargePage() {
 
       <div className="space-y-5 px-4 pt-4">
         <section className="rounded-3xl bg-gradient-to-br from-[#fe2c55] to-[#7a1030] p-5 text-white shadow-lg">
-          <p className="text-xs font-bold uppercase tracking-[0.18em] text-white/75">Your balance</p>
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-white/75">
+            Your balance
+          </p>
           <p className="mt-1 flex items-baseline gap-2 font-display text-4xl font-extrabold text-white">
             {wallet.balance == null ? "—" : wallet.balance.toLocaleString()}
             <span className="text-xl">🪙</span>
           </p>
           <p className="mt-2 text-xs text-white/80">
             {auth.user
-              ? "Coins save to your account across iPhone, Android, and web. 100 coins = 50 diamonds for the streamer."
+              ? "Coins save to your account across devices. 100 coins = 50 diamonds for the streamer."
               : "Sign in to buy coins."}
           </p>
         </section>
@@ -232,17 +277,43 @@ function RechargePage() {
           <>
             {checkingStatus && (
               <div className="flex items-center gap-2 text-sm text-white/70">
-                <Loader2 className="h-4 w-4 animate-spin" /> Checking Venmo…
+                <Loader2 className="h-4 w-4 animate-spin" /> Checking payment options…
               </div>
             )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setPayMethod("venmo")}
+                className={`h-10 rounded-xl border text-xs font-bold ${
+                  payMethod === "venmo"
+                    ? "border-white bg-black text-white"
+                    : "border-white/20 bg-black text-white/65"
+                }`}
+              >
+                Venmo
+              </button>
+              <button
+                type="button"
+                onClick={() => setPayMethod("gpay")}
+                className={`h-10 rounded-xl border text-xs font-bold ${
+                  payMethod === "gpay"
+                    ? "border-white bg-black text-white"
+                    : "border-white/20 bg-black text-white/65"
+                }`}
+              >
+                Google Pay
+              </button>
+            </div>
 
             <section className="space-y-3">
               {COIN_PACKS.map((pack) => (
                 <button
                   key={pack.id}
                   type="button"
-                  onClick={() => handleBuyPack(pack)}
-                  className="flex w-full items-center gap-4 rounded-2xl border border-white/20 bg-black p-4 text-left text-white"
+                  disabled={buyingPackId !== null}
+                  onClick={() => void handleBuyPack(pack)}
+                  className="flex w-full items-center gap-4 rounded-2xl border border-white/20 bg-black p-4 text-left text-white disabled:opacity-60"
                 >
                   <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-yellow-400/15 text-yellow-400">
                     <Coins className="h-6 w-6" />
@@ -261,13 +332,13 @@ function RechargePage() {
                     </span>
                   </span>
                   <span className="rounded-full bg-[#fe2c55] px-4 py-2 text-xs font-extrabold text-white">
-                    Buy
+                    {buyingPackId === pack.id ? "..." : "Buy"}
                   </span>
                 </button>
               ))}
             </section>
 
-            {venmoReady && recipient && (
+            {venmoReady && recipient && payMethod === "venmo" && (
               <p className="flex items-center justify-center gap-1.5 text-xs text-white/70">
                 <Wallet className="h-3.5 w-3.5 text-white" /> Pay with Venmo to{" "}
                 <span className="font-bold text-white">@{recipient}</span>
@@ -276,54 +347,36 @@ function RechargePage() {
           </>
         )}
 
-        {pendingOrders.length > 0 && (
+        {orders.length > 0 && (
           <section className="space-y-2">
-            <h2 className="text-sm font-extrabold text-white">Your orders</h2>
-            {pendingOrders.slice(0, 8).map((order) => {
-              const statusText =
-                order.status === "approved"
-                  ? PURCHASE_APPROVED_MESSAGE
-                  : order.status === "declined"
-                    ? PAYMENT_NOT_FOUND_MESSAGE
-                    : WAITING_FOR_APPROVAL_MESSAGE;
-              const toneClass =
-                order.status === "approved"
-                  ? "border-emerald-500/40 text-emerald-400"
-                  : order.status === "declined"
-                    ? "border-red-500/40 text-red-400"
-                    : "border-amber-500/40 text-amber-300";
-              const pack = COIN_PACKS.find((p) => p.id === (order.metadata.packId || order.item_id));
-              return (
-                <article
-                  key={order.id}
-                  className="rounded-xl border border-white/20 bg-black p-3 text-white"
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-bold text-white">{order.item_label}</span>
-                    <span className={`rounded-full border px-2 py-0.5 text-[11px] font-bold ${toneClass}`}>
-                      {statusText}
-                    </span>
-                    <span className="ml-auto text-xs text-white/70">
-                      ${order.amount.toFixed(2)}
-                    </span>
-                  </div>
-                  {order.status === "declined" && pack && (
-                    <button
-                      type="button"
-                      onClick={() => handleBuyPack(pack)}
-                      className="mt-2 rounded-lg border border-white/25 bg-black px-3 py-1.5 text-xs font-bold text-white"
-                    >
-                      Try again
-                    </button>
-                  )}
-                </article>
-              );
-            })}
-            {hasPending && (
-              <p className="flex items-center gap-1.5 text-[11px] text-white/70">
-                <Loader2 className="h-3 w-3 animate-spin" /> {WAITING_FOR_APPROVAL_MESSAGE}…
-              </p>
-            )}
+            <h2 className="text-sm font-extrabold text-white">Your coin orders</h2>
+            {orders.slice(0, 8).map((order) => (
+              <article
+                key={order.id}
+                className="rounded-xl border border-white/20 bg-black p-3 text-white"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <code className="font-mono text-xs font-bold text-white">
+                    {order.reference_code}
+                  </code>
+                  <span className="rounded-full border border-white/20 px-2 py-0.5 text-[11px] font-bold text-white/80">
+                    {venmoStatusLabel(order.status)}
+                  </span>
+                  <span className="ml-auto text-xs text-white/70">
+                    {order.coins.toLocaleString()} coins · {usdFromCents(order.amount_cents)}
+                  </span>
+                </div>
+                {order.status === "awaiting_payment" && (
+                  <button
+                    type="button"
+                    onClick={() => reopenOrder(order)}
+                    className="mt-2 rounded-lg border border-white/25 bg-black px-3 py-1.5 text-xs font-bold text-white"
+                  >
+                    Open Venmo instructions
+                  </button>
+                )}
+              </article>
+            ))}
           </section>
         )}
 
@@ -333,16 +386,16 @@ function RechargePage() {
           </p>
           <ul className="space-y-1.5">
             <li className="flex gap-2">
-              <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" /> Tap Buy to see Venmo
-              payment instructions and exact amount.
+              <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" /> Choose a coin pack and
+              pay with Venmo or Google Pay.
             </li>
             <li className="flex gap-2">
-              <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" /> Tap I Paid after sending
-              on Venmo to request approval.
+              <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" /> Submit your Venmo
+              handle after sending so your order can be matched.
             </li>
             <li className="flex gap-2">
               <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" /> Coins credit to your
-              account across every device once approved.
+              account across every device.
             </li>
           </ul>
         </section>
@@ -360,13 +413,11 @@ function RechargePage() {
 
       <CoinVenmoSheet
         order={activeOrder}
-        userId={auth.user?.id}
         open={sheetOpen}
         onOpenChange={setSheetOpen}
         onSubmitted={() => {
           void refreshOrders();
           void wallet.refresh();
-          toast.success(WAITING_FOR_APPROVAL_MESSAGE);
         }}
       />
     </div>

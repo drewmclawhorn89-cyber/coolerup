@@ -85,6 +85,13 @@ import { QualitySelector } from "@/components/QualitySelector";
 import { createWatchDurationTracker, recordWatchHistory } from "@/lib/watchHistory";
 import { MATURE_LABEL, useMatureGate } from "@/lib/matureVideos";
 import type { HighlightCommentTarget } from "@/lib/inboxNotifications";
+import {
+  isUnsupportedAudioError,
+  postTikTokPlayerCommand,
+  shouldAutoMuteOnPlayError,
+  shouldUseBorrowedSoundOverlay,
+  syncVideoAudioElement,
+} from "@/lib/videoAudioSync";
 
 const Comments = lazy(() => import("./Comments").then((m) => ({ default: m.Comments })));
 const ShareMenu = lazy(() => import("./ShareMenu").then((m) => ({ default: m.ShareMenu })));
@@ -103,6 +110,8 @@ const avatarInflight = new Map<string, Promise<string | null>>();
 const videoPosterCache = new Map<string, string>();
 /** Ensures strictly 1 feed video plays at a time across swipes/views. */
 let currentlyPlayingVideo: HTMLVideoElement | null = null;
+/** Debounces autoplay-blocked mute fallbacks so concurrent rejections never double-toggle. */
+let lastAutoMuteAt = 0;
 
 function claimActivePlayback(el: HTMLVideoElement) {
   if (currentlyPlayingVideo && currentlyPlayingVideo !== el) {
@@ -353,6 +362,9 @@ function VideoCardImpl({
 
   // The row as the card should render it: server data plus any in-session edit.
   const currentVideo = { ...video, ...edits };
+  const isImage =
+    isImageUrl(currentVideo.video_url) ||
+    /\.(jpe?g|png|webp|gif|avif)$/i.test(currentVideo.video_url);
 
   // The feed paints from a cached snapshot first, then swaps in fresh rows. The
   // card instance survives that swap (same React key), so `useState` keeps the
@@ -379,7 +391,9 @@ function VideoCardImpl({
     () => (video.sound as Sound | undefined) ?? getCachedSound(video.sound_id),
   );
   const [soundSrc, setSoundSrc] = useState("");
+  const [soundAudioFailed, setSoundAudioFailed] = useState(false);
   const soundAudioRef = useRef<HTMLAudioElement>(null);
+  const tiktokIframeRef = useRef<HTMLIFrameElement>(null);
   const soundId = video.sound_id ?? sound?.id ?? null;
   const navigate = useNavigate();
   const [soundBusy, setSoundBusy] = useState(false);
@@ -407,10 +421,17 @@ function VideoCardImpl({
   // Recordings made with a sound have it baked into the file ([[baked]]), so
   // they must not overlay it again.
   const soundBakedIn = parseCaption(currentVideo.caption).baked;
-  // YouTube songs stream from YouTube and have no audio file, so there is
-  // nothing for the <audio> overlay to play — the Short carries its own audio.
-  const hasBorrowedSound =
-    !!sound && sound.source !== "youtube" && sound.original_video_id !== video.id && !soundBakedIn;
+  // Only mute the <video> for a borrowed sound overlay when a distinct,
+  // resolved, playable audio URL exists; otherwise keep the video's own audio.
+  const hasBorrowedSound = shouldUseBorrowedSoundOverlay({
+    sound,
+    videoId: video.id,
+    videoUrl: currentVideo.video_url,
+    soundBakedIn,
+    soundSrc,
+    soundAudioFailed,
+    isImage,
+  });
 
   // --- moderation -----------------------------------------------------------
   const [isBanned, setIsBanned] = useState(false);
@@ -556,6 +577,7 @@ function VideoCardImpl({
 
   // Resolve the audio source for a borrowed sound (handles storage: URLs).
   useEffect(() => {
+    setSoundAudioFailed(false);
     if (!sound?.audio_url || sound.source === "youtube") {
       setSoundSrc("");
       return;
@@ -571,10 +593,10 @@ function VideoCardImpl({
 
   // Keep the overlay audio in step with the video (or play standalone on photos).
   const syncSound = useCallback(
-    (playing: boolean) => {
+    (shouldPlay: boolean) => {
       const a = soundAudioRef.current;
       if (!a || !hasBorrowedSound) return;
-      if (!playing) {
+      if (!shouldPlay) {
         a.pause();
         return;
       }
@@ -586,17 +608,30 @@ function VideoCardImpl({
           if (Math.abs(a.currentTime - target) > 0.35) a.currentTime = target;
         }
         a.muted = muted;
-        void a.play().catch(() => {});
+        if (!muted && a.volume === 0) a.volume = 1;
+        const p = a.play();
+        if (p && typeof p.catch === "function") {
+          p.catch((err: unknown) => {
+            if (isUnsupportedAudioError(err)) {
+              setSoundAudioFailed(true);
+              return;
+            }
+            if (!muted && shouldAutoMuteOnPlayError(err)) {
+              a.muted = true;
+              if (Date.now() - lastAutoMuteAt > 300) {
+                lastAutoMuteAt = Date.now();
+                onToggleMute();
+              }
+              void a.play().catch(() => {});
+            }
+          });
+        }
       } catch {
         /* audio element not ready yet */
       }
     },
-    [hasBorrowedSound, muted],
+    [hasBorrowedSound, muted, onToggleMute],
   );
-
-  useEffect(() => {
-    if (soundAudioRef.current) soundAudioRef.current.muted = muted;
-  }, [muted]);
 
   // Keep batched props in sync when the parent learns the state later.
   useEffect(() => {
@@ -700,9 +735,6 @@ function VideoCardImpl({
     [auth.user, isSaved, onSavedChange, video.id],
   );
 
-  const isImage =
-    isImageUrl(currentVideo.video_url) ||
-    /\.(jpe?g|png|webp|gif|avif)$/i.test(currentVideo.video_url);
   // Ingested TikTok clips are not hosted by us: `video_url` is the canonical
   // share link and playback goes through TikTok's own embed player, so there is
   // no file to sign or stream and no <video> element to drive.
@@ -866,25 +898,102 @@ function VideoCardImpl({
   }, [onBrokenVideo, video.id]);
 
   const playVideoSafely = useCallback(
-    (el: HTMLVideoElement | null) => {
+    (el: HTMLVideoElement | null, overrideMuted?: boolean) => {
       if (!el || isImage || matureLocked) return;
+      const desiredMuted = overrideMuted ?? muted;
+      syncVideoAudioElement(el, desiredMuted, hasBorrowedSound);
       claimActivePlayback(el);
       const p = el.play();
       if (p && typeof p.catch === "function") {
-        p.catch(() => {
-          // iOS Safari / standalone PWA blocks unmuted autoplay without a tap.
-          // Fall back to muted autoplay so the clip plays immediately instead
-          // of hanging on a loading overlay.
-          if (!el.muted) {
+        p.catch((err: unknown) => {
+          // Only fall back to muted autoplay on an actual browser autoplay
+          // policy block (`NotAllowedError`), never on routine `AbortError`s.
+          if (!el.muted && el.paused && shouldAutoMuteOnPlayError(err)) {
             el.muted = true;
-            if (!muted) onToggleMute();
+            if (!desiredMuted && Date.now() - lastAutoMuteAt > 300) {
+              lastAutoMuteAt = Date.now();
+              onToggleMute();
+            }
             el.play().catch(() => {});
           }
         });
       }
     },
-    [isImage, matureLocked, muted, onToggleMute],
+    [hasBorrowedSound, isImage, matureLocked, muted, onToggleMute],
   );
+
+  // Strictly reconcile DOM muted/volume with React state so an earlier
+  // autoplay fallback or borrowed-sound transition can never leave a card muted
+  // while the speaker button shows unmuted.
+  useEffect(() => {
+    const v = ref.current;
+    syncVideoAudioElement(v, muted, hasBorrowedSound);
+    const a = soundAudioRef.current;
+    if (a) {
+      a.muted = muted;
+      if (!muted && a.volume === 0) a.volume = 1;
+      if (
+        !muted &&
+        hasBorrowedSound &&
+        isCardActive &&
+        !matureLocked &&
+        a.paused &&
+        (isImage || (v && !v.paused))
+      ) {
+        syncSound(true);
+      }
+    }
+    const songEl = songRef.current;
+    if (songEl) {
+      songEl.muted = muted;
+      if (!muted && songEl.volume === 0) songEl.volume = 1;
+    }
+  }, [muted, hasBorrowedSound, src, isCardActive, isImage, matureLocked, syncSound]);
+
+  // If a borrowed <audio> overlay stalls or fails to buffer while the video is
+  // actively playing unmuted, fall back to the video's native audio track.
+  useEffect(() => {
+    if (!hasBorrowedSound || muted || !isCardActive || isImage || matureLocked || !playing) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const a = soundAudioRef.current;
+      const v = ref.current;
+      if (!a || !v || v.paused) return;
+      if (a.error || a.paused || a.readyState < 2) {
+        setSoundAudioFailed(true);
+      }
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [hasBorrowedSound, muted, isCardActive, isImage, matureLocked, playing]);
+
+  // Keep embedded TikTok players aligned with card visibility and mute state.
+  useEffect(() => {
+    if (!isTikTok || !shouldLoad || matureLocked) return;
+    const syncTikTok = () => {
+      const iframe = tiktokIframeRef.current;
+      if (!iframe) return;
+      if (isCardActive) {
+        postTikTokPlayerCommand(iframe, muted ? "mute" : "unMute");
+        postTikTokPlayerCommand(iframe, "play");
+      } else {
+        postTikTokPlayerCommand(iframe, "mute");
+        postTikTokPlayerCommand(iframe, "pause");
+      }
+    };
+    syncTikTok();
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== "https://www.tiktok.com") return;
+      const iframe = tiktokIframeRef.current;
+      if (!iframe || event.source !== iframe.contentWindow) return;
+      const data = event.data as { "x-tiktok-player"?: boolean; type?: string } | null;
+      if (data?.["x-tiktok-player"] && data.type === "onPlayerReady") {
+        syncTikTok();
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [isTikTok, shouldLoad, isCardActive, matureLocked, muted]);
 
   // Drop a manually-started video once the card is well off screen so it stops
   // holding a network connection and memory.
@@ -1137,8 +1246,10 @@ function VideoCardImpl({
     const el = ref.current;
     if (!el) return;
     if (el.paused) {
+      syncVideoAudioElement(el, muted, hasBorrowedSound);
       claimActivePlayback(el);
       void el.play().catch(() => {});
+      if (hasBorrowedSound) syncSound(true);
     } else {
       el.pause();
     }
@@ -1420,11 +1531,23 @@ function VideoCardImpl({
               >
                 {shouldLoad && !matureLocked ? (
                   <iframe
-                    src={`https://www.tiktok.com/player/v1/${encodeURIComponent(video.tiktok_id!)}?autoplay=1&loop=1&controls=0&progress_bar=0&play_button=0&volume_control=0&fullscreen_button=0&timestamp=0&music_info=0&description=0&rel=0&native_context_menu=0&closed_caption=0`}
+                    ref={tiktokIframeRef}
+                    src={`https://www.tiktok.com/player/v1/${encodeURIComponent(video.tiktok_id!)}?autoplay=1&loop=1&controls=0&progress_bar=0&play_button=0&volume_control=1&fullscreen_button=0&timestamp=0&music_info=0&description=0&rel=0&native_context_menu=0&closed_caption=0`}
                     title={captionText ? captionText.slice(0, 90) : `TikTok by @${video.username}`}
                     allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
                     allowFullScreen
                     loading="lazy"
+                    onLoad={() => {
+                      const iframe = tiktokIframeRef.current;
+                      if (!iframe) return;
+                      if (isCardActive) {
+                        postTikTokPlayerCommand(iframe, muted ? "mute" : "unMute");
+                        postTikTokPlayerCommand(iframe, "play");
+                      } else {
+                        postTikTokPlayerCommand(iframe, "mute");
+                        postTikTokPlayerCommand(iframe, "pause");
+                      }
+                    }}
                     className="h-full w-full border-0"
                   />
                 ) : (
@@ -1507,7 +1630,28 @@ function VideoCardImpl({
                     const v = e.currentTarget;
                     setLoadState("ready");
                     setShowRetryPrompt(false);
+                    syncVideoAudioElement(v, muted, hasBorrowedSound);
                     claimActivePlayback(v);
+                    if (hasBorrowedSound) syncSound(true);
+                  }}
+                  onVolumeChange={(e) => {
+                    const v = e.currentTarget;
+                    if (muted || hasBorrowedSound) return;
+                    if (v.volume === 0) v.volume = 1;
+                    if (v.muted && !v.paused) {
+                      v.muted = false;
+                      if (v.paused) {
+                        v.muted = true;
+                        if (Date.now() - lastAutoMuteAt > 300) {
+                          lastAutoMuteAt = Date.now();
+                          onToggleMute();
+                        }
+                        void v.play().catch(() => {});
+                      }
+                    }
+                  }}
+                  onWaiting={() => {
+                    if (hasBorrowedSound) soundAudioRef.current?.pause();
                   }}
                   onError={(e) => {
                     if (
@@ -1555,6 +1699,7 @@ function VideoCardImpl({
                       // At the end of the feed, keep looping like before.
                       if (!scrollToNextFeedCard(v)) {
                         v.currentTime = 0;
+                        syncVideoAudioElement(v, muted, hasBorrowedSound);
                         void v.play().catch(() => {});
                       }
                     }
@@ -1624,6 +1769,7 @@ function VideoCardImpl({
                       onClick={(e) => {
                         e.stopPropagation();
                         setMatureUnlocked(true);
+                        syncVideoAudioElement(ref.current, muted, hasBorrowedSound);
                         void ref.current?.play().catch(() => {});
                       }}
                       className="rounded-full px-5 py-2 text-sm font-bold"
@@ -1698,7 +1844,8 @@ function VideoCardImpl({
                     title={captionText ? captionText.slice(0, 80) : undefined}
                     onUnlocked={() => {
                       setPreviewEnded(false);
-                      void ref.current?.play();
+                      syncVideoAudioElement(ref.current, muted, hasBorrowedSound);
+                      void ref.current?.play().catch(() => {});
                     }}
                   />
                 )}
@@ -1711,7 +1858,17 @@ function VideoCardImpl({
                 src={soundSrc}
                 loop
                 muted={muted}
-                preload="none"
+                preload={isNearOrActive ? "auto" : "none"}
+                onCanPlay={() => {
+                  if (
+                    isCardActive &&
+                    !matureLocked &&
+                    (isImage || (ref.current && !ref.current.paused))
+                  ) {
+                    syncSound(true);
+                  }
+                }}
+                onError={() => setSoundAudioFailed(true)}
                 aria-hidden
               />
             )}
@@ -1722,7 +1879,9 @@ function VideoCardImpl({
                 aria-label="Play video"
                 onClick={(e) => {
                   e.stopPropagation();
+                  syncVideoAudioElement(ref.current, muted, hasBorrowedSound);
                   void ref.current?.play().catch(() => {});
+                  if (hasBorrowedSound) syncSound(true);
                 }}
                 className="absolute left-1/2 top-1/2 z-[6] flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur"
               >
@@ -1730,7 +1889,7 @@ function VideoCardImpl({
               </button>
             )}
 
-            {(!isImage || hasBorrowedSound || Boolean(song)) && !isTikTok && !matureLocked && (
+            {(!isImage || hasBorrowedSound || Boolean(song) || isTikTok) && !matureLocked && (
               <button
                 type="button"
                 aria-label={muted ? "Tap for sound" : "Mute sound"}
@@ -1740,18 +1899,33 @@ function VideoCardImpl({
                   const nextMuted = !muted;
                   onToggleMute();
                   const v = ref.current;
-                  if (v && isCardActive && v.paused) playVideoSafely(v);
-                  if (isImage && isCardActive && !nextMuted) {
-                    const sa = soundAudioRef.current;
-                    if (sa && hasBorrowedSound) {
-                      sa.muted = false;
-                      void sa.play().catch(() => {});
+                  if (v) {
+                    syncVideoAudioElement(v, nextMuted, hasBorrowedSound);
+                    if (isCardActive && v.paused) playVideoSafely(v, nextMuted);
+                  }
+                  const sa = soundAudioRef.current;
+                  if (sa && hasBorrowedSound) {
+                    sa.muted = nextMuted;
+                    if (!nextMuted) {
+                      if (sa.volume === 0) sa.volume = 1;
+                      if (isCardActive && (isImage || (v && !v.paused))) {
+                        void sa.play().catch(() => {});
+                      }
                     }
-                    const songEl = songRef.current;
-                    if (songEl && song) {
-                      songEl.muted = false;
+                  }
+                  const songEl = songRef.current;
+                  if (songEl && song) {
+                    songEl.muted = nextMuted;
+                    if (!nextMuted && isCardActive) {
+                      if (songEl.volume === 0) songEl.volume = 1;
                       void songEl.play().catch(() => {});
                     }
+                  }
+                  if (isTikTok && isCardActive) {
+                    postTikTokPlayerCommand(
+                      tiktokIframeRef.current,
+                      nextMuted ? "mute" : "unMute",
+                    );
                   }
                 }}
                 className="absolute right-3 top-[calc(env(safe-area-inset-top)+4rem)] z-20 flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1.5 text-xs font-semibold text-white backdrop-blur-sm md:top-3"

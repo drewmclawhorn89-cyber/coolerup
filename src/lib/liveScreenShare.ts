@@ -1,18 +1,307 @@
 /**
  * Helpers for switching a live host's outgoing WebRTC video track between
- * their camera and a screen-share capture without dropping viewers or mic audio.
+ * their camera and a screen-share capture (native OS display capture on
+ * supported devices, plus mobile-friendly media/recording cast, live drawing
+ * board, and back-camera share on phones whose browser blocks getDisplayMedia)
+ * without dropping viewers or mic audio.
  */
 
+export type NativeScreenShareResult =
+  | { status: "ok"; stream: MediaStream; track: MediaStreamTrack }
+  | { status: "cancelled" }
+  | { status: "unsupported" }
+  | { status: "error"; message: string };
+
+export type PhoneScreenShareMode = "native" | "media" | "board" | "rear-camera";
+
+export type MediaScreenShareController = {
+  stream: MediaStream;
+  track: MediaStreamTrack;
+  kind: "image" | "video";
+  label: string;
+  isPaused: () => boolean;
+  togglePause: () => void;
+  cleanup: () => void;
+};
+
+type LegacyDisplayMediaNavigator = Navigator & {
+  getDisplayMedia?: (constraints?: DisplayMediaStreamOptions) => Promise<MediaStream>;
+};
+
 export function supportsScreenShare(): boolean {
-  return (
-    typeof navigator !== "undefined" &&
-    typeof navigator.mediaDevices?.getDisplayMedia === "function"
-  );
+  if (typeof navigator === "undefined") return false;
+  if (typeof navigator.mediaDevices?.getDisplayMedia === "function") return true;
+  return typeof (navigator as LegacyDisplayMediaNavigator).getDisplayMedia === "function";
+}
+
+export function supportsCanvasStreamCapture(): boolean {
+  if (typeof document === "undefined") return false;
+  const canvas = document.createElement("canvas");
+  return typeof (canvas as HTMLCanvasElement & { captureStream?: unknown }).captureStream === "function";
+}
+
+function getErrorName(err: unknown): string {
+  if (typeof DOMException !== "undefined" && err instanceof DOMException) return err.name;
+  if (typeof err === "object" && err !== null && "name" in err) {
+    const name = (err as { name?: unknown }).name;
+    if (typeof name === "string") return name;
+  }
+  return "";
 }
 
 /**
- * Combines a replacement video track (e.g. from getDisplayMedia) with the
- * live audio tracks from an existing camera/mic stream.
+ * Requests OS-level screen sharing via `getDisplayMedia`, automatically
+ * falling back to simpler constraints on mobile browsers that reject detailed
+ * video constraint objects.
+ */
+export async function requestNativeScreenShare(): Promise<NativeScreenShareResult> {
+  if (!supportsScreenShare()) return { status: "unsupported" };
+
+  const invoke = (constraints: DisplayMediaStreamOptions): Promise<MediaStream> => {
+    if (typeof navigator.mediaDevices?.getDisplayMedia === "function") {
+      return navigator.mediaDevices.getDisplayMedia(constraints);
+    }
+    return (navigator as LegacyDisplayMediaNavigator).getDisplayMedia!(constraints);
+  };
+
+  let stream: MediaStream;
+  try {
+    stream = await invoke({
+      video: { frameRate: { ideal: 30 } },
+      audio: false,
+    });
+  } catch (err) {
+    const name = getErrorName(err);
+    if (name === "AbortError" || name === "NotAllowedError") {
+      return { status: "cancelled" };
+    }
+    if (name === "NotSupportedError") {
+      return { status: "unsupported" };
+    }
+    if (name === "OverconstrainedError" || name === "TypeError") {
+      try {
+        stream = await invoke({ video: true });
+      } catch (retryErr) {
+        const retryName = getErrorName(retryErr);
+        if (retryName === "AbortError" || retryName === "NotAllowedError") {
+          return { status: "cancelled" };
+        }
+        if (retryName === "NotSupportedError" || retryName === "TypeError") {
+          return { status: "unsupported" };
+        }
+        return { status: "error", message: "Couldn't start screen sharing." };
+      }
+    } else {
+      return { status: "error", message: "Couldn't start screen sharing." };
+    }
+  }
+
+  const track = stream.getVideoTracks()[0];
+  if (!track) {
+    stopStreamTracks(stream);
+    return { status: "error", message: "No screen video was selected." };
+  }
+  try {
+    track.contentHint = "detail";
+  } catch {
+    // Not all browsers allow setting contentHint.
+  }
+  return { status: "ok", stream, track };
+}
+
+/**
+ * Draws a source image or video centered inside a canvas while preserving its
+ * aspect ratio (`object-contain`) on a pure black background.
+ */
+export function drawContainedFrame(
+  ctx: CanvasRenderingContext2D,
+  source: CanvasImageSource,
+  sourceWidth: number,
+  sourceHeight: number,
+  canvasWidth: number,
+  canvasHeight: number,
+): void {
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(0, 0, canvasWidth, canvasHeight);
+  if (sourceWidth <= 0 || sourceHeight <= 0) return;
+  const scale = Math.min(canvasWidth / sourceWidth, canvasHeight / sourceHeight);
+  const drawW = sourceWidth * scale;
+  const drawH = sourceHeight * scale;
+  const x = (canvasWidth - drawW) / 2;
+  const y = (canvasHeight - drawH) / 2;
+  ctx.drawImage(source, x, y, drawW, drawH);
+}
+
+/**
+ * Turns a phone screenshot, photo, or screen recording file into a live
+ * WebRTC-ready MediaStream via canvas capture so hosts on iPhone and Android
+ * can stream their phone content live even when `getDisplayMedia` is blocked.
+ */
+export async function createMediaFileScreenShare(file: File): Promise<MediaScreenShareController> {
+  if (typeof document === "undefined" || !supportsCanvasStreamCapture()) {
+    throw new Error("Live media sharing isn't supported on this browser.");
+  }
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 720;
+  canvas.height = 1280;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Couldn't initialize screen canvas.");
+
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const objectUrl = URL.createObjectURL(file);
+  const isVideo =
+    file.type.startsWith("video/") || /\.(mp4|mov|webm|m4v|3gp)$/i.test(file.name);
+
+  let disposed = false;
+  let rafId: number | null = null;
+  let timerId: number | null = null;
+  let videoEl: HTMLVideoElement | null = null;
+
+  const cleanupMedia = () => {
+    disposed = true;
+    if (rafId !== null) {
+      window.cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    if (timerId !== null) {
+      window.clearInterval(timerId);
+      timerId = null;
+    }
+    if (videoEl) {
+      try {
+        videoEl.pause();
+        videoEl.removeAttribute("src");
+        videoEl.load();
+      } catch {
+        // Ignore teardown errors.
+      }
+      videoEl = null;
+    }
+    URL.revokeObjectURL(objectUrl);
+  };
+
+  try {
+    if (isVideo) {
+      const video = document.createElement("video");
+      video.src = objectUrl;
+      video.muted = true;
+      video.loop = true;
+      video.playsInline = true;
+      video.preload = "auto";
+      videoEl = video;
+
+      await new Promise<void>((resolve, reject) => {
+        const onReady = () => {
+          video.removeEventListener("loadeddata", onReady);
+          video.removeEventListener("error", onErr);
+          resolve();
+        };
+        const onErr = () => {
+          video.removeEventListener("loadeddata", onReady);
+          video.removeEventListener("error", onErr);
+          reject(new Error("Couldn't load that video."));
+        };
+        video.addEventListener("loadeddata", onReady, { once: true });
+        video.addEventListener("error", onErr, { once: true });
+        video.load();
+      });
+
+      await video.play().catch(() => {});
+
+      const paintVideo = () => {
+        if (disposed || !videoEl) return;
+        if (videoEl.readyState >= 2) {
+          drawContainedFrame(
+            ctx,
+            videoEl,
+            videoEl.videoWidth || canvas.width,
+            videoEl.videoHeight || canvas.height,
+            canvas.width,
+            canvas.height,
+          );
+        }
+        rafId = window.requestAnimationFrame(paintVideo);
+      };
+      paintVideo();
+    } else {
+      const img = new Image();
+      img.decoding = "async";
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error("Couldn't load that image."));
+        img.src = objectUrl;
+      });
+      const paintImage = () => {
+        if (disposed) return;
+        drawContainedFrame(
+          ctx,
+          img,
+          img.naturalWidth || canvas.width,
+          img.naturalHeight || canvas.height,
+          canvas.width,
+          canvas.height,
+        );
+      };
+      paintImage();
+      // Keep emitting frames so new viewers joining mid-share receive the image immediately.
+      timerId = window.setInterval(paintImage, 250);
+    }
+  } catch (err) {
+    cleanupMedia();
+    throw err;
+  }
+
+  const stream = canvas.captureStream(isVideo ? 30 : 10);
+  const track = stream.getVideoTracks()[0];
+  if (!track) {
+    cleanupMedia();
+    stopStreamTracks(stream);
+    throw new Error("Couldn't create live screen track.");
+  }
+  try {
+    track.contentHint = isVideo ? "motion" : "detail";
+  } catch {
+    // Ignore unsupported contentHint.
+  }
+
+  return {
+    stream,
+    track,
+    kind: isVideo ? "video" : "image",
+    label: file.name || (isVideo ? "Screen recording" : "Screenshot"),
+    isPaused: () => (videoEl ? videoEl.paused : false),
+    togglePause: () => {
+      if (!videoEl) return;
+      if (videoEl.paused) void videoEl.play().catch(() => {});
+      else videoEl.pause();
+    },
+    cleanup: () => {
+      cleanupMedia();
+      stopStreamTracks(stream);
+    },
+  };
+}
+
+/**
+ * Opens the phone's rear camera so the host can point their phone at another
+ * screen (TV, laptop, console, or another device) while keeping mic audio live.
+ */
+export async function requestRearCameraShare(): Promise<MediaStream> {
+  if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+    throw new Error("Camera access isn't available on this device.");
+  }
+  return navigator.mediaDevices.getUserMedia({
+    video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+    audio: false,
+  });
+}
+
+/**
+ * Combines a replacement video track (e.g. from getDisplayMedia or canvas
+ * capture) with the live audio tracks from an existing camera/mic stream.
  */
 export function buildBroadcastStream(
   videoTrack: MediaStreamTrack,
@@ -42,7 +331,13 @@ export async function replaceVideoTrackOnPeers(
     if (peer.connectionState === "closed") continue;
     try {
       const senders = peer.getSenders();
-      const videoSender = senders.find((sender) => sender.track?.kind === "video");
+      let videoSender = senders.find((sender) => sender.track?.kind === "video");
+      if (!videoSender && typeof peer.getTransceivers === "function") {
+        const videoTransceiver = peer
+          .getTransceivers()
+          .find((t) => t.receiver?.track?.kind === "video");
+        if (videoTransceiver) videoSender = videoTransceiver.sender;
+      }
       if (videoSender) {
         await videoSender.replaceTrack(nextTrack);
         updated += 1;

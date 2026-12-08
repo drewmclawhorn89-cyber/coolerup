@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   buildBroadcastStream,
+  drawContainedFrame,
   replaceVideoTrackOnPeers,
+  requestNativeScreenShare,
   stopStreamTracks,
   supportsScreenShare,
 } from "@/lib/liveScreenShare";
@@ -125,5 +127,55 @@ describe("liveScreenShare helpers", () => {
       value: origNav,
       configurable: true,
     });
+  });
+
+  it("falls back to { video: true } on constrained getDisplayMedia failure and returns unsupported on mobile browsers without it", async () => {
+    const origNav = globalThis.navigator;
+    try {
+      // Mobile Safari / Android Chrome without getDisplayMedia -> unsupported (opens phone share sheet)
+      Object.defineProperty(globalThis, "navigator", {
+        value: { mediaDevices: {} },
+        configurable: true,
+      });
+      expect(await requestNativeScreenShare()).toEqual({ status: "unsupported" });
+
+      // Mobile browser that rejects frameRate constraint -> retries with { video: true }
+      const track = makeFakeTrack("video", "mobile-screen");
+      const stream = new FakeMediaStream([track]) as unknown as MediaStream;
+      const getDisplayMedia = vi
+        .fn()
+        .mockRejectedValueOnce(new DOMException("Bad constraint", "OverconstrainedError"))
+        .mockResolvedValueOnce(stream);
+
+      Object.defineProperty(globalThis, "navigator", {
+        value: { mediaDevices: { getDisplayMedia } },
+        configurable: true,
+      });
+
+      const res = await requestNativeScreenShare();
+      expect(res.status).toBe("ok");
+      expect(getDisplayMedia).toHaveBeenNthCalledWith(2, { video: true });
+    } finally {
+      Object.defineProperty(globalThis, "navigator", {
+        value: origNav,
+        configurable: true,
+      });
+    }
+  });
+
+  it("centers phone media frames cleanly inside a portrait canvas", () => {
+    const fillRect = vi.fn();
+    const drawImage = vi.fn();
+    const ctx = {
+      fillStyle: "",
+      fillRect,
+      drawImage,
+    } as unknown as CanvasRenderingContext2D;
+
+    const fakeImg = {} as CanvasImageSource;
+    drawContainedFrame(ctx, fakeImg, 1600, 900, 720, 1280);
+
+    expect(fillRect).toHaveBeenCalledWith(0, 0, 720, 1280);
+    expect(drawImage).toHaveBeenCalledWith(fakeImg, 0, 437.5, 720, 405);
   });
 });

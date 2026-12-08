@@ -6,6 +6,7 @@ import {
   Eye,
   Gift,
   Heart,
+  Image as ImageIcon,
   Loader2,
   Lock,
   MessageCircle,
@@ -13,13 +14,18 @@ import {
   MonitorOff,
   MonitorUp,
   MoreVertical,
+  Pause,
+  Pencil,
   Pin,
   PinOff,
+  Play,
   Radio,
+  RefreshCw,
   Share2,
   Shield,
   ShieldCheck,
   Signal,
+  Smartphone,
   UserPlus,
   Users,
   Video,
@@ -37,14 +43,20 @@ import { LiveModPanel } from "@/components/LiveModPanel";
 import { GifPicker } from "@/components/GifPicker";
 import { LiveJoinBanner, LiveJoinRequestSheet } from "@/components/LiveJoinRequest";
 import { LiveMultiGuest } from "@/components/LiveMultiGuest";
+import { MobileScreenShareBoard } from "@/components/MobileScreenShareBoard";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 
 import { supabase } from "@/integrations/supabase/client";
 import {
   buildBroadcastStream,
+  createMediaFileScreenShare,
   replaceVideoTrackOnPeers,
+  requestNativeScreenShare,
+  requestRearCameraShare,
   stopStreamTracks,
-  supportsScreenShare,
+  supportsCanvasStreamCapture,
+  type MediaScreenShareController,
+  type PhoneScreenShareMode,
 } from "@/lib/liveScreenShare";
 import { useLiveDirectory, type LiveHost } from "@/lib/liveDirectory";
 import {
@@ -220,6 +232,10 @@ export function LiveStreamDialog({
   const [following, setFollowing] = useState(false);
   const [followBusy, setFollowBusy] = useState(false);
   const [sharingScreen, setSharingScreen] = useState(false);
+  const [shareMode, setShareMode] = useState<PhoneScreenShareMode | null>(null);
+  const [phoneShareSheetOpen, setPhoneShareSheetOpen] = useState(false);
+  const [sharedMediaKind, setSharedMediaKind] = useState<"image" | "video" | null>(null);
+  const [sharedMediaPaused, setSharedMediaPaused] = useState(false);
   const [remoteSharingScreen, setRemoteSharingScreen] = useState(false);
   const [localStreamState, setLocalStreamState] = useState<MediaStream | null>(null);
   const chatEnd = useRef<HTMLDivElement>(null);
@@ -228,6 +244,8 @@ export function LiveStreamDialog({
   const localStream = useRef<MediaStream | null>(null);
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
+  const mediaShareControllerRef = useRef<MediaScreenShareController | null>(null);
+  const screenMediaInputRef = useRef<HTMLInputElement | null>(null);
   const sharingScreenRef = useRef(false);
   const room = useRef<RealtimeChannel | null>(null);
   const peers = useRef<Map<string, RTCPeerConnection>>(new Map());
@@ -463,6 +481,8 @@ export function LiveStreamDialog({
     return () => {
       cancelled = true;
       if (!broadcasting) {
+        mediaShareControllerRef.current?.cleanup();
+        mediaShareControllerRef.current = null;
         stopStreamTracks(screenStreamRef.current);
         screenStreamRef.current = null;
         stopStreamTracks(cameraStreamRef.current);
@@ -472,6 +492,10 @@ export function LiveStreamDialog({
         setLocalStreamState(null);
         sharingScreenRef.current = false;
         setSharingScreen(false);
+        setShareMode(null);
+        setSharedMediaKind(null);
+        setSharedMediaPaused(false);
+        setPhoneShareSheetOpen(false);
       }
     };
   }, [mode]);
@@ -588,7 +612,47 @@ export function LiveStreamDialog({
     setViewers(0);
   }
 
+  async function applySharedVideoStream(
+    stream: MediaStream,
+    track: MediaStreamTrack,
+    nextMode: PhoneScreenShareMode,
+  ) {
+    if (screenStreamRef.current && screenStreamRef.current !== stream) {
+      screenStreamRef.current.getVideoTracks().forEach((oldTrack) => {
+        oldTrack.onended = null;
+      });
+      stopStreamTracks(screenStreamRef.current);
+    }
+    screenStreamRef.current = stream;
+
+    const combined = buildBroadcastStream(track, cameraStreamRef.current ?? localStream.current);
+    localStream.current = combined;
+    setLocalStreamState(combined);
+    setCameraReady(true);
+    setCameraError("");
+    if (localVideo.current) localVideo.current.srcObject = combined;
+
+    await replaceVideoTrackOnPeers(peers.current.values(), track, combined);
+
+    const wasAlreadySharing = sharingScreenRef.current;
+    sharingScreenRef.current = true;
+    setSharingScreen(true);
+    setShareMode(nextMode);
+    if (broadcasting) {
+      if (!wasAlreadySharing) {
+        broadcast("screen-share-state", { sharing: true });
+        announce("Host started sharing their screen");
+      }
+    } else if (!wasAlreadySharing) {
+      toast.success("Screen ready to stream");
+    }
+  }
+
   async function stopScreenShare(silent = false) {
+    if (mediaShareControllerRef.current) {
+      mediaShareControllerRef.current.cleanup();
+      mediaShareControllerRef.current = null;
+    }
     const activeScreen = screenStreamRef.current;
     screenStreamRef.current = null;
     if (activeScreen) {
@@ -633,6 +697,9 @@ export function LiveStreamDialog({
     const wasSharing = sharingScreenRef.current;
     sharingScreenRef.current = false;
     setSharingScreen(false);
+    setShareMode(null);
+    setSharedMediaKind(null);
+    setSharedMediaPaused(false);
     if (wasSharing && broadcasting && !silent) {
       broadcast("screen-share-state", { sharing: false });
       announce("Host stopped sharing their screen");
@@ -641,57 +708,85 @@ export function LiveStreamDialog({
 
   async function startScreenShare() {
     if (mode !== "host") return;
-    if (!supportsScreenShare()) {
-      toast.error("Screen sharing isn't supported on this browser or device.");
+    const result = await requestNativeScreenShare();
+    if (result.status === "cancelled") return;
+    if (result.status === "unsupported") {
+      setPhoneShareSheetOpen(true);
       return;
     }
+    if (result.status === "error") {
+      toast.error(result.message);
+      return;
+    }
+
+    if (mediaShareControllerRef.current) {
+      mediaShareControllerRef.current.cleanup();
+      mediaShareControllerRef.current = null;
+    }
+    setSharedMediaKind(null);
+    setSharedMediaPaused(false);
+    result.track.onended = () => {
+      void stopScreenShare();
+    };
+    await applySharedVideoStream(result.stream, result.track, "native");
+  }
+
+  async function handlePhoneMediaFile(file: File) {
+    if (mode !== "host") return;
     try {
-      const screenStream = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: { ideal: 30 } },
-        audio: false,
-      });
-      const screenTrack = screenStream.getVideoTracks()[0];
-      if (!screenTrack) {
-        stopStreamTracks(screenStream);
-        toast.error("No screen video was selected.");
+      const controller = await createMediaFileScreenShare(file);
+      if (mediaShareControllerRef.current) {
+        mediaShareControllerRef.current.cleanup();
+      }
+      mediaShareControllerRef.current = controller;
+      setSharedMediaKind(controller.kind);
+      setSharedMediaPaused(false);
+      setPhoneShareSheetOpen(false);
+      await applySharedVideoStream(controller.stream, controller.track, "media");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't share that file.");
+    }
+  }
+
+  function startPhoneBoardShare() {
+    if (mode !== "host") return;
+    if (!supportsCanvasStreamCapture()) {
+      toast.error("Live board sharing isn't supported on this browser.");
+      return;
+    }
+    if (mediaShareControllerRef.current) {
+      mediaShareControllerRef.current.cleanup();
+      mediaShareControllerRef.current = null;
+    }
+    setSharedMediaKind(null);
+    setSharedMediaPaused(false);
+    setPhoneShareSheetOpen(false);
+    setShareMode("board");
+  }
+
+  async function startRearCameraShare() {
+    if (mode !== "host") return;
+    setPhoneShareSheetOpen(false);
+    try {
+      const rearStream = await requestRearCameraShare();
+      const rearTrack = rearStream.getVideoTracks()[0];
+      if (!rearTrack) {
+        stopStreamTracks(rearStream);
+        toast.error("Couldn't open the back camera.");
         return;
       }
-      try {
-        screenTrack.contentHint = "detail";
-      } catch {
-        // Not all browsers allow setting contentHint.
+      if (mediaShareControllerRef.current) {
+        mediaShareControllerRef.current.cleanup();
+        mediaShareControllerRef.current = null;
       }
-      if (screenStreamRef.current) stopStreamTracks(screenStreamRef.current);
-      screenStreamRef.current = screenStream;
-
-      const combined = buildBroadcastStream(
-        screenTrack,
-        cameraStreamRef.current ?? localStream.current,
-      );
-      localStream.current = combined;
-      setLocalStreamState(combined);
-      setCameraReady(true);
-      setCameraError("");
-      if (localVideo.current) localVideo.current.srcObject = combined;
-
-      await replaceVideoTrackOnPeers(peers.current.values(), screenTrack, combined);
-
-      screenTrack.onended = () => {
+      setSharedMediaKind(null);
+      setSharedMediaPaused(false);
+      rearTrack.onended = () => {
         void stopScreenShare();
       };
-
-      sharingScreenRef.current = true;
-      setSharingScreen(true);
-      if (broadcasting) {
-        broadcast("screen-share-state", { sharing: true });
-        announce("Host started sharing their screen");
-      } else {
-        toast.success("Screen ready to stream");
-      }
-    } catch (error) {
-      const name = error instanceof DOMException ? error.name : "";
-      if (name === "AbortError" || name === "NotAllowedError") return;
-      toast.error("Couldn't start screen sharing.");
+      await applySharedVideoStream(rearStream, rearTrack, "rear-camera");
+    } catch {
+      toast.error("Couldn't switch to the back camera.");
     }
   }
 
@@ -706,6 +801,10 @@ export function LiveStreamDialog({
     closePeers();
     if (room.current) void supabase.removeChannel(room.current);
     room.current = null;
+    if (mediaShareControllerRef.current) {
+      mediaShareControllerRef.current.cleanup();
+      mediaShareControllerRef.current = null;
+    }
     if (screenStreamRef.current) {
       screenStreamRef.current.getVideoTracks().forEach((track) => {
         track.onended = null;
@@ -720,6 +819,10 @@ export function LiveStreamDialog({
     setLocalStreamState(null);
     sharingScreenRef.current = false;
     setSharingScreen(false);
+    setShareMode(null);
+    setSharedMediaKind(null);
+    setSharedMediaPaused(false);
+    setPhoneShareSheetOpen(false);
     setRemoteSharingScreen(false);
     setRemoteStream(null);
     setBroadcasting(false);
@@ -1569,6 +1672,71 @@ export function LiveStreamDialog({
                 className={`h-full w-full bg-black ${remoteSharingScreen ? "object-contain" : "object-cover"}`}
               />
             )}
+            {mode === "host" && (
+              <input
+                ref={screenMediaInputRef}
+                type="file"
+                accept="image/*,video/*"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file) void handlePhoneMediaFile(file);
+                }}
+              />
+            )}
+            {mode === "host" && shareMode === "board" && (
+              <MobileScreenShareBoard
+                onStreamReady={(stream, track) => {
+                  void applySharedVideoStream(stream, track, "board");
+                }}
+                onStop={() => void stopScreenShare()}
+              />
+            )}
+            {mode === "host" && shareMode === "media" && sharingScreen && !stageActive && (
+              <div className="pointer-events-auto absolute inset-x-3 bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-30 flex items-center justify-center gap-2">
+                <div className="flex items-center gap-1.5 rounded-full border border-white/15 bg-black/75 px-3 py-1.5 text-xs font-bold text-white backdrop-blur-md">
+                  <button
+                    type="button"
+                    onClick={() => screenMediaInputRef.current?.click()}
+                    className="flex items-center gap-1 rounded-full bg-white/15 px-3 py-1 text-white"
+                  >
+                    <ImageIcon className="h-3.5 w-3.5" />
+                    Switch
+                  </button>
+                  {sharedMediaKind === "video" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const ctrl = mediaShareControllerRef.current;
+                        if (!ctrl) return;
+                        ctrl.togglePause();
+                        setSharedMediaPaused(ctrl.isPaused());
+                      }}
+                      className="flex items-center gap-1 rounded-full bg-white/15 px-3 py-1 text-white"
+                    >
+                      {sharedMediaPaused ? (
+                        <>
+                          <Play className="h-3.5 w-3.5" /> Play
+                        </>
+                      ) : (
+                        <>
+                          <Pause className="h-3.5 w-3.5" /> Pause
+                        </>
+                      )}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void stopScreenShare()}
+                    className="flex items-center gap-1 rounded-full bg-[#FE2C55] px-3 py-1 text-white"
+                  >
+                    <MonitorOff className="h-3.5 w-3.5" />
+                    Stop
+                  </button>
+                </div>
+              </div>
+            )}
             {giftEvents.map((event) => (
               <GiftAnimation key={event.id} event={event} lowData={lite} onDone={dismissGift} />
             ))}
@@ -2075,6 +2243,93 @@ export function LiveStreamDialog({
                 </div>
               )}
             </div>
+
+            {phoneShareSheetOpen && mode === "host" && (
+              <div className="absolute inset-0 z-50 flex items-end bg-black/70 backdrop-blur-sm">
+                <button
+                  type="button"
+                  aria-label="Close phone screen share options"
+                  onClick={() => setPhoneShareSheetOpen(false)}
+                  className="absolute inset-0 bg-transparent"
+                />
+                <div className="relative z-10 w-full rounded-t-3xl border-t border-white/15 bg-black px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4 text-white">
+                  <div className="mb-3 flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Smartphone className="h-5 w-5 text-white" />
+                      <h3 className="text-base font-extrabold text-white">
+                        Share from your phone
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Close"
+                      onClick={() => setPhoneShareSheetOpen(false)}
+                      className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => screenMediaInputRef.current?.click()}
+                      className="flex w-full items-center gap-3 rounded-2xl border border-white/15 bg-[#121212] p-3.5 text-left text-white"
+                    >
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10">
+                        <ImageIcon className="h-5 w-5 text-white" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-sm font-bold text-white">
+                          Screenshot, Photo, or Screen Recording
+                        </span>
+                        <span className="block text-xs text-white/65">
+                          Stream any phone screenshot, photo, or recording live to viewers
+                        </span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={startPhoneBoardShare}
+                      className="flex w-full items-center gap-3 rounded-2xl border border-white/15 bg-[#121212] p-3.5 text-left text-white"
+                    >
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10">
+                        <Pencil className="h-5 w-5 text-white" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-sm font-bold text-white">
+                          Live Drawing Board
+                        </span>
+                        <span className="block text-xs text-white/65">
+                          Draw or sketch live on screen while your mic stays on
+                        </span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void startRearCameraShare()}
+                      className="flex w-full items-center gap-3 rounded-2xl border border-white/15 bg-[#121212] p-3.5 text-left text-white"
+                    >
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10">
+                        <RefreshCw className="h-5 w-5 text-white" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-sm font-bold text-white">
+                          Back Camera (Show Another Screen)
+                        </span>
+                        <span className="block text-xs text-white/65">
+                          Point your back camera at a TV, game, or computer screen
+                        </span>
+                      </span>
+                    </button>
+                  </div>
+                  <p className="mt-3 text-center text-[11px] leading-relaxed text-white/55">
+                    iPhone and Android browsers block direct OS screen capture for web apps, so you
+                    can share screenshots, screen recordings, a live board, or your back camera
+                    right here.
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
         </DialogContent>
       </Dialog>

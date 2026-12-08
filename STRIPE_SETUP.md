@@ -72,11 +72,26 @@ The server can reach Stripe two ways, and either one is enough:
 
 | Transport | Required variables | Notes |
 | --- | --- | --- |
-| `direct` | `STRIPE_SECRET_KEY` | The Stripe SDK talks to `api.stripe.com`. Preferred. |
+| `direct` | `STRIPE_SECRET_KEY` | Raw `fetch` to `api.stripe.com`. Preferred. |
 | `gateway` | `LOVABLE_API_KEY` + `STRIPE_LIVE_API_KEY` (or `STRIPE_SANDBOX_API_KEY`) | Requests go through the managed Stripe connector at `connector-gateway.lovable.dev`. Used on hosts that inject the connector instead of a raw secret key. |
 
 `activeStripeCreds()` picks the direct key first and falls back to the
 connector. `stripeStatus().transport` tells you which one is live.
+
+Both transports go through one function, `stripeRequest()`, which uses plain
+`fetch` with form-encoded bodies. The Stripe Node SDK is **not** on the runtime
+path: a dynamic `import("stripe")` inside a bundled serverless function can fail
+in ways the browser can never observe, and the SDK silently accepts a mismatched
+`apiVersion`, so drift goes unnoticed. Requests instead send an explicit
+`Stripe-Version` header pinned by `STRIPE_API_VERSION` in
+`src/lib/stripe.server.ts`. A test reads
+`node_modules/stripe/esm/apiVersion.js` and fails if the pinned version drifts
+from the installed SDK, so upgrading Stripe forces a deliberate decision.
+
+Failures are logged server-side with transport, method, path and status, and
+classified as `auth` (401/403), `api` (a Stripe error message) or `network`
+(no connection). The buyer sees an actionable sentence instead of a generic
+"try again".
 
 ### The built-in publishable key
 
@@ -121,7 +136,7 @@ asynchronous payment methods that settle later.
 ## Files
 
 - `src/lib/stripeConfig.ts` — public config, fallback publishable key, `stripeConfigured()`
-- `src/lib/stripe.server.ts` — dual transport (direct SDK / connector), intent creation, verification
+- `src/lib/stripe.server.ts` — dual transport (direct / connector), intent creation, verification
 - `src/lib/stripe.functions.ts` — authenticated server functions, price resolution
 - `src/lib/stripePurchases.functions.ts` — fulfilment (grants coins, plans, gift cards, …)
 - `src/components/StripeCardForm.tsx` — Stripe Elements checkout button

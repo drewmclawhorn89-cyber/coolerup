@@ -110,6 +110,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { InboxNotificationCard } from "@/components/InboxNotificationCard";
+import { PendingPurchasesAdminPanel } from "@/components/PendingPurchasesAdminPanel";
 import {
   hydrateNotificationActors,
   hydrateNotificationVideos,
@@ -1804,7 +1805,12 @@ function Index() {
             <TopTabs className={topTabsStaticClass} ctx={topTabsCtx} />
             <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain">
               <Suspense fallback={<PanelSkeleton />}>
-                <ShopPanel handle={me} posts={myPostCount} onSignIn={auth.signIn} />
+                <ShopPanel
+                  handle={me}
+                  userId={auth.user?.id}
+                  posts={myPostCount}
+                  onSignIn={auth.signIn}
+                />
               </Suspense>
             </div>
           </div>
@@ -1813,7 +1819,7 @@ function Index() {
             <TopTabs className={topTabsStaticClass} ctx={topTabsCtx} />
             <div className="min-h-0 flex-1 overflow-y-auto">
               <Suspense fallback={<PanelSkeleton />}>
-                <SubscriptionsPanel handle={me} onSignIn={auth.signIn} />
+                <SubscriptionsPanel handle={me} userId={auth.user?.id} onSignIn={auth.signIn} />
               </Suspense>
             </div>
           </div>
@@ -1880,6 +1886,7 @@ function Index() {
               </div>
 
               <div className="mx-auto w-full max-w-2xl space-y-3 px-6 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-6">
+                <PendingPurchasesAdminPanel viewerHandle={me} compact />
                 {followRequests.length > 0 && (
                   <section
                     aria-label="Follow Requests"

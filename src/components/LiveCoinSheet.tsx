@@ -173,7 +173,7 @@ export function LiveCoinSheet({
         setFailedMessage(PAYMENT_FAILED_MESSAGE);
         return;
       }
-      onOrderCreated(result);
+      onOrderCreated({ ...result, packId: pack.id } as ReadyOrder);
     } catch {
       if (attemptIdRef.current === myAttempt) {
         setFailedMessage(PAYMENT_FAILED_MESSAGE);
@@ -196,7 +196,7 @@ export function LiveCoinSheet({
       >
         <DrawerTitle className="sr-only">Buy coins</DrawerTitle>
         <DrawerDescription className="sr-only">
-          Buy a coin pack with Venmo or Google Pay without leaving the LIVE stream.
+          Buy a coin pack with Venmo without leaving the LIVE stream.
         </DrawerDescription>
 
         <div className="mx-auto mb-2 h-1 w-10 shrink-0 rounded-full bg-white/25" />
@@ -219,7 +219,7 @@ export function LiveCoinSheet({
               type="button"
               aria-label="Close"
               onClick={handleClose}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/20 bg-black text-white"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/25 bg-black text-white"
             >
               <X className="h-4 w-4" />
             </button>
@@ -227,13 +227,13 @@ export function LiveCoinSheet({
 
           {noMethodsAvailable ? (
             <div className="mt-4 space-y-4">
-              <div className="rounded-xl border border-white/15 bg-zinc-950 p-4 text-center text-sm text-white">
+              <div className="rounded-xl border border-white/20 bg-black p-4 text-center text-sm text-white">
                 {PAYMENTS_UNAVAILABLE_MESSAGE}
               </div>
               <button
                 type="button"
                 onClick={handleCloseToFeed}
-                className="h-11 w-full rounded-xl bg-white text-sm font-bold text-black"
+                className="h-11 w-full rounded-xl border border-white/25 bg-black text-sm font-bold text-white"
               >
                 Close
               </button>

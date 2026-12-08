@@ -20,7 +20,7 @@ export const startManualVenmo = createServerFn({ method: "POST" })
     const { data: order, error } = await supabaseAdmin.from("pending_purchases").insert({
       user_id: context.userId, item_id: item.itemId, item_type: item.itemType,
       item_label: item.label, amount_cents: item.cents, amount: item.cents / 100,
-      status: "pending", metadata: { method: "venmo", coins: item.coins, recipient, submitted: false },
+      status: "pending", metadata: { method: "venmo", coins: item.coins, recipient, submitted: false, ...("billing" in item ? { billing: item.billing } : {}) },
     }).select("*").single();
     if (error || !order) return { error: "Could not create your Venmo order." };
     return { order: order as unknown as ManualVenmoOrder };

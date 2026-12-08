@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { planById, planPriceCents } from "@/lib/plans";
+import { planById } from "@/lib/plans";
+import { subscriptionBilling, subscriptionExpiresAt, subscriptionPriceCents, type SubscriptionBilling } from "@/lib/subscriptionBilling";
 import { persistServerAppSubscription } from "@/lib/appSubscription.server";
 import {
   chargeGooglePayToken,
@@ -50,7 +51,7 @@ export type ChargeResult =
  */
 export const chargePlanWithGooglePay = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((d: { planId: string; paymentToken: string }) => {
+  .validator((d: { planId: string; paymentToken: string; billing?: SubscriptionBilling }) => {
     if (!d?.planId || typeof d.planId !== "string") throw new Error("Unknown plan");
     if (!d?.paymentToken || typeof d.paymentToken !== "string") {
       throw new Error("Missing payment token");
@@ -59,7 +60,8 @@ export const chargePlanWithGooglePay = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }): Promise<ChargeResult> => {
     const plan = planById(data.planId);
-    const amountCents = planPriceCents(data.planId);
+    const billing = subscriptionBilling(data.billing);
+    const amountCents = subscriptionPriceCents(data.planId, billing);
     if (!plan || amountCents == null) {
       return { ok: false, configured: false, message: "Unknown plan" };
     }
@@ -67,15 +69,15 @@ export const chargePlanWithGooglePay = createServerFn({ method: "POST" })
     const charge = await chargeGooglePayToken({
       token: data.paymentToken,
       amountCents,
-      description: `Coolerup ${plan.label} subscription`,
-      reference: `plan:${data.planId}:${context.userId}`,
-      idempotencySeed: `${context.userId}:${data.planId}:${data.paymentToken}`,
+      description: `Coolerup ${plan.label} ${billing} subscription`,
+      reference: `plan:${data.planId}:${billing}:${context.userId}`,
+      idempotencySeed: `${context.userId}:${data.planId}:${billing}:${data.paymentToken}`,
     });
     if (!charge.ok) {
       return { ok: false, configured: charge.configured, message: charge.message };
     }
 
-    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const expiresAt = subscriptionExpiresAt(billing);
     try {
       await persistServerAppSubscription({
         userId: context.userId,
@@ -84,6 +86,8 @@ export const chargePlanWithGooglePay = createServerFn({ method: "POST" })
         status: "active",
         expiresAt,
         source: "googlepay",
+        billing,
+        ...(billing === "yearly" ? { autoRenew: false } : {}),
       });
     } catch {
       return { ok: false, configured: true, message: "Payment did not go through" };

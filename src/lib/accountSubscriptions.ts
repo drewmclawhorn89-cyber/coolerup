@@ -19,6 +19,7 @@ export type AccountSubscriptionRow = {
   started_at: string;
   expires_at: string | null;
   auto_renew: boolean;
+  billing_interval?: "monthly" | "yearly";
   created_at: string;
   updated_at: string;
 };
@@ -30,6 +31,7 @@ export type AccountSubscriptionInput = {
   startedAt: string;
   expiresAt?: string | null;
   autoRenew?: boolean;
+  billing?: "monthly" | "yearly";
 };
 
 /** Fired whenever the cached account subscription changes. */
@@ -129,6 +131,7 @@ function toRow(value: unknown): AccountSubscriptionRow | null {
     started_at: String(r["started_at"] ?? new Date().toISOString()),
     expires_at: expiresAt,
     auto_renew: status === "active" ? Boolean(r["auto_renew"] ?? false) : false,
+    billing_interval: r["billing_interval"] === "yearly" ? "yearly" : "monthly",
     created_at: String(r["created_at"] ?? new Date().toISOString()),
     updated_at: String(r["updated_at"] ?? new Date().toISOString()),
   };
@@ -266,6 +269,7 @@ export function setCachedAccountSubscription(
     started_at: input.startedAt,
     expires_at: input.expiresAt ?? null,
     auto_renew: status === "active" ? (input.autoRenew ?? false) : false,
+    billing_interval: input.billing ?? "monthly",
     created_at: existing?.created_at ?? now,
     updated_at: now,
   };
@@ -400,6 +404,7 @@ export async function persistAccountSubscriptionForHandle(
       started_at: input.startedAt,
       expires_at: input.expiresAt ?? null,
       auto_renew: input.autoRenew ?? input.status === "active",
+      billing_interval: input.billing ?? "monthly",
       updated_at: now,
     },
     { onConflict: "user_id,plan_id" },

@@ -20,6 +20,7 @@ export async function persistServerAppSubscription(opts: {
   expiresAt?: string | null;
   autoRenew?: boolean;
   source?: string | null;
+  billing?: "monthly" | "yearly";
 }): Promise<void> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const now = new Date().toISOString();
@@ -36,6 +37,7 @@ export async function persistServerAppSubscription(opts: {
 
   const extendedRow = {
     ...baseRow,
+    billing_interval: opts.billing ?? "monthly",
     ...(opts.source !== undefined ? { source: opts.source } : {}),
   };
 

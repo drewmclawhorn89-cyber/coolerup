@@ -228,6 +228,7 @@ export type Subscription = {
   code?: string | null;
   /** End of the current paid or redeemed period (ISO). */
   currentPeriodEnd?: string | null;
+  billing?: "monthly" | "yearly";
   /** True for an owner-granted lifetime plan. */
   isLifetime?: boolean;
   /** Who granted it - shown as "Given by @drewmclawhorn3". */
@@ -246,7 +247,8 @@ function toAccountInput(sub: Subscription): AccountSubscriptionInput {
     status: sub.status === "active" ? "active" : sub.status === "pending" ? "pending" : "expired",
     startedAt: sub.startedAt,
     expiresAt: sub.currentPeriodEnd ?? null,
-    autoRenew: sub.status === "active" && sub.source !== "code" && sub.source !== "trial",
+    autoRenew: sub.status === "active" && sub.source !== "code" && sub.source !== "trial" && sub.billing !== "yearly",
+    billing: sub.billing ?? "monthly",
   };
 }
 
@@ -277,6 +279,7 @@ function fromAccountRow(row: AccountSubscriptionRow): Subscription {
     source: isCode ? "code" : isAccountTrial ? "trial" : "payment",
     code: isCode && row.plan_name ? row.plan_name.slice("Code:".length).trim() || null : null,
     currentPeriodEnd: row.expires_at,
+    billing: row.billing_interval ?? "monthly",
   };
 }
 
@@ -378,6 +381,7 @@ export function activatePaidSubscription(
     paymentMethod?: PaymentMethod | null;
     expiresAt?: string | null;
     skipServerPersist?: boolean;
+    billing?: "monthly" | "yearly";
   },
 ) {
   const existing = getSubscription(handle);
@@ -393,6 +397,7 @@ export function activatePaidSubscription(
       source: "payment",
       code: null,
       currentPeriodEnd: opts.expiresAt ?? null,
+      billing: opts.billing ?? "monthly",
     },
     ...(opts.skipServerPersist ? [{ skipServerPersist: true }] : []),
   );

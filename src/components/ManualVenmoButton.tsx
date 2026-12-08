@@ -59,7 +59,7 @@ export function ManualVenmoButton({ request, disabled }: { request: StripeIntent
           if (result.error) throw new Error(result.error);
           setOrder({ ...order, metadata: { ...order.metadata, submitted: true } });
         })}>I paid — submit for review</Button>
-        <p className="text-xs text-muted-foreground">Manual approval required. Venmo plans last 30 days and do not renew automatically.</p>
+        <p className="text-xs text-muted-foreground">Manual approval required. {request.purpose === "plan" && request.billing === "yearly" ? "Yearly plans last 365 days" : "Monthly plans last 30 days"} and do not renew automatically.</p>
         <Button variant="ghost" className="w-full" disabled={busy} onClick={() => void run(async () => {
           const result = await cancelManualVenmo({ data: { id: order.id } });
           if (result.error) throw new Error(result.error);

@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { planById, planPriceCents } from "@/lib/plans";
+import { planById } from "@/lib/plans";
+import { subscriptionBilling, subscriptionPriceCents, type SubscriptionBilling } from "@/lib/subscriptionBilling";
 import { packById } from "@/lib/coins";
 import { giftCardById, giftCardPriceCents } from "@/lib/giftcards";
 import {
@@ -25,7 +26,7 @@ import {
  */
 
 export type StripeIntentRequest =
-  | { purpose: "plan"; planId: string }
+  | { purpose: "plan"; planId: string; billing?: SubscriptionBilling }
   | { purpose: "coins"; packId: string }
   | { purpose: "giftcard"; cardId: string; amount: number; recipientEmail?: string }
   | { purpose: "subscription_gift"; planId: string; months: number; recipientEmail: string }
@@ -53,15 +54,16 @@ export const createStripeIntent = createServerFn({ method: "POST" })
 
     if (data.purpose === "plan") {
       const plan = planById(data.planId);
-      const amountCents = planPriceCents(data.planId);
-      if (!plan || amountCents == null) return fail("Unknown plan");
+      const billing = subscriptionBilling(data.billing);
+      const amountCents = subscriptionPriceCents(data.planId, billing);
+      if (!plan || amountCents == null) return fail("That subscription option is not available yet.");
       return createStripePaymentIntent({
         amountCents,
-        description: `Coolerup ${plan.label} subscription`,
+        description: `Coolerup ${plan.label} ${billing} subscription`,
         purpose: "plan",
         userId,
-        metadata: { planId: plan.id },
-        idempotencyKey: `plan:${userId}:${plan.id}:${Math.floor(Date.now() / 60000)}`,
+        metadata: { planId: plan.id, billing },
+        idempotencyKey: `plan:${userId}:${plan.id}:${billing}:${Math.floor(Date.now() / 60000)}`,
       });
     }
 

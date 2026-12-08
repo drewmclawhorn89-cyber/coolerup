@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { planById, planPriceCents } from "@/lib/plans";
+import { planById } from "@/lib/plans";
+import { subscriptionBilling, subscriptionExpiresAt, subscriptionPriceCents } from "@/lib/subscriptionBilling";
 import { packById } from "@/lib/coins";
 import { giftCardById, giftCardPriceCents, type GiftCardOrder } from "@/lib/giftcards";
 import {
@@ -49,6 +50,7 @@ export type StripePurchaseResult =
       coins?: number;
       balance?: number;
       expiresAt?: string;
+      billing?: "monthly" | "yearly";
       card?: { last4: string; brand: string; expMonth: number; expYear: number };
       purchaseId?: string;
       alreadyOwned?: boolean;
@@ -140,12 +142,13 @@ export const confirmStripePurchase = createServerFn({ method: "POST" })
       if (purpose === "plan") {
         const planId = meta["planId"] ?? "";
         const plan = planById(planId);
-        const expected = planPriceCents(planId);
+        const billing = subscriptionBilling(meta["billing"]);
+        const expected = subscriptionPriceCents(planId, billing);
         if (!plan || expected == null || expected !== verified.amountCents) {
           return fail(PAYMENT_FAILED_MESSAGE);
         }
 
-        const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+        const expiresAt = subscriptionExpiresAt(billing);
         await persistServerAppSubscription({
           userId: context.userId,
           planId: plan.id,
@@ -153,12 +156,15 @@ export const confirmStripePurchase = createServerFn({ method: "POST" })
           status: "active",
           expiresAt,
           source: "stripe",
+          billing,
+          ...(billing === "yearly" ? { autoRenew: false } : {}),
         });
         return {
           ok: true,
           kind: "plan",
           message: `${plan.label} unlocked`,
           expiresAt,
+          billing,
           card: verified.card,
         };
       }

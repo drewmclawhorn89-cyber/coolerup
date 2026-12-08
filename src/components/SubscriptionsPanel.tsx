@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { subscriptionPriceCents, type SubscriptionBilling } from "@/lib/subscriptionBilling";
 import { toast } from "sonner";
 import { PaymentSheet } from "@/components/PaymentSheet";
 import { RedeemCodeBox } from "@/components/RedeemCodeBox";
@@ -49,9 +51,11 @@ export function SubscriptionsPanel({
   const codeSummary = codeSubscriptionSummary(sub);
 
   const [sheetPlan, setSheetPlan] = useState<Plan | null>(null);
+  const [billing, setBilling] = useState<SubscriptionBilling>("monthly");
   const [startingTrial, setStartingTrial] = useState<string | null>(null);
 
   const openSheet = (plan: Plan) => {
+    if (subscriptionPriceCents(plan.id, billing) == null) return;
     if (!handle) {
       onSignIn?.();
       return;
@@ -108,6 +112,13 @@ export function SubscriptionsPanel({
       </p>
       {!handle && <p className="text-sm text-white/70">Sign in to subscribe.</p>}
 
+      <ToggleGroup type="single" value={billing} onValueChange={(value) => {
+        if (value === "monthly" || value === "yearly") { setBilling(value); setSheetPlan(null); }
+      }} aria-label="Subscription billing period" className="justify-start">
+        <ToggleGroupItem value="monthly" aria-label="Monthly subscriptions">Monthly</ToggleGroupItem>
+        <ToggleGroupItem value="yearly" aria-label="Yearly subscriptions">Yearly</ToggleGroupItem>
+      </ToggleGroup>
+
       {sub?.status === "expired" && (
         <div className="rounded-xl border border-amber-500/40 bg-black p-3 text-sm text-white">
           <span className="font-semibold">Your subscription isn&apos;t active.</span> Paid features
@@ -137,7 +148,10 @@ export function SubscriptionsPanel({
       )}
 
       {PLANS.map((p) => {
-        const current = sub?.planId === p.id;
+        const priceCents = subscriptionPriceCents(p.id, billing);
+        const priceLabel = priceCents == null ? "Price pending" : `$${(priceCents / 100).toFixed(2)}`;
+        const pricePeriod = billing === "yearly" ? "/year" : "/mo";
+        const current = sub?.planId === p.id && (sub.billing ?? "monthly") === billing;
         const trialing = isTrialActive(handle, p.id);
         const pending = current && sub?.status === "pending";
         const active = current && sub?.status === "active" && !trialing;
@@ -185,8 +199,8 @@ export function SubscriptionsPanel({
               </div>
               <div className="text-right text-white">
                 <div className="font-bold">
-                  ${p.price.toFixed(2)}
-                  <span className="text-xs font-normal text-white/65">/mo</span>
+                  {priceLabel}
+                  {priceCents != null && <span className="text-xs font-normal text-white/65">{pricePeriod}</span>}
                 </div>
               </div>
             </div>
@@ -256,6 +270,7 @@ export function SubscriptionsPanel({
                 </button>
                 <button
                   type="button"
+                  disabled={priceCents == null}
                   onClick={() => {
                     if (!handle) {
                       onSignIn?.();
@@ -266,8 +281,8 @@ export function SubscriptionsPanel({
                   className="mt-2 h-10 w-full rounded-xl border border-white bg-black text-sm font-bold text-white"
                 >
                   {sub?.status === "active" && !trialing
-                    ? `Switch to ${p.label} \u2014 $${p.price.toFixed(2)}/mo`
-                    : `Subscribe \u2014 $${p.price.toFixed(2)}/mo`}
+                    ? `Switch to ${p.label} \u2014 ${priceLabel}${priceCents != null ? pricePeriod : ""}`
+                    : priceCents == null ? "Yearly price pending" : `Subscribe \u2014 ${priceLabel}${pricePeriod}`}
                 </button>
               </>
             )}
@@ -278,6 +293,7 @@ export function SubscriptionsPanel({
       <RedeemCodeBox handle={handle} onSignIn={onSignIn} className="mt-1" />
 
       <PaymentSheet
+        billing={billing}
         plan={sheetPlan}
         handle={handle}
         userId={userId}

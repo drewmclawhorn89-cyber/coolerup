@@ -4140,6 +4140,7 @@ export type Database = {
       user_subscriptions: {
         Row: {
           auto_renew: boolean
+          billing_interval: string
           created_at: string
           expires_at: string | null
           id: string
@@ -4156,6 +4157,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           auto_renew?: boolean
+          billing_interval?: string
           created_at?: string
           expires_at?: string | null
           id?: string
@@ -4171,6 +4173,7 @@ export type Database = {
         }
         Update: {
           auto_renew?: boolean
+          billing_interval?: string
           created_at?: string
           expires_at?: string | null
           id?: string

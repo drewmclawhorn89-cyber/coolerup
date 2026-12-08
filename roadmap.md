@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Add yearly Plus/Pro/VIP subscriptions at $24/$48/$72 alongside monthly billing, with server-resolved card/Google Pay/Venmo prices and 365-day account fulfillment without automatic renewal. 105 focused tests pass; signed-in phone prices and real unpaid Venmo order readback/cancellation verified. No completed live charge tested.
+
 - [x] Increase Pro offline music allowance to 50 songs for subscriptions and trials; database tests and phone card verified, Plus remains 20.
 - [x] Remove the offline video count limit for VIP subscriptions and trials; preserve Plus/Pro limits and clarify unlimited count in the app. Server allowance, browser interpretation, boundary tests and signed-in phone card verified.
 

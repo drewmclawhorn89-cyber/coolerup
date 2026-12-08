@@ -30,6 +30,7 @@ describe("atomic manual Venmo approval", () => {
       CREATE TABLE public.user_coins(user_id uuid PRIMARY KEY,balance int,updated_at timestamptz);`);
     await db.exec(readFileSync("drizzle/migrations/0035_review_manual_venmo_purchases.sql", "utf8"));
     await db.exec(readFileSync("drizzle/migrations/0036_unlock_approved_venmo_orders.sql", "utf8"));
+    await db.exec(readFileSync("drizzle/migrations/0041_yearly_app_subscriptions.sql", "utf8"));
   });
   afterAll(async () => { await db.close(); });
   async function seed(type = "plus", cents = 200, metadata = '{"method":"venmo","submitted":true}') {
@@ -80,5 +81,21 @@ describe("atomic manual Venmo approval", () => {
     await db.query("SELECT review_manual_venmo_purchase($1,true)",[order]);
     await db.exec("UPDATE user_subscriptions SET status='cancelled'; UPDATE pending_purchases SET updated_at=now();");
     expect((await db.query<{status:string}>("SELECT status FROM user_subscriptions")).rows[0]?.status).toBe("cancelled");
+  });
+  it.each([["plus",2400],["pro",4800],["vip",7200]] as const)("approving %s yearly grants 365 days for %i cents", async (plan,cents) => {
+    await seed(plan,cents,'{"method":"venmo","submitted":true,"billing":"yearly"}');
+    await db.query("UPDATE pending_purchases SET item_id=$1 WHERE id=$2",[`${plan}:yearly`,order]);
+    await db.query("SELECT review_manual_venmo_purchase($1,true)",[order]);
+    const row=(await db.query<{billing_interval:string; days:number}>("SELECT billing_interval,extract(epoch FROM(expires_at-started_at))/86400 AS days FROM user_subscriptions")).rows[0];
+    expect(row?.billing_interval).toBe("yearly");
+    expect(Number(row?.days)).toBe(365);
+    const before=(await db.query("SELECT expires_at FROM user_subscriptions")).rows;
+    await db.query("SELECT review_manual_venmo_purchase($1,true)",[order]);
+    expect((await db.query("SELECT expires_at FROM user_subscriptions")).rows).toEqual(before);
+  });
+  it("refuses a monthly-priced order claiming a yearly grant",async()=>{
+    await seed("plus",200,'{"method":"venmo","submitted":true,"billing":"yearly"}');
+    await db.query("UPDATE pending_purchases SET item_id='plus:yearly' WHERE id=$1",[order]);
+    await expect(db.query("SELECT review_manual_venmo_purchase($1,true)",[order])).rejects.toThrow("Order price mismatch");
   });
 });

@@ -288,6 +288,13 @@
       "when": 1796769177633,
       "tag": "0040_vip_unlimited_offline_videos",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796769831446,
+      "tag": "0041_yearly_app_subscriptions",
+      "breakpoints": true
     }
   ]
 }

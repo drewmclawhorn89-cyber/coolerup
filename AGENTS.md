@@ -58,3 +58,4 @@
 - The Browser tab launches validated websites externally via Android Chrome intents, iOS Chrome schemes, or normal desktop links; retain an explicit regular-browser fallback because websites and DRM may reject embedded browsing.
 - Offline video saves use the account's server-returned allowance shared across short/full stores and serialize downloads to prevent concurrent saves exceeding the cap; existing downloads are never silently deleted after a downgrade.
 - Offline music downloads and user-file imports use the server-returned music allowance and a separate serialized music lock; music never consumes video slots, and replacing a saved song is allowed at the cap.
+- Resolve app purchase price and duration through subscriptionBilling.ts on the server; carry billing in verified payment metadata and default historical purchases to monthly, so a yearly checkout cannot receive only monthly access.

@@ -30,10 +30,12 @@ import {
   type Subscription,
 } from "@/lib/subscriptions";
 import { payWithGooglePayFlow } from "@/lib/walletPay";
+import { subscriptionPriceCents, type SubscriptionBilling } from "@/lib/subscriptionBilling";
 
 type Props = {
   /** The plan being bought. `null` closes the sheet. */
   plan: Plan | null;
+  billing?: SubscriptionBilling;
   handle?: string | null | undefined;
   userId?: string | null | undefined;
   sub: Subscription | null;
@@ -85,6 +87,7 @@ function cardPaymentMethod(card: {
  */
 export function PaymentSheet({
   plan,
+  billing = "monthly",
   handle,
   sub,
   hasTrial,
@@ -94,7 +97,7 @@ export function PaymentSheet({
 }: Props) {
   const open = Boolean(plan);
   const manage = Boolean(
-    plan && sub && sub.planId === plan.id && sub.status === "active" && !hasTrial,
+    plan && sub && sub.planId === plan.id && sub.status === "active" && !hasTrial && (sub.billing ?? "monthly") === billing,
   );
 
   const [checking, setChecking] = useState(false);
@@ -146,9 +149,12 @@ export function PaymentSheet({
     return () => {
       alive = false;
     };
-  }, [open, plan, sub]);
+  }, [open, plan, sub, billing]);
 
   if (!plan) return null;
+  const amountCents = subscriptionPriceCents(plan.id, billing);
+  if (amountCents == null) return null;
+  const amountUsd = amountCents / 100;
 
   const googlePayReady = Boolean(gpDiag?.ready);
   const cardReady = stripeConfigured();
@@ -175,11 +181,11 @@ export function PaymentSheet({
 
     try {
       const out = await payWithGooglePayFlow({
-        amountUsd: plan.price,
+        amountUsd,
         label: `Coolerup ${plan.label}`,
         timeoutMs: PAYMENT_TIMEOUT_MS,
         execute: ({ paymentToken }) =>
-          chargePlanWithGooglePay({ data: { planId: plan.id, paymentToken } }),
+          chargePlanWithGooglePay({ data: { planId: plan.id, billing, paymentToken } }),
       });
       if (attemptIdRef.current !== myAttempt) return;
       if (out.kind === "cancelled") return;
@@ -196,6 +202,7 @@ export function PaymentSheet({
         planId: plan.id,
         paymentMethod: out.paymentMethod,
         expiresAt: out.result.expiresAt,
+        billing,
       });
       toast.success(`${plan.label} unlocked!`);
       handleClose();
@@ -223,7 +230,7 @@ export function PaymentSheet({
               {manage ? `${plan.label} subscription` : `Get ${plan.label}`}
             </DialogTitle>
             <DialogDescription className="text-white/70">
-              {plan.emoji} {plan.label} · ${plan.price.toFixed(2)}/mo
+              {plan.emoji} {plan.label} · ${amountUsd.toFixed(2)}{billing === "yearly" ? "/year" : "/mo"}
             </DialogDescription>
           </DialogHeader>
           <button
@@ -291,8 +298,9 @@ export function PaymentSheet({
               />
             ) : (
               <StripePayButton
-                request={{ purpose: "plan", planId: plan.id }}
-                amountLabel={`$${plan.price.toFixed(2)}`}
+                key={`${plan.id}:${billing}`}
+                request={{ purpose: "plan", planId: plan.id, billing }}
+                amountLabel={`$${amountUsd.toFixed(2)}`}
                 label={`Pay with card`}
                 onPaid={(result) => {
                   if (!handle) return;
@@ -301,6 +309,7 @@ export function PaymentSheet({
                       planId: plan.id,
                       paymentMethod: result.card ? cardPaymentMethod(result.card) : null,
                       expiresAt: result.expiresAt ?? null,
+                      billing: result.billing ?? billing,
                     });
                     toast.success(`${plan.label} unlocked!`);
                     handleClose();
@@ -344,6 +353,7 @@ export function PaymentSheet({
         <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-white/60">
           <ShieldCheck className="h-3.5 w-3.5" /> Saves to your account across devices.
         </p>
+        {billing === "yearly" && <p className="text-center text-xs text-muted-foreground">One payment covers 365 days. Yearly plans do not renew automatically.</p>}
       </DialogContent>
     </Dialog>
   );

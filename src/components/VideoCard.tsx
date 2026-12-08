@@ -591,24 +591,33 @@ function VideoCardImpl({
     };
   }, [sound?.id, sound?.audio_url, sound?.source]);
 
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
+  const onToggleMuteRef = useRef(onToggleMute);
+  onToggleMuteRef.current = onToggleMute;
+
   // Keep the overlay audio in step with the video (or play standalone on photos).
+  // Uses refs for `muted` and `onToggleMute` so inline parent callbacks or mute
+  // toggles never recreate `syncSound` and bounce the active <audio> effect.
   const syncSound = useCallback(
     (shouldPlay: boolean) => {
       const a = soundAudioRef.current;
       if (!a || !hasBorrowedSound) return;
       if (!shouldPlay) {
-        a.pause();
+        if (!a.paused) a.pause();
         return;
       }
+      const isMutedNow = mutedRef.current;
       const v = ref.current;
       try {
-        if (v && a.readyState > 0) {
+        if (!isImage && v && a.readyState > 0) {
           const duration = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : 0;
           const target = duration ? v.currentTime % duration : v.currentTime;
           if (Math.abs(a.currentTime - target) > 0.35) a.currentTime = target;
         }
-        a.muted = muted;
-        if (!muted && a.volume === 0) a.volume = 1;
+        if (a.muted !== isMutedNow) a.muted = isMutedNow;
+        if (!isMutedNow && a.volume === 0) a.volume = 1;
+        if (!a.paused) return;
         const p = a.play();
         if (p && typeof p.catch === "function") {
           p.catch((err: unknown) => {
@@ -616,11 +625,11 @@ function VideoCardImpl({
               setSoundAudioFailed(true);
               return;
             }
-            if (!muted && shouldAutoMuteOnPlayError(err)) {
+            if (!mutedRef.current && shouldAutoMuteOnPlayError(err)) {
               a.muted = true;
               if (Date.now() - lastAutoMuteAt > 300) {
                 lastAutoMuteAt = Date.now();
-                onToggleMute();
+                onToggleMuteRef.current();
               }
               void a.play().catch(() => {});
             }
@@ -630,7 +639,7 @@ function VideoCardImpl({
         /* audio element not ready yet */
       }
     },
-    [hasBorrowedSound, muted, onToggleMute],
+    [hasBorrowedSound, isImage],
   );
 
   // Keep batched props in sync when the parent learns the state later.
@@ -930,25 +939,32 @@ function VideoCardImpl({
     syncVideoAudioElement(v, muted, hasBorrowedSound);
     const a = soundAudioRef.current;
     if (a) {
-      a.muted = muted;
+      if (a.muted !== muted) a.muted = muted;
       if (!muted && a.volume === 0) a.volume = 1;
-      if (
-        !muted &&
-        hasBorrowedSound &&
-        isCardActive &&
-        !matureLocked &&
-        a.paused &&
-        (isImage || (v && !v.paused))
-      ) {
-        syncSound(true);
-      }
     }
     const songEl = songRef.current;
     if (songEl) {
-      songEl.muted = muted;
+      if (songEl.muted !== muted) songEl.muted = muted;
       if (!muted && songEl.volume === 0) songEl.volume = 1;
     }
-  }, [muted, hasBorrowedSound, src, isCardActive, isImage, matureLocked, syncSound]);
+  }, [muted, hasBorrowedSound, src]);
+
+  // Resume paused overlay audio cleanly when unmuted while the card is active
+  // without pausing/restarting audio that is already playing smoothly.
+  useEffect(() => {
+    const a = soundAudioRef.current;
+    if (
+      !muted &&
+      hasBorrowedSound &&
+      isCardActive &&
+      !matureLocked &&
+      a &&
+      a.paused &&
+      (isImage || (ref.current && !ref.current.paused))
+    ) {
+      syncSound(true);
+    }
+  }, [muted, hasBorrowedSound, isCardActive, matureLocked, isImage, syncSound]);
 
   // If a borrowed <audio> overlay stalls or fails to buffer while the video is
   // actively playing unmuted, fall back to the video's native audio track.
@@ -1215,21 +1231,40 @@ function VideoCardImpl({
     const el = cardRef.current;
     const a = songRef.current;
     if (!el || !a || !song) return;
+    const playIfPaused = () => {
+      if (a.paused) {
+        if (a.currentTime > 0 && a.ended) a.currentTime = 0;
+        a.muted = mutedRef.current;
+        if (!mutedRef.current && a.volume === 0) a.volume = 1;
+        a.play().catch(() => {});
+      }
+    };
+    if (preloadMode !== undefined) {
+      if (preloadMode === "active" && !matureLocked) {
+        playIfPaused();
+      } else if (!a.paused) {
+        a.pause();
+      }
+      return () => {
+        if (!a.paused) a.pause();
+      };
+    }
     const stop = observeIntersection(
       el,
       (e) => {
         if (e && e.isIntersecting && e.intersectionRatio > 0.6 && !matureLocked) {
-          a.currentTime = 0;
-          a.play().catch(() => {});
-        } else a.pause();
+          playIfPaused();
+        } else if (!a.paused) {
+          a.pause();
+        }
       },
       { threshold: [0, 0.6, 1] },
     );
     return () => {
       stop();
-      a.pause();
+      if (!a.paused) a.pause();
     };
-  }, [song?.id, matureLocked]);
+  }, [song?.id, matureLocked, preloadMode]);
 
   const togglePlay = () => {
     // A long press opens the "..." menu; don't also pause/play the video.
@@ -1859,8 +1894,9 @@ function VideoCardImpl({
                 loop
                 muted={muted}
                 preload={isNearOrActive ? "auto" : "none"}
-                onCanPlay={() => {
+                onCanPlay={(e) => {
                   if (
+                    e.currentTarget.paused &&
                     isCardActive &&
                     !matureLocked &&
                     (isImage || (ref.current && !ref.current.paused))

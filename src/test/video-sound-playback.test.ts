@@ -168,4 +168,13 @@ describe("videoAudioSync", () => {
     expect(cardSrc).toContain("onError={() => setSoundAudioFailed(true)}");
     expect(cardSrc).toContain("volume_control=1");
   });
+
+  it("keeps photo/borrowed <audio> playback stable without pausing or restarting mid-stream", () => {
+    const cardSrc = readFileSync(resolve(process.cwd(), "src/components/VideoCard.tsx"), "utf8");
+    expect(cardSrc).toContain("mutedRef.current = muted");
+    expect(cardSrc).toContain("onToggleMuteRef.current = onToggleMute");
+    expect(cardSrc).toContain("if (!a.paused) return;");
+    expect(cardSrc).toContain("e.currentTarget.paused &&");
+    expect(cardSrc).not.toContain("a.currentTime = 0;\n          a.play()");
+  });
 });

@@ -2824,6 +2824,55 @@ export type Database = {
           },
         ]
       }
+      pending_purchases: {
+        Row: {
+          amount: number
+          amount_cents: number
+          created_at: string
+          id: string
+          item_id: string
+          item_label: string
+          item_type: string
+          metadata: NonNullable<Json>
+          reviewed_at: string | null
+          reviewed_by: string | null
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          amount_cents: number
+          created_at?: string
+          id?: string
+          item_id: string
+          item_label?: string
+          item_type: string
+          metadata?: NonNullable<Json>
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          amount?: number
+          amount_cents?: number
+          created_at?: string
+          id?: string
+          item_id?: string
+          item_label?: string
+          item_type?: string
+          metadata?: NonNullable<Json>
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       pexels_sources: {
         Row: {
           added_by: string | null
@@ -4924,6 +4973,10 @@ export type Database = {
       coin_admin_ok: { Args: Record<PropertyKey, never>; Returns: boolean }
       contains_banned_word: { Args: { _text: string }; Returns: boolean }
       create_sound_from_video: { Args: { _video_id: string }; Returns: string }
+      credit_user_coins: {
+        Args: { p_coins: number; p_user_id: string }
+        Returns: Json
+      }
       end_live_session: { Args: { p_live_id: string }; Returns: undefined }
       follower_count: { Args: { _user_id: string }; Returns: number }
       grant_paid_video_purchase: {
@@ -4980,6 +5033,7 @@ export type Database = {
       is_muted: { Args: { _username: string }; Returns: boolean }
       is_owner: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_owner_uid: { Args: { _uid: string }; Returns: boolean }
+      is_pending_purchase_owner: { Args: { _uid?: string }; Returns: boolean }
       is_reserved_username: { Args: { _username: string }; Returns: boolean }
       kids_mode_set: {
         Args: { p_active: boolean; p_pin: string }

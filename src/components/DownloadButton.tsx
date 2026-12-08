@@ -50,8 +50,7 @@ export function DownloadButton({
   const auth = useAuth();
   const navigate = useNavigate();
   usePlanEntitlementSync(auth.handle);
-  // Offline music is a VIP-only perk. Pro keeps offline videos, but music
-  // downloads are locked until VIP (or a lifetime "all access" grant).
+  // Music downloads are included from Plus upwards, separately from videos.
   const musicUnlocked = hasMusicOfflineAccess(auth.handle);
   const [downloaded, setDownloaded] = useState(false);
   const [pct, setPct] = useState<number | null>(null);
@@ -77,7 +76,7 @@ export function DownloadButton({
   const attachFile = async (file: File | undefined) => {
     if (!file) return;
     if (!musicUnlocked) {
-      toast.error("Offline music is a VIP perk.");
+      toast.error("Offline music needs Plus, Pro or VIP.");
       return;
     }
     setBusy(true);

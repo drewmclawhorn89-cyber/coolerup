@@ -62,11 +62,11 @@ describe("planIncludesOffline", () => {
     expect(planIncludesOffline(null)).toBe(false);
   });
 
-  it("advertises offline music downloads on VIP only", () => {
-    const withMusic = PLANS.filter((p) => p.perks.includes("Offline music downloads")).map(
+  it("includes music on Plus and higher tiers", () => {
+    const withMusic = PLANS.filter((p) => p.musicOffline).map(
       (p) => p.id,
     );
-    expect(withMusic).toEqual(["vip"]);
+    expect(withMusic).toEqual(["plus", "pro", "vip"]);
   });
 });
 
@@ -83,9 +83,9 @@ describe("planIncludesMusicOffline", () => {
     expect(planIncludesMusicOffline("all")).toBe(true);
   });
 
-  it("is not included in Pro or Plus", () => {
-    expect(planIncludesMusicOffline("pro")).toBe(false);
-    expect(planIncludesMusicOffline("plus")).toBe(false);
+  it("is included in Pro and Plus", () => {
+    expect(planIncludesMusicOffline("pro")).toBe(true);
+    expect(planIncludesMusicOffline("plus")).toBe(true);
   });
 
   it("is not included for free or unknown plans", () => {
@@ -96,8 +96,8 @@ describe("planIncludesMusicOffline", () => {
 });
 
 describe("musicOfflinePlan", () => {
-  it("points the music upsell at VIP", () => {
-    expect(musicOfflinePlan().id).toBe("vip");
+  it("points the music upsell at Plus", () => {
+    expect(musicOfflinePlan().id).toBe("plus");
     expect(musicOfflinePlan().musicOffline).toBe(true);
   });
 });
@@ -114,18 +114,18 @@ describe("hasMusicOfflineAccess", () => {
     expect(musicOfflineLockReason(H)).toBe("no-plan");
   });
 
-  it("is locked on an active Plus subscription", () => {
+  it("unlocks on an active Plus subscription", () => {
     subscribe("plus");
-    expect(hasMusicOfflineAccess(H)).toBe(false);
-    expect(musicOfflineLockReason(H)).toBe("plan-lacks-offline");
+    expect(hasMusicOfflineAccess(H)).toBe(true);
+    expect(musicOfflineLockReason(H)).toBeNull();
     // Plus still gets offline *video* downloads.
     expect(hasOfflineAccess(H)).toBe(true);
   });
 
-  it("is locked on an active Pro subscription", () => {
+  it("unlocks on an active Pro subscription", () => {
     subscribe("pro");
-    expect(hasMusicOfflineAccess(H)).toBe(false);
-    expect(musicOfflineLockReason(H)).toBe("plan-lacks-offline");
+    expect(hasMusicOfflineAccess(H)).toBe(true);
+    expect(musicOfflineLockReason(H)).toBeNull();
     // Pro still gets video offline downloads.
     expect(hasOfflineAccess(H)).toBe(true);
   });

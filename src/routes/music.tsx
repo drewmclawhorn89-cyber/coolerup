@@ -200,10 +200,15 @@ function MusicPage() {
   const listSentinelRef = useRef<HTMLDivElement | null>(null);
 
   usePlanEntitlementSync(auth.handle);
-  // Offline music downloads are a VIP-only perk (plus the lifetime "all access"
-  // grant, or an active VIP 1-year free trial). Pro keeps offline *videos*,
-  // so Pro, Plus and free accounts all see the upgrade prompt here.
+  // Plus and higher plans and trials include music downloads, independently of videos.
   const offlineUnlocked = hasMusicOfflineAccess(auth.handle);
+  const [musicLimit, setMusicLimit] = useState<number | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    if (offlineUnlocked) void import("@/lib/offlineEntitlement").then(({ requireOfflineEntitlement }) => requireOfflineEntitlement("music")).then((limit) => { if (!cancelled) setMusicLimit(limit); }).catch(() => { if (!cancelled) setMusicLimit(null); });
+    else setMusicLimit(null);
+    return () => { cancelled = true; };
+  }, [offlineUnlocked, auth.user?.id]);
   const offlineTrial = useTrial(auth.handle, musicOfflinePlan().id);
 
   const startOfflineTrial = async () => {
@@ -1032,10 +1037,10 @@ function MusicPage() {
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-primary/10">
               <Lock className="h-6 w-6 text-primary" />
             </div>
-            <h2 className="mt-4 text-base font-bold">Offline music is a VIP perk</h2>
+            <h2 className="mt-4 text-base font-bold">Offline music with Plus</h2>
             <p className="mx-auto mt-1 max-w-xs text-sm leading-relaxed text-muted-foreground">
               {offlineTrial.used
-                ? `Your free trial has ended. Offline music downloads are a ${musicOfflinePlan().label} perk — Pro and Plus do not include them.`
+                ? `Your free trial has ended. Plus includes up to 20 offline songs; Pro and VIP also include offline music.`
                 : `Try offline music free for one year, or subscribe to ${musicOfflinePlan().label} to keep songs on your phone and play them with 0 signal.`}
             </p>
             <div className="mt-5 flex flex-col items-center gap-2">
@@ -1067,6 +1072,7 @@ function MusicPage() {
           </section>
         ) : (
           <DownloadedTab
+            limit={musicLimit}
             songs={downloadedSongs}
             bytes={downloadBytes}
             stale={staleSongs}
@@ -1166,6 +1172,7 @@ function MusicPage() {
  * ("App stays small"), an optional 30-day cleanup prompt, then the songs.
  */
 function DownloadedTab({
+  limit,
   songs,
   bytes,
   stale,
@@ -1174,6 +1181,7 @@ function DownloadedTab({
   onOpen,
   onChanged,
 }: {
+  limit: number | null;
   songs: SavedSong[];
   bytes: number;
   stale: SavedSong[];
@@ -1205,7 +1213,7 @@ function DownloadedTab({
         <div className="flex items-center gap-2">
           <HardDriveDownload className="h-4 w-4 shrink-0 text-emerald-400" />
           <p className="text-sm font-bold text-emerald-300">
-            Downloaded: {songs.length} {songs.length === 1 ? "song" : "songs"} •{" "}
+            Downloaded: {songs.length}{limit === 20 ? " of 20" : ""} {songs.length === 1 && limit !== 20 ? "song" : "songs"} •{" "}
             {formatStorage(bytes)}
           </p>
         </div>

@@ -17,16 +17,14 @@ export type Plan = {
    *
    * Offline video downloads are included on every paid tier (Plus, Pro and
    * VIP); only free accounts see a locked toggle with an upgrade prompt.
-   * Offline *music* is a separate, VIP-only flag — see `musicOffline`. Never
+   * Offline *music* has its own allowance — see `musicOffline`. Never
    * write the price into a comment — it goes stale.
    */
   offline: boolean;
   /**
    * Whether the plan unlocks offline *music* downloads.
    *
-   * Music offline is a VIP-only perk (plus the lifetime "all access" grant).
-   * Pro still includes offline *video* downloads, which is why the two flags
-   * are separate: moving music to VIP must not take videos away from Pro.
+   * Music is included from Plus upwards, separate from video slots.
    */
   musicOffline: boolean;
   /**
@@ -52,9 +50,9 @@ export const PLANS: Plan[] = [
     label: "Plus",
     emoji: "\u2b50",
     price: 2,
-    perks: ["Plus badge on your profile", "Offline video downloads · up to 20 videos", "100 Coolerup AI messages a day"],
+    perks: ["Plus badge on your profile", "100 Coolerup AI text messages per day · resets at midnight UTC", "Save up to 20 videos offline on this device", "Save up to 20 songs offline on this device", "Ads remain on Plus", "AI voice and FaceTime calls not included", "Background music play not included"],
     offline: true,
-    musicOffline: false,
+    musicOffline: true,
     backgroundPlay: false,
     aiCall: false,
   },
@@ -64,15 +62,17 @@ export const PLANS: Plan[] = [
     emoji: "\ud83d\ude80",
     price: 4,
     perks: [
-      "Everything in Plus",
-      "Ad-free feed",
-      "200 Coolerup AI messages a day",
-      "Offline video downloads",
-      "Exclusive tops and names",
-      "Priority uploads",
+      "Pro badge on your profile",
+      "200 Coolerup AI text messages per day · resets at midnight UTC",
+      "Ad-free feed and Videos-tab viewing",
+      "Save up to 50 videos offline on this device",
+      "Save up to 20 songs offline on this device",
+      "Exclusive profile tops and names",
+      "AI voice and FaceTime calls not included",
+      "Background music play not included",
     ],
     offline: true,
-    musicOffline: false,
+    musicOffline: true,
     backgroundPlay: false,
     aiCall: false,
   },
@@ -82,14 +82,15 @@ export const PLANS: Plan[] = [
     emoji: "\ud83d\udc51",
     price: 6,
     perks: [
-      "Everything in Pro",
-      "300 Coolerup AI messages a day",
+      "VIP badge on your profile",
+      "300 Coolerup AI text messages per day · resets at midnight UTC",
+      "Ad-free feed and Videos-tab viewing",
+      "Save up to 50 videos offline on this device",
+      "Offline music downloads · no song-count limit",
+      "Exclusive profile tops and names",
       "AI voice calls with Coolerup AI",
-      "Offline video downloads",
-      "Offline music downloads",
-      "Background play",
-      "VIP badge",
-      "FaceTime calls with Coolerup AI",
+      "FaceTime-style calls with Coolerup AI’s talking face",
+      "Background music play when you leave the app",
     ],
     offline: true,
     musicOffline: true,
@@ -143,8 +144,7 @@ export function planIncludesOffline(id?: string | null): boolean {
 /**
  * True when the plan unlocks offline *music* downloads.
  *
- * Music is deliberately gated at VIP so Pro keeps video downloads without
- * getting the music library too. The lifetime "all access" plan includes it.
+ * Music is included from Plus upwards; lifetime All Access also includes it.
  */
 export function planIncludesMusicOffline(id?: string | null): boolean {
   return Boolean(planById(id)?.musicOffline);
@@ -173,7 +173,7 @@ export function offlinePlan(): Plan {
 }
 
 /**
- * The cheapest plan that includes offline *music* downloads — VIP.
+ * The cheapest plan that includes offline *music* downloads.
  *
  * Used by the Music tab's upsell so the prompt always names the plan a viewer
  * would actually have to buy for music.

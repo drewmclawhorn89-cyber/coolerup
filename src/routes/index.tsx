@@ -1314,27 +1314,6 @@ function Index() {
       active: topTab === "shop",
     },
     {
-      key: "ebay",
-      label: "eBay",
-      icon: <Tag className="size-3.5" />,
-      onClick: () => void navigate({ to: "/browser", search: { url: "https://www.ebay.com" } }),
-      active: false,
-    },
-    {
-      key: "netflix",
-      label: "Netflix",
-      icon: <Tv className="size-3.5" />,
-      onClick: () => void navigate({ to: "/netflix" }),
-      active: false,
-    },
-    {
-      key: "browser",
-      label: "Browser",
-      icon: <Globe className="size-3.5" />,
-      onClick: () => void navigate({ to: "/browser" }),
-      active: false,
-    },
-    {
       key: "marketplace",
       label: "Marketplace",
       icon: <Store className="size-3.5" />,

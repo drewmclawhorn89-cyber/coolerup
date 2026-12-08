@@ -1,4 +1,5 @@
 import { requireOfflineEntitlement } from "@/lib/offlineEntitlement";
+import { canKeepOfflineSong, serializeMusicDownload } from "@/lib/offlineMusicLimit";
 import { soundAudioUrl, isYouTubeSound, type Sound } from "./sounds";
 
 /**
@@ -187,7 +188,10 @@ export async function saveSongOffline(
   sound: Sound,
   onProgress?: (pct: number) => void,
 ): Promise<number> {
-  await requireOfflineEntitlement("music");
+  return serializeMusicDownload(async () => {
+  const limit = await requireOfflineEntitlement("music");
+  const saved = await listSavedSongs();
+  if (!canKeepOfflineSong(saved.length, saved.some((row) => row.id === sound.id), limit)) throw new Error(`You can keep up to ${limit} songs offline. Remove a downloaded song to save another.`);
   const blocked = downloadBlockedReason(sound);
   if (blocked) throw new Error(downloadBlockedMessage(blocked));
 
@@ -226,6 +230,7 @@ export async function saveSongOffline(
   onProgress?.(100);
   emit();
   return blob.size;
+  });
 }
 
 /**
@@ -240,6 +245,10 @@ export async function saveSongFileOffline(
   file: File,
   onProgress?: (pct: number) => void,
 ): Promise<number> {
+  return serializeMusicDownload(async () => {
+  const limit = await requireOfflineEntitlement("music");
+  const saved = await listSavedSongs();
+  if (!canKeepOfflineSong(saved.length, saved.some((row) => row.id === sound.id), limit)) throw new Error(`You can keep up to ${limit} songs offline. Remove a downloaded song to save another.`);
   const looksAudio =
     (file.type && file.type.startsWith("audio/")) ||
     /\.(mp3|m4a|aac|wav|ogg|oga|opus|flac|webm|mp4)$/i.test(file.name);
@@ -280,6 +289,7 @@ export async function saveSongFileOffline(
   onProgress?.(100);
   emit();
   return blob.size;
+  });
 }
 
 /** Mark a downloaded song as played just now (resets the 30-day clock). */

@@ -1,5 +1,12 @@
 # Roadmap
 
+- [x] Switch the Browser tab to external Chrome opening with a regular-browser fallback; launch tests pass, external Wikipedia opens, phone layout verified. Native Chrome launching requires a real phone with Chrome installed.
+- [x] Add 20 offline music downloads to Plus subscriptions and trials, separate from videos; enforce allowance on downloads and file imports with concurrency tests. Real Plus trial and saved song readback verified; audio playback was not confirmed in the headless browser.
+- [x] Remove the Browser tab from app navigation; More menu verified.
+- [x] Remove eBay and Netflix tabs from app navigation; More menu verified.
+- [x] Explicitly list and verify VIP ad-free viewing; paid and trial entitlement tests pass.
+- [x] Clearly list every app subscription benefit and limit without vague inherited-benefit wording; phone cards verified, unsupported priority-upload promise removed.
+
 - [x] Fix blocked Google-frame searches with existing real web results and a working home search form; verified a result opens, Back/Forward, and phone/desktop search buttons. Sites that reject embedded browsing still need the external browser.
 
 - [x] Limit Plus paid and trial offline libraries to 20 videos across short and full videos; preserve Pro/VIP's 50, serialize concurrent saves, show account allowance in Settings. Server allowance and boundary tests pass; real Plus meter reads 20. 134 focused tests pass.

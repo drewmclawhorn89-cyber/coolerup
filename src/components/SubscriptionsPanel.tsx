@@ -100,8 +100,11 @@ export function SubscriptionsPanel({
     <div className="mx-auto w-full max-w-2xl space-y-3 bg-black p-4 pb-24 text-white">
       <h2 className="text-xl font-bold text-white">Subscriptions</h2>
       <p className="text-sm text-white/70">
-        Pick a plan to pay by card or Google Pay, or start a one-year free trial &mdash;
-        everything saves to your account.
+        Coolerup is free to use. Optional plans unlock the benefits listed below.
+        Pay by card or Venmo, or start a one-year free trial. Trial and paid plans include the same benefits, saved to your account.
+      </p>
+      <p className="text-sm text-muted-foreground">
+        Video and music download limits are separate and apply to this device. YouTube streams cannot be downloaded; offline songs need an available audio file or your own file. Creator memberships are separate purchases. AI FaceTime shows a talking AI face; the AI does not see your camera.
       </p>
       {!handle && <p className="text-sm text-white/70">Sign in to subscribe.</p>}
 

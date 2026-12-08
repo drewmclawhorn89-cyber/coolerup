@@ -303,14 +303,14 @@ describe("each plan's trial unlocks all perks in that plan", () => {
     startTrial(H, "plus");
     expect(hasOfflineAccess(H)).toBe(true);
     expect(hasExclusiveShopAccess(H)).toBe(false);
-    expect(hasMusicOfflineAccess(H)).toBe(false);
+    expect(hasMusicOfflineAccess(H)).toBe(true);
     expect(hasBackgroundPlayAccess(H)).toBe(false);
 
     localStorage.clear();
     startTrial(H, "pro");
     expect(hasOfflineAccess(H)).toBe(true);
     expect(hasExclusiveShopAccess(H)).toBe(true);
-    expect(hasMusicOfflineAccess(H)).toBe(false);
+    expect(hasMusicOfflineAccess(H)).toBe(true);
     expect(hasBackgroundPlayAccess(H)).toBe(false);
 
     localStorage.clear();

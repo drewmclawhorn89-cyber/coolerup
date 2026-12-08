@@ -8,9 +8,14 @@ export async function requireOfflineEntitlement(kind: "video" | "music"): Promis
   if (!ok) {
     throw new Error(
       kind === "music"
-        ? "Offline music needs an active VIP plan on your account."
+        ? "Offline music needs an active Plus, Pro or VIP plan on your account."
         : "Offline videos need an active paid plan on your account.",
     );
   }
-  return (data as Record<string, unknown>)['video_limit'] === 20 ? 20 : 50;
+  if (kind === "music") {
+    const limit = (data as Record<string, unknown>)["music_limit"];
+    if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1) throw new Error("Could not check your music download allowance. Try again.");
+    return limit;
+  }
+  return (data as Record<string, unknown>)["video_limit"] === 20 ? 20 : 50;
 }

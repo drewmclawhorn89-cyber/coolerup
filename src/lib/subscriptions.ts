@@ -534,7 +534,7 @@ export function hasOfflineAccess(handle?: string | null): boolean {
 }
 
 export function hasMusicOfflineAccess(handle?: string | null): boolean {
-  return hasPlanAccess(handle, "vip");
+  return hasPlanAccess(handle, "plus");
 }
 
 export function hasBackgroundPlayAccess(handle?: string | null): boolean {

@@ -14,12 +14,14 @@ export function CoinVenmoSheet({
   onOpenChange,
   onSubmitted,
   userId,
+  onSignIn,
 }: {
   order: ReadyOrder | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmitted: () => void;
   userId?: string | null | undefined;
+  onSignIn?: (() => void) | undefined;
 }) {
   const [sessionUserId, setSessionUserId] = useState<string | null>(null);
 
@@ -44,7 +46,7 @@ export function CoinVenmoSheet({
     COIN_PACKS.find((p) => p.cents === order.amountCents) ??
     COIN_PACKS[0]!;
 
-  const resolvedUserId = userId ?? sessionUserId ?? "coin-buyer";
+  const resolvedUserId = userId ?? sessionUserId ?? null;
   const handleClose = () => onOpenChange(false);
 
   return (
@@ -94,6 +96,7 @@ export function CoinVenmoSheet({
               ...(order.referenceCode ? { referenceCode: order.referenceCode } : {}),
             }}
             repeatable
+            onSignIn={onSignIn}
             onClose={handleClose}
             onSubmitted={() => {
               onSubmitted();

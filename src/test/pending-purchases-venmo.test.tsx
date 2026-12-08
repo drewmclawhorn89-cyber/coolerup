@@ -415,4 +415,38 @@ describe("Manual Venmo approval flow across ALL Coolerup purchase types", () => 
     expect(PAYMENT_NOT_FOUND_MESSAGE).toBe("Payment not found");
     expect(WAITING_FOR_APPROVAL_MESSAGE).toBe("Waiting for approval");
   });
+
+  it("shows a Sign in prompt when submission returns an unauthorized error", async () => {
+    const { ManualVenmoCheckout } = await import("@/components/ManualVenmoCheckout");
+    const { isUuid } = await import("@/lib/pendingPurchases");
+
+    expect(isUuid("buyer-1")).toBe(false);
+    expect(isUuid("123e4567-e89b-12d3-a456-426614174000")).toBe(true);
+
+    mocks.createPendingPurchase.mockRejectedValue(
+      new Error("Unauthorized: No authorization header provided"),
+    );
+    const onSignIn = vi.fn();
+
+    render(
+      <ManualVenmoCheckout
+        userId="buyer-1"
+        itemType="plus"
+        itemId="plus"
+        itemLabel="Coolerup Plus (Monthly)"
+        amountCents={200}
+        onSignIn={onSignIn}
+        onClose={() => {}}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^I Paid$/i }));
+
+    expect(
+      await screen.findByText(/Sign in with Google or Email first to complete your purchase\./i),
+    ).toBeInTheDocument();
+    const signInBtn = screen.getByRole("button", { name: /^Sign in$/i });
+    fireEvent.click(signInBtn);
+    expect(onSignIn).toHaveBeenCalledTimes(1);
+  });
 });

@@ -140,6 +140,12 @@ export function isOwnerHandle(handle: string | null | undefined): boolean {
   return (handle ?? "").trim().replace(/^@+/, "").toLowerCase() === OWNER_HANDLE;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuid(value: string | null | undefined): value is string {
+  return typeof value === "string" && UUID_RE.test(value.trim());
+}
+
 /**
  * Watches the user's latest `pending_purchases` row for a specific item so
  * `"Waiting for approval"`, `"Payment not found"`, and live unlocks sync across
@@ -226,7 +232,7 @@ export function usePendingPurchaseStatus({
 
     let channel: ReturnType<typeof supabase.channel> | null = null;
     try {
-      if (typeof supabase.channel === "function") {
+      if (isUuid(userId) && typeof supabase.channel === "function") {
         channel = supabase
           .channel(`pending-purchase:${userId}:${itemType}:${itemId}`)
           .on(

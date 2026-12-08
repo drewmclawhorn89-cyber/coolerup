@@ -88,7 +88,7 @@ export function PaymentSheet({ plan, handle, userId, sub, onClose, onSignIn }: P
   if (!plan) return null;
 
   const amountCents = Math.round(plan.price * 100);
-  const resolvedUserId = userId ?? sessionUserId ?? (handle ? handle : null);
+  const resolvedUserId = userId ?? sessionUserId ?? null;
   const title = manage ? `${plan.label} subscription` : `Get ${plan.label}`;
 
   return (
@@ -114,7 +114,7 @@ export function PaymentSheet({ plan, handle, userId, sub, onClose, onSignIn }: P
           </button>
         </div>
 
-        {!handle && (
+        {(!handle || !resolvedUserId) && (
           <div className="space-y-2 rounded-xl border border-white/20 bg-black p-3 text-sm text-white">
             <p>Sign in first so this purchase saves to your account.</p>
             <button

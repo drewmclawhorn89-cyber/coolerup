@@ -20,7 +20,7 @@ create extension if not exists pgcrypto;
 
 create table if not exists public.pending_purchases (
   id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references public.profiles(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
   item_type text not null check (
     item_type in (
       'plus',
@@ -52,6 +52,17 @@ create index if not exists pending_purchases_user_idx
 create index if not exists pending_purchases_status_idx
   on public.pending_purchases (status, created_at desc);
 
+do $$
+begin
+  alter table public.pending_purchases
+    drop constraint if exists pending_purchases_user_id_fkey;
+  alter table public.pending_purchases
+    add constraint pending_purchases_user_id_fkey
+    foreign key (user_id) references auth.users(id) on delete cascade;
+exception when others then
+  null;
+end $$;
+
 alter table public.pending_purchases enable row level security;
 
 -- Verified owner + admin check bound to account UUID, handle, and admin role.
@@ -70,7 +81,7 @@ begin
     return false;
   end if;
 
-  select lower(handle), coalesce(is_admin, false)
+  select lower(ltrim(trim(handle), '@')), coalesce(is_admin, false)
     into v_handle, v_is_admin
     from public.profiles
    where id = _uid;
@@ -135,13 +146,41 @@ create policy "users read own pending purchases" on public.pending_purchases
 grant select on public.pending_purchases to authenticated;
 grant all on public.pending_purchases to service_role;
 
--- Allow 'venmo' in video_purchases.paid_with for manually approved paid videos.
-alter table public.video_purchases
-  drop constraint if exists video_purchases_paid_with_check;
+-- Ensure downstream unlock tables have the columns/constraints manual Venmo approval writes.
+do $$
+begin
+  if to_regclass('public.user_subscriptions') is not null then
+    alter table public.user_subscriptions
+      add column if not exists source text;
+  end if;
 
-alter table public.video_purchases
-  add constraint video_purchases_paid_with_check
-  check (paid_with in ('coins', 'card', 'venmo'));
+  if to_regclass('public.subscription_codes') is not null then
+    alter table public.subscription_codes
+      drop constraint if exists subscription_codes_plan_check;
+    alter table public.subscription_codes
+      add constraint subscription_codes_plan_check
+      check (plan in ('basic', 'pro', 'premium'));
+  end if;
+
+  if to_regclass('public.video_purchases') is not null then
+    alter table public.video_purchases
+      drop constraint if exists video_purchases_paid_with_check;
+    alter table public.video_purchases
+      add constraint video_purchases_paid_with_check
+      check (paid_with in ('coins', 'card', 'venmo'));
+  end if;
+end $$;
+
+create or replace function public.paid_video_split(p_amount_cents integer)
+returns table (creator_cents integer, platform_cents integer)
+language sql
+immutable
+as $$
+  select
+    floor(greatest(0, p_amount_cents) * 0.8)::integer as creator_cents,
+    (greatest(0, p_amount_cents) - floor(greatest(0, p_amount_cents) * 0.8)::integer)::integer
+      as platform_cents;
+$$;
 
 create or replace function public._record_paid_video_purchase(
   p_buyer uuid,

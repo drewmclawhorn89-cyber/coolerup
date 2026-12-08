@@ -14,6 +14,7 @@ import {
   PURCHASE_APPROVED_MESSAGE,
   WAITING_FOR_APPROVAL_MESSAGE,
   buildPendingPurchaseVenmoLinks,
+  isUuid,
   type PendingPurchaseRow,
 } from "@/lib/pendingPurchases";
 import { myPendingPurchases } from "@/lib/pendingPurchases.functions";
@@ -102,7 +103,7 @@ function RechargePage() {
     window.addEventListener(PENDING_PURCHASES_EVENT, onChange);
 
     let channel: ReturnType<typeof supabase.channel> | null = null;
-    if (userId && typeof supabase.channel === "function") {
+    if (isUuid(userId) && typeof supabase.channel === "function") {
       try {
         channel = supabase
           .channel(`coins-pending:${userId}`)

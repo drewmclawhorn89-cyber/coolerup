@@ -39,6 +39,7 @@ type UntypedTableQuery = {
   update: (values: Record<string, unknown>) => UntypedTableQuery;
   upsert: (values: Record<string, unknown>, opts?: { onConflict?: string }) => UntypedTableQuery;
   eq: (column: string, value: unknown) => UntypedTableQuery;
+  ilike: (column: string, pattern: string) => UntypedTableQuery;
   in: (column: string, values: unknown[]) => UntypedTableQuery;
   neq: (column: string, value: unknown) => UntypedTableQuery;
   order: (column: string, opts?: { ascending?: boolean }) => UntypedTableQuery;
@@ -321,6 +322,94 @@ async function resolvePurchaseSpec(opts: {
   return { ok: false, message: "Unsupported purchase item" };
 }
 
+async function ensureProfileExists(admin: ServerSupabaseAdmin, userId: string): Promise<void> {
+  if (!userId) return;
+  try {
+    const db = asUntyped(admin);
+    const { data: existing } = await db
+      .from("profiles")
+      .select("id")
+      .eq("id", userId)
+      .maybeSingle();
+    if (existing?.["id"]) return;
+
+    const authAdmin = (
+      admin as unknown as {
+        auth?: {
+          admin?: {
+            getUserById?: (id: string) => Promise<{
+              data?: {
+                user?: {
+                  email?: string | null;
+                  user_metadata?: Record<string, unknown> | null;
+                } | null;
+              };
+            }>;
+          };
+        };
+      }
+    ).auth?.admin;
+
+    let baseHandle = `user_${userId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8) || "member"}`;
+    let displayName = "Coolerup user";
+
+    if (typeof authAdmin?.getUserById === "function") {
+      try {
+        const res = await authAdmin.getUserById(userId);
+        const user = res?.data?.user;
+        const meta = user?.user_metadata ?? {};
+        const rawHandle =
+          typeof meta["handle"] === "string"
+            ? meta["handle"]
+            : typeof meta["user_name"] === "string"
+              ? meta["user_name"]
+              : typeof user?.email === "string"
+                ? user.email.split("@")[0] ?? ""
+                : "";
+        const cleaned = rawHandle
+          .trim()
+          .replace(/^@+/, "")
+          .toLowerCase()
+          .replace(/[^a-z0-9_]/g, "");
+        if (cleaned.length >= 3) {
+          baseHandle = cleaned.slice(0, 20);
+        }
+        if (typeof meta["full_name"] === "string" && meta["full_name"].trim()) {
+          displayName = meta["full_name"].trim().slice(0, 60);
+        } else if (typeof meta["name"] === "string" && meta["name"].trim()) {
+          displayName = meta["name"].trim().slice(0, 60);
+        } else if (cleaned) {
+          displayName = cleaned.slice(0, 40);
+        }
+      } catch {
+        // Fallback handle/displayName above is valid
+      }
+    }
+
+    const candidates = [
+      baseHandle,
+      `${baseHandle.slice(0, 18)}_${userId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 4)}`,
+      `user_${userId.replace(/[^a-zA-Z0-9]/g, "").slice(0, 10)}_${Date.now().toString(36).slice(-4)}`,
+    ];
+
+    for (const candidate of candidates) {
+      const { error } = await db
+        .from("profiles")
+        .upsert(
+          {
+            id: userId,
+            handle: candidate,
+            display_name: displayName,
+          },
+          { onConflict: "id" },
+        );
+      if (!error) return;
+    }
+  } catch {
+    // Best-effort helper; subsequent writes will surface any real DB error
+  }
+}
+
 async function verifyOwnerAccount(admin: ServerSupabaseAdmin, userId: string): Promise<boolean> {
   const db = asUntyped(admin);
   const { data: profile } = await db
@@ -329,17 +418,27 @@ async function verifyOwnerAccount(admin: ServerSupabaseAdmin, userId: string): P
     .eq("id", userId)
     .maybeSingle();
 
-  const handle = typeof profile?.["handle"] === "string" ? profile["handle"].trim().toLowerCase() : "";
+  const handle =
+    typeof profile?.["handle"] === "string"
+      ? profile["handle"].trim().replace(/^@+/, "").toLowerCase()
+      : "";
   if (handle !== OWNER_HANDLE) return false;
   if (profile?.["is_admin"] === true) return true;
 
-  const { data: roleRow } = await db
+  const { data: roleRows } = (await db
     .from("user_roles")
     .select("role")
-    .eq("user_id", userId)
-    .maybeSingle();
-  const role = typeof roleRow?.["role"] === "string" ? roleRow["role"].toLowerCase() : "";
-  if (role === "admin" || role === "owner") return true;
+    .eq("user_id", userId)) as unknown as {
+    data: Array<{ role?: unknown }> | null;
+  };
+  if (
+    roleRows?.some((row) => {
+      const role = typeof row.role === "string" ? row.role.toLowerCase() : "";
+      return role === "admin" || role === "owner";
+    })
+  ) {
+    return true;
+  }
 
   const rpcRes = await db.rpc("is_pending_purchase_owner", { _uid: userId });
   return rpcRes.data === true;
@@ -350,7 +449,8 @@ async function findOwnerUserId(admin: ServerSupabaseAdmin): Promise<string | nul
   const { data: profile } = await db
     .from("profiles")
     .select("id")
-    .eq("handle", OWNER_HANDLE)
+    .ilike("handle", OWNER_HANDLE)
+    .limit(1)
     .maybeSingle();
   return typeof profile?.["id"] === "string" ? profile["id"] : null;
 }
@@ -466,6 +566,7 @@ export const createPendingPurchase = createServerFn({ method: "POST" })
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const db = asUntyped(supabaseAdmin);
+        await ensureProfileExists(supabaseAdmin, context.userId);
         const spec = await resolvePurchaseSpec({
           admin: supabaseAdmin,
           userId: context.userId,
@@ -675,6 +776,7 @@ async function unlockApprovedPurchase(
   reviewerId: string,
 ): Promise<{ ok: true; updatedMetadata?: PendingPurchaseMetadata } | { ok: false; message: string }> {
   const db = asUntyped(admin);
+  await ensureProfileExists(admin, purchase.user_id);
   const now = new Date();
   const nowIso = now.toISOString();
   const oneMonthLater = new Date(now);

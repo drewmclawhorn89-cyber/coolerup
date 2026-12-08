@@ -39,6 +39,8 @@ import { LiveGiftPanel } from "@/components/LiveGiftPanel";
 import { LiveCoinSheet } from "@/components/LiveCoinSheet";
 import { CoinVenmoSheet } from "@/components/CoinVenmoSheet";
 import { myCoinVenmoOrders, type CoinVenmoOrderResult } from "@/lib/coins.functions";
+import { PENDING_PURCHASES_EVENT } from "@/lib/pendingPurchases";
+import { myPendingPurchases } from "@/lib/pendingPurchases.functions";
 import { LiveModPanel } from "@/components/LiveModPanel";
 import { GifPicker } from "@/components/GifPicker";
 import { LiveJoinBanner, LiveJoinRequestSheet } from "@/components/LiveJoinRequest";
@@ -313,13 +315,25 @@ export function LiveStreamDialog({
     let alive = true;
     const check = async () => {
       try {
-        const orders = await myCoinVenmoOrders();
+        const [orders, pendingRows] = await Promise.all([
+          activeOrder.orderId ? myCoinVenmoOrders().catch(() => []) : Promise.resolve([]),
+          myPendingPurchases({ data: { itemType: "coins" } }).catch(() => []),
+        ]);
         if (!alive) return;
-        const paid = orders.find(
-          (order) => order.id === activeOrder.orderId && order.status === "paid",
+        const paid = activeOrder.orderId
+          ? orders.find((order) => order.id === activeOrder.orderId && order.status === "paid")
+          : null;
+        const approvedPending = pendingRows.find(
+          (row) =>
+            row.status === "approved" &&
+            row.amount_cents === activeOrder.amountCents &&
+            new Date(row.updated_at).getTime() >= Date.now() - 120_000,
         );
-        if (!paid) return;
-        toast.success(`+${paid.coins.toLocaleString()} coins added`);
+        if (!paid && !approvedPending) return;
+        const coins = paid?.coins ?? approvedPending?.metadata.coins ?? 0;
+        if (coins > 0) {
+          toast.success(`+${coins.toLocaleString()} coins added`);
+        }
         notifyCoinsChanged();
         void wallet.refresh();
         setVenmoOpen(false);
@@ -328,10 +342,13 @@ export function LiveStreamDialog({
         // Polling is best-effort; a failure shouldn't interrupt the stream.
       }
     };
+    const onPendingChange = () => void check();
+    window.addEventListener(PENDING_PURCHASES_EVENT, onPendingChange);
     void check();
     const timer = setInterval(() => void check(), 8000);
     return () => {
       alive = false;
+      window.removeEventListener(PENDING_PURCHASES_EVENT, onPendingChange);
       clearInterval(timer);
     };
   }, [venmoOpen, userId, activeOrder, wallet]);
@@ -2532,13 +2549,19 @@ export function LiveStreamDialog({
 
       <CoinVenmoSheet
         order={activeOrder}
+        userId={userId}
         open={venmoOpen}
         onOpenChange={(next) => {
           setVenmoOpen(next);
           if (!next) setActiveOrder(null);
         }}
+        onSignIn={() => {
+          setVenmoOpen(false);
+          openAuthDialog();
+        }}
         onSubmitted={() => {
-          toast.success("Payment sent \u2014 we're matching it now");
+          notifyCoinsChanged();
+          void wallet.refresh();
         }}
       />
     </>

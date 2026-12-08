@@ -115,7 +115,7 @@ export function GiftCardSheet({
   const priceCents = giftCardPriceCents(card.id, amount) ?? 0;
   const trimmedEmail = email.trim().toLowerCase();
   const emailOk = isEmail(trimmedEmail);
-  const resolvedUserId = userId ?? sessionUserId ?? (handle ? handle : null);
+  const resolvedUserId = userId ?? sessionUserId ?? null;
 
   const copyCode = async () => {
     if (!deliveredOrder?.code) return;
@@ -265,7 +265,7 @@ export function GiftCardSheet({
               </div>
             </div>
 
-            {!handle && (
+            {(!handle || !resolvedUserId) && (
               <div className="space-y-2 rounded-xl border border-white/20 bg-black p-3 text-sm text-white">
                 <p>Sign in first so this gift card saves to your account.</p>
                 <button

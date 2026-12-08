@@ -5,6 +5,7 @@ import {
   PAYMENT_FAILED_MESSAGE,
   PAYMENT_TIMEOUT_MS,
   PAYMENTS_UNAVAILABLE_MESSAGE,
+  PaymentTimeoutError,
   withPaymentTimeout,
 } from "@/lib/paymentTimeout";
 import {
@@ -73,6 +74,7 @@ export function ManualVenmoCheckout({
 }: Props) {
   const [submitting, setSubmitting] = useState(false);
   const [failedMessage, setFailedMessage] = useState<string | null>(null);
+  const [needsSignIn, setNeedsSignIn] = useState(false);
   const [retryFromDeclined, setRetryFromDeclined] = useState(false);
   const [freshCheckout, setFreshCheckout] = useState(false);
 
@@ -116,6 +118,7 @@ export function ManualVenmoCheckout({
     setRetryFromDeclined(false);
     setFreshCheckout(false);
     setFailedMessage(null);
+    setNeedsSignIn(false);
     sawPendingRef.current = false;
   }, [itemType, itemId]);
 
@@ -153,6 +156,7 @@ export function ManualVenmoCheckout({
     inFlightRef.current = true;
     const myAttempt = ++attemptIdRef.current;
     setFailedMessage(null);
+    setNeedsSignIn(false);
     setSubmitting(true);
 
     try {
@@ -168,17 +172,34 @@ export function ManualVenmoCheckout({
       );
       if (attemptIdRef.current !== myAttempt) return;
       if (!res.ok) {
-        setFailedMessage(res.message || PAYMENT_FAILED_MESSAGE);
+        const msg = res.message || "";
+        if (/unauthorized|authorization header|not_signed_in|jwt|session/i.test(msg)) {
+          setNeedsSignIn(true);
+          setFailedMessage("Sign in with Google or Email first to complete your purchase.");
+        } else {
+          setFailedMessage(msg || PAYMENT_FAILED_MESSAGE);
+        }
         return;
       }
       setRetryFromDeclined(false);
+      setNeedsSignIn(false);
       setPurchase(res.purchase);
       notifyPendingPurchasesChanged();
       toast.success(WAITING_FOR_APPROVAL_MESSAGE);
       onSubmitted?.(res.purchase);
-    } catch {
+    } catch (err) {
       if (attemptIdRef.current === myAttempt) {
-        setFailedMessage(PAYMENT_FAILED_MESSAGE);
+        if (err instanceof PaymentTimeoutError) {
+          setFailedMessage(PAYMENT_FAILED_MESSAGE);
+        } else {
+          const msg = err instanceof Error ? err.message : "";
+          if (/unauthorized|authorization header|not_signed_in|jwt|session/i.test(msg)) {
+            setNeedsSignIn(true);
+            setFailedMessage("Sign in with Google or Email first to complete your purchase.");
+          } else {
+            setFailedMessage(PAYMENT_FAILED_MESSAGE);
+          }
+        }
       }
     } finally {
       if (attemptIdRef.current === myAttempt) {
@@ -211,13 +232,30 @@ export function ManualVenmoCheckout({
         <div className="rounded-xl border border-red-500/50 bg-black p-4 text-center text-sm font-semibold text-white">
           {failedMessage}
         </div>
-        <button
-          type="button"
-          onClick={() => setFailedMessage(null)}
-          className="h-11 w-full rounded-xl border border-white/25 bg-black text-sm font-bold text-white"
-        >
-          Try again
-        </button>
+        {needsSignIn && onSignIn ? (
+          <button
+            type="button"
+            onClick={() => {
+              setFailedMessage(null);
+              setNeedsSignIn(false);
+              onSignIn();
+            }}
+            className="h-11 w-full rounded-xl border border-white bg-black text-sm font-bold text-white"
+          >
+            Sign in
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setFailedMessage(null);
+              setNeedsSignIn(false);
+            }}
+            className="h-11 w-full rounded-xl border border-white/25 bg-black text-sm font-bold text-white"
+          >
+            Try again
+          </button>
+        )}
         <button
           type="button"
           onClick={handleClose}

@@ -1,5 +1,14 @@
 # Roadmap
 
+- [x] Limit Plus paid and trial offline libraries to 20 videos across short and full videos; preserve Pro/VIP's 50, serialize concurrent saves, show account allowance in Settings. Server allowance and boundary tests pass; real Plus meter reads 20. 134 focused tests pass.
+- [ ] Play Netflix inside the Netflix tab (blocked by Netflix's framing and protected-playback requirements; external app/browser path available).
+
+- [x] Add Venmo alongside existing card payments for app plans and coin packs; manual admin review, real order creation/cancellation verified. Completed card charge remains unverified.
+- [x] Verify Venmo appears beside Card on the subscription payment screen; include a paid Venmo alternative on trial screens.
+- [x] Fix approved Venmo purchases not unlocking: atomic fulfillment on approval, repeat-grant protection, pending-order refresh, and repair the specific approved Plus order; Active readback verified. Approval safety tests pass.
+- [x] Correct browser Back/Forward address history; verified both directions. Netflix opens protected playback in the regular browser/app; search links and mobile layout verified, actual Netflix playback requires the user's Netflix session.
+- [x] Show Friends on profiles when both accounts follow each other; verified a real mutual-follow profile and one-way/pending rules. 119 focused tests pass; preview reports build OK.
+
 - [x] Correct Stripe test/live configuration; 58 focused tests pass and the signed-in test payment form opens. No completed charge was tested.
 - [ ] Accept real Stripe payments (blocked by pending Stripe account verification; finish any remaining Stripe onboarding requirements).
 

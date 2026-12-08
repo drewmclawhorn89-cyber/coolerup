@@ -52,7 +52,7 @@ export const PLANS: Plan[] = [
     label: "Plus",
     emoji: "\u2b50",
     price: 2,
-    perks: ["Plus badge on your profile", "Offline video downloads", "100 Coolerup AI messages a day"],
+    perks: ["Plus badge on your profile", "Offline video downloads · up to 20 videos", "100 Coolerup AI messages a day"],
     offline: true,
     musicOffline: false,
     backgroundPlay: false,

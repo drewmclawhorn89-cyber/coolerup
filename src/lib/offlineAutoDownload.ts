@@ -13,6 +13,7 @@ import {
 import { isOfflineModeOn } from "@/lib/offlineMode";
 import { planUnlocksOffline } from "@/lib/subscriptions";
 import { untypedDb } from "@/lib/untypedDb";
+import { requireOfflineEntitlement } from "@/lib/offlineEntitlement";
 
 export { OFFLINE_SYNC_EVENT, requestOfflineSync } from "@/lib/offlineEvents";
 
@@ -90,6 +91,7 @@ export async function syncOfflineLibrary(
   if (!planUnlocksOffline(handle)) return empty;
   if (!isOfflineModeOn()) return empty;
   if (typeof navigator !== "undefined" && !navigator.onLine) return empty;
+  const limit = await requireOfflineEntitlement("video");
 
   const [usage, savedFull, savedShorts] = await Promise.all([
     getOfflineUsage(),
@@ -103,7 +105,7 @@ export async function syncOfflineLibrary(
   ]);
 
   let count = usage.count;
-  if (count >= MAX_OFFLINE_VIDEOS) return { ...empty, capped: true };
+  if (count >= limit) return { ...empty, capped: true };
 
   // Full-length videos first: these are what the Videos > Offline tab shows.
   const fullIds = await likedAndSavedFullVideoIds(userId);
@@ -152,12 +154,13 @@ export async function syncOfflineLibrary(
   let capped = false;
 
   for (let i = 0; i < queue.length; i++) {
-    if (count >= MAX_OFFLINE_VIDEOS) {
+    if (count >= limit) {
       capped = true;
       skipped += queue.length - i;
       break;
     }
-    const item = queue[i]!;
+    const item = queue[i];
+    if (!item) continue;
     onProgress?.({ current: i + 1, total, title: item.title });
     try {
       await item.run();

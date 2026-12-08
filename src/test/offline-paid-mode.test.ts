@@ -78,13 +78,13 @@ describe("50-video offline cap", () => {
 
   it("refuses a new save once the cap is reached, in both stores", () => {
     expect(offlineSrc).toMatch(/async function canSaveAnother/);
-    expect(offlineSrc).toContain("full.length + shorts.length < MAX_OFFLINE_VIDEOS");
+    expect(offlineSrc).toContain("canKeepOfflineVideo(shorts.length, full.length, saved, limit)");
     const saveShorts = offlineSrc.slice(offlineSrc.indexOf("export async function saveOffline"));
     const saveFull = offlineSrc.slice(
       offlineSrc.indexOf("export async function saveFullVideoOffline"),
     );
-    expect(saveShorts).toContain("canSaveAnother(video.id)");
-    expect(saveFull).toContain("canSaveAnother(video.id)");
+    expect(saveShorts).toContain("canSaveAnother(video.id, limit)");
+    expect(saveFull).toContain("canSaveAnother(video.id, limit)");
   });
 });
 

@@ -146,27 +146,6 @@ describe("Stripe is the card payment rail", () => {
     }
   });
 
-  it("keeps Venmo out of the purchase UI", () => {
-    const purchaseFiles = [
-      "src/components/PaymentSheet.tsx",
-      "src/components/StripeCardForm.tsx",
-      "src/components/GiftCardSheet.tsx",
-      "src/components/SubscriptionGiftCardSheet.tsx",
-      "src/components/CreatorSubscribeButton.tsx",
-      "src/components/PaidVideoGate.tsx",
-      "src/components/LiveCoinSheet.tsx",
-      "src/routes/coins.recharge.tsx",
-    ];
-
-    for (const rel of purchaseFiles) {
-      const content = readFileSync(join(root, rel), "utf8");
-      expect(content, `Venmo checkout copy in ${rel}`).not.toMatch(/pay with venmo/i);
-      expect(content, `Venmo checkout import in ${rel}`).not.toMatch(
-        /CoinVenmoSheet|VenmoFreeCoins/,
-      );
-    }
-  });
-
   it("no longer ships the removed Venmo purchase components", () => {
     expect(() => statSync(join(root, "src/components/CoinVenmoSheet.tsx"))).toThrow();
     expect(() => statSync(join(root, "src/components/VenmoFreeCoins.tsx"))).toThrow();
@@ -197,7 +176,8 @@ describe("withPaymentTimeout", () => {
 });
 
 describe("PaymentSheet safeguards", () => {
-  const plusPlan = PLANS.find((p) => p.id === "plus")!;
+  const plusPlan = PLANS.find((p) => p.id === "plus");
+  if (!plusPlan) throw new Error("Missing Plus plan");
 
   beforeEach(() => {
     localStorage.clear();
@@ -284,7 +264,7 @@ describe("PaymentSheet safeguards", () => {
     mocks.stripeConfigured = false;
     mocks.googlePayReady = false;
 
-    render(<PaymentSheet plan={plusPlan} handle="alex" sub={null} onClose={() => {}} />);
+    render(<PaymentSheet plan={plusPlan} handle="alex" sub={null} hasTrial onClose={() => {}} />);
 
     expect(await screen.findByText(PAYMENTS_UNAVAILABLE_MESSAGE)).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /Close/i }).length).toBeGreaterThan(0);

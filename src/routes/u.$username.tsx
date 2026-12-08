@@ -65,6 +65,7 @@ import { fetchStories, postStory, type Story } from "@/lib/stories";
 import { useChristmasMode } from "@/lib/christmas";
 import { toast } from "sonner";
 import { followUser, unfollowUser } from "@/lib/follow";
+import { areProfileFriends, profileFollowsViewer } from "@/lib/profileFriendship";
 import { notifyUser } from "@/lib/notify";
 import {
   cancelFollowRequest,
@@ -387,6 +388,8 @@ function Profile() {
   const [storyUploading, setStoryUploading] = useState(false);
   const storyFile = useRef<HTMLInputElement>(null);
   const [followStatus, setFollowStatus] = useState<FollowRelationStatus>("none");
+  const [followsViewer, setFollowsViewer] = useState(false);
+  const friends = areProfileFriends(followStatus, followsViewer);
   const following = followStatus === "following";
   const [followBusy, setFollowBusy] = useState(false);
   const [lockedFollowerCount, setLockedFollowerCount] = useState<number | null>(null);
@@ -461,23 +464,35 @@ function Profile() {
   useEffect(() => {
     if (!username || !auth.user || isOwn) {
       setFollowStatus("none");
+      setFollowsViewer(false);
       return;
     }
     let active = true;
+    setFollowStatus("none");
+    setFollowsViewer(false);
     const refreshRelation = () => {
-      void getFollowRelation(auth.user?.id, username).then((status) => {
-        if (active) setFollowStatus(status);
+      void Promise.all([
+        getFollowRelation(auth.user?.id, username),
+        profileFollowsViewer(profile?.id ?? null, auth.handle ?? null),
+      ]).then(([status, reverse]) => {
+        if (!active) return;
+        setFollowStatus(status);
+        setFollowsViewer(reverse);
+      }).catch(() => {
+        if (active) setFollowsViewer(false);
       });
     };
     refreshRelation();
     window.addEventListener(FOLLOW_REQUESTS_CHANGED_EVENT, refreshRelation);
     window.addEventListener(PRIVATE_ACCOUNT_CHANGED_EVENT, refreshRelation);
+    window.addEventListener("focus", refreshRelation);
     return () => {
       active = false;
       window.removeEventListener(FOLLOW_REQUESTS_CHANGED_EVENT, refreshRelation);
       window.removeEventListener(PRIVATE_ACCOUNT_CHANGED_EVENT, refreshRelation);
+      window.removeEventListener("focus", refreshRelation);
     };
-  }, [username, auth.user?.id, isOwn]);
+  }, [username, auth.user?.id, auth.handle, profile?.id, isOwn]);
 
   async function toggleProfileFollow() {
     if (followBusy || isOwn || !username) return;
@@ -1208,7 +1223,7 @@ function Profile() {
               >
                 {followStatus === "following" ? (
                   <>
-                    <UserRoundCheck className="mr-2 h-4 w-4" /> Following
+                    <UserRoundCheck className="mr-2 h-4 w-4" /> {friends ? "Friends" : "Following"}
                   </>
                 ) : followStatus === "requested" ? (
                   <>

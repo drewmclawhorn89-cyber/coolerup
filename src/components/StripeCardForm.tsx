@@ -5,6 +5,7 @@ import { CreditCard, Loader2, Lock } from "lucide-react";
 import { STRIPE_PUBLISHABLE_KEY, stripeConfigured } from "@/lib/stripeConfig";
 import { createStripeIntent, createStripeTrialSetup } from "@/lib/stripe.functions";
 import type { StripeIntentRequest } from "@/lib/stripe.functions";
+import { ManualVenmoButton } from "@/components/ManualVenmoButton";
 import {
   confirmStripePurchase,
   confirmStripeTrialSetup,
@@ -205,6 +206,7 @@ export function StripePayButton({
         >
           <CreditCard className="h-4 w-4" /> Card payments aren&apos;t set up yet
         </button>
+        <ManualVenmoButton request={request} disabled={disabled} />
       </div>
     );
   }
@@ -262,6 +264,7 @@ export function StripePayButton({
           </>
         )}
       </button>
+      <ManualVenmoButton request={request} disabled={disabled || phase !== "idle"} />
       {error && (
         <p className="rounded-lg border border-red-500/40 bg-black px-3 py-2 text-center text-xs font-medium text-red-400">
           {error}

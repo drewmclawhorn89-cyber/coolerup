@@ -97,8 +97,8 @@ export function ShareMenu({
       const size = await saveOffline(video, setProgress);
       setSavedSize(size);
       toast.success("Saved for offline viewing");
-    } catch {
-      toast.error("Couldn't save this video. Check your connection.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Couldn't save this video. Check your connection.");
     } finally {
       setProgress(null);
     }

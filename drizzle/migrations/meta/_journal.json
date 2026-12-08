@@ -246,6 +246,27 @@
       "when": 1796442450560,
       "tag": "0034_creator_video_ads",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796766825333,
+      "tag": "0035_review_manual_venmo_purchases",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796767144924,
+      "tag": "0036_unlock_approved_venmo_orders",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796767599730,
+      "tag": "0037_plus_offline_video_limit",
+      "breakpoints": true
     }
   ]
 }

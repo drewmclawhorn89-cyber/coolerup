@@ -5283,6 +5283,10 @@ export type Database = {
         Args: { _approve: boolean; _reason?: string; _user_id: string }
         Returns: undefined
       }
+      review_manual_venmo_purchase: {
+        Args: { p_approve: boolean; p_order_id: string }
+        Returns: Json
+      }
       safety_account_ban_sweep: {
         Args: Record<PropertyKey, never>
         Returns: Json

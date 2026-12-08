@@ -27,6 +27,7 @@ import { AgeVerificationAdminPanel } from "@/components/AgeVerificationAdminPane
 import { AccountVerificationAdmin } from "@/components/AccountVerificationAdmin";
 import { KidsSafeAdminPanel } from "@/components/KidsSafeAdminPanel";
 import { PayoutsPanel } from "@/components/PayoutsPanel";
+import { ManualVenmoReviews } from "@/components/ManualVenmoReviews";
 import { AlertTriangle, ExternalLink, Mail } from "lucide-react";
 import {
   adminBan,
@@ -69,6 +70,7 @@ export const Route = createFileRoute("/admin")({
       raw === "log" ||
       raw === "free" ||
       raw === "payouts" ||
+      raw === "payments" ||
       raw === "tiktok" ||
       raw === "ageverify" ||
       raw === "verification" ||
@@ -105,6 +107,7 @@ type Tab =
   | "log"
   | "free"
   | "payouts"
+  | "payments"
   | "tiktok"
   | "ageverify"
   | "verification"
@@ -507,6 +510,7 @@ function AdminPage() {
             ["log", "Log"],
             ["free", "Free coins"],
             ["payouts", "Payouts"],
+            ["payments", "Venmo payments"],
             ["tiktok", "TikTok"],
             ["ageverify", "ID Checks"],
             ["verification", "Verification"],
@@ -1023,6 +1027,8 @@ function AdminPage() {
           <PayoutsPanel />
         </section>
       )}
+
+      {tab === "payments" && <ManualVenmoReviews />}
 
       {tab === "tiktok" && (
         <section className="space-y-3">

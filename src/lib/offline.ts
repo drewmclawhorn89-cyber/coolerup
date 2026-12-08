@@ -1,4 +1,5 @@
 import { requireOfflineEntitlement } from "@/lib/offlineEntitlement";
+import { canKeepOfflineVideo } from "@/lib/offlineVideoLimit";
 import { resolveVideoUrl, type Video } from "./loop";
 import { resolveFullVideoUrl, type FullVideo } from "./fullVideos";
 
@@ -92,8 +93,12 @@ export async function listSaved() {
 }
 
 export async function saveOffline(video: Video, onProgress?: (pct: number) => void) {
-  await requireOfflineEntitlement("video");
-  if (!(await canSaveAnother(video.id))) throw new OfflineLimitError();
+  return serializeDownload(() => saveShortOffline(video, onProgress));
+}
+
+async function saveShortOffline(video: Video, onProgress?: (pct: number) => void) {
+  const limit = await requireOfflineEntitlement("video");
+  if (!(await canSaveAnother(video.id, limit))) throw new OfflineLimitError(limit);
   const url = await resolveVideoUrl(video.video_url);
   const resp = await fetch(url);
   if (!resp.ok || !resp.body) throw new Error("Download failed");
@@ -119,8 +124,12 @@ export async function saveOffline(video: Video, onProgress?: (pct: number) => vo
 
 /** Download and persist a long-form video in its own IndexedDB store. */
 export async function saveFullVideoOffline(video: FullVideo, onProgress?: (pct: number) => void) {
-  await requireOfflineEntitlement("video");
-  if (!(await canSaveAnother(video.id))) throw new OfflineLimitError();
+  return serializeDownload(() => saveFullOffline(video, onProgress));
+}
+
+async function saveFullOffline(video: FullVideo, onProgress?: (pct: number) => void) {
+  const limit = await requireOfflineEntitlement("video");
+  if (!(await canSaveAnother(video.id, limit))) throw new OfflineLimitError(limit);
   const url = await resolveFullVideoUrl(video.video_url);
   if (!url) throw new Error("Video is unavailable for download");
   const resp = await fetch(url);
@@ -185,8 +194,8 @@ export const MAX_OFFLINE_VIDEOS = 50;
 
 /** Thrown when a download would push the offline library past the 50 cap. */
 export class OfflineLimitError extends Error {
-  constructor() {
-    super(`Offline storage is full. You can keep up to ${MAX_OFFLINE_VIDEOS} videos offline.`);
+  constructor(limit = MAX_OFFLINE_VIDEOS) {
+    super(`Offline storage is full. You can keep up to ${limit} videos offline. Remove a saved video to download another.`);
     this.name = "OfflineLimitError";
   }
 }
@@ -195,16 +204,24 @@ export class OfflineLimitError extends Error {
  * True when another video can be downloaded. `id` is exempt so re-saving a
  * video that is already offline never trips the cap.
  */
-async function canSaveAnother(id: string): Promise<boolean> {
+async function canSaveAnother(id: string, limit = MAX_OFFLINE_VIDEOS): Promise<boolean> {
   const [full, shorts] = await Promise.all([
     tx<SavedFullVideo[]>(FULL_STORE, "readonly", (s) => s.getAll()),
     tx<Saved[]>(STORE, "readonly", (s) => s.getAll()),
   ]);
-  if (full.some((row) => row.id === id) || shorts.some((row) => row.id === id)) return true;
-  return full.length + shorts.length < MAX_OFFLINE_VIDEOS;
+  const saved = full.some((row) => row.id === id) || shorts.some((row) => row.id === id);
+  return canKeepOfflineVideo(shorts.length, full.length, saved, limit);
 }
 
-export type OfflineUsage = { used: number; max: number; count: number };
+let downloadQueue: Promise<unknown> = Promise.resolve();
+function serializeDownload<T>(action: () => Promise<T>): Promise<T> {
+  if (typeof navigator !== "undefined" && navigator.locks) return navigator.locks.request("coolerup-offline-video-download", action);
+  const next = downloadQueue.then(action, action);
+  downloadQueue = next.catch(() => {});
+  return next;
+}
+
+export type OfflineUsage = { used: number; max: number; count: number; videoLimit?: number };
 
 /**
  * Bytes currently taken by downloaded videos, the budget, and how many there
@@ -217,7 +234,8 @@ export async function getOfflineUsage(): Promise<OfflineUsage> {
       tx<Saved[]>(STORE, "readonly", (s) => s.getAll()),
     ]);
     const used = [...full, ...shorts].reduce((sum, row) => sum + (row.size || 0), 0);
-    return { used, max: MAX_OFFLINE_BYTES, count: full.length + shorts.length };
+    const videoLimit = await requireOfflineEntitlement("video").catch(() => MAX_OFFLINE_VIDEOS);
+    return { used, max: MAX_OFFLINE_BYTES, count: full.length + shorts.length, videoLimit };
   } catch {
     return { used: 0, max: MAX_OFFLINE_BYTES, count: 0 };
   }

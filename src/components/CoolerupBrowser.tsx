@@ -34,6 +34,9 @@ import {
 } from "@/lib/coolerupBrowser";
 import { isProxyable, proxyUrlFor, targetFromProxyUrl } from "@/lib/browserProxy";
 import { ensureBrowserProxySession } from "@/lib/browserProxySession";
+import { appendBrowserAddress } from "@/lib/browserNavigation";
+import { isTrustedNetflixAddress } from "@/lib/netflix";
+import { NetflixBrowserLink } from "@/components/NetflixBrowserLink";
 import {
   createWatchDurationTracker,
   detectExternalVideoSource,
@@ -107,11 +110,12 @@ export function CoolerupBrowser() {
     index: 0,
   }));
   const [liveUrl, setLiveUrl] = useState<string>(initialUrl);
+  const [loadedUrl, setLoadedUrl] = useState(initialUrl);
   const [address, setAddress] = useState(() => (initialUrl === GOOGLE_HOME ? "" : initialUrl));
   const [reloadKey, setReloadKey] = useState(0);
   const [bookmarks, setBookmarks] = useState<BrowserBookmarkRow[]>([]);
 
-  const frameUrl = nav.entries[nav.index] ?? GOOGLE_HOME;
+  const frameUrl = loadedUrl;
   const canBack = nav.index > 0;
   const canForward = nav.index < nav.entries.length - 1;
   const saved = !isInternalUrl(liveUrl) && bookmarks.some((b) => b.url === liveUrl);
@@ -136,14 +140,8 @@ export function CoolerupBrowser() {
       toast.error("That site is blocked in Coolerup Browser.");
       return;
     }
-    setNav((prev) => {
-      const sliced = prev.entries.slice(0, prev.index + 1);
-      if (sliced[sliced.length - 1] === url) {
-        return prev;
-      }
-      const entries = [...sliced, url];
-      return { entries, index: entries.length - 1 };
-    });
+    setNav((prev) => appendBrowserAddress(prev, url));
+    setLoadedUrl(url);
     setLiveUrl(url);
     setAddress(url === GOOGLE_HOME ? "" : url);
     void saveHistory(query ? { url, query } : { url });
@@ -214,6 +212,11 @@ export function CoolerupBrowser() {
     setAddress(url === GOOGLE_HOME ? "" : url);
     if (lastFrameUrl.current === url) return;
     lastFrameUrl.current = url;
+    setNav((prev) => {
+      const current = prev.entries[prev.index];
+      if (current?.replace(/\/$/, "") === url.replace(/\/$/, "")) return prev;
+      return appendBrowserAddress(prev, url);
+    });
     void saveHistory({ url });
   }, []);
 
@@ -233,11 +236,13 @@ export function CoolerupBrowser() {
 
   const goBack = () => {
     if (!canBack) return;
+    setLoadedUrl(nav.entries[nav.index - 1] ?? GOOGLE_HOME);
     setNav((prev) => ({ ...prev, index: Math.max(0, prev.index - 1) }));
   };
 
   const goForward = () => {
     if (!canForward) return;
+    setLoadedUrl(nav.entries[nav.index + 1] ?? GOOGLE_HOME);
     setNav((prev) => ({ ...prev, index: Math.min(prev.entries.length - 1, prev.index + 1) }));
   };
 
@@ -396,6 +401,8 @@ export function CoolerupBrowser() {
       <div className="relative min-h-0 flex-1 bg-white">
         {isBlockedUrl(frameUrl) ? (
           <BlockedView url={frameUrl} />
+        ) : isTrustedNetflixAddress(frameUrl) ? (
+          <NetflixBrowserLink url={frameUrl} />
         ) : directFrame ? (
           <iframe
             key={`${frameUrl}-${reloadKey}`}

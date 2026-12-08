@@ -45,7 +45,7 @@ export function OfflineAutoDownloadWatcher() {
         }
         if (result.capped && !warnedCap.current) {
           warnedCap.current = true;
-          toast.warning("Offline library is full (50 videos). Remove one to download another.");
+          toast.warning("Offline library is full. Remove a saved video to download another.");
         }
       } catch {
         // Background sync is best-effort; the manual download buttons still work.

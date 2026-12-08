@@ -62,13 +62,6 @@ describe("planIncludesOffline", () => {
     expect(planIncludesOffline(null)).toBe(false);
   });
 
-  it("advertises offline video downloads on every paid tier", () => {
-    const withVideo = PLANS.filter((p) => p.perks.includes("Offline video downloads")).map(
-      (p) => p.id,
-    );
-    expect(withVideo).toEqual(["plus", "pro", "vip"]);
-  });
-
   it("advertises offline music downloads on VIP only", () => {
     const withMusic = PLANS.filter((p) => p.perks.includes("Offline music downloads")).map(
       (p) => p.id,

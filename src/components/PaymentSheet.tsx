@@ -11,6 +11,7 @@ import {
 import { googlePayDiagnose, type GooglePayDiagnosis } from "@/lib/googlepay";
 import { GooglePayButton } from "@/components/GooglePayButton";
 import { StripePayButton, StripeTrialButton } from "@/components/StripeCardForm";
+import { ManualVenmoButton } from "@/components/ManualVenmoButton";
 import {
   PAYMENT_FAILED_MESSAGE,
   PAYMENT_TIMEOUT_MS,
@@ -78,8 +79,8 @@ function cardPaymentMethod(card: {
 /**
  * Payment sheet for Coolerup subscriptions (Plus / Pro / VIP).
  *
- * Two rails: a card through Stripe, and a card already saved in Google Wallet
- * through Google Pay. Venmo has been removed. Enforces a strict timeout,
+ * Card through Stripe, Google Pay, and manually reviewed Venmo purchases.
+ * Enforces a strict timeout,
  * double-submit protection, and an always-working X / Close button.
  */
 export function PaymentSheet({
@@ -151,7 +152,7 @@ export function PaymentSheet({
 
   const googlePayReady = Boolean(gpDiag?.ready);
   const cardReady = stripeConfigured();
-  const noMethodsAvailable = !checking && !cardReady && !googlePayReady;
+  const noMethodsAvailable = !checking && !cardReady && !googlePayReady && Boolean(hasTrial);
 
   const handleClose = () => {
     attemptIdRef.current += 1;
@@ -308,6 +309,8 @@ export function PaymentSheet({
                 onError={setError}
               />
             )}
+
+            {hasTrial && <ManualVenmoButton request={{ purpose: "plan", planId: plan.id }} disabled={busy !== null} />}
 
             {googlePayReady && (
               <div className="space-y-1.5">

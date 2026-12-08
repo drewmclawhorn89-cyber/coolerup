@@ -126,7 +126,7 @@ export function PayoutsPanel() {
     setWorking(row.id);
     const result = await adminMarkPayoutPaid(
       row.id,
-      `${row.method === "venmo" ? "Venmo" : "Stripe"} to ${row.destination ?? "creator"}`,
+      `Venmo to ${row.destination ?? "creator"}`,
     );
     setWorking(null);
     if (!result.ok) {
@@ -260,7 +260,7 @@ export function PayoutsPanel() {
                   <td className="px-3 py-2.5">
                     <p className="font-semibold tabular-nums">{formatUsd(row.amount)}</p>
                     <p className="text-[11px] text-white/40">
-                      {row.method === "venmo" ? "Venmo" : "Stripe"}
+                      Venmo
                       {row.destination ? ` · ${row.destination}` : ""}
                     </p>
                   </td>
@@ -272,24 +272,14 @@ export function PayoutsPanel() {
                       <span className="text-[11px] text-white/40">
                         {row.paidAt ? new Date(row.paidAt).toLocaleDateString() : "Paid"}
                       </span>
-                    ) : row.method === "venmo" ? (
+                    ) : (
                       <Button
                         size="sm"
                         onClick={() => payViaVenmo(row)}
                         disabled={working === row.id}
-                        className="gap-1 bg-[#008cff] text-white hover:bg-[#0077d9]"
+                        className="gap-1 bg-[#008cff] text-white"
                       >
                         <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> Pay via Venmo
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setConfirming(row)}
-                        disabled={working === row.id}
-                        className="border-white/20 text-white/80"
-                      >
-                        Mark paid
                       </Button>
                     )}
                   </td>

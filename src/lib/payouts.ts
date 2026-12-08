@@ -24,11 +24,10 @@ export const MIN_PAYOUT = 10;
 /** Diamonds needed to reach the minimum on diamonds alone. */
 export const MIN_PAYOUT_DIAMONDS = Math.round(MIN_PAYOUT / DIAMOND_VALUE_USD);
 
-export type PayoutMethod = "venmo" | "stripe";
+export type PayoutMethod = "venmo";
 
 export const PAYOUT_METHODS: { id: PayoutMethod; label: string; hint: string }[] = [
   { id: "venmo", label: "Venmo", hint: "@your-venmo" },
-  { id: "stripe", label: "Stripe", hint: "you@email.com" },
 ];
 
 export type Wallet = {
@@ -280,7 +279,7 @@ function mapPayout(row: Record<string, unknown>): PayoutRow {
     id: String(row["id"] ?? ""),
     amount: num(row["amount"]),
     diamonds: num(row["diamonds"]),
-    method: (row["method"] === "stripe" ? "stripe" : "venmo") as PayoutMethod,
+    method: "venmo" as PayoutMethod,
     destination: str(row["destination"]),
     status: status === "paid" || status === "rejected" ? status : "pending",
     requestedAt: String(row["requested_at"] ?? ""),
@@ -302,16 +301,11 @@ export async function requestPayout(
 ): Promise<{ ok: boolean; error?: string; amount?: number; destination?: string | null }> {
   const method = input.method ?? "venmo";
   const raw = input.destination?.trim() ?? "";
-  const destination = raw
-    ? method === "venmo"
-      ? normalizeVenmoHandle(raw)
-      : raw.toLowerCase()
-    : null;
+  const destination = raw ? normalizeVenmoHandle(raw) : null;
   if (raw && !destination) {
     return {
       ok: false,
-      error:
-        method === "venmo" ? "That doesn't look like a Venmo username" : "Enter your Stripe email",
+      error: "That doesn't look like a Venmo username",
     };
   }
   try {
@@ -341,7 +335,7 @@ function payoutErrorMessage(code: string): string {
     case "not_signed_in":
       return "Sign in to cash out";
     case "invalid_method":
-      return "Pick Venmo or Stripe";
+      return "Use Venmo to cash out";
     case "below_minimum":
       return `The minimum cashout is ${formatUsd(MIN_PAYOUT)}`;
     case "insufficient_balance":

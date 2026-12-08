@@ -5,7 +5,7 @@ import type { CodePlan } from "@/lib/codes";
  * Purchasable Coolerup Subscription Gift Cards.
  *
  * Each gift card mints a single-use, server-generated code in
- * `public.subscription_codes` (only after verified Stripe payment) that anyone
+ * `public.subscription_codes` (only after verified payment) that anyone
  * can redeem at `/redeem`, `/paywall`, or Settings → Subscriptions.
  *
  * Allowed durations match the `subscription_codes.months` CHECK constraint

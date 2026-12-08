@@ -349,7 +349,7 @@ function WalletPage() {
                     <div className="min-w-0">
                       <p className="text-sm font-medium tabular-nums">{formatUsd(p.amount)}</p>
                       <p className="truncate text-xs text-white/45">
-                        {p.method === "venmo" ? "Venmo" : "Stripe"}
+                        Venmo
                         {p.destination ? ` · ${p.destination}` : ""} ·{" "}
                         {new Date(p.requestedAt).toLocaleDateString()}
                       </p>

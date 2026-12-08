@@ -15,29 +15,38 @@ const mocks = vi.hoisted(() => ({
   })),
 }));
 
+vi.mock("@/lib/googlepay", () => ({
+  googlePayDiagnose: async () => ({ ready: false, reason: "no-api" }),
+  requestGooglePay: async () => ({ ok: false, reason: "cancelled" }),
+}));
+
 vi.mock("@/lib/coins.functions", () => ({
   coinPaymentStatus: async () => ({
-    stripeConfigured: false,
     venmoConfigured: true,
     venmoRecipient: "Drew-McLawhorn-2",
     packs: [],
   }),
+  chargeCoinPackWithToken: async () => ({
+    ok: false,
+    configured: false,
+    message: "Payment did not go through",
+  }),
   createCoinVenmoOrder: mocks.createCoinVenmoOrder,
-  createCoinCheckout: async () => ({ ok: false, message: "not used" }),
 }));
 
 import { LiveCoinSheet } from "@/components/LiveCoinSheet";
 
 /**
  * Buying coins inside a LIVE stream must start a real Venmo order without
- * navigating away, so the buyer can keep watching while they pay.
+ * navigating away, show ONLY Venmo and Google Pay, and keep X working even
+ * while processing.
  */
 describe("LiveCoinSheet", () => {
   beforeEach(() => {
     mocks.createCoinVenmoOrder.mockClear();
   });
 
-  it("starts a Venmo order for the chosen pack", async () => {
+  it("starts a Venmo order for the chosen pack and shows only Venmo + Google Pay", async () => {
     const onOrderCreated = vi.fn();
     render(
       <LiveCoinSheet
@@ -49,6 +58,12 @@ describe("LiveCoinSheet", () => {
         onSignIn={() => {}}
       />,
     );
+
+    expect(await screen.findByRole("button", { name: /^Venmo$/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Google Pay$/i })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Card|Apple Pay|Cash App|PayPal|Stripe/i }),
+    ).not.toBeInTheDocument();
 
     const pack = await screen.findByRole("button", { name: /100 coins/i });
     await waitFor(() => expect(pack).toBeEnabled());

@@ -1,21 +1,8 @@
-import { resolveStripePublishableKey } from "@/lib/stripePublishableKey";
-
 export type MembershipEnvironment = "sandbox" | "live";
 
-/**
- * Returns the browser Stripe publishable key (`pk_test_...` or `pk_live_...`).
- *
- * Resolution lives in `@/lib/stripePublishableKey` so the membership checkout
- * and Google Pay can never disagree about which key is active.
- */
-export function paymentsClientToken(): string {
-  return resolveStripePublishableKey();
-}
-
-export function membershipEnvironment(token = paymentsClientToken()): MembershipEnvironment | null {
-  if (token.startsWith("pk_test_")) return "sandbox";
-  if (token.startsWith("pk_live_")) return "live";
-  return null;
+/** Active environment for creator memberships (Stripe-free). */
+export function membershipEnvironment(): MembershipEnvironment {
+  return "live";
 }
 
 export function paidMembershipActive(

@@ -1,26 +1,20 @@
-import { useEffect, useState } from "react";
-import { Banknote, CreditCard, DollarSign, Loader2, Smartphone, Wallet } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ExternalLink, Loader2, Wallet, X } from "lucide-react";
 import { toast } from "sonner";
-import { StripeCardForm, type TokenizedCardResult } from "@/components/StripeCardForm";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { refreshAccountSubscription } from "@/lib/accountSubscriptions";
 import { googlePayDiagnose, type GooglePayDiagnosis } from "@/lib/googlepay";
-import { chargePlanWithGooglePay, saveCardForTrial } from "@/lib/payments.functions";
-import { prepareStripeWalletRequest, type PreparedWalletRequest } from "@/lib/stripeClient";
 import {
-  payWithAltMethodFlow,
-  payWithApplePayFlow,
-  payWithGoogleWalletFlow,
-  runWithThreeDSecure,
-} from "@/lib/walletPay";
+  PAYMENT_FAILED_MESSAGE,
+  PAYMENT_TIMEOUT_MS,
+  PAYMENTS_UNAVAILABLE_MESSAGE,
+  navigateBackToFeed,
+  withPaymentTimeout,
+} from "@/lib/paymentTimeout";
+import { chargePlanWithGooglePay, paymentStatus, saveCardForTrial } from "@/lib/payments.functions";
+import { payWithGooglePayFlow } from "@/lib/walletPay";
 import {
+  VENMO_HANDLE,
   activatePaidSubscription,
   maskCard,
   requestPayment,
@@ -48,47 +42,72 @@ type Props = {
 };
 
 /**
- * Tap-to-pay sheet: opens from a plan's button and lets the user pay with
- * Card (Stripe Elements -> PaymentIntent), Google Wallet, or Venmo (no
- * Stripe Hosted Checkout).
+ * Tap-to-pay sheet for Coolerup plans (Plus / Pro / VIP).
+ *
+ * Payment options: Venmo and Google Pay ONLY. Zero Stripe code.
+ * Enforces a 10-second timeout, always-working X / Close button, double-tap
+ * protection, and an unavailable fallback.
  */
 export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
   const open = Boolean(plan);
-  // Managing an existing plan means swapping the card, not buying again.
   const manage = Boolean(
     plan && sub && sub.planId === plan.id && (sub.status === "active" || sub.status === "pending"),
   );
 
-  const [stage, setStage] = useState<"choose" | "card">("choose");
-  const [busyMode, setBusyMode] = useState<"gpay" | "applepay" | "cashapp" | "paypal" | null>(null);
+  const [busyMode, setBusyMode] = useState<"venmo" | "gpay" | null>(null);
+  const [checking, setChecking] = useState(false);
   const [gpDiag, setGpDiag] = useState<GooglePayDiagnosis | null>(null);
-  const [preparedWallet, setPreparedWallet] = useState<PreparedWalletRequest | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const [venmoAvailable, setVenmoAvailable] = useState<boolean>(Boolean(VENMO_HANDLE));
+  const [failedMessage, setFailedMessage] = useState<string | null>(null);
+  const [done, setDone] = useState<{ message: string; venmoHref?: string } | null>(null);
 
-  // Reset whenever a new plan opens the sheet.
+  const inFlightRef = useRef(false);
+  const attemptIdRef = useRef(0);
+
   useEffect(() => {
-    if (!open || !plan) return;
-    setStage("choose");
+    if (!open || !plan) {
+      attemptIdRef.current += 1;
+      inFlightRef.current = false;
+      setBusyMode(null);
+      return;
+    }
+    attemptIdRef.current += 1;
+    inFlightRef.current = false;
     setBusyMode(null);
-    setError(null);
+    setFailedMessage(null);
     setDone(null);
-    setPreparedWallet(null);
+    setChecking(true);
+
     let alive = true;
-    googlePayDiagnose()
-      .then((diag) => {
-        if (alive) setGpDiag(diag);
+    const statusPromise = withPaymentTimeout(
+      Promise.all([
+        googlePayDiagnose().catch(
+          (): GooglePayDiagnosis => ({ ready: false, reason: "unsupported" }),
+        ),
+        paymentStatus().catch(() => ({
+          configured: false,
+          venmoConfigured: Boolean(VENMO_HANDLE),
+          venmoRecipient: VENMO_HANDLE,
+        })),
+      ]),
+      4_000,
+    );
+
+    statusPromise
+      .then(([diag, status]) => {
+        if (!alive) return;
+        setGpDiag(diag);
+        setVenmoAvailable(status?.venmoConfigured !== false);
       })
       .catch(() => {
-        if (alive) setGpDiag({ ready: false, reason: "unsupported" });
+        if (!alive) return;
+        setGpDiag({ ready: false, reason: "unsupported" });
+        setVenmoAvailable(Boolean(VENMO_HANDLE));
+      })
+      .finally(() => {
+        if (alive) setChecking(false);
       });
-    if (!manage) {
-      void prepareStripeWalletRequest(Math.round(plan.price * 100), `Coolerup ${plan.label}`).then(
-        (prepared) => {
-          if (alive) setPreparedWallet(prepared);
-        },
-      );
-    }
+
     return () => {
       alive = false;
     };
@@ -97,6 +116,22 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
   if (!plan) return null;
 
   const amount = plan.price;
+  const busy = busyMode !== null;
+  const googlePayReady = Boolean(gpDiag?.ready);
+  const noMethodsAvailable = !checking && !venmoAvailable && !googlePayReady;
+
+  const handleClose = () => {
+    attemptIdRef.current += 1;
+    inFlightRef.current = false;
+    setBusyMode(null);
+    setFailedMessage(null);
+    onClose();
+  };
+
+  const handleCloseToFeed = () => {
+    handleClose();
+    navigateBackToFeed();
+  };
 
   const finishCharge = (
     charged: Extract<Awaited<ReturnType<typeof chargePlanWithGooglePay>>, { ok: true }>,
@@ -118,139 +153,42 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
         skipServerPersist: true,
       });
       void refreshAccountSubscription(handle!);
-      setDone(`${plan.label} is now active (${maskCard(pm)}).`);
+      setDone({ message: `${plan.label} is now active (${maskCard(pm)}).` });
       toast.success(`${plan.label} unlocked!`);
     } else {
       requestPayment(handle!, plan.id);
       updatePaymentMethod(handle!, pm);
       void refreshAccountSubscription(handle!);
-      setDone("Payment is processing — your plan activates as soon as it clears.");
+      setDone({ message: "Payment is processing — your plan activates as soon as it clears." });
       toast.message("Payment processing");
     }
   };
 
-  const handleCardToken = async (cardResult: TokenizedCardResult) => {
-    setError(null);
-    if (!handle) {
-      onSignIn?.();
-      throw new Error("Sign in first.");
-    }
-
-    const fallbackPm: PaymentMethod = {
-      provider: "card",
-      brand: toCardBrand(cardResult.brand),
-      last4: cardResult.last4,
-      expMonth: cardResult.expMonth,
-      expYear: cardResult.expYear,
-      holder: "Card",
-      addedAt: new Date().toISOString(),
-    };
-
-    if (manage) {
-      const saved = await saveCardForTrial({
-        data: { planId: plan.id, paymentToken: cardResult.token },
-      });
-      if (!saved.ok) throw new Error(saved.message);
-      const pm: PaymentMethod = {
-        ...fallbackPm,
-        brand: toCardBrand(saved.card.brand),
-        last4: saved.card.last4,
-        expMonth: saved.card.expMonth,
-        expYear: saved.card.expYear,
-      };
-      updatePaymentMethod(handle, pm);
-      setDone(`Payment method (${maskCard(pm)}) saved.`);
-      toast.success("Payment method updated");
-      return;
-    }
-
-    const charged = await runWithThreeDSecure(
-      (args) => chargePlanWithGooglePay({ data: { planId: plan.id, ...args } }),
-      cardResult.token,
-    );
-    if (!charged.ok) throw new Error(charged.message);
-    finishCharge(charged, fallbackPm);
-  };
-
-  const payWithGoogleWallet = async () => {
-    setError(null);
+  const payWithGooglePay = async () => {
+    if (inFlightRef.current) return;
     if (!handle) {
       onSignIn?.();
       return;
     }
+
+    inFlightRef.current = true;
+    const myAttempt = ++attemptIdRef.current;
+    setFailedMessage(null);
     setBusyMode("gpay");
+
     try {
       if (manage) {
-        const out = await payWithGoogleWalletFlow({
+        const out = await payWithGooglePayFlow({
           amountUsd: 0,
           label: `Coolerup ${plan.label}`,
-          preparedWallet: null,
-          execute: (args) =>
-            args.paymentToken
-              ? saveCardForTrial({ data: { planId: plan.id, paymentToken: args.paymentToken } })
-              : Promise.resolve({ ok: false as const, configured: true, message: "Missing token" }),
+          timeoutMs: PAYMENT_TIMEOUT_MS,
+          execute: ({ paymentToken }) =>
+            saveCardForTrial({ data: { planId: plan.id, paymentToken } }),
         });
-        if (out.kind === "cancelled" || out.kind === "redirecting") return;
-        if (out.kind === "error") {
-          setError(out.message);
-          return;
-        }
-        const saved = out.result;
-        if (saved.ok) {
-          const pm: PaymentMethod = {
-            ...out.paymentMethod,
-            brand: toCardBrand(saved.card.brand),
-            last4: saved.card.last4,
-            expMonth: saved.card.expMonth,
-            expYear: saved.card.expYear,
-          };
-          updatePaymentMethod(handle, pm);
-          setDone(`Payment method (${maskCard(pm)}) saved.`);
-          toast.success("Payment method updated");
-        }
-        return;
-      }
-
-      const out = await payWithGoogleWalletFlow({
-        amountUsd: amount,
-        label: `Coolerup ${plan.label}`,
-        preparedWallet,
-        execute: (args) => chargePlanWithGooglePay({ data: { planId: plan.id, ...args } }),
-      });
-      if (out.kind === "cancelled" || out.kind === "redirecting") return;
-      if (out.kind === "error") {
-        setError(out.message);
-        return;
-      }
-      if (out.result.ok) {
-        finishCharge(out.result, out.paymentMethod);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Google Wallet payment failed.");
-    } finally {
-      setBusyMode(null);
-    }
-  };
-
-  const payWithApplePay = async () => {
-    setError(null);
-    if (!handle) {
-      onSignIn?.();
-      return;
-    }
-    setBusyMode("applepay");
-    try {
-      if (manage) {
-        const out = await payWithApplePayFlow({
-          preparedWallet,
-          execute: (args) =>
-            args.paymentToken
-              ? saveCardForTrial({ data: { planId: plan.id, paymentToken: args.paymentToken } })
-              : Promise.resolve({ ok: false as const, configured: true, message: "Missing token" }),
-        });
-        if (out.kind === "cancelled" || out.kind === "redirecting") return;
-        if (out.kind === "error") {
-          setError(out.message);
+        if (attemptIdRef.current !== myAttempt) return;
+        if (out.kind === "cancelled") return;
+        if (out.kind === "timeout" || out.kind === "error") {
+          setFailedMessage(PAYMENT_FAILED_MESSAGE);
           return;
         }
         if (out.result.ok) {
@@ -262,265 +200,236 @@ export function PaymentSheet({ plan, handle, sub, onClose, onSignIn }: Props) {
             expYear: out.result.card.expYear,
           };
           updatePaymentMethod(handle, pm);
-          setDone(`Payment method (${maskCard(pm)}) saved.`);
+          setDone({ message: `Payment method (${maskCard(pm)}) saved.` });
           toast.success("Payment method updated");
+        } else {
+          setFailedMessage(PAYMENT_FAILED_MESSAGE);
         }
         return;
       }
 
-      const out = await payWithApplePayFlow({
-        preparedWallet,
-        execute: (args) => chargePlanWithGooglePay({ data: { planId: plan.id, ...args } }),
+      const out = await payWithGooglePayFlow({
+        amountUsd: amount,
+        label: `Coolerup ${plan.label}`,
+        timeoutMs: PAYMENT_TIMEOUT_MS,
+        execute: ({ paymentToken }) =>
+          chargePlanWithGooglePay({ data: { planId: plan.id, paymentToken } }),
       });
-      if (out.kind === "cancelled" || out.kind === "redirecting") return;
-      if (out.kind === "error") {
-        setError(out.message);
+      if (attemptIdRef.current !== myAttempt) return;
+      if (out.kind === "cancelled") return;
+      if (out.kind === "timeout" || out.kind === "error") {
+        setFailedMessage(PAYMENT_FAILED_MESSAGE);
         return;
       }
       if (out.result.ok) {
         finishCharge(out.result, out.paymentMethod);
+      } else {
+        setFailedMessage(PAYMENT_FAILED_MESSAGE);
       }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Apple Pay failed.");
+    } catch {
+      if (attemptIdRef.current === myAttempt) {
+        setFailedMessage(PAYMENT_FAILED_MESSAGE);
+      }
     } finally {
-      setBusyMode(null);
+      if (attemptIdRef.current === myAttempt) {
+        inFlightRef.current = false;
+        setBusyMode(null);
+      }
     }
   };
 
-  const payWithAltMethod = async (method: "cashapp" | "paypal") => {
-    setError(null);
+  const payWithVenmo = async () => {
+    if (inFlightRef.current) return;
     if (!handle) {
       onSignIn?.();
       return;
     }
-    setBusyMode(method);
+
+    inFlightRef.current = true;
+    const myAttempt = ++attemptIdRef.current;
+    setFailedMessage(null);
+    setBusyMode("venmo");
+
     try {
-      const out = await payWithAltMethodFlow({
-        method,
-        item: { kind: "plan", planId: plan.id },
-        amountCents: Math.round(amount * 100),
-        returnParams: {
-          subscriptions: "1",
-          coolerup_pay: "plan",
-          plan_id: plan.id,
-        },
-        confirmIntent: (paymentIntentId) =>
-          chargePlanWithGooglePay({ data: { planId: plan.id, paymentIntentId } }),
-      });
-      if (out.kind === "cancelled" || out.kind === "redirecting") return;
-      if (out.kind === "direct_fallback") {
-        requestPayment(handle, plan.id);
-        window.open(out.url, "_blank", "noopener,noreferrer");
-        setDone(
-          method === "cashapp"
-            ? `Opened Cash App ($${out.handle}) — send the payment there, then return here while it clears.`
-            : `Opened PayPal (${out.handle}) — send the payment there, then return here while it clears.`,
-        );
-        return;
-      }
-      if (out.kind === "error") {
-        setError(out.message);
-        return;
-      }
-      if (out.result.ok) {
-        finishCharge(out.result, out.paymentMethod);
-      }
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : `${method === "cashapp" ? "Cash App" : "PayPal"} payment failed.`,
+      const href = await withPaymentTimeout(
+        Promise.resolve().then(() => {
+          requestPayment(handle, plan.id);
+          return venmoUrl(plan, handle);
+        }),
+        PAYMENT_TIMEOUT_MS,
       );
+      if (attemptIdRef.current !== myAttempt) return;
+      setDone({
+        message: "Tap Open Venmo below to finish your payment, then return here while it clears.",
+        venmoHref: href,
+      });
+    } catch {
+      if (attemptIdRef.current === myAttempt) {
+        setFailedMessage(PAYMENT_FAILED_MESSAGE);
+      }
     } finally {
-      setBusyMode(null);
+      if (attemptIdRef.current === myAttempt) {
+        inFlightRef.current = false;
+        setBusyMode(null);
+      }
     }
-  };
-
-  const payWithVenmo = () => {
-    setError(null);
-    if (!handle) {
-      onSignIn?.();
-      return;
-    }
-    requestPayment(handle, plan.id);
-    window.open(venmoUrl(plan, handle), "_blank", "noopener,noreferrer");
-    setDone("Opened Venmo — send the payment there, then return here while it clears.");
   };
 
   const title = manage ? "Payment method" : `Pay for ${plan.label}`;
-  const busy = busyMode !== null;
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="max-h-[88dvh] overflow-y-auto sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>
-            {plan.emoji} {plan.label} · ${plan.price.toFixed(2)}/mo
-          </DialogDescription>
-        </DialogHeader>
+    <Dialog open={open} onOpenChange={(next) => !next && handleClose()}>
+      <DialogContent
+        hideClose
+        className="max-h-[88dvh] overflow-y-auto border-white/15 bg-black text-white sm:max-w-md"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <DialogHeader className="text-left">
+            <DialogTitle className="text-white">{title}</DialogTitle>
+            <DialogDescription className="text-white/70">
+              {plan.emoji} {plan.label} · ${plan.price.toFixed(2)}/mo
+            </DialogDescription>
+          </DialogHeader>
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={handleClose}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/20 bg-black text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
 
-        {done ? (
-          <div className="space-y-3">
-            <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm">
-              {done}
+        {noMethodsAvailable ? (
+          <div className="space-y-4 py-2">
+            <div className="rounded-xl border border-white/15 bg-zinc-950 p-4 text-center text-sm text-white">
+              {PAYMENTS_UNAVAILABLE_MESSAGE}
             </div>
-            <Button className="w-full" onClick={onClose}>
-              Done
-            </Button>
+            <button
+              type="button"
+              onClick={handleCloseToFeed}
+              className="h-11 w-full rounded-xl bg-white text-sm font-bold text-black"
+            >
+              Close
+            </button>
           </div>
-        ) : stage === "card" ? (
+        ) : failedMessage ? (
+          <div className="space-y-4 py-2">
+            <div className="rounded-xl border border-red-500/40 bg-zinc-950 p-4 text-center text-sm font-semibold text-white">
+              {failedMessage}
+            </div>
+            <button
+              type="button"
+              onClick={handleCloseToFeed}
+              className="h-11 w-full rounded-xl bg-white text-sm font-bold text-black"
+            >
+              Close
+            </button>
+          </div>
+        ) : done ? (
           <div className="space-y-3">
-            <StripeCardForm
-              amountLabel={`$${amount.toFixed(2)}`}
-              submitLabel={manage ? "Save card" : `Pay $${amount.toFixed(2)}`}
-              summaryText={
-                manage
-                  ? `Update the saved card for ${plan.label} ($${amount.toFixed(2)}/mo). No charge today.`
-                  : `You'll be charged $${amount.toFixed(2)} today for 1 month of ${plan.label}.`
-              }
-              onCancel={() => {
-                setError(null);
-                setStage("choose");
-              }}
-              onToken={handleCardToken}
-            />
-            {error && <p className="text-center text-xs text-destructive">{error}</p>}
+            <div className="rounded-xl border border-emerald-500/40 bg-zinc-950 p-3 text-sm text-white">
+              {done.message}
+            </div>
+            {done.venmoHref && (
+              <a
+                href={done.venmoHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#3D95CE] text-sm font-bold text-white"
+              >
+                <Wallet className="h-4 w-4" />
+                Open Venmo
+                <ExternalLink className="h-4 w-4" />
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={handleClose}
+              className="h-11 w-full rounded-xl bg-white text-sm font-bold text-black"
+            >
+              Close
+            </button>
           </div>
         ) : (
           <div className="space-y-3">
             {!handle && (
-              <div className="rounded-lg border bg-muted/40 p-3 text-sm">
+              <div className="rounded-xl border border-white/15 bg-zinc-950 p-3 text-sm text-white">
                 Sign in first so we can attach the plan to your account.
               </div>
             )}
 
-            <div className="rounded-lg border bg-muted/40 p-3 text-xs text-muted-foreground">
+            <div className="rounded-xl border border-white/15 bg-zinc-950 p-3 text-xs text-white/80">
               {manage ? (
-                <>Update your saved payment method with Card, Apple Pay, or Google Wallet.</>
+                <>Update your payment method using Venmo or Google Pay.</>
               ) : (
                 <>
                   Charged today:{" "}
-                  <span className="font-semibold text-foreground">${amount.toFixed(2)}</span> via
-                  Card, Apple Pay, Google Wallet, Cash App, PayPal, or Venmo.
+                  <span className="font-semibold text-white">${amount.toFixed(2)}</span> via Venmo
+                  or Google Pay.
                 </>
               )}
             </div>
 
+            {busy && (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-white/20 bg-zinc-950 px-3 py-2.5 text-sm text-white">
+                <span className="flex items-center gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Processing...
+                </span>
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className="rounded-lg border border-white/25 bg-black px-3 py-1 text-xs font-bold text-white"
+                >
+                  Close
+                </button>
+              </div>
+            )}
+
             <div className="space-y-2">
-              <Button
-                type="button"
-                className="h-12 w-full gap-2 font-bold"
-                disabled={busy}
-                onClick={() => {
-                  if (!handle) {
-                    onSignIn?.();
-                    return;
-                  }
-                  setError(null);
-                  setStage("card");
-                }}
-              >
-                <CreditCard className="h-4 w-4" />
-                {manage ? "Update with Card" : `Pay $${amount.toFixed(2)} with Card`}
-              </Button>
-
-              <div className="grid grid-cols-2 gap-2">
-                <Button
+              {venmoAvailable && (
+                <button
                   type="button"
-                  variant="secondary"
-                  className="h-11 gap-1.5 bg-black text-xs font-bold text-white hover:bg-zinc-900 dark:bg-white dark:text-black dark:hover:bg-zinc-200"
                   disabled={busy}
-                  onClick={() => void payWithApplePay()}
+                  onClick={() => void payWithVenmo()}
+                  className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#3D95CE] text-sm font-bold text-white disabled:opacity-50"
                 >
-                  {busyMode === "applepay" ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Smartphone className="h-4 w-4" />
-                  )}
-                  Apple Pay
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="h-11 gap-1.5 bg-zinc-900 text-xs font-bold text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
-                  disabled={busy}
-                  onClick={() => void payWithGoogleWallet()}
-                >
-                  {busyMode === "gpay" ? (
+                  {busyMode === "venmo" ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
                     <Wallet className="h-4 w-4" />
                   )}
-                  Google Wallet
-                </Button>
-              </div>
-
-              {!manage && (
-                <>
-                  <div className="grid grid-cols-2 gap-2">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="h-11 gap-1.5 bg-[#00D632] text-xs font-bold text-white hover:bg-[#00be2c]"
-                      disabled={busy}
-                      onClick={() => void payWithAltMethod("cashapp")}
-                    >
-                      {busyMode === "cashapp" ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <DollarSign className="h-4 w-4" />
-                      )}
-                      Cash App
-                    </Button>
-
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="h-11 gap-1.5 bg-[#0070BA] text-xs font-bold text-white hover:bg-[#005ea6]"
-                      disabled={busy}
-                      onClick={() => void payWithAltMethod("paypal")}
-                    >
-                      {busyMode === "paypal" ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Banknote className="h-4 w-4" />
-                      )}
-                      PayPal
-                    </Button>
-                  </div>
-
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="h-11 w-full gap-2 font-semibold"
-                    disabled={busy}
-                    onClick={payWithVenmo}
-                  >
-                    Pay with Venmo
-                  </Button>
-                </>
+                  {busyMode === "venmo" ? "Processing..." : "Pay with Venmo"}
+                </button>
               )}
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void payWithGooglePay()}
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-white text-sm font-bold text-black disabled:opacity-50"
+              >
+                {busyMode === "gpay" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Wallet className="h-4 w-4" />
+                )}
+                {busyMode === "gpay" ? "Processing..." : "Pay with Google Pay"}
+              </button>
             </div>
 
-            {gpDiag && !gpDiag.ready && !preparedWallet && (
-              <p className="text-center text-[11px] text-muted-foreground">
-                {gpDiag.reason === "script-blocked"
-                  ? "Google Wallet is blocked in this browser — use Card, Apple Pay, Cash App, PayPal, or Venmo."
-                  : "Pay with Card, Cash App, PayPal, or Venmo from any browser."}
-              </p>
-            )}
-
             {!handle && (
-              <Button variant="outline" className="w-full" onClick={() => onSignIn?.()}>
+              <button
+                type="button"
+                onClick={() => onSignIn?.()}
+                className="h-11 w-full rounded-xl border border-white/25 bg-black text-sm font-bold text-white"
+              >
                 Sign in
-              </Button>
+              </button>
             )}
 
-            {error && <p className="text-center text-xs text-destructive">{error}</p>}
-
-            <p className="text-center text-[11px] leading-relaxed text-muted-foreground">
+            <p className="text-center text-[11px] leading-relaxed text-white/60">
               Your subscription syncs to your account. You can also redeem a gift card code or use a
               1-year free trial anytime.
             </p>

@@ -1,11 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * These tests pin down the two bugs that made Google Pay unusable:
- *
- *  1. `isReadyToPay` was called without `existingPaymentMethodRequired: false`,
- *     so Chrome on desktop answered "not ready" and the button stayed disabled.
- *  2. Starting a trial passed a $0.00 FINAL total, which Google Pay rejects.
+ * Tests for the direct Google Pay client (Venmo + Google Pay only, zero Stripe).
  */
 
 type Req = Record<string, unknown>;
@@ -14,6 +10,7 @@ class FakePaymentsClient {
   static lastIsReadyToPay: Req | null = null;
   static lastLoadPaymentData: Req | null = null;
   static nextPaymentData: Req | null = null;
+  static hangLoadPaymentData = false;
   private readonly ld = { ready: true };
 
   constructor(public opts: Req) {}
@@ -27,22 +24,21 @@ class FakePaymentsClient {
   async loadPaymentData(req: Req) {
     if (!this.ld.ready) throw new Error("missing internal state");
     FakePaymentsClient.lastLoadPaymentData = req;
+    if (FakePaymentsClient.hangLoadPaymentData) {
+      return await new Promise<never>(() => {});
+    }
     return FakePaymentsClient.nextPaymentData ?? undefined;
   }
 }
 
-const STRIPE_TOKEN = JSON.stringify({
-  id: "tok_1PxyzAbcDefGhiJkl",
+const SAMPLE_GPAY_TOKEN = JSON.stringify({
+  id: "tok_gpay_1234567890",
   card: { last4: "4242", brand: "Visa", exp_month: 9, exp_year: 2032 },
 });
 
-/**
- * Installs the fake under the namespace Google Pay actually uses:
- * `google.payments.api.PaymentsClient`. Using `google.pay` here would hide the
- * very bug that broke production.
- */
-function installGooglePay(paymentData: Req | null) {
+function installGooglePay(paymentData: Req | null, hang = false) {
   FakePaymentsClient.nextPaymentData = paymentData;
+  FakePaymentsClient.hangLoadPaymentData = hang;
   (window as unknown as { google: unknown }).google = {
     payments: { api: { PaymentsClient: FakePaymentsClient } },
   };
@@ -50,8 +46,10 @@ function installGooglePay(paymentData: Req | null) {
 
 beforeEach(() => {
   vi.resetModules();
+  vi.useRealTimers();
   FakePaymentsClient.lastIsReadyToPay = null;
   FakePaymentsClient.lastLoadPaymentData = null;
+  FakePaymentsClient.hangLoadPaymentData = false;
   delete (window as unknown as { google?: unknown }).google;
 });
 
@@ -68,7 +66,6 @@ describe("googlePayAvailable", () => {
   });
 
   it("reports unavailable when the script is blocked", async () => {
-    // Simulate a network/CSP block: the injected script errors immediately.
     const realAppend = document.head.appendChild.bind(document.head);
     const spy = vi
       .spyOn(document.head, "appendChild")
@@ -87,9 +84,9 @@ describe("googlePayAvailable", () => {
 });
 
 describe("requestGooglePay", () => {
-  it("uses NOT_CURRENTLY_KNOWN for a zero-amount trial save", async () => {
+  it("uses NOT_CURRENTLY_KNOWN for a zero-amount save", async () => {
     installGooglePay({
-      paymentMethodData: [{ tokenizationData: { token: STRIPE_TOKEN }, info: {} }],
+      paymentMethodData: [{ tokenizationData: { token: SAMPLE_GPAY_TOKEN }, info: {} }],
     });
     const { requestGooglePay } = await import("@/lib/googlepay");
 
@@ -102,7 +99,7 @@ describe("requestGooglePay", () => {
 
   it("uses a FINAL total for a real charge", async () => {
     installGooglePay({
-      paymentMethodData: [{ tokenizationData: { token: STRIPE_TOKEN }, info: {} }],
+      paymentMethodData: [{ tokenizationData: { token: SAMPLE_GPAY_TOKEN }, info: {} }],
     });
     const { requestGooglePay } = await import("@/lib/googlepay");
 
@@ -114,9 +111,9 @@ describe("requestGooglePay", () => {
     expect(info["currencyCode"]).toBe("USD");
   });
 
-  it("parses the Stripe token into a payment method", async () => {
+  it("parses the Google Pay token into a payment method", async () => {
     installGooglePay({
-      paymentMethodData: [{ tokenizationData: { token: STRIPE_TOKEN }, info: {} }],
+      paymentMethodData: [{ tokenizationData: { token: SAMPLE_GPAY_TOKEN }, info: {} }],
     });
     const { requestGooglePay } = await import("@/lib/googlepay");
 
@@ -124,7 +121,7 @@ describe("requestGooglePay", () => {
     expect(out.ok).toBe(true);
     if (!out.ok) return;
 
-    expect(out.token).toBe("tok_1PxyzAbcDefGhiJkl");
+    expect(out.token).toBe("tok_gpay_1234567890");
     expect(out.paymentMethod.provider).toBe("googlepay");
     expect(out.paymentMethod.brand).toBe("visa");
     expect(out.paymentMethod.last4).toBe("4242");
@@ -134,7 +131,10 @@ describe("requestGooglePay", () => {
 
   it("parses real Google Pay v2 object-shaped paymentMethodData", async () => {
     installGooglePay({
-      paymentMethodData: { tokenizationData: { token: STRIPE_TOKEN }, info: { cardNetwork: "VISA" } },
+      paymentMethodData: {
+        tokenizationData: { token: SAMPLE_GPAY_TOKEN },
+        info: { cardNetwork: "VISA" },
+      },
     });
     const { requestGooglePay } = await import("@/lib/googlepay");
 
@@ -142,7 +142,7 @@ describe("requestGooglePay", () => {
     expect(out.ok).toBe(true);
     if (!out.ok) return;
 
-    expect(out.token).toBe("tok_1PxyzAbcDefGhiJkl");
+    expect(out.token).toBe("tok_gpay_1234567890");
     expect(out.paymentMethod.brand).toBe("visa");
     expect(out.paymentMethod.last4).toBe("4242");
   });
@@ -164,6 +164,18 @@ describe("requestGooglePay", () => {
     if (out.ok) return;
     expect(out.reason).toBe("failed");
   });
+
+  it("times out after 10 seconds instead of hanging forever", async () => {
+    vi.useFakeTimers();
+    installGooglePay(null, true);
+    const { requestGooglePay } = await import("@/lib/googlepay");
+
+    const pending = requestGooglePay(9.99, "Pro");
+    await vi.advanceTimersByTimeAsync(10_500);
+
+    const out = await pending;
+    expect(out).toEqual({ ok: false, reason: "timeout", message: "Payment did not go through" });
+  });
 });
 
 describe("Google Pay namespace", () => {
@@ -171,8 +183,6 @@ describe("Google Pay namespace", () => {
     installGooglePay(null);
     const { googlePayAvailable } = await import("@/lib/googlepay");
 
-    // If the module looked at `google.pay` this would resolve false and the
-    // user would be told Google Pay "isn't available in this browser".
     await expect(googlePayAvailable()).resolves.toBe(true);
   });
 

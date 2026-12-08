@@ -1,58 +1,33 @@
+import { PAYMENT_FAILED_MESSAGE, PAYMENT_TIMEOUT_MS, PaymentTimeoutError, withPaymentTimeout } from "@/lib/paymentTimeout";
 import type { PaymentMethod } from "@/lib/subscriptions";
-import { resolveStripePublishableKey } from "@/lib/stripePublishableKey";
 
 /**
- * Google Pay integration.
+ * Direct Google Pay integration (no Stripe).
  *
- * Two modes, chosen at build time:
- *
- *  - Stripe configured  -> production. Google Pay returns a Stripe token that
- *    the server turns into a PaymentMethod / PaymentIntent. Requires
- *    VITE_STRIPE_PUBLISHABLE_KEY and STRIPE_SECRET_KEY.
- *  - No Stripe key      -> Google's own TEST gateway. The sheet, card picker
- *    and token flow are real, but the token cannot be charged.
- *
- * The previous version hard-coded the test gateway and sent a $0.00 FINAL
- * total when starting a trial, which Google Pay rejects outright — that is why
- * the button never completed a payment.
+ * Uses Google Pay JS (`pay.google.com/gp/p/js/pay.js`) with strict timeouts so
+ * readiness checks and payment sheets can never leave a screen stuck on
+ * "Processing...".
  */
 
 type AnyRecord = Record<string, unknown>;
 
-const STRIPE_PUBLISHABLE_KEY: string = resolveStripePublishableKey();
-
-/** Stripe is used whenever a publishable key (`pk_test_` or `pk_live_`) is present. */
-export const HAS_STRIPE = STRIPE_PUBLISHABLE_KEY.startsWith("pk_");
-
-/**
- * Only `pk_live_` keys run in Google Pay PRODUCTION mode; `pk_test_` keys MUST
- * use Google Pay TEST mode or Google rejects the test publishable key.
- */
-export const GOOGLE_PAY_ENV: "TEST" | "PRODUCTION" = STRIPE_PUBLISHABLE_KEY.startsWith("pk_live_")
-  ? "PRODUCTION"
-  : "TEST";
-
-const GATEWAY = HAS_STRIPE ? "stripe" : "example";
 const CONFIGURED_GOOGLE_PAY_MERCHANT_ID = (
   ((import.meta as { env?: Record<string, unknown> }).env?.["VITE_GOOGLE_PAY_MERCHANT_ID"] as
     | string
     | undefined) ?? ""
 ).trim();
-const GATEWAY_MERCHANT_ID = HAS_STRIPE
-  ? CONFIGURED_GOOGLE_PAY_MERCHANT_ID
-  : "exampleGatewayMerchantId";
+
+export const GOOGLE_PAY_ENV: "TEST" | "PRODUCTION" = CONFIGURED_GOOGLE_PAY_MERCHANT_ID
+  ? "PRODUCTION"
+  : "TEST";
+
+const GATEWAY = "example";
+const GATEWAY_MERCHANT_ID = CONFIGURED_GOOGLE_PAY_MERCHANT_ID || "exampleGatewayMerchantId";
 const SCRIPT_SRC = "https://pay.google.com/gp/p/js/pay.js";
 const MERCHANT_NAME = "Coolerup";
+const SCRIPT_LOAD_TIMEOUT_MS = 4_000;
+const READY_CHECK_TIMEOUT_MS = 4_000;
 
-/**
- * The Google Pay JS exposes `google.payments.api.PaymentsClient`.
- *
- * NOTE: it is `google.payments`, NOT `google.pay`. Earlier versions of this
- * file checked `google.pay.api.PaymentsClient`, which is always undefined, so
- * the script would load successfully and we would still conclude "Google Pay
- * isn't available in this browser" and grey out the button. That single wrong
- * namespace was the whole bug.
- */
 type PaymentsClientInstance = AnyRecord & {
   isReadyToPay: (req: AnyRecord) => Promise<{ result?: boolean } | undefined>;
   loadPaymentData: (req: AnyRecord) => Promise<AnyRecord | undefined>;
@@ -63,12 +38,10 @@ type PaymentsClientCtor = new (opts: AnyRecord) => PaymentsClientInstance;
 type GooglePayWindow = Window & {
   google?: {
     payments?: { api?: { PaymentsClient?: PaymentsClientCtor } };
-    /** Legacy/alternate namespace kept as a fallback. */
     pay?: { api?: { PaymentsClient?: PaymentsClientCtor } };
   };
 };
 
-/** Resolves the PaymentsClient constructor across both known namespaces. */
 function paymentsClientCtor(): PaymentsClientCtor | null {
   if (typeof window === "undefined") return null;
   const g = (window as GooglePayWindow).google;
@@ -78,10 +51,9 @@ function paymentsClientCtor(): PaymentsClientCtor | null {
 const ALLOWED_CARD_NETWORKS = ["AMEX", "DISCOVER", "MASTERCARD", "VISA"];
 
 let scriptPromise: Promise<boolean> | null = null;
-/** Set when the pay.google.com script itself failed to load (blocker, CSP, offline). */
 let scriptBlocked = false;
 
-/** Injects the Google Pay JS once and resolves true when the API is usable. */
+/** Injects Google Pay JS once and resolves true when the API is usable. */
 export function loadGooglePay(): Promise<boolean> {
   if (typeof window === "undefined" || typeof document === "undefined") {
     return Promise.resolve(false);
@@ -104,7 +76,7 @@ export function loadGooglePay(): Promise<boolean> {
         scriptBlocked = true;
         done(false);
       });
-      setTimeout(() => done(Boolean(paymentsClientCtor())), 4000);
+      setTimeout(() => done(Boolean(paymentsClientCtor())), SCRIPT_LOAD_TIMEOUT_MS);
       return;
     }
 
@@ -117,12 +89,8 @@ export function loadGooglePay(): Promise<boolean> {
       done(false);
     };
     document.head.appendChild(script);
-    // Never leave the button spinning forever on a blocked network.
-    setTimeout(() => done(Boolean(paymentsClientCtor())), 6000);
+    setTimeout(() => done(Boolean(paymentsClientCtor())), SCRIPT_LOAD_TIMEOUT_MS);
   }).then((ok) => {
-    // A failed load must not poison the session: clear the cache so the next
-    // tap (or "Re-check Google Pay") genuinely retries instead of replaying
-    // the stale `false` forever.
     if (!ok) scriptPromise = null;
     return ok;
   });
@@ -149,46 +117,32 @@ function baseCardPaymentMethod() {
   };
 }
 
-/** Tokenization spec for the configured gateway. */
-function tokenizationSpecification(publishableKeyOverride?: string) {
-  const activeKey = publishableKeyOverride?.startsWith("pk_")
-    ? publishableKeyOverride
-    : STRIPE_PUBLISHABLE_KEY;
-  if (activeKey.startsWith("pk_")) {
-    return {
-      type: "PAYMENT_GATEWAY",
-      parameters: {
-        gateway: "stripe",
-        "stripe:version": "2024-06-20",
-        "stripe:publishableKey": activeKey,
-      },
-    };
-  }
+function tokenizationSpecification() {
   return {
     type: "PAYMENT_GATEWAY",
-    parameters: { gateway: GATEWAY, gatewayMerchantId: GATEWAY_MERCHANT_ID },
+    parameters: {
+      gateway: GATEWAY,
+      gatewayMerchantId: GATEWAY_MERCHANT_ID,
+    },
   };
 }
 
-/**
- * True when this browser can actually show the Google Pay sheet.
- *
- * `existingPaymentMethodRequired: false` is essential: without it Chrome on
- * desktop (and any device with no saved card) answers "not ready to pay" and
- * the button stays disabled forever.
- */
+/** True when this browser can show the Google Pay sheet. */
 export async function googlePayAvailable(): Promise<boolean> {
   const ok = await loadGooglePay();
   if (!ok) return false;
   const client = paymentsClient();
   if (!client) return false;
   try {
-    const res = await client.isReadyToPay({
-      apiVersion: 2,
-      apiVersionMinor: 0,
-      existingPaymentMethodRequired: false,
-      allowedPaymentMethods: [baseCardPaymentMethod()],
-    });
+    const res = await withPaymentTimeout(
+      client.isReadyToPay({
+        apiVersion: 2,
+        apiVersionMinor: 0,
+        existingPaymentMethodRequired: false,
+        allowedPaymentMethods: [baseCardPaymentMethod()],
+      }),
+      READY_CHECK_TIMEOUT_MS,
+    );
     return Boolean(res?.result);
   } catch {
     return false;
@@ -203,7 +157,6 @@ type TokenDetails = {
   expYear: number;
 };
 
-/** Pulls the card details out of whatever token the gateway handed back. */
 function readToken(raw: string): TokenDetails {
   const fallback: TokenDetails = {
     token: raw,
@@ -215,7 +168,6 @@ function readToken(raw: string): TokenDetails {
   if (!raw) return fallback;
   try {
     const parsed = JSON.parse(raw) as AnyRecord;
-    // Stripe token: { id: "tok_…", card: { last4, brand, exp_month, exp_year } }
     const card = parsed["card"] as AnyRecord | undefined;
     if (card) {
       const last4 = String(card["last4"] ?? "");
@@ -227,7 +179,6 @@ function readToken(raw: string): TokenDetails {
         expYear: Number(card["exp_year"] ?? 0) || 0,
       };
     }
-    // Google's generic token payload.
     const flat = JSON.stringify(parsed);
     const last4 = flat.match(/"last4"\s*:\s*"(\d{4})"/)?.[1];
     const network = flat.match(/"cardNetwork"\s*:\s*"([A-Z_]+)"/)?.[1];
@@ -248,10 +199,6 @@ export type GooglePayReason = "ready" | "no-api" | "script-blocked" | "no-wallet
 
 export type GooglePayDiagnosis = { ready: boolean; reason: GooglePayReason };
 
-/**
- * Like `googlePayAvailable`, but says *why* it failed so the UI can tell the
- * user something actionable instead of a dead grey button.
- */
 export async function googlePayDiagnose(): Promise<GooglePayDiagnosis> {
   if (typeof window === "undefined" || typeof document === "undefined") {
     return { ready: false, reason: "unsupported" };
@@ -263,19 +210,21 @@ export async function googlePayDiagnose(): Promise<GooglePayDiagnosis> {
   const client = paymentsClient();
   if (!client) return { ready: false, reason: "no-api" };
   try {
-    const res = await client.isReadyToPay({
-      apiVersion: 2,
-      apiVersionMinor: 0,
-      existingPaymentMethodRequired: false,
-      allowedPaymentMethods: [baseCardPaymentMethod()],
-    });
+    const res = await withPaymentTimeout(
+      client.isReadyToPay({
+        apiVersion: 2,
+        apiVersionMinor: 0,
+        existingPaymentMethodRequired: false,
+        allowedPaymentMethods: [baseCardPaymentMethod()],
+      }),
+      READY_CHECK_TIMEOUT_MS,
+    );
     return res?.result ? { ready: true, reason: "ready" } : { ready: false, reason: "no-wallet" };
   } catch {
     return { ready: false, reason: "no-wallet" };
   }
 }
 
-/** Clears the cached script state so a retry can re-attempt the load. */
 export function resetGooglePay(): void {
   scriptPromise = null;
   scriptBlocked = false;
@@ -289,37 +238,24 @@ export function resetGooglePay(): void {
 
 export type GooglePayOutcome =
   | { ok: true; paymentMethod: PaymentMethod; token: string }
-  | { ok: false; reason: "unavailable" | "cancelled" | "failed"; message?: string };
+  | {
+      ok: false;
+      reason: "unavailable" | "cancelled" | "timeout" | "failed";
+      message?: string;
+    };
 
 /**
- * Opens the native Google Pay sheet and returns a PaymentMethod record plus the
- * raw gateway token (the caller must send the token to the server to charge or
- * save the card).
- *
- * `price` of 0 means "save this card, charge nothing today" — the trial flow.
- * Google Pay refuses a FINAL total of 0.00, so that case uses
- * NOT_CURRENTLY_KNOWN instead.
+ * Opens the native Google Pay sheet with a 10-second timeout and returns a
+ * PaymentMethod record plus the gateway token.
  */
-export async function requestGooglePay(
-  price: number,
-  label: string,
-  publishableKeyOverride?: string,
-): Promise<GooglePayOutcome> {
-  const activeKey = publishableKeyOverride?.startsWith("pk_")
-    ? publishableKeyOverride
-    : STRIPE_PUBLISHABLE_KEY;
-  const activeEnv: "TEST" | "PRODUCTION" = activeKey.startsWith("pk_live_")
-    ? "PRODUCTION"
-    : "TEST";
+export async function requestGooglePay(price: number, label: string): Promise<GooglePayOutcome> {
   const ok = await loadGooglePay();
-  const client = ok ? paymentsClient(activeEnv) : null;
+  const client = ok ? paymentsClient(GOOGLE_PAY_ENV) : null;
   if (!client) return { ok: false, reason: "unavailable" };
 
   const savingOnly = !(price > 0);
-
   const transactionInfo: AnyRecord = savingOnly
     ? {
-        // No money moves today: tell Google the amount is not known yet.
         totalPriceStatus: "NOT_CURRENTLY_KNOWN",
         currencyCode: "USD",
         countryCode: "US",
@@ -341,23 +277,22 @@ export async function requestGooglePay(
     allowedPaymentMethods: [
       {
         ...baseCardPaymentMethod(),
-        tokenizationSpecification: tokenizationSpecification(activeKey),
+        tokenizationSpecification: tokenizationSpecification(),
       },
     ],
     transactionInfo,
     merchantInfo: {
       merchantName: MERCHANT_NAME,
-      ...(activeEnv === "PRODUCTION" && GATEWAY_MERCHANT_ID
-        ? { merchantId: GATEWAY_MERCHANT_ID }
+      ...(GOOGLE_PAY_ENV === "PRODUCTION" && CONFIGURED_GOOGLE_PAY_MERCHANT_ID
+        ? { merchantId: CONFIGURED_GOOGLE_PAY_MERCHANT_ID }
         : {}),
     },
   };
 
   try {
-    const paymentData = await client.loadPaymentData(request);
+    const paymentData = await withPaymentTimeout(client.loadPaymentData(request), PAYMENT_TIMEOUT_MS);
     if (!paymentData) return { ok: false, reason: "cancelled" };
 
-    // Google Pay API v2 returns `paymentMethodData` as an object (legacy mocks may pass an array).
     const rawMethodData = paymentData["paymentMethodData"];
     const methodData =
       (Array.isArray(rawMethodData)
@@ -365,7 +300,7 @@ export async function requestGooglePay(
         : (rawMethodData as AnyRecord | undefined)) ?? {};
     const tokenization = methodData["tokenizationData"] as AnyRecord | undefined;
     const rawToken = String(tokenization?.["token"] ?? "");
-    if (!rawToken) return { ok: false, reason: "failed", message: "No payment token returned" };
+    if (!rawToken) return { ok: false, reason: "failed", message: PAYMENT_FAILED_MESSAGE };
 
     const info = (methodData["info"] as AnyRecord | undefined) ?? {};
     const details = readToken(rawToken);
@@ -396,9 +331,11 @@ export async function requestGooglePay(
       },
     };
   } catch (err) {
+    if (err instanceof PaymentTimeoutError) {
+      return { ok: false, reason: "timeout", message: PAYMENT_FAILED_MESSAGE };
+    }
     const message = err instanceof Error ? err.message : String(err);
-    // Google rejects with a statusCode string on dismissal.
     if (/CANCELED|CANCELLED/i.test(message)) return { ok: false, reason: "cancelled" };
-    return { ok: false, reason: "failed", message };
+    return { ok: false, reason: "failed", message: PAYMENT_FAILED_MESSAGE };
   }
 }

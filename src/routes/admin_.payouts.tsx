@@ -12,12 +12,12 @@ export const Route = createFileRoute("/admin_/payouts")({
       { title: "Creator-fund payouts — Coolerup" },
       {
         name: "description",
-        content: "Send creator cashouts via Venmo or Stripe and record them as paid.",
+        content: "Send creator cashouts via Venmo and record them as paid.",
       },
       { property: "og:title", content: "Creator-fund payouts \u2014 Coolerup" },
       {
         property: "og:description",
-        content: "Send creator cashouts via Venmo or Stripe and record them as paid.",
+        content: "Send creator cashouts via Venmo and record them as paid.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },

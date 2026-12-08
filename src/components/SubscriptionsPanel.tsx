@@ -1,24 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { PaymentSheet } from "@/components/PaymentSheet";
 import { RedeemCodeBox } from "@/components/RedeemCodeBox";
 import { LifetimeBanner } from "@/components/LifetimeBadge";
 import { Button } from "@/components/ui/button";
 import { refreshAccountSubscription } from "@/lib/accountSubscriptions";
-import {
-  chargePlanWithGooglePay,
-  confirmAppSubscriptionCheckout,
-} from "@/lib/payments.functions";
 import { startSubscriptionTrial } from "@/lib/subscriptionTrials.functions";
-import { syntheticWalletPaymentMethod } from "@/lib/walletPay";
 import {
   PLANS,
-  activatePaidSubscription,
   cancelSubscription,
   formatExpiry,
   maskCard,
   planById,
-  requestPayment,
   useSubscription,
   type Plan,
 } from "@/lib/subscriptions";
@@ -51,127 +44,11 @@ export function SubscriptionsPanel({
   onSignIn?: (() => void) | undefined;
 }) {
   const sub = useSubscription(handle);
-  // Live free-year state: ticks every second so countdowns stay accurate.
   const trial = useTrial(handle);
   const codeSummary = codeSubscriptionSummary(sub);
-  const confirmedSessionRef = useRef<string | null>(null);
 
-  // Plan whose tap-to-pay sheet is open, if any.
   const [sheetPlan, setSheetPlan] = useState<Plan | null>(null);
   const [startingTrial, setStartingTrial] = useState<string | null>(null);
-
-  // Finalize Stripe Checkout redirects back onto Settings / Paywall.
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const url = new URL(window.location.href);
-    const sessionId = url.searchParams.get("app_sub_session");
-    const canceled = url.searchParams.get("app_sub_canceled");
-
-    if (canceled) {
-      url.searchParams.delete("app_sub_canceled");
-      window.history.replaceState({}, "", url.toString());
-      toast.message("Checkout canceled");
-      return;
-    }
-
-    const payKind = url.searchParams.get("coolerup_pay");
-    const returnedPlanId = url.searchParams.get("plan_id");
-    const returnedIntentId = url.searchParams.get("payment_intent");
-    const returnedMethod = url.searchParams.get("coolerup_pay_method");
-
-    if (payKind === "plan" && returnedPlanId && returnedIntentId && handle) {
-      if (confirmedSessionRef.current === returnedIntentId) return;
-      confirmedSessionRef.current = returnedIntentId;
-      let alive = true;
-      void (async () => {
-        try {
-          const res = await chargePlanWithGooglePay({
-            data: { planId: returnedPlanId, paymentIntentId: returnedIntentId },
-          });
-          for (const key of [
-            "coolerup_pay",
-            "coolerup_pay_method",
-            "plan_id",
-            "payment_intent",
-            "payment_intent_client_secret",
-            "redirect_status",
-          ]) {
-            url.searchParams.delete(key);
-          }
-          window.history.replaceState({}, "", url.toString());
-          if (!alive) return;
-          if (!res.ok) {
-            toast.error(res.message);
-            return;
-          }
-          const label = planById(returnedPlanId)?.label ?? returnedPlanId;
-          const walletPm =
-            returnedMethod === "cashapp" || returnedMethod === "paypal"
-              ? syntheticWalletPaymentMethod(returnedMethod)
-              : undefined;
-          if (res.status === "succeeded") {
-            activatePaidSubscription(handle, {
-              planId: returnedPlanId,
-              ...(walletPm ? { paymentMethod: walletPm } : {}),
-              expiresAt: res.expiresAt,
-              skipServerPersist: true,
-            });
-            void refreshAccountSubscription(handle);
-            toast.success(`${label} is now active!`);
-          } else {
-            requestPayment(handle, returnedPlanId);
-            void refreshAccountSubscription(handle);
-            toast.message("Payment is processing — your plan activates as soon as it clears.");
-          }
-        } catch (err) {
-          if (!alive) return;
-          toast.error(err instanceof Error ? err.message : "Could not confirm payment");
-        }
-      })();
-      return () => {
-        alive = false;
-      };
-    }
-
-    if (!sessionId || !handle) return;
-    if (confirmedSessionRef.current === sessionId) return;
-    confirmedSessionRef.current = sessionId;
-
-    let alive = true;
-    void (async () => {
-      try {
-        const res = await confirmAppSubscriptionCheckout({ data: { sessionId } });
-        url.searchParams.delete("app_sub_session");
-        window.history.replaceState({}, "", url.toString());
-        if (!alive) return;
-        if (!res.ok) {
-          toast.error(res.message);
-          return;
-        }
-        const label = planById(res.planId)?.label ?? res.planId;
-        if (res.status === "active") {
-          activatePaidSubscription(handle, {
-            planId: res.planId,
-            expiresAt: res.expiresAt,
-            skipServerPersist: true,
-          });
-          void refreshAccountSubscription(handle);
-          toast.success(`${label} is now active!`);
-        } else {
-          requestPayment(handle, res.planId);
-          void refreshAccountSubscription(handle);
-          toast.message("Payment is processing — your plan activates as soon as it clears.");
-        }
-      } catch (err) {
-        if (!alive) return;
-        toast.error(err instanceof Error ? err.message : "Could not confirm payment");
-      }
-    })();
-
-    return () => {
-      alive = false;
-    };
-  }, [handle]);
 
   const openSheet = (plan: Plan) => {
     if (!handle) {
@@ -222,8 +99,8 @@ export function SubscriptionsPanel({
     <div className="mx-auto w-full max-w-2xl space-y-3 p-4 pb-24">
       <h2 className="text-xl font-bold">Subscriptions</h2>
       <p className="text-sm text-muted-foreground">
-        Pick a plan and pay with Card, Apple Pay, Google Wallet, Cash App, PayPal, or Venmo, or
-        start a one-year free trial &mdash; no card needed.
+        Pick a plan and pay with Venmo or Google Pay, or start a one-year free trial &mdash; no
+        payment needed.
       </p>
       {!handle && <p className="text-sm text-muted-foreground">Sign in to subscribe.</p>}
 
@@ -261,8 +138,6 @@ export function SubscriptionsPanel({
         const current = sub?.planId === p.id;
         const trialing = isTrialActive(handle, p.id);
         const pending = current && sub?.status === "pending";
-        // Account-backed free trials are not paid renewals. Show their trial
-        // countdown instead of an Active badge and a cancel-renewal button.
         const active = current && sub?.status === "active" && !trialing;
         const expired = current && sub?.status === "expired";
         const planTrialLabel = trialing ? formatTrialRemaining(trialRemainingMs(handle, p.id)) : "";
@@ -292,7 +167,7 @@ export function SubscriptionsPanel({
               e.preventDefault();
               openSheet(p);
             }}
-            className={`cursor-pointer rounded-xl border bg-card p-4 transition-colors hover:border-primary/60 active:scale-[0.995] ${
+            className={`cursor-pointer rounded-xl border bg-card p-4 ${
               highlighted || coveredByLifetime ? "border-primary" : ""
             }`}
           >

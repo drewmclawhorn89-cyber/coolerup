@@ -1,18 +1,5 @@
-import { useEffect, useState } from "react";
-import {
-  Banknote,
-  Check,
-  Copy,
-  CreditCard,
-  DollarSign,
-  ExternalLink,
-  Gift,
-  Loader2,
-  Smartphone,
-  Wallet,
-} from "lucide-react";
-import { StripeCardForm, type TokenizedCardResult } from "@/components/StripeCardForm";
-import { Button } from "@/components/ui/button";
+import { useEffect, useRef, useState } from "react";
+import { Check, Copy, ExternalLink, Gift, Loader2, Wallet, X } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -29,14 +16,15 @@ import {
   type GiftCardOrder,
 } from "@/lib/giftcards";
 import { googlePayDiagnose, type GooglePayDiagnosis } from "@/lib/googlepay";
-import { prepareStripeWalletRequest, type PreparedWalletRequest } from "@/lib/stripeClient";
-import { DEFAULT_VENMO_RECIPIENT, amountString } from "@/lib/venmo";
 import {
-  payWithAltMethodFlow,
-  payWithApplePayFlow,
-  payWithGoogleWalletFlow,
-  runWithThreeDSecure,
-} from "@/lib/walletPay";
+  PAYMENT_FAILED_MESSAGE,
+  PAYMENT_TIMEOUT_MS,
+  PAYMENTS_UNAVAILABLE_MESSAGE,
+  navigateBackToFeed,
+  withPaymentTimeout,
+} from "@/lib/paymentTimeout";
+import { DEFAULT_VENMO_RECIPIENT, amountString } from "@/lib/venmo";
+import { payWithGooglePayFlow } from "@/lib/walletPay";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 
@@ -54,8 +42,9 @@ type Props = {
 /**
  * Gift card checkout.
  *
- * Choose an amount and delivery email, then pay via Card (Stripe PaymentIntent),
- * Google Wallet, or Venmo (never Stripe Hosted Checkout).
+ * Payment options: Venmo and Google Pay ONLY. Zero Stripe code.
+ * Enforces a 10-second timeout, always-working X / Close button, double-tap
+ * protection, and an unavailable fallback.
  */
 export function GiftCardSheet({
   card,
@@ -68,23 +57,32 @@ export function GiftCardSheet({
   const open = Boolean(card);
   const [amount, setAmount] = useState<number>(0);
   const [email, setEmail] = useState("");
-  const [stage, setStage] = useState<"choose" | "card" | "done">("choose");
-  const [busyMode, setBusyMode] = useState<
-    "gpay" | "applepay" | "cashapp" | "paypal" | "venmo" | null
-  >(null);
+  const [stage, setStage] = useState<"choose" | "done">("choose");
+  const [busyMode, setBusyMode] = useState<"gpay" | "venmo" | null>(null);
+  const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failedMessage, setFailedMessage] = useState<string | null>(null);
   const [order, setOrder] = useState<GiftCardOrder | null>(null);
   const [providerLive, setProviderLive] = useState<boolean | null>(null);
   const [gpDiag, setGpDiag] = useState<GooglePayDiagnosis | null>(null);
-  const [preparedWallet, setPreparedWallet] = useState<PreparedWalletRequest | null>(null);
+  const [venmoAvailable, setVenmoAvailable] = useState<boolean>(Boolean(DEFAULT_VENMO_RECIPIENT));
   const [venmoPayLink, setVenmoPayLink] = useState<string | null>(null);
-  const [pendingPayLabel, setPendingPayLabel] = useState<"Venmo" | "Cash App" | "PayPal">("Venmo");
   const [pendingRecipient, setPendingRecipient] = useState<string>(`@${DEFAULT_VENMO_RECIPIENT}`);
   const [copied, setCopied] = useState(false);
 
-  // Reset for each new card.
+  const inFlightRef = useRef(false);
+  const attemptIdRef = useRef(0);
+
+  // Reset for each new card and check Venmo + Google Pay availability with a short timeout.
   useEffect(() => {
-    if (!open || !card) return;
+    if (!open || !card) {
+      attemptIdRef.current += 1;
+      inFlightRef.current = false;
+      setBusyMode(null);
+      return;
+    }
+    attemptIdRef.current += 1;
+    inFlightRef.current = false;
     const preferred =
       initialAmount && card.amounts.includes(initialAmount)
         ? initialAmount
@@ -92,41 +90,53 @@ export function GiftCardSheet({
     setAmount(preferred);
     setStage("choose");
     setError(null);
+    setFailedMessage(null);
     setOrder(null);
     setVenmoPayLink(null);
-    setPendingPayLabel("Venmo");
     setPendingRecipient(`@${DEFAULT_VENMO_RECIPIENT}`);
     setBusyMode(null);
     setCopied(false);
+    setChecking(true);
 
     let alive = true;
-    googlePayDiagnose()
-      .then((diag) => {
-        if (alive) setGpDiag(diag);
+    const statusPromise = withPaymentTimeout(
+      Promise.all([
+        googlePayDiagnose().catch(
+          (): GooglePayDiagnosis => ({ ready: false, reason: "unsupported" }),
+        ),
+        giftCardStatus().catch(() => ({
+          providerConfigured: false,
+          venmoConfigured: Boolean(DEFAULT_VENMO_RECIPIENT),
+          venmoRecipient: DEFAULT_VENMO_RECIPIENT,
+        })),
+      ]),
+      4_000,
+    );
+
+    statusPromise
+      .then(([diag, status]) => {
+        if (!alive) return;
+        setGpDiag(diag);
+        setProviderLive(status?.providerConfigured ?? null);
+        setVenmoAvailable(status?.venmoConfigured !== false);
+        if (status?.venmoRecipient) {
+          setPendingRecipient(`@${status.venmoRecipient}`);
+        }
       })
       .catch(() => {
-        if (alive) setGpDiag({ ready: false, reason: "unsupported" });
+        if (!alive) return;
+        setGpDiag({ ready: false, reason: "unsupported" });
+        setProviderLive(null);
+        setVenmoAvailable(Boolean(DEFAULT_VENMO_RECIPIENT));
+      })
+      .finally(() => {
+        if (alive) setChecking(false);
       });
+
     return () => {
       alive = false;
     };
   }, [open, card, initialAmount]);
-
-  useEffect(() => {
-    if (!open || !card) return;
-    const cents = giftCardPriceCents(card.id, amount) ?? 0;
-    if (cents <= 0) {
-      setPreparedWallet(null);
-      return;
-    }
-    let alive = true;
-    void prepareStripeWalletRequest(cents, `${card.name} $${amount}`).then((prepared) => {
-      if (alive) setPreparedWallet(prepared);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [open, card, amount]);
 
   // Prefill the delivery email from the signed-in account.
   useEffect(() => {
@@ -145,28 +155,27 @@ export function GiftCardSheet({
     };
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
-    let alive = true;
-    giftCardStatus()
-      .then((s) => {
-        if (!alive) return;
-        setProviderLive(s.providerConfigured);
-      })
-      .catch(() => {
-        if (!alive) return;
-        setProviderLive(null);
-      });
-    return () => {
-      alive = false;
-    };
-  }, [open]);
-
   if (!card) return null;
 
   const priceCents = giftCardPriceCents(card.id, amount) ?? 0;
   const emailOk = isEmail(email);
   const busy = busyMode !== null;
+  const googlePayReady = Boolean(gpDiag?.ready);
+  const noMethodsAvailable = !checking && !venmoAvailable && !googlePayReady;
+
+  const handleClose = () => {
+    attemptIdRef.current += 1;
+    inFlightRef.current = false;
+    setBusyMode(null);
+    setFailedMessage(null);
+    setError(null);
+    onClose();
+  };
+
+  const handleCloseToFeed = () => {
+    handleClose();
+    navigateBackToFeed();
+  };
 
   const finish = (next: GiftCardOrder) => {
     setOrder(next);
@@ -176,6 +185,7 @@ export function GiftCardSheet({
 
   const ensureReadyToPay = (): boolean => {
     setError(null);
+    setFailedMessage(null);
     if (!handle) {
       onSignIn?.();
       return false;
@@ -187,167 +197,100 @@ export function GiftCardSheet({
     return true;
   };
 
-  const executeGiftCharge = (args: { paymentToken?: string; paymentIntentId?: string }) =>
-    purchaseGiftCard({
-      data: {
-        cardId: card.id,
-        amount,
-        recipientEmail: email.trim(),
-        ...args,
-      },
-    });
-
-  const notifyAndFinish = (
-    res: Extract<Awaited<ReturnType<typeof purchaseGiftCard>>, { ok: true }>,
-  ) => {
-    finish(res.order);
-    toast.success(
-      res.delivered
-        ? "Gift card ready — code shown below and emailed."
-        : res.charged
-          ? "Payment confirmed — your code will be delivered shortly."
-          : "Order placed as pending.",
-    );
-  };
-
-  const handleCardToken = async (cardResult: TokenizedCardResult) => {
+  const payWithGooglePay = async () => {
+    if (inFlightRef.current) return;
     if (!ensureReadyToPay()) return;
-    const res = await runWithThreeDSecure(executeGiftCharge, cardResult.token);
-    if (!res.ok) throw new Error(res.message);
-    notifyAndFinish(res);
-  };
 
-  const payWithGoogleWallet = async () => {
-    if (!ensureReadyToPay()) return;
+    inFlightRef.current = true;
+    const myAttempt = ++attemptIdRef.current;
     setBusyMode("gpay");
+
     try {
-      const out = await payWithGoogleWalletFlow({
+      const out = await payWithGooglePayFlow({
         amountUsd: priceCents / 100,
         label: `${card.name} $${amount}`,
-        preparedWallet,
-        execute: executeGiftCharge,
+        timeoutMs: PAYMENT_TIMEOUT_MS,
+        execute: ({ paymentToken }) =>
+          purchaseGiftCard({
+            data: {
+              cardId: card.id,
+              amount,
+              recipientEmail: email.trim(),
+              paymentToken,
+            },
+          }),
       });
-      if (out.kind === "cancelled" || out.kind === "redirecting") return;
-      if (out.kind === "error") {
-        setError(out.message);
+      if (attemptIdRef.current !== myAttempt) return;
+      if (out.kind === "cancelled") return;
+      if (out.kind === "timeout" || out.kind === "error") {
+        setFailedMessage(PAYMENT_FAILED_MESSAGE);
         return;
       }
       if (out.result.ok) {
-        notifyAndFinish(out.result);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Google Wallet payment failed.");
-    } finally {
-      setBusyMode(null);
-    }
-  };
-
-  const payWithApplePay = async () => {
-    if (!ensureReadyToPay()) return;
-    setBusyMode("applepay");
-    try {
-      const out = await payWithApplePayFlow({
-        preparedWallet,
-        execute: executeGiftCharge,
-      });
-      if (out.kind === "cancelled" || out.kind === "redirecting") return;
-      if (out.kind === "error") {
-        setError(out.message);
-        return;
-      }
-      if (out.result.ok) {
-        notifyAndFinish(out.result);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Apple Pay failed.");
-    } finally {
-      setBusyMode(null);
-    }
-  };
-
-  const payWithAltMethod = async (method: "cashapp" | "paypal") => {
-    if (!ensureReadyToPay()) return;
-    setBusyMode(method);
-    try {
-      const trimmedEmail = email.trim();
-      const out = await payWithAltMethodFlow({
-        method,
-        item: { kind: "gift_card", cardId: card.id, amount, recipientEmail: trimmedEmail },
-        amountCents: priceCents,
-        returnParams: {
-          tab: "shop",
-          coolerup_pay: "gift_card",
-          card_id: card.id,
-          amount: String(amount),
-          email: trimmedEmail,
-        },
-        confirmIntent: (paymentIntentId) => executeGiftCharge({ paymentIntentId }),
-      });
-      if (out.kind === "cancelled" || out.kind === "redirecting") return;
-      if (out.kind === "direct_fallback") {
-        const reserved = await reserveGiftCardOrder({
-          data: { cardId: card.id, amount, recipientEmail: trimmedEmail },
-        });
-        if (!reserved.ok) {
-          setError(reserved.message);
-          return;
-        }
-        setVenmoPayLink(out.url);
-        setPendingPayLabel(method === "cashapp" ? "Cash App" : "PayPal");
-        setPendingRecipient(method === "cashapp" ? `$${out.handle}` : `paypal.me/${out.handle}`);
-        finish(reserved.order);
-        window.open(out.url, "_blank", "noopener,noreferrer");
+        finish(out.result.order);
         toast.success(
-          `Order placed — finish sending via ${method === "cashapp" ? "Cash App" : "PayPal"}, then we'll email your code.`,
+          out.result.delivered
+            ? "Gift card ready — code shown below and emailed."
+            : out.result.charged
+              ? "Payment confirmed — your code will be delivered shortly."
+              : "Order placed as pending.",
         );
-        return;
+      } else {
+        setFailedMessage(PAYMENT_FAILED_MESSAGE);
       }
-      if (out.kind === "error") {
-        setError(out.message);
-        return;
+    } catch {
+      if (attemptIdRef.current === myAttempt) {
+        setFailedMessage(PAYMENT_FAILED_MESSAGE);
       }
-      if (out.result.ok) {
-        notifyAndFinish(out.result);
-      }
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : `${method === "cashapp" ? "Cash App" : "PayPal"} payment failed.`,
-      );
     } finally {
-      setBusyMode(null);
+      if (attemptIdRef.current === myAttempt) {
+        inFlightRef.current = false;
+        setBusyMode(null);
+      }
     }
   };
 
   const payWithVenmo = async () => {
+    if (inFlightRef.current) return;
     if (!ensureReadyToPay()) return;
+
+    inFlightRef.current = true;
+    const myAttempt = ++attemptIdRef.current;
     setBusyMode("venmo");
+
     try {
-      const reserved = await reserveGiftCardOrder({
-        data: { cardId: card.id, amount, recipientEmail: email.trim() },
-      });
+      const reserved = await withPaymentTimeout(
+        reserveGiftCardOrder({
+          data: { cardId: card.id, amount, recipientEmail: email.trim() },
+        }),
+        PAYMENT_TIMEOUT_MS,
+      );
+      if (attemptIdRef.current !== myAttempt) return;
       if (!reserved.ok) {
-        setError(reserved.message);
+        setFailedMessage(PAYMENT_FAILED_MESSAGE);
         return;
       }
-      const venmoParams = new URLSearchParams({
+      const recipient = reserved.recipient || DEFAULT_VENMO_RECIPIENT;
+      const fallbackParams = new URLSearchParams({
         txn: "pay",
-        recipients: DEFAULT_VENMO_RECIPIENT,
+        recipients: recipient,
         amount: amountString(reserved.order.amount_cents),
         note: `${card.name} Gift Card ($${amount}) for ${email.trim()}`,
       });
-      const url = `https://venmo.com/?${venmoParams.toString()}`;
+      const url = reserved.venmoUrl || `https://venmo.com/?${fallbackParams.toString()}`;
       setVenmoPayLink(url);
-      setPendingPayLabel("Venmo");
-      setPendingRecipient(`@${DEFAULT_VENMO_RECIPIENT}`);
+      setPendingRecipient(`@${recipient}`);
       finish(reserved.order);
-      window.open(url, "_blank", "noopener,noreferrer");
-      toast.success("Order placed — send your Venmo payment, then we'll email your code.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't place that order.");
+      toast.success("Order placed — tap Open Venmo to finish your payment.");
+    } catch {
+      if (attemptIdRef.current === myAttempt) {
+        setFailedMessage(PAYMENT_FAILED_MESSAGE);
+      }
     } finally {
-      setBusyMode(null);
+      if (attemptIdRef.current === myAttempt) {
+        inFlightRef.current = false;
+        setBusyMode(null);
+      }
     }
   };
 
@@ -364,21 +307,60 @@ export function GiftCardSheet({
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="max-h-[88dvh] overflow-y-auto sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Gift className="h-5 w-5 text-primary" />
-            {stage === "done" ? "Your gift card" : `${card.name} gift card`}
-          </DialogTitle>
-          <DialogDescription>
-            {stage === "done"
-              ? `Sent to ${order?.recipient_email ?? email}`
-              : `${card.blurb} \u00b7 code delivered by email`}
-          </DialogDescription>
-        </DialogHeader>
+    <Dialog open={open} onOpenChange={(next) => !next && handleClose()}>
+      <DialogContent
+        hideClose
+        className="max-h-[88dvh] overflow-y-auto border-white/15 bg-black text-white sm:max-w-md"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <DialogHeader className="text-left">
+            <DialogTitle className="flex items-center gap-2 text-white">
+              <Gift className="h-5 w-5 text-white" />
+              {stage === "done" ? "Your gift card" : `${card.name} gift card`}
+            </DialogTitle>
+            <DialogDescription className="text-white/70">
+              {stage === "done"
+                ? `Sent to ${order?.recipient_email ?? email}`
+                : `${card.blurb} \u00b7 code delivered by email`}
+            </DialogDescription>
+          </DialogHeader>
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={handleClose}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/20 bg-black text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
 
-        {stage === "done" && order ? (
+        {noMethodsAvailable ? (
+          <div className="space-y-4 py-2">
+            <div className="rounded-xl border border-white/15 bg-zinc-950 p-4 text-center text-sm text-white">
+              {PAYMENTS_UNAVAILABLE_MESSAGE}
+            </div>
+            <button
+              type="button"
+              onClick={handleCloseToFeed}
+              className="h-11 w-full rounded-xl bg-white text-sm font-bold text-black"
+            >
+              Close
+            </button>
+          </div>
+        ) : failedMessage ? (
+          <div className="space-y-4 py-2">
+            <div className="rounded-xl border border-red-500/40 bg-zinc-950 p-4 text-center text-sm font-semibold text-white">
+              {failedMessage}
+            </div>
+            <button
+              type="button"
+              onClick={handleCloseToFeed}
+              className="h-11 w-full rounded-xl bg-white text-sm font-bold text-black"
+            >
+              Close
+            </button>
+          </div>
+        ) : stage === "done" && order ? (
           <div className="space-y-4">
             <div className={`rounded-2xl bg-gradient-to-br ${card.face} p-5 text-white shadow-lg`}>
               <div className="flex items-start justify-between">
@@ -394,83 +376,80 @@ export function GiftCardSheet({
             </div>
 
             {order.code ? (
-              <div className="rounded-xl border bg-card p-4">
-                <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                  Redemption code
-                </p>
+              <div className="rounded-xl border border-white/15 bg-zinc-950 p-4">
+                <p className="text-xs uppercase tracking-wide text-white/60">Redemption code</p>
                 <div className="mt-1 flex items-center justify-between gap-2">
-                  <code className="break-all font-mono text-base font-bold">{order.code}</code>
-                  <Button size="sm" variant="outline" onClick={copyCode}>
+                  <code className="break-all font-mono text-base font-bold text-white">
+                    {order.code}
+                  </code>
+                  <button
+                    type="button"
+                    aria-label="Copy code"
+                    onClick={() => void copyCode()}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/25 bg-black text-white"
+                  >
                     {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                  </Button>
+                  </button>
                 </div>
                 {order.redemption_url ? (
                   <a
                     href={order.redemption_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="mt-3 inline-flex items-center gap-1 text-sm text-primary underline"
+                    className="mt-3 inline-flex items-center gap-1 text-sm text-white underline"
                   >
                     Redeem on {card.name} <ExternalLink className="h-3 w-3" />
                   </a>
                 ) : null}
               </div>
             ) : (
-              <div className="space-y-3 rounded-xl border bg-card p-4 text-sm text-muted-foreground">
-                <p className="font-semibold text-foreground">Order placed \u2014 code on the way</p>
+              <div className="space-y-3 rounded-xl border border-white/15 bg-zinc-950 p-4 text-sm text-white/80">
+                <p className="font-semibold text-white">Order placed — code on the way</p>
                 <p>
                   {venmoPayLink
                     ? providerLive === false
-                      ? `Complete your ${formatUsd(order.amount_cents)} ${pendingPayLabel} payment to ${pendingRecipient}. Your order is saved as pending and will be emailed once confirmed.`
-                      : `Complete your ${formatUsd(order.amount_cents)} ${pendingPayLabel} payment to ${pendingRecipient}. Once confirmed, your code is emailed and appears under “My Gift Cards”.`
+                      ? `Complete your ${formatUsd(order.amount_cents)} Venmo payment to ${pendingRecipient}. Your order is saved as pending and will be emailed once confirmed.`
+                      : `Complete your ${formatUsd(order.amount_cents)} Venmo payment to ${pendingRecipient}. Once confirmed, your code is emailed and appears under “My Gift Cards”.`
                     : `Your ${card.name} order (${formatUsd(order.amount_cents)}) is recorded. Your code will appear under “My Gift Cards” and be sent to ${order.recipient_email}.`}
                 </p>
                 {venmoPayLink ? (
-                  <Button
-                    type="button"
-                    className="w-full gap-2"
-                    onClick={() => window.open(venmoPayLink, "_blank", "noopener,noreferrer")}
+                  <a
+                    href={venmoPayLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#3D95CE] text-sm font-bold text-white"
                   >
                     <Wallet className="h-4 w-4" />
-                    Open {pendingPayLabel}
+                    Open Venmo
                     <ExternalLink className="h-3.5 w-3.5" />
-                  </Button>
+                  </a>
                 ) : null}
               </div>
             )}
 
-            <Button className="w-full" onClick={onClose}>
-              Done
-            </Button>
-          </div>
-        ) : stage === "card" ? (
-          <div className="space-y-3">
-            <StripeCardForm
-              amountLabel={formatUsd(priceCents)}
-              submitLabel={`Pay ${formatUsd(priceCents)}`}
-              summaryText={`${card.name} (${formatUsd(priceCents)}) · sent to ${email.trim()}`}
-              onCancel={() => {
-                setError(null);
-                setStage("choose");
-              }}
-              onToken={handleCardToken}
-            />
-            {error ? <p className="text-center text-xs text-destructive">{error}</p> : null}
+            <button
+              type="button"
+              onClick={handleClose}
+              className="h-11 w-full rounded-xl bg-white text-sm font-bold text-black"
+            >
+              Close
+            </button>
           </div>
         ) : (
           <div className="space-y-4">
             <div>
-              <p className="mb-2 text-sm font-semibold">Choose an amount</p>
+              <p className="mb-2 text-sm font-semibold text-white">Choose an amount</p>
               <div className="grid grid-cols-3 gap-2">
                 {card.amounts.map((value) => (
                   <button
                     key={value}
                     type="button"
+                    disabled={busy}
                     onClick={() => setAmount(value)}
-                    className={`rounded-xl border py-3 text-sm font-bold transition-colors ${
+                    className={`rounded-xl border py-3 text-sm font-bold disabled:opacity-50 ${
                       amount === value
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "bg-card hover:border-primary/50"
+                        ? "border-white bg-white text-black"
+                        : "border-white/20 bg-zinc-950 text-white"
                     }`}
                   >
                     ${value}
@@ -480,7 +459,7 @@ export function GiftCardSheet({
             </div>
 
             <div>
-              <label htmlFor="gift-email" className="mb-1 block text-sm font-semibold">
+              <label htmlFor="gift-email" className="mb-1 block text-sm font-semibold text-white">
                 Deliver to
               </label>
               <input
@@ -491,129 +470,79 @@ export function GiftCardSheet({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="w-full rounded-lg border bg-card px-3 py-2 text-sm outline-none focus:border-primary"
+                className="w-full rounded-lg border border-white/20 bg-zinc-950 px-3 py-2 text-sm text-white placeholder:text-white/40 outline-none"
               />
-              <p className="mt-1 text-xs text-muted-foreground">
+              <p className="mt-1 text-xs text-white/60">
                 The code is emailed here. Send it to a friend to gift it.
               </p>
             </div>
 
-            <div className="rounded-xl border bg-card p-3 text-sm">
+            <div className="rounded-xl border border-white/15 bg-zinc-950 p-3 text-sm">
               <div className="flex items-center justify-between">
-                <span className="text-muted-foreground">Card value</span>
-                <span className="font-semibold">{formatUsd(priceCents)}</span>
+                <span className="text-white/70">Card value</span>
+                <span className="font-semibold text-white">{formatUsd(priceCents)}</span>
               </div>
               <div className="mt-1 flex items-center justify-between">
-                <span className="text-muted-foreground">Fees</span>
-                <span className="font-semibold">$0.00</span>
+                <span className="text-white/70">Fees</span>
+                <span className="font-semibold text-white">$0.00</span>
               </div>
-              <div className="mt-2 flex items-center justify-between border-t pt-2">
-                <span className="font-semibold">Total today</span>
-                <span className="font-display text-lg">{formatUsd(priceCents)}</span>
+              <div className="mt-2 flex items-center justify-between border-t border-white/15 pt-2">
+                <span className="font-semibold text-white">Total today</span>
+                <span className="font-display text-lg text-white">{formatUsd(priceCents)}</span>
               </div>
             </div>
 
-            {error ? <p className="text-sm text-destructive">{error}</p> : null}
+            {error ? <p className="text-sm text-red-400">{error}</p> : null}
+
+            {busy && (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-white/20 bg-zinc-950 px-3 py-2.5 text-sm text-white">
+                <span className="flex items-center gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Processing...
+                </span>
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className="rounded-lg border border-white/25 bg-black px-3 py-1 text-xs font-bold text-white"
+                >
+                  Close
+                </button>
+              </div>
+            )}
 
             <div className="space-y-2">
-              <Button
-                type="button"
-                className="h-12 w-full gap-2 text-sm font-bold"
-                disabled={busy || !emailOk}
-                onClick={() => {
-                  if (!ensureReadyToPay()) return;
-                  setStage("card");
-                }}
-              >
-                <CreditCard className="h-4 w-4" />
-                Pay {formatUsd(priceCents)} with Card
-              </Button>
-
-              <div className="grid grid-cols-2 gap-2">
-                <Button
+              {venmoAvailable && (
+                <button
                   type="button"
-                  variant="secondary"
-                  className="h-11 gap-1.5 bg-black text-xs font-bold text-white hover:bg-zinc-900 dark:bg-white dark:text-black dark:hover:bg-zinc-200"
                   disabled={busy || !emailOk}
-                  onClick={() => void payWithApplePay()}
+                  onClick={() => void payWithVenmo()}
+                  className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#3D95CE] text-sm font-bold text-white disabled:opacity-50"
                 >
-                  {busyMode === "applepay" ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Smartphone className="h-4 w-4" />
-                  )}
-                  Apple Pay
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="h-11 gap-1.5 bg-zinc-900 text-xs font-bold text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
-                  disabled={busy || !emailOk}
-                  onClick={() => void payWithGoogleWallet()}
-                >
-                  {busyMode === "gpay" ? (
+                  {busyMode === "venmo" ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
                     <Wallet className="h-4 w-4" />
                   )}
-                  Google Wallet
-                </Button>
-              </div>
+                  {busyMode === "venmo" ? "Processing..." : "Pay with Venmo"}
+                </button>
+              )}
 
-              <div className="grid grid-cols-2 gap-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="h-11 gap-1.5 bg-[#00D632] text-xs font-bold text-white hover:bg-[#00be2c]"
-                  disabled={busy || !emailOk}
-                  onClick={() => void payWithAltMethod("cashapp")}
-                >
-                  {busyMode === "cashapp" ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <DollarSign className="h-4 w-4" />
-                  )}
-                  Cash App
-                </Button>
-
-                <Button
-                  type="button"
-                  variant="secondary"
-                  className="h-11 gap-1.5 bg-[#0070BA] text-xs font-bold text-white hover:bg-[#005ea6]"
-                  disabled={busy || !emailOk}
-                  onClick={() => void payWithAltMethod("paypal")}
-                >
-                  {busyMode === "paypal" ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Banknote className="h-4 w-4" />
-                  )}
-                  PayPal
-                </Button>
-              </div>
-
-              <Button
+              <button
                 type="button"
-                variant="outline"
-                className="h-11 w-full gap-2 text-sm font-semibold"
                 disabled={busy || !emailOk}
-                onClick={() => void payWithVenmo()}
+                onClick={() => void payWithGooglePay()}
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-white text-sm font-bold text-black disabled:opacity-50"
               >
-                {busyMode === "venmo" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                {busyMode === "venmo" ? "Placing order…" : "Pay with Venmo"}
-              </Button>
+                {busyMode === "gpay" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Wallet className="h-4 w-4" />
+                )}
+                {busyMode === "gpay" ? "Processing..." : "Pay with Google Pay"}
+              </button>
             </div>
 
-            {gpDiag && !gpDiag.ready && !preparedWallet && (
-              <p className="text-center text-[11px] text-muted-foreground">
-                {gpDiag.reason === "script-blocked"
-                  ? "Google Wallet is blocked in this browser — use Card, Apple Pay, Cash App, PayPal, or Venmo."
-                  : "Pay with Card, Cash App, PayPal, or Venmo from any browser."}
-              </p>
-            )}
-
-            <p className="text-[11px] leading-relaxed text-muted-foreground">
+            <p className="text-[11px] leading-relaxed text-white/60">
               Gift cards are issued by the retailer and can&apos;t be returned once the code is
               revealed. Codes are masked in your order history until you open them.
             </p>

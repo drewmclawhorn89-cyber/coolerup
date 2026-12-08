@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   userId: "user-123" as string | null,
@@ -14,7 +14,6 @@ const state = vi.hoisted(() => ({
 let accountSubs: typeof import("@/lib/accountSubscriptions");
 let subs: typeof import("@/lib/subscriptions");
 let creatorMembership: typeof import("@/lib/creatorMembership");
-let stripeServer: typeof import("@/lib/stripe.server");
 
 const HANDLE = "alex_tester";
 
@@ -71,8 +70,6 @@ beforeAll(async () => {
   vi.doMock("@/lib/payments.functions", () => ({
     cancelAppSubscription: state.cancelFnMock,
     chargePlanWithGooglePay: vi.fn(),
-    createAppSubscriptionCheckout: vi.fn(),
-    confirmAppSubscriptionCheckout: vi.fn(),
     saveCardForTrial: vi.fn(),
     paymentStatus: vi.fn(),
   }));
@@ -80,7 +77,6 @@ beforeAll(async () => {
   accountSubs = await import("@/lib/accountSubscriptions");
   subs = await import("@/lib/subscriptions");
   creatorMembership = await import("@/lib/creatorMembership");
-  stripeServer = await import("@/lib/stripe.server");
 });
 
 beforeEach(() => {
@@ -93,13 +89,6 @@ beforeEach(() => {
   state.codeRows = [];
   state.rpcThenable = false;
   state.cancelFnMock.mockClear();
-});
-
-afterEach(() => {
-  delete process.env["STRIPE_SECRET_KEY"];
-  delete process.env["STRIPE_SANDBOX_API_KEY"];
-  delete process.env["STRIPE_LIVE_API_KEY"];
-  delete process.env["LOVABLE_API_KEY"];
 });
 
 describe("accountSubscriptions RLS safety, code sync & expiry", () => {
@@ -145,7 +134,7 @@ describe("accountSubscriptions RLS safety, code sync & expiry", () => {
     expect(sub?.code).toBe("VIPGIFT");
   });
 
-  it("distinguishes paid Stripe subscriptions with expires_at from code grants", () => {
+  it("distinguishes paid subscriptions with expires_at from code grants", () => {
     const futureIso = new Date(Date.now() + 30 * 86_400_000).toISOString();
     accountSubs.setCachedAccountSubscription(HANDLE, {
       planId: "pro",
@@ -293,31 +282,9 @@ describe("accountSubscriptions RLS safety, code sync & expiry", () => {
   });
 });
 
-describe("creator membership environment & Stripe configuration detection", () => {
-  it("classifies publishable keys into sandbox / live / null", () => {
-    expect(creatorMembership.membershipEnvironment("pk_test_123")).toBe("sandbox");
-    expect(creatorMembership.membershipEnvironment("pk_live_123")).toBe("live");
-    expect(creatorMembership.membershipEnvironment("")).toBeNull();
-    expect(creatorMembership.membershipEnvironment("invalid_key")).toBeNull();
-  });
-
-  it("detects both gateway keys and direct Stripe secret keys per environment", () => {
-    expect(stripeServer.isStripeEnvConfigured("sandbox")).toBe(false);
-    expect(stripeServer.isStripeEnvConfigured("live")).toBe(false);
-
-    process.env["STRIPE_SECRET_KEY"] = "sk_test_abc";
-    expect(stripeServer.isStripeEnvConfigured("sandbox")).toBe(true);
-    expect(stripeServer.isStripeEnvConfigured("live")).toBe(false);
-
-    process.env["STRIPE_SECRET_KEY"] = "sk_live_abc";
-    expect(stripeServer.isStripeEnvConfigured("sandbox")).toBe(false);
-    expect(stripeServer.isStripeEnvConfigured("live")).toBe(true);
-
-    delete process.env["STRIPE_SECRET_KEY"];
-    process.env["LOVABLE_API_KEY"] = "lv_key";
-    process.env["STRIPE_SANDBOX_API_KEY"] = "sb_conn";
-    expect(stripeServer.isStripeEnvConfigured("sandbox")).toBe(true);
-    expect(stripeServer.isStripeEnvConfigured("live")).toBe(false);
+describe("creator membership environment", () => {
+  it("uses live environment without Stripe keys", () => {
+    expect(creatorMembership.membershipEnvironment()).toBe("live");
   });
 });
 
@@ -334,7 +301,7 @@ describe("persistServerAppSubscription schema-cache fallback", () => {
         from: () => ({
           upsert: vi.fn(async (values: Record<string, unknown>) => {
             upsertCalls.push(values);
-            if ("source" in values || "stripe_subscription_id" in values) {
+            if ("source" in values) {
               return {
                 error: {
                   code: "PGRST204",
@@ -362,66 +329,17 @@ describe("persistServerAppSubscription schema-cache fallback", () => {
         expiresAt: "2027-01-04T00:00:00.000Z",
         autoRenew: true,
         source: "payment",
-        stripeSubscriptionId: "sub_123",
-        stripeCustomerId: "cus_123",
       }),
     ).resolves.toBeUndefined();
 
-    expect(upsertCalls.length).toBe(3);
+    expect(upsertCalls.length).toBe(2);
     expect(upsertCalls[0]).toHaveProperty("source", "payment");
     expect(upsertCalls[1]).not.toHaveProperty("source");
-    expect(upsertCalls[1]).toHaveProperty("stripe_subscription_id", "sub_123");
-    expect(upsertCalls[2]).not.toHaveProperty("source");
-    expect(upsertCalls[2]).not.toHaveProperty("stripe_subscription_id");
-    expect(upsertCalls[2]).toMatchObject({
+    expect(upsertCalls[1]).toMatchObject({
       user_id: "user-123",
       plan_id: "vip",
       status: "active",
     });
     expect(cancelUpdate).toHaveBeenCalledTimes(1);
-  });
-
-  it("does not reactivate a canceled paid plan when a later Stripe webhook arrives", async () => {
-    vi.resetModules();
-    const upsert = vi.fn(async () => ({ error: null }));
-    const cancelNeq = vi.fn().mockResolvedValue({ error: null });
-    const cancelEq = vi.fn().mockReturnValue({ neq: cancelNeq });
-    const cancelUpdate = vi.fn().mockReturnValue({ eq: cancelEq });
-
-    vi.doMock("@/lib/stripe.server", () => ({
-      createStripeClient: () => ({
-        subscriptions: {
-          retrieve: vi.fn(async () => ({
-            id: "sub_cancelled",
-            status: "active",
-            cancel_at_period_end: true,
-            metadata: { kind: "app_subscription", userId: "user-123", planId: "vip" },
-            items: { data: [{ current_period_end: 1_800_000_000 }] },
-            latest_invoice: { status: "paid" },
-            customer: "cus_123",
-          })),
-        },
-      }),
-    }));
-    vi.doMock("@/integrations/supabase/client.server", () => ({
-      supabaseAdmin: {
-        from: () => ({ upsert, update: cancelUpdate }),
-      },
-    }));
-
-    const { syncAppSubscriptionFromStripe } = await import("@/lib/appSubscription.server");
-    await syncAppSubscriptionFromStripe("sub_cancelled", "sandbox");
-
-    expect(upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        user_id: "user-123",
-        plan_id: "vip",
-        status: "cancelled",
-        auto_renew: false,
-        stripe_subscription_id: "sub_cancelled",
-      }),
-      { onConflict: "user_id,plan_id" },
-    );
-    expect(cancelUpdate).not.toHaveBeenCalled();
   });
 });

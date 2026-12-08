@@ -15,8 +15,13 @@ describe("Plus offline videos", () => {
     expect(canKeepOfflineVideo(19,0,false,20)).toBe(true);
     expect(canKeepOfflineVideo(21,0,false,20)).toBe(false);
   });
-  it("preserves Pro and VIP's existing 50-video limit", () => {
+  it("preserves Pro's 50-video limit", () => {
     expect(offlineVideoLimit("pro")).toBe(50);
-    expect(offlineVideoLimit("vip")).toBe(50);
+    expect(canKeepOfflineVideo(25,25,false,offlineVideoLimit("pro"))).toBe(false);
+  });
+  it("VIP has no video count limit across short and full videos", () => {
+    expect(offlineVideoLimit("vip")).toBe(Infinity);
+    expect(canKeepOfflineVideo(25,25,false,offlineVideoLimit("vip"))).toBe(true);
+    expect(canKeepOfflineVideo(1000,1000,false,offlineVideoLimit("vip"))).toBe(true);
   });
 });

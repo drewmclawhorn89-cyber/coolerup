@@ -17,5 +17,8 @@ export async function requireOfflineEntitlement(kind: "video" | "music"): Promis
     if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1) throw new Error("Could not check your music download allowance. Try again.");
     return limit;
   }
-  return (data as Record<string, unknown>)["video_limit"] === 20 ? 20 : 50;
+  const limit = (data as Record<string, unknown>)["video_limit"];
+  if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1) throw new Error("Could not check your video download allowance. Try again.");
+  // The database uses its largest integer to represent no video-count cap.
+  return limit === 2147483647 ? Infinity : limit;
 }

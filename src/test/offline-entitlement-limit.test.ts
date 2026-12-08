@@ -16,6 +16,8 @@ describe("account offline allowance", () => {
     await db.exec(readFileSync("drizzle/migrations/0037_plus_offline_video_limit.sql", "utf8"));
     await db.exec("CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;");
     await db.exec(readFileSync("drizzle/migrations/0038_plus_offline_music_allowance.sql", "utf8"));
+    await db.exec(readFileSync("drizzle/migrations/0039_pro_offline_music_50.sql", "utf8"));
+    await db.exec(readFileSync("drizzle/migrations/0040_vip_unlimited_offline_videos.sql", "utf8"));
   });
   afterAll(async () => { await db.close(); });
   async function allowance() {
@@ -38,5 +40,26 @@ describe("account offline allowance", () => {
   it("keeps a higher active plan at 50 despite a lower-tier trial", async () => {
     await db.exec("UPDATE subscription_trials SET expires_at=now()+interval '1 day'; INSERT INTO user_subscriptions VALUES(auth.uid(),'pro','active',now()+interval '30 days');");
     expect((await allowance())?.video_limit).toBe(50);
+    expect((await allowance())?.music_limit).toBe(50);
+  });
+  it("gives a paid Pro account 50 offline songs", async () => {
+    await db.exec("TRUNCATE subscription_trials, user_subscriptions; INSERT INTO user_subscriptions VALUES(auth.uid(),'pro','active',now()+interval '30 days');");
+    expect((await allowance())?.music_limit).toBe(50);
+    expect((await allowance())?.music).toBe(true);
+  });
+  it("gives a Pro trial 50 offline songs", async () => {
+    await db.exec("TRUNCATE subscription_trials, user_subscriptions; INSERT INTO subscription_trials VALUES(auth.uid(),'pro',now()+interval '365 days');");
+    expect((await allowance())?.music_limit).toBe(50);
+    expect((await allowance())?.music).toBe(true);
+  });
+  it("removes the video count cap for paid VIP", async () => {
+    await db.exec("TRUNCATE subscription_trials, user_subscriptions; INSERT INTO user_subscriptions VALUES(auth.uid(),'vip','active',now()+interval '30 days');");
+    expect((await allowance())?.video_limit).toBe(2147483647);
+    expect((await allowance())?.video).toBe(true);
+  });
+  it("removes the video count cap for VIP trials", async () => {
+    await db.exec("TRUNCATE subscription_trials, user_subscriptions; INSERT INTO subscription_trials VALUES(auth.uid(),'vip',now()+interval '365 days');");
+    expect((await allowance())?.video_limit).toBe(2147483647);
+    expect((await allowance())?.video).toBe(true);
   });
 });

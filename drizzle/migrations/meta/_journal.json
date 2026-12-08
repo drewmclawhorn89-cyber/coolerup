@@ -274,6 +274,20 @@
       "when": 1796768295694,
       "tag": "0038_plus_offline_music_allowance",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796769089058,
+      "tag": "0039_pro_offline_music_50",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796769177633,
+      "tag": "0040_vip_unlimited_offline_videos",
+      "breakpoints": true
     }
   ]
 }

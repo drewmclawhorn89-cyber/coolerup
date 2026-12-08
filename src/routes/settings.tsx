@@ -1293,7 +1293,9 @@ function Settings() {
                     {formatStorage(MAX_OFFLINE_BYTES)}
                   </p>
                   <span className="shrink-0 text-[11px] text-muted-foreground">
-                    {offlineUsage?.count ?? 0} of {offlineUsage?.videoLimit ?? MAX_OFFLINE_VIDEOS} videos
+                    {Number.isFinite(offlineUsage?.videoLimit ?? MAX_OFFLINE_VIDEOS)
+                      ? `${offlineUsage?.count ?? 0} of ${offlineUsage?.videoLimit ?? MAX_OFFLINE_VIDEOS} videos`
+                      : `${offlineUsage?.count ?? 0} videos · no count limit`}
                   </span>
                 </div>
                 <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-background">

@@ -11,6 +11,11 @@ describe("Plus music allowance", () => {
     expect(canKeepOfflineSong(25, true, 20)).toBe(true);
     expect(canKeepOfflineSong(25, false, 20)).toBe(false);
   });
+  it("allows Pro's 50th song but refuses the 51st, preserving replacements", () => {
+    expect(canKeepOfflineSong(49, false, 50)).toBe(true);
+    expect(canKeepOfflineSong(50, false, 50)).toBe(false);
+    expect(canKeepOfflineSong(50, true, 50)).toBe(true);
+  });
   it("serializes concurrent downloads so only one can take the last slot", async () => {
     let count = 19;
     const action = () => serializeMusicDownload(async () => {

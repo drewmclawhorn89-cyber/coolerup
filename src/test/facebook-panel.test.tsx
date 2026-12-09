@@ -15,53 +15,60 @@ function renderPanel() {
   );
 }
 
+/**
+ * The panel waits for the same-origin proxy pass before mounting the frame, so
+ * every assertion has to wait for the iframe to appear.
+ */
+const frame = async () =>
+  (await screen.findByTitle("Facebook inside Coolerup")) as HTMLIFrameElement;
+
 describe("FacebookPanel", () => {
-  it("runs Facebook directly inside Coolerup on mount via the in-app proxy", () => {
+  it("runs Facebook directly inside Coolerup on mount via the in-app proxy", async () => {
     renderPanel();
-    const frame = screen.getByTitle("Facebook inside Coolerup") as HTMLIFrameElement;
-    expect(frame.getAttribute("src")).toBe(
+    expect((await frame()).getAttribute("src")).toBe(
       `/api/browser/proxy?url=${encodeURIComponent("https://m.facebook.com/")}`,
     );
   });
 
-  it("switches to Watch, Reels, Desktop mode, and Back/Forward inside the Facebook tab", () => {
+  it("switches to Watch, Reels, Desktop mode, and Back/Forward inside the Facebook tab", async () => {
     renderPanel();
-    const frame = () => screen.getByTitle("Facebook inside Coolerup") as HTMLIFrameElement;
+    await frame();
 
     fireEvent.click(screen.getByRole("button", { name: /Watch/i }));
-    expect(frame().getAttribute("src")).toBe(
+    expect((await frame()).getAttribute("src")).toBe(
       `/api/browser/proxy?url=${encodeURIComponent("https://m.facebook.com/watch/")}`,
     );
 
     fireEvent.click(screen.getByRole("button", { name: /Reels/i }));
-    expect(frame().getAttribute("src")).toBe(
+    expect((await frame()).getAttribute("src")).toBe(
       `/api/browser/proxy?url=${encodeURIComponent("https://m.facebook.com/reel/")}`,
     );
 
     fireEvent.click(screen.getByRole("button", { name: /Mobile/i }));
-    expect(frame().getAttribute("src")).toBe(
+    expect((await frame()).getAttribute("src")).toBe(
       `/api/browser/proxy?url=${encodeURIComponent("https://www.facebook.com/reel/")}`,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(frame().getAttribute("src")).toBe(
+    expect((await frame()).getAttribute("src")).toBe(
       `/api/browser/proxy?url=${encodeURIComponent("https://m.facebook.com/reel/")}`,
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Forward" }));
-    expect(frame().getAttribute("src")).toBe(
+    expect((await frame()).getAttribute("src")).toBe(
       `/api/browser/proxy?url=${encodeURIComponent("https://www.facebook.com/reel/")}`,
     );
   });
 
-  it("lets users search Facebook or open saved video links without leaving the tab", () => {
+  it("lets users search Facebook or open saved video links without leaving the tab", async () => {
     renderPanel();
+    await frame();
+
     const input = screen.getByLabelText("Search Facebook or paste link");
     fireEvent.change(input, { target: { value: "coolerup" } });
     fireEvent.submit(input.closest("form")!);
 
-    const frame = screen.getByTitle("Facebook inside Coolerup") as HTMLIFrameElement;
-    expect(frame.getAttribute("src")).toBe(
+    expect((await frame()).getAttribute("src")).toBe(
       `/api/browser/proxy?url=${encodeURIComponent("https://m.facebook.com/search/top/?q=coolerup")}`,
     );
 
@@ -69,12 +76,13 @@ describe("FacebookPanel", () => {
     expect(screen.getByPlaceholderText("Paste Facebook video link")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Feed/i }));
-    expect(screen.getByTitle("Facebook inside Coolerup")).toBeInTheDocument();
+    expect(await frame()).toBeInTheDocument();
   });
 
-  it("ignores unrelated postMessages and keeps focus safe", () => {
+  it("ignores unrelated postMessages and keeps focus safe", async () => {
     const spy = vi.spyOn(window, "addEventListener");
     renderPanel();
+    await frame();
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();
   });

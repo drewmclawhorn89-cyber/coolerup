@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Add a Facebook tab to the More menu that plays Facebook inside the tab through Coolerup's own proxy (feed, Watch, Reels, saved links) instead of handing off to another app; phone layout, in-tab Reels playback, ?feed=facebook deep link and 4 panel tests verified.
+
 - [x] Add yearly Plus/Pro/VIP subscriptions at $24/$48/$72 alongside monthly billing, with server-resolved card/Google Pay/Venmo prices and 365-day account fulfillment without automatic renewal. 105 focused tests pass; signed-in phone prices and real unpaid Venmo order readback/cancellation verified. No completed live charge tested.
 
 - [x] Increase Pro offline music allowance to 50 songs for subscriptions and trials; database tests and phone card verified, Plus remains 20.

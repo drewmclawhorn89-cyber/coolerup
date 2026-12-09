@@ -6,6 +6,7 @@ import type { ConfirmationResult } from "firebase/auth";
 import { Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { lovable } from "@/integrations/lovable/index";
+import { signInWithCoolerupGoogle } from "@/lib/googleAuth";
 import { OPEN_AUTH_EVENT, useAuth } from "@/hooks/useAuth";
 import { KidsPinModal } from "@/components/KidsPinModal";
 import {
@@ -344,12 +345,14 @@ export function PhoneAuthDialog() {
   const signInWithOAuth = async (provider: "apple" | "google" | "microsoft") => {
     if (oauth) return;
     setOauth(provider);
-    const label =
-      provider === "apple" ? "Apple" : provider === "google" ? "Google" : "Microsoft";
+    const label = provider === "apple" ? "Apple" : provider === "google" ? "Google" : "Microsoft";
     try {
-      const result = await lovable.auth.signInWithOAuth(provider, {
-        redirect_uri: window.location.origin,
-      });
+      const result =
+        provider === "google"
+          ? await signInWithCoolerupGoogle(window.location.origin)
+          : await lovable.auth.signInWithOAuth(provider, {
+              redirect_uri: window.location.origin,
+            });
       if (result.error) {
         const raw = result.error.message || "";
         const m = raw.toLowerCase();

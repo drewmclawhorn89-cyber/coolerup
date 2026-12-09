@@ -14,14 +14,17 @@ import {
   saveCreatorSubscriptionOffer,
   useCreatorSubscriptionOffer,
 } from "@/lib/creatorSubscriptionSettings";
-import { followerRequirementText, useFollowerRequirement } from "@/lib/followerRequirement";
+import {
+  creatorSubscriptionFollowerRequirementText,
+  useCreatorSubscriptionFollowerRequirement,
+} from "@/lib/followerRequirement";
 
 export function CreatorSubscriptionSettings() {
   const auth = useAuth();
   const creatorId = auth.user?.id ?? null;
   const query = useCreatorSubscriptionOffer(creatorId);
   const cache = useQueryClient();
-  const followers = useFollowerRequirement();
+  const followers = useCreatorSubscriptionFollowerRequirement();
   const [price, setPrice] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -49,7 +52,11 @@ export function CreatorSubscriptionSettings() {
         toast.success("Creator subscription settings saved");
       }
     } catch (err) {
-      const msg = err instanceof Error && err.message.includes("10,000 followers") ? err.message : "";
+      const msg =
+        err instanceof Error &&
+        (err.message.includes("500 followers") || err.message.includes("10,000 followers"))
+          ? err.message
+          : "";
       setError(msg || "Couldn't save your subscription settings. Try again.");
     } finally {
       setSaving(false);
@@ -89,12 +96,20 @@ export function CreatorSubscriptionSettings() {
           id="creator-subscriptions-enabled"
           aria-label="Allow monthly subscriptions"
           checked={query.data?.enabled ?? false}
-          disabled={saving || query.isPending || query.isError || !creatorId || (!followers.met && !(query.data?.enabled ?? false))}
+          disabled={
+            saving ||
+            query.isPending ||
+            query.isError ||
+            !creatorId ||
+            (!followers.met && !(query.data?.enabled ?? false))
+          }
           onCheckedChange={(enabled) => void save(enabled)}
         />
       </div>
       {!followers.loading && !followers.met && (
-        <p className="mt-2 text-sm text-muted-foreground">{followerRequirementText(followers.count)}</p>
+        <p className="mt-2 text-sm text-muted-foreground">
+          {creatorSubscriptionFollowerRequirementText(followers.count)}
+        </p>
       )}
       <div className="mt-4 flex flex-wrap items-end gap-3">
         <div className="min-w-0 flex-1">

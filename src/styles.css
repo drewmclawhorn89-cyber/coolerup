@@ -4,28 +4,6 @@
 
 @custom-variant dark (&:is(.dark *));
 
-:root {
-  --google-button-background: #131314;
-  --google-button-border: #8e918f;
-  --google-button-foreground: #e3e3e3;
-}
-
-.google-sign-in {
-  background: var(--google-button-background);
-  border: 1px solid var(--google-button-border);
-  color: var(--google-button-foreground);
-  gap: 10px;
-  padding-inline: 12px;
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 500;
-}
-
-.google-sign-in:hover {
-  background: var(--google-button-background);
-  color: var(--google-button-foreground);
-}
-
 /*
  * Design system definition.
  *

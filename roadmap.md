@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Fix "Continue with Google" sign-in: the Supabase Google provider has no OAuth client secret, so the button returned `Unsupported provider: missing OAuth secret` and never left the app. Google now falls back to the Lovable OAuth broker (the path Apple and Microsoft already use) when Supabase cannot start the flow, so visitors reach Google's real consent screen instead of a dead end; 6 OAuth tests pass and the broker consent screen verified live.
+
 - [x] Add a Facebook tab to the More menu that plays Facebook inside the tab through Coolerup's own proxy (feed, Watch, Reels, saved links) instead of handing off to another app; phone layout, in-tab Reels playback, ?feed=facebook deep link and 4 panel tests verified.
 
 - [x] Add yearly Plus/Pro/VIP subscriptions at $24/$48/$72 alongside monthly billing, with server-resolved card/Google Pay/Venmo prices and 365-day account fulfillment without automatic renewal. 105 focused tests pass; signed-in phone prices and real unpaid Venmo order readback/cancellation verified. No completed live charge tested.

@@ -11,7 +11,9 @@ import { songStreamUrl, uploadVideo, type Song } from "@/lib/loop";
 import { describeUploadError, withUploadRetry } from "@/lib/uploadErrors";
 import { fetchTracks, type Track } from "@/components/MusicPlayer";
 import { SoundPickerDialog } from "@/components/SoundPickerDialog";
-import { soundAudioUrl, type Sound } from "@/lib/sounds";
+import { isYouTubeSound, soundAudioUrl, type Sound } from "@/lib/sounds";
+import { loadYouTubeAudio, stopYouTubeAudio } from "@/lib/youtubeAudio";
+import { youtubeSongId } from "@/lib/youtubeSongs";
 
 const MGK_QUERY = "mgk machine gun kelly";
 
@@ -96,6 +98,14 @@ export function PhotoDialog({
 
   useEffect(() => {
     if (!open || !photo || !chosenSound) return;
+    if (isYouTubeSound(chosenSound)) {
+      const ytId = youtubeSongId(chosenSound);
+      if (!ytId) return;
+      void loadYouTubeAudio(ytId, true).catch(() => {});
+      return () => {
+        stopYouTubeAudio();
+      };
+    }
     let cancelled = false;
     void soundAudioUrl(chosenSound).then((url) => {
       if (cancelled || !url) return;

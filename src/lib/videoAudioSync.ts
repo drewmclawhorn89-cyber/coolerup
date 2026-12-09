@@ -5,6 +5,7 @@
  */
 
 export type TikTokPlayerCommand = "play" | "pause" | "mute" | "unMute";
+export type YouTubePlayerCommand = "playVideo" | "pauseVideo" | "mute" | "unMute";
 
 /**
  * Normalizes a Coolerup media reference (`storage:...`, Supabase public/signed
@@ -22,7 +23,9 @@ export function normalizeMediaRef(raw: string | null | undefined): string {
       return `videos:${key}`;
     }
   }
-  const storageMatch = trimmed.match(/\/storage\/v1\/object\/(?:public|sign)\/([^/?#]+)\/([^?#]+)/i);
+  const storageMatch = trimmed.match(
+    /\/storage\/v1\/object\/(?:public|sign)\/([^/?#]+)\/([^?#]+)/i,
+  );
   if (storageMatch?.[1] && storageMatch[2]) {
     const bucket = storageMatch[1];
     const key = storageMatch[2].replace(/^\/+/, "");
@@ -72,6 +75,24 @@ export function shouldUseBorrowedSoundOverlay(params: {
   if (!soundSrc.trim()) return false;
   if (!isImage && isSameAudioSource(sound.audio_url, videoUrl)) return false;
   return true;
+}
+
+/**
+ * True when a feed video or photo should stream an attached YouTube / YouTube
+ * Music song via an embedded player instead of playing silent/raw audio.
+ * Recordings made while the YouTube clip played into the mic set `[[baked]]`,
+ * so they keep their baked recording audio and skip a duplicate overlay.
+ */
+export function shouldUseBorrowedYouTubeSound(params: {
+  sound: {
+    source?: string | null;
+    youtube_url?: string | null;
+  } | null;
+  soundBakedIn: boolean;
+}): boolean {
+  const { sound, soundBakedIn } = params;
+  if (!sound || sound.source !== "youtube" || soundBakedIn) return false;
+  return Boolean(sound.youtube_url?.trim());
 }
 
 function getErrorName(err: unknown): string {
@@ -128,9 +149,21 @@ export function postTikTokPlayerCommand(
   type: TikTokPlayerCommand,
 ): void {
   try {
+    iframe?.contentWindow?.postMessage({ type, "x-tiktok-player": true }, "https://www.tiktok.com");
+  } catch {
+    /* ignore cross-origin frame teardown */
+  }
+}
+
+/** Sends a playback or mute command to an embedded YouTube player iframe. */
+export function postYouTubePlayerCommand(
+  iframe: HTMLIFrameElement | null,
+  func: YouTubePlayerCommand,
+): void {
+  try {
     iframe?.contentWindow?.postMessage(
-      { type, "x-tiktok-player": true },
-      "https://www.tiktok.com",
+      JSON.stringify({ event: "command", func, args: [] }),
+      "https://www.youtube-nocookie.com",
     );
   } catch {
     /* ignore cross-origin frame teardown */

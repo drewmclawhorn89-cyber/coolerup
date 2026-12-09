@@ -1449,6 +1449,7 @@ function AddYouTubeSongDialog({
   onAdded: (song: Sound) => void;
 }) {
   const [url, setUrl] = useState("");
+  const [customTitle, setCustomTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const add = useServerFn(addYouTubeSong);
@@ -1462,7 +1463,7 @@ function AddYouTubeSongDialog({
     >
       <DialogContent className="w-[calc(100%-2rem)] rounded-lg" aria-describedby={undefined}>
         <DialogHeader>
-          <DialogTitle>Paste YouTube link</DialogTitle>
+          <DialogTitle>Paste YouTube Music or YouTube link</DialogTitle>
         </DialogHeader>
         <form
           className="space-y-4"
@@ -1470,15 +1471,19 @@ function AddYouTubeSongDialog({
             event.preventDefault();
             if (busy) return;
             if (!url.trim()) {
-              setError("Paste a YouTube link first.");
+              setError("Paste a YouTube Music or YouTube link first.");
               return;
             }
             setBusy(true);
             setError("");
             try {
-              const song = await add({ data: { url } });
+              const trimmedTitle = customTitle.trim();
+              const song = await add({
+                data: trimmedTitle ? { url, title: trimmedTitle } : { url },
+              });
               onAdded(song);
               setUrl("");
+              setCustomTitle("");
               onClose();
             } catch (err) {
               setError(err instanceof Error ? err.message : "Could not add this song.");
@@ -1489,18 +1494,28 @@ function AddYouTubeSongDialog({
         >
           <Input
             aria-label="YouTube link"
-            placeholder="https://youtube.com/watch?v=…"
+            placeholder="https://music.youtube.com/watch?v=…"
             value={url}
             onChange={(event) => {
               setUrl(event.target.value);
               setError("");
             }}
             disabled={busy}
+            className="text-base sm:text-sm"
             autoFocus
           />
+          <Input
+            aria-label="Custom sound name (optional)"
+            placeholder="Custom sound name (optional)"
+            value={customTitle}
+            onChange={(event) => setCustomTitle(event.target.value)}
+            maxLength={140}
+            disabled={busy}
+            className="text-base sm:text-sm"
+          />
           <p className="text-xs text-muted-foreground">
-            The title, channel and thumbnail are saved automatically. The song plays from YouTube —
-            nothing is downloaded.
+            The title, artist and thumbnail are saved into Sounds so anyone can play it and use it
+            in videos.
           </p>
           {error && (
             <p role="alert" className="text-sm text-destructive">

@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Camera, Loader2, Music, Pencil, Play, X } from "lucide-react";
+import { ArrowLeft, Camera, Loader2, Music, Pencil, Play, Upload, X, Youtube } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { VideoCard } from "@/components/VideoCard";
@@ -20,6 +20,7 @@ import {
   formatUses,
   getSound,
   getSoundVideos,
+  isYouTubeSound,
   type Sound,
 } from "@/lib/sounds";
 import { renameSound } from "@/lib/songUpload";
@@ -157,6 +158,14 @@ function SoundPage() {
     setPhotoOpen(true);
   };
 
+  const startUploadWithSound = () => {
+    if (!auth.user) {
+      void auth.signIn();
+      return;
+    }
+    setUploadOpen(true);
+  };
+
   const uses = Math.max(sound?.uses_count ?? 0, videos?.length ?? 0);
   const title = sound?.title || decodedName || "Original sound";
   const creator = sound?.creator_username ?? "";
@@ -275,15 +284,21 @@ function SoundPage() {
                 )}
               </div>
             )}
-            {creator && (
-              <Link
-                to="/u/$username"
-                params={{ username: creator }}
-                className="mt-1 inline-block text-sm font-semibold text-white/70 hover:text-white"
-              >
-                @{creator}
-              </Link>
-            )}
+            {creator &&
+              (isYouTubeSound(sound) ? (
+                <p className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-white/75">
+                  <Youtube className="h-4 w-4 text-red-500" />
+                  {creator} · YouTube Music
+                </p>
+              ) : (
+                <Link
+                  to="/u/$username"
+                  params={{ username: creator }}
+                  className="mt-1 inline-block text-sm font-semibold text-white/70 hover:text-white"
+                >
+                  @{creator}
+                </Link>
+              ))}
             <p className="mt-1 text-sm text-white/60">{formatUses(uses)}</p>
           </div>
         </section>
@@ -299,6 +314,14 @@ function SoundPage() {
           </button>
           <button
             type="button"
+            onClick={startUploadWithSound}
+            className="flex items-center justify-center gap-2 rounded-full border border-white/25 bg-white/10 px-4 py-3 text-[15px] font-bold text-white"
+          >
+            <Upload className="h-5 w-5" />
+            Upload video
+          </button>
+          <button
+            type="button"
             onClick={startPhotoWithSound}
             className="flex items-center justify-center gap-2 rounded-full border border-white/25 bg-white/10 px-4 py-3 text-[15px] font-bold text-white"
           >
@@ -308,7 +331,9 @@ function SoundPage() {
         </div>
 
         <p className="mt-2 text-center text-[11px] leading-tight text-white/45">
-          Original sounds only — recorded by Coolerup creators, never commercial music.
+          {isYouTubeSound(sound)
+            ? "Streams directly from YouTube when used in videos."
+            : "Original sounds and creator uploads on Coolerup."}
         </p>
 
         <div className="mt-6 flex items-center justify-between">

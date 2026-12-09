@@ -13,6 +13,7 @@ import {
   Square,
   Volume2,
   X,
+  Youtube,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -35,10 +36,20 @@ import {
   uploadSong,
   validateSongFile,
 } from "@/lib/songUpload";
-import { getChristmasSounds, getTrendingSounds, soundAudioUrl, type Sound } from "@/lib/sounds";
+import {
+  cacheSound,
+  getChristmasSounds,
+  getTrendingSounds,
+  isYouTubeSound,
+  soundAudioUrl,
+  type Sound,
+} from "@/lib/sounds";
+import { extractYouTubeId } from "@/lib/youtube";
+import { loadYouTubeAudio, stopYouTubeAudio } from "@/lib/youtubeAudio";
+import { addYouTubeSong, getYouTubeSongs, youtubeSongId } from "@/lib/youtubeSongs";
 import { useChristmasMode } from "@/lib/christmas";
 
-type Mode = "choose" | "browse" | "create";
+type Mode = "choose" | "browse" | "create" | "youtube";
 
 function pickRecorderMimeType(): string {
   if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
@@ -62,9 +73,17 @@ function formatTimer(seconds: number): string {
   return `${mins}:${secs.toString().padStart(2, "0")}`;
 }
 
+function soundSubtitle(sound: Sound): string {
+  if (isYouTubeSound(sound)) {
+    const artist = sound.creator_username || "YouTube Music";
+    return `${artist} · YouTube Music · ${formatCount(sound.uses_count)} uses`;
+  }
+  return `@${sound.creator_username} · ${formatCount(sound.uses_count)} uses`;
+}
+
 /**
- * One section block in the picker (Your sounds, Christmas, ...). Renders
- * nothing when it has no rows.
+ * One section block in the picker (Your sounds, YouTube Music, Christmas, ...).
+ * Renders nothing when it has no rows.
  */
 function SoundSection({
   label,
@@ -93,6 +112,7 @@ function SoundSection({
       </p>
       {sounds.map((sound) => {
         const selected = selectedId === sound.id;
+        const yt = isYouTubeSound(sound);
         return (
           <div
             key={sound.id}
@@ -109,12 +129,12 @@ function SoundSection({
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
                 style={{ backgroundColor: `${accent}33` }}
               >
-                <Music className="h-4 w-4" />
+                {yt ? <Youtube className="h-4 w-4 text-red-500" /> : <Music className="h-4 w-4" />}
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold">{sound.title}</span>
                 <span className="block truncate text-xs text-muted-foreground">
-                  @{sound.creator_username} · {formatCount(sound.uses_count)} uses
+                  {soundSubtitle(sound)}
                 </span>
               </span>
               {selected && <Check className="h-4 w-4 shrink-0 text-[#2ecc55]" />}
@@ -138,6 +158,22 @@ function SoundSection({
   );
 }
 
+async function checkSignedIn(): Promise<boolean> {
+  try {
+    if (typeof supabase.auth?.getUser === "function") {
+      const { data } = await supabase.auth.getUser();
+      return Boolean(data?.user);
+    }
+    if (typeof supabase.auth?.getSession === "function") {
+      const { data } = await supabase.auth.getSession();
+      return Boolean(data?.session?.user);
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 export function SoundPickerDialog({
   open,
   onOpenChange,
@@ -146,7 +182,7 @@ export function SoundPickerDialog({
   originalLabel,
   noneHeading = "Keep original sound",
   title = "Add sound?",
-  description = "Keep your voice, choose an existing sound, or add and name your own sound.",
+  description = "Keep your voice, choose an existing sound, bring a song from YouTube Music, or add and name your own sound.",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -163,11 +199,13 @@ export function SoundPickerDialog({
   const [query, setQuery] = useState("");
   const [sounds, setSounds] = useState<Sound[]>([]);
   const [mySounds, setMySounds] = useState<Sound[]>([]);
+  const [youtubeSounds, setYoutubeSounds] = useState<Sound[]>([]);
   const [christmasSounds, setChristmasSounds] = useState<Sound[]>([]);
   const christmas = useChristmasMode();
   const [loading, setLoading] = useState(false);
   const [playingId, setPlayingId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const ytPreviewActiveRef = useRef(false);
   const requestRef = useRef(0);
 
   // Create-and-name sound state
@@ -178,6 +216,12 @@ export function SoundPickerDialog({
   const [savingCustom, setSavingCustom] = useState(false);
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
+
+  // Import from YouTube Music state
+  const [ytUrl, setYtUrl] = useState("");
+  const [ytCustomTitle, setYtCustomTitle] = useState("");
+  const [ytError, setYtError] = useState("");
+  const [savingYt, setSavingYt] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -194,6 +238,10 @@ export function SoundPickerDialog({
   const stopPreview = () => {
     audioRef.current?.pause();
     audioRef.current = null;
+    if (ytPreviewActiveRef.current) {
+      ytPreviewActiveRef.current = false;
+      stopYouTubeAudio();
+    }
     setPlayingId(null);
   };
 
@@ -241,6 +289,15 @@ export function SoundPickerDialog({
     }
   };
 
+  const loadYouTube = async () => {
+    try {
+      const yt = await getYouTubeSongs(20, 0);
+      setYoutubeSounds(yt);
+    } catch {
+      setYoutubeSounds([]);
+    }
+  };
+
   useEffect(() => {
     if (!customFile) {
       setCustomPreviewUrl("");
@@ -264,10 +321,14 @@ export function SoundPickerDialog({
       setCustomFile(null);
       setCreateError("");
       setRecordSeconds(0);
+      setYtUrl("");
+      setYtCustomTitle("");
+      setYtError("");
       return;
     }
     void load("");
     void loadMine();
+    void loadYouTube();
     if (christmas) {
       getChristmasSounds()
         .then(setChristmasSounds)
@@ -297,6 +358,21 @@ export function SoundPickerDialog({
       return;
     }
     stopPreview();
+    if (isYouTubeSound(sound)) {
+      const ytId = youtubeSongId(sound);
+      if (!ytId) {
+        toast.error("This YouTube Music song can't be previewed");
+        return;
+      }
+      ytPreviewActiveRef.current = true;
+      setPlayingId(sound.id);
+      void loadYouTubeAudio(ytId, true).catch(() => {
+        ytPreviewActiveRef.current = false;
+        setPlayingId((id) => (id === sound.id ? null : id));
+        toast.error("Tap again to preview this YouTube Music song");
+      });
+      return;
+    }
     const url = await soundAudioUrl(sound);
     if (!url) {
       toast.error("This sound can't be previewed");
@@ -416,20 +492,7 @@ export function SoundPickerDialog({
       return;
     }
 
-    // Verify auth before attempting upload so signed-out visitors get the sign-in dialog.
-    let hasUser = false;
-    try {
-      if (typeof supabase.auth?.getUser === "function") {
-        const { data } = await supabase.auth.getUser();
-        hasUser = Boolean(data?.user);
-      } else if (typeof supabase.auth?.getSession === "function") {
-        const { data } = await supabase.auth.getSession();
-        hasUser = Boolean(data?.session?.user);
-      }
-    } catch {
-      hasUser = false;
-    }
-    if (!hasUser) {
+    if (!(await checkSignedIn())) {
       setCreateError("Sign in to add your own sound.");
       openAuthDialog();
       return;
@@ -451,14 +514,60 @@ export function SoundPickerDialog({
     }
   };
 
+  const handleImportYouTube = async () => {
+    if (savingYt) return;
+    const trimmedUrl = ytUrl.trim();
+    if (!trimmedUrl) {
+      setYtError("Paste a YouTube Music or YouTube link first.");
+      return;
+    }
+    if (!extractYouTubeId(trimmedUrl)) {
+      setYtError("Paste a valid YouTube Music or YouTube song link.");
+      return;
+    }
+
+    if (!(await checkSignedIn())) {
+      setYtError("Sign in to bring songs from YouTube Music.");
+      openAuthDialog();
+      return;
+    }
+
+    setSavingYt(true);
+    setYtError("");
+    try {
+      const cleanName = ytCustomTitle.trim().slice(0, 140);
+      const song = await addYouTubeSong({
+        data: cleanName ? { url: trimmedUrl, title: cleanName } : { url: trimmedUrl },
+      });
+      cacheSound(song);
+      setYoutubeSounds((prev) => [song, ...prev.filter((s) => s.id !== song.id)]);
+      setSounds((prev) => [song, ...prev.filter((s) => s.id !== song.id)]);
+      toast.success("Added from YouTube Music!");
+      choose(song);
+    } catch (err) {
+      setYtError(
+        err instanceof Error ? err.message : "Could not bring this YouTube Music song into sounds.",
+      );
+    } finally {
+      setSavingYt(false);
+    }
+  };
+
   const trimmedQuery = query.trim().toLowerCase();
-  const filteredMySounds = trimmedQuery
-    ? mySounds.filter(
-        (s) =>
-          s.title.toLowerCase().includes(trimmedQuery) ||
-          s.creator_username.toLowerCase().includes(trimmedQuery),
-      )
-    : mySounds;
+  const filterByQuery = (list: Sound[]) =>
+    trimmedQuery
+      ? list.filter(
+          (s) =>
+            s.title.toLowerCase().includes(trimmedQuery) ||
+            s.creator_username.toLowerCase().includes(trimmedQuery),
+        )
+      : list;
+  const filteredMySounds = filterByQuery(mySounds);
+  const filteredYouTubeSounds = filterByQuery(youtubeSounds);
+  const shownYouTubeIds = new Set(filteredYouTubeSounds.map((s) => s.id));
+  const remainingSounds = sounds.filter((s) => !shownYouTubeIds.has(s.id));
+  const hasAnyMatches =
+    filteredMySounds.length > 0 || filteredYouTubeSounds.length > 0 || remainingSounds.length > 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -468,7 +577,7 @@ export function SoundPickerDialog({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
-        {mode !== "create" && (
+        {mode !== "create" && mode !== "youtube" && (
           <div className="space-y-2">
             <button
               type="button"
@@ -505,11 +614,35 @@ export function SoundPickerDialog({
                 <span className="block text-sm font-bold">Use sound from video</span>
                 <span className="block truncate text-xs text-white/60">
                   {selectedSound
-                    ? `${selectedSound.title} · @${selectedSound.creator_username}`
-                    : "Search trending and saved sounds"}
+                    ? `${selectedSound.title} · ${
+                        isYouTubeSound(selectedSound)
+                          ? selectedSound.creator_username
+                          : `@${selectedSound.creator_username}`
+                      }`
+                    : "Search Coolerup & YouTube Music sounds"}
                 </span>
               </span>
               {selectedSound && <Check className="h-5 w-5 shrink-0 text-[#fe2c55]" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                stopPreview();
+                setYtError("");
+                setMode("youtube");
+              }}
+              className="flex w-full items-center gap-3 rounded-xl border border-white/15 bg-white/5 p-3 text-left"
+            >
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-600/20">
+                <Youtube className="h-5 w-5 text-red-500" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-bold">From YouTube Music</span>
+                <span className="block truncate text-xs text-white/60">
+                  Paste a YouTube Music or YouTube song link to use in your video
+                </span>
+              </span>
             </button>
 
             <button
@@ -536,17 +669,29 @@ export function SoundPickerDialog({
 
         {mode === "browse" && (
           <div className="space-y-3">
-            <div className="flex items-center gap-2">
-              <label className="flex flex-1 items-center gap-2 rounded-full bg-white/10 px-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex min-w-[10rem] flex-1 items-center gap-2 rounded-full bg-white/10 px-3">
                 <Search className="h-4 w-4 shrink-0 text-white/60" />
                 <input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search sounds or @creators"
+                  placeholder="Search sounds or YouTube Music"
                   aria-label="Search sounds"
                   className="h-10 w-full bg-transparent text-base text-white outline-none placeholder:text-white/50 sm:text-sm"
                 />
               </label>
+              <button
+                type="button"
+                onClick={() => {
+                  stopPreview();
+                  setYtError("");
+                  setMode("youtube");
+                }}
+                aria-label="Import from YouTube Music"
+                className="flex h-10 shrink-0 items-center gap-1 rounded-full bg-red-600 px-3 text-xs font-bold text-white"
+              >
+                <Youtube className="h-3.5 w-3.5" /> YT Music
+              </button>
               <button
                 type="button"
                 onClick={() => {
@@ -572,6 +717,17 @@ export function SoundPickerDialog({
             />
 
             <SoundSection
+              label="YouTube Music"
+              accent="#dc2626"
+              sounds={filteredYouTubeSounds}
+              selectedId={selectedSound?.id ?? null}
+              playingId={playingId}
+              onChoose={choose}
+              onPreview={(sound) => void preview(sound)}
+              hidden={false}
+            />
+
+            <SoundSection
               label="🎄 Christmas sounds"
               accent="#2ecc55"
               sounds={christmasSounds}
@@ -582,68 +738,162 @@ export function SoundPickerDialog({
               hidden={!christmas || !!query.trim()}
             />
 
-            <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
-              {query.trim() ? "Results" : "Trending sounds"}
-            </p>
-
-            <div className="max-h-[38dvh] space-y-1 overflow-y-auto pr-1">
-              {loading && sounds.length === 0 ? (
-                <div className="flex items-center justify-center gap-2 py-8 text-sm text-white/60">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Loading sounds…
-                </div>
-              ) : sounds.length === 0 ? (
-                <p className="py-8 text-center text-sm text-white/60">
-                  No sounds found. Try another search or add your own sound.
+            {(remainingSounds.length > 0 || !hasAnyMatches) && (
+              <>
+                <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
+                  {query.trim() ? "Results" : "Trending sounds"}
                 </p>
-              ) : (
-                sounds.map((sound) => {
-                  const selected = selectedSound?.id === sound.id;
-                  return (
-                    <div
-                      key={sound.id}
-                      className={`flex items-center gap-2 rounded-lg p-2 ${
-                        selected ? "bg-[#fe2c55]/15" : ""
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => choose(sound)}
-                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                      >
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10">
-                          <Music className="h-4 w-4" />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-semibold">
-                            {sound.title}
-                          </span>
-                          <span className="block truncate text-xs text-white/60">
-                            @{sound.creator_username} · {formatCount(sound.uses_count)} uses
-                          </span>
-                        </span>
-                        {selected && <Check className="h-4 w-4 shrink-0 text-[#fe2c55]" />}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void preview(sound)}
-                        aria-label={playingId === sound.id ? "Pause preview" : "Play preview"}
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15 text-white"
-                      >
-                        {playingId === sound.id ? (
-                          <Pause className="h-4 w-4" />
-                        ) : (
-                          <Play className="h-4 w-4 fill-current" />
-                        )}
-                      </button>
+
+                <div className="max-h-[38dvh] space-y-1 overflow-y-auto pr-1">
+                  {loading && remainingSounds.length === 0 ? (
+                    <div className="flex items-center justify-center gap-2 py-8 text-sm text-white/60">
+                      <Loader2 className="h-4 w-4 animate-spin" /> Loading sounds…
                     </div>
-                  );
-                })
-              )}
-            </div>
+                  ) : remainingSounds.length === 0 ? (
+                    <p className="py-8 text-center text-sm text-white/60">
+                      No sounds found. Try another search or import a song from YouTube Music.
+                    </p>
+                  ) : (
+                    remainingSounds.map((sound) => {
+                      const selected = selectedSound?.id === sound.id;
+                      const yt = isYouTubeSound(sound);
+                      return (
+                        <div
+                          key={sound.id}
+                          className={`flex items-center gap-2 rounded-lg p-2 ${
+                            selected ? "bg-[#fe2c55]/15" : ""
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => choose(sound)}
+                            className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                          >
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10">
+                              {yt ? (
+                                <Youtube className="h-4 w-4 text-red-500" />
+                              ) : (
+                                <Music className="h-4 w-4" />
+                              )}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-sm font-semibold">
+                                {sound.title}
+                              </span>
+                              <span className="block truncate text-xs text-white/60">
+                                {soundSubtitle(sound)}
+                              </span>
+                            </span>
+                            {selected && <Check className="h-4 w-4 shrink-0 text-[#fe2c55]" />}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void preview(sound)}
+                            aria-label={playingId === sound.id ? "Pause preview" : "Play preview"}
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15 text-white"
+                          >
+                            {playingId === sound.id ? (
+                              <Pause className="h-4 w-4" />
+                            ) : (
+                              <Play className="h-4 w-4 fill-current" />
+                            )}
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </>
+            )}
 
             <p className="text-[11px] leading-tight text-white/50">
-              Only add original sounds you created or have the rights to share.
+              Use Coolerup sounds or bring in songs from YouTube Music to attach to your videos.
             </p>
+          </div>
+        )}
+
+        {mode === "youtube" && (
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={() => {
+                setYtError("");
+                setMode("choose");
+              }}
+              disabled={savingYt}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-white/70"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Back to options
+            </button>
+
+            <div>
+              <label
+                htmlFor="picker-youtube-link"
+                className="mb-1 block text-xs font-semibold text-white/80"
+              >
+                YouTube Music link
+              </label>
+              <input
+                id="picker-youtube-link"
+                aria-label="YouTube Music link"
+                value={ytUrl}
+                onChange={(e) => {
+                  setYtUrl(e.target.value);
+                  setYtError("");
+                }}
+                placeholder="https://music.youtube.com/watch?v=…"
+                disabled={savingYt}
+                className="h-11 w-full rounded-xl border border-white/20 bg-white/10 px-3 text-base text-white outline-none placeholder:text-white/45 sm:text-sm"
+                autoFocus
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="picker-youtube-name"
+                className="mb-1 block text-xs font-semibold text-white/80"
+              >
+                Sound name (optional)
+              </label>
+              <input
+                id="picker-youtube-name"
+                aria-label="YouTube sound name"
+                value={ytCustomTitle}
+                onChange={(e) => {
+                  setYtCustomTitle(e.target.value);
+                  setYtError("");
+                }}
+                placeholder="Leave blank to use the song's title"
+                maxLength={140}
+                disabled={savingYt}
+                className="h-11 w-full rounded-xl border border-white/20 bg-white/10 px-3 text-base text-white outline-none placeholder:text-white/45 sm:text-sm"
+              />
+            </div>
+
+            {ytError && (
+              <p role="alert" className="text-sm text-red-400">
+                {ytError}
+              </p>
+            )}
+
+            <p className="text-[11px] leading-tight text-white/50">
+              Adds the song into Coolerup sounds so anyone can use it in videos and play it cleanly
+              through YouTube.
+            </p>
+
+            <button
+              type="button"
+              onClick={() => void handleImportYouTube()}
+              disabled={savingYt || !ytUrl.trim()}
+              className="flex w-full items-center justify-center gap-2 rounded-full bg-red-600 px-4 py-3 text-sm font-bold text-white disabled:opacity-50"
+            >
+              {savingYt ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Youtube className="h-4 w-4" />
+              )}
+              {savingYt ? "Adding song…" : "Add & use song"}
+            </button>
           </div>
         )}
 

@@ -43,9 +43,11 @@ async function fetchYouTubeMetadata(id: string): Promise<YouTubeMetadata> {
     const json: unknown = await response.json();
     if (!json || typeof json !== "object") return { title: null, author: null };
     const record = json as { title?: unknown; author_name?: unknown };
+    const rawAuthor = typeof record.author_name === "string" ? record.author_name.trim() : "";
+    const cleanAuthor = rawAuthor.replace(/\s*-\s*Topic$/i, "").trim();
     return {
-      title: typeof record.title === "string" ? record.title.slice(0, 200) : null,
-      author: typeof record.author_name === "string" ? record.author_name.slice(0, 100) : null,
+      title: typeof record.title === "string" ? record.title.trim().slice(0, 200) || null : null,
+      author: cleanAuthor ? cleanAuthor.slice(0, 100) : null,
     };
   } catch {
     return { title: null, author: null };
@@ -81,13 +83,14 @@ async function fetchYouTubeDuration(id: string): Promise<number | null> {
  */
 export const addYouTubeSong = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: { url: string }) => {
+  .validator((input: { url: string; title?: string | undefined }) => {
     if (typeof input?.url !== "string" || input.url.length > 2048) {
-      throw new Error("Paste a valid YouTube link.");
+      throw new Error("Paste a valid YouTube Music or YouTube link.");
     }
     const id = extractYouTubeId(input.url);
-    if (!id) throw new Error("Paste a valid YouTube video link.");
-    return { id };
+    if (!id) throw new Error("Paste a valid YouTube Music or YouTube link.");
+    const customTitle = typeof input.title === "string" ? input.title.trim().slice(0, 140) : "";
+    return { id, customTitle };
   })
   .handler(async ({ data, context }) => {
     const { supabase: db, userId } = context;
@@ -97,7 +100,7 @@ export const addYouTubeSong = createServerFn({ method: "POST" })
     const existing = await db.from("sounds").select("*").eq("youtube_url", watchUrl).maybeSingle();
     if (existing.data) return existing.data as Sound;
 
-    const [metadata, duration] = await Promise.all([
+    const [metadata, _duration] = await Promise.all([
       fetchYouTubeMetadata(data.id),
       fetchYouTubeDuration(data.id),
     ]);
@@ -114,7 +117,7 @@ export const addYouTubeSong = createServerFn({ method: "POST" })
       user_id: userId,
       original_video_id: null,
       audio_url: "",
-      title: metadata.title ?? `YouTube song · ${data.id}`,
+      title: data.customTitle || metadata.title || `YouTube song · ${data.id}`,
       creator_username: metadata.author ?? profile?.handle ?? "youtube",
       youtube_url: watchUrl,
       cover_url: youtubeThumbnail(data.id),
@@ -167,7 +170,13 @@ export function youtubeSongId(sound: Pick<Sound, "youtube_url"> | null | undefin
  */
 export function youtubeEmbedUrl(
   id: string,
-  opts: { autoplay?: boolean; start?: number; origin?: string | undefined } = {},
+  opts: {
+    autoplay?: boolean;
+    mute?: boolean;
+    loop?: boolean;
+    start?: number;
+    origin?: string | undefined;
+  } = {},
 ) {
   const params = new URLSearchParams({
     enablejsapi: "1",
@@ -176,6 +185,11 @@ export function youtubeEmbedUrl(
     modestbranding: "1",
     autoplay: opts.autoplay ? "1" : "0",
   });
+  if (opts.mute) params.set("mute", "1");
+  if (opts.loop) {
+    params.set("loop", "1");
+    params.set("playlist", id);
+  }
   if (opts.start && opts.start > 0) params.set("start", String(Math.floor(opts.start)));
   if (opts.origin) params.set("origin", opts.origin);
   return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?${params.toString()}`;

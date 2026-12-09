@@ -7,7 +7,14 @@ export function extractYouTubeId(input: string): string | null {
     let id: string | null = null;
     if (host === "youtu.be") id = url.pathname.split("/")[1] ?? null;
     else if (
-      ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"].includes(host)
+      [
+        "youtube.com",
+        "www.youtube.com",
+        "m.youtube.com",
+        "music.youtube.com",
+        "youtube-nocookie.com",
+        "www.youtube-nocookie.com",
+      ].includes(host)
     ) {
       if (url.pathname === "/watch") id = url.searchParams.get("v");
       else if (/^\/(shorts|embed|live)\//.test(url.pathname))

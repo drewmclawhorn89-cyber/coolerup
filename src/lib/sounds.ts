@@ -161,8 +161,7 @@ export async function getTrendingSounds(limit = 20, query = ""): Promise<Sound[]
 
   const { data, error } = await request;
   if (error) throw error;
-  // YouTube songs stream from YouTube — they don't belong in an audio queue.
-  const sounds = ((data ?? []) as Sound[]).filter((s) => s.source !== "youtube");
+  const sounds = (data ?? []) as Sound[];
   sounds.forEach(cacheSound);
   return sounds;
 }

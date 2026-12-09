@@ -198,9 +198,34 @@ describe("Coolerup Google OAuth Sign-In", () => {
     }
   });
 
-  it("surfaces a friendly error toast if Google sign-in returns a provider error", async () => {
+  it("falls back to the Lovable broker when Supabase Google is missing its OAuth secret", async () => {
+    // This is the production failure: the Supabase project has no Google client
+    // secret, so /auth/v1/authorize returns
+    // `{"code":400,"error_code":"validation_failed","msg":"Unsupported provider: missing OAuth secret"}`.
     mockSupabaseSignInWithOAuth.mockResolvedValueOnce({
       data: { provider: "google", url: null },
+      error: new Error("Unsupported provider: missing OAuth secret"),
+    });
+
+    render(<PhoneAuthDialog />);
+    const googleButton = await screen.findByRole("button", { name: /Continue with Google/i });
+    fireEvent.click(googleButton);
+
+    await waitFor(() => {
+      expect(mockLovableSignInWithOAuth).toHaveBeenCalledWith("google", {
+        redirect_uri: window.location.origin,
+      });
+    });
+    // The visitor must not see a dead end when the broker can still sign them in.
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  it("surfaces a friendly error toast when both Supabase and the broker fail", async () => {
+    mockSupabaseSignInWithOAuth.mockResolvedValueOnce({
+      data: { provider: "google", url: null },
+      error: new Error("Unsupported provider: missing OAuth secret"),
+    });
+    mockLovableSignInWithOAuth.mockResolvedValueOnce({
       error: new Error("Unsupported provider: provider is not enabled"),
     });
 

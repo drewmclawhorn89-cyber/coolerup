@@ -868,17 +868,22 @@ function Profile() {
       .catch(() => setStories([]));
   }, [username]);
 
-  async function addStory(file: File | null) {
-    if (!file || !username) return;
-    if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
+  async function addStory(picked: FileList | File[] | null) {
+    if (!username) return;
+    const files = Array.from(picked ?? []).filter(
+      (file) => file.type.startsWith("image/") || file.type.startsWith("video/"),
+    );
+    if (files.length === 0) {
       toast.error("Pick a photo or video");
       return;
     }
     setStoryUploading(true);
     try {
-      await postStory(file, username);
+      // Post in the order they were picked so the viewer plays them back in
+      // the same order. Each file becomes its own story item.
+      for (const file of files) await postStory(file, username);
       setStories(await fetchStories(username));
-      toast.success("Story posted");
+      toast.success(files.length > 1 ? `${files.length} stories posted` : "Story posted");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Couldn't post story");
     } finally {
@@ -1196,8 +1201,9 @@ function Profile() {
                   ref={storyFile}
                   type="file"
                   accept="image/*,video/*"
+                  multiple
                   className="hidden"
-                  onChange={(e) => void addStory(e.target.files?.[0] ?? null)}
+                  onChange={(e) => void addStory(e.target.files)}
                 />
               </>
             )}

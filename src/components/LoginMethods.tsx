@@ -4,7 +4,6 @@ import { toast } from "sonner";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable";
-import { signInWithCoolerupGoogle } from "@/lib/googleAuth";
 
 /**
  * "Ways to log in" — like TikTok's Manage account: see which sign-in methods
@@ -29,47 +28,27 @@ export function LoginMethods() {
 
   const saveEmail = async () => {
     const value = email.trim();
-    if (!/^\S+@\S+\.\S+$/.test(value)) {
-      toast.error("Enter a valid email");
-      return;
-    }
+    if (!/^\S+@\S+\.\S+$/.test(value)) { toast.error("Enter a valid email"); return; }
     setBusy(true);
     const { error } = await supabase.auth.updateUser({ email: value });
     setBusy(false);
-    if (error) {
-      toast.error(error.message || "Couldn't add email");
-      return;
-    }
+    if (error) { toast.error(error.message || "Couldn't add email"); return; }
     toast.success("Check your inbox to confirm this email");
     setEmail("");
   };
 
   const savePassword = async () => {
-    if (pw.length < 8) {
-      toast.error("Password must be at least 8 characters");
-      return;
-    }
+    if (pw.length < 8) { toast.error("Password must be at least 8 characters"); return; }
     setBusy(true);
     const { error } = await supabase.auth.updateUser({ password: pw });
     setBusy(false);
-    if (error) {
-      toast.error(error.message || "Couldn't set password");
-      return;
-    }
+    if (error) { toast.error(error.message || "Couldn't set password"); return; }
     toast.success("Password saved — you can now log in with your email and password");
     setPw("");
   };
 
   const connect = async (provider: "google" | "apple") => {
-    if (!hasEmail) {
-      toast.error("Add an email first so we can match your account");
-      return;
-    }
-    if (provider === "google") {
-      const res = await signInWithCoolerupGoogle(window.location.origin);
-      if (res.error) toast.error("Couldn't connect. Try again.");
-      return;
-    }
+    if (!hasEmail) { toast.error("Add an email first so we can match your account"); return; }
     const res = await lovable.auth.signInWithOAuth(provider, {
       redirect_uri: window.location.origin,
     });
@@ -105,12 +84,7 @@ export function LoginMethods() {
               aria-label="Email to add"
               className="min-w-0 flex-1 rounded-md border bg-background p-2 text-sm"
             />
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void saveEmail()}
-              className="shrink-0 rounded-md bg-white px-3 text-sm font-semibold text-black"
-            >
+            <button type="button" disabled={busy} onClick={() => void saveEmail()} className="shrink-0 rounded-md bg-white px-3 text-sm font-semibold text-black">
               Add
             </button>
           </div>
@@ -125,12 +99,7 @@ export function LoginMethods() {
               aria-label="New password"
               className="min-w-0 flex-1 rounded-md border bg-background p-2 text-sm"
             />
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void savePassword()}
-              className="shrink-0 rounded-md bg-white px-3 text-sm font-semibold text-black"
-            >
+            <button type="button" disabled={busy} onClick={() => void savePassword()} className="shrink-0 rounded-md bg-white px-3 text-sm font-semibold text-black">
               Save
             </button>
           </div>
@@ -147,11 +116,7 @@ export function LoginMethods() {
             {providers.has(p) ? (
               on
             ) : (
-              <button
-                type="button"
-                onClick={() => void connect(p)}
-                className="shrink-0 rounded-full border border-white/30 px-3 py-1 text-xs font-semibold"
-              >
+              <button type="button" onClick={() => void connect(p)} className="shrink-0 rounded-full border border-white/30 px-3 py-1 text-xs font-semibold">
                 Connect
               </button>
             )}

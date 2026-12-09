@@ -152,7 +152,7 @@ describe("For You VideoCard bottom-left info layout", () => {
     created_at: new Date(Date.now() - 60_000).toISOString(),
   };
 
-  it("renders lines 1->2->3->4 in exact top-to-bottom order with 4px gap, 12px left padding, and right-rail clearance", async () => {
+  it("renders lines 1->2->3 in exact top-to-bottom order with no views line, 4px gap, 12px left padding, and right-rail clearance", async () => {
     const { container } = renderCard({
       ...baseVideo,
       sound_id: "sound-custom",
@@ -176,22 +176,19 @@ describe("For You VideoCard bottom-left info layout", () => {
     const line1Handle = within(overlay).getByText("@coolerup49");
     const line1Badge = await within(overlay).findByText("Plus");
     const line1Time = within(overlay).getByTestId("video-card-posted-at");
-    const line2Views = within(overlay).getByTestId("video-card-views");
-    const line3Caption = within(overlay).getByTestId("video-card-caption");
-    const line4Sound = within(overlay).getByTestId("video-card-sound");
+    expect(within(overlay).queryByTestId("video-card-views")).toBeNull();
+    const line2Caption = within(overlay).getByTestId("video-card-caption");
+    const line3Sound = within(overlay).getByTestId("video-card-sound");
 
     expect(line1Handle.parentElement).toBe(line1Time.parentElement);
     expect(line1Badge.parentElement).toBe(line1Time.parentElement);
     expect(line1Time.textContent).toBe("• 1m ago");
-    expect(line2Views.textContent).toBe("0");
-    expect(line2Views.querySelector("svg")).toBeNull();
-    expect(line3Caption.textContent).toBe("Evening sunset walk");
-    expect(line4Sound.textContent).toBe("♫Midnight Groove");
+    expect(line2Caption.textContent).toBe("Evening sunset walk");
+    expect(line3Sound.textContent).toBe("♫Midnight Groove");
 
-    expect(isBefore(line1Time, line2Views)).toBe(true);
-    expect(isBefore(line2Views, line3Caption)).toBe(true);
-    expect(isBefore(line3Caption, line4Sound)).toBe(true);
-    expect(overlay.lastElementChild).toBe(line4Sound);
+    expect(isBefore(line1Time, line2Caption)).toBe(true);
+    expect(isBefore(line2Caption, line3Sound)).toBe(true);
+    expect(overlay.lastElementChild).toBe(line3Sound);
   });
 
   it("keeps Sound pinned at the very bottom even with a very long caption", () => {
@@ -203,18 +200,19 @@ describe("For You VideoCard bottom-left info layout", () => {
     });
 
     const overlay = container.querySelector(".video-caption") as HTMLElement;
-    const line2Views = within(overlay).getByTestId("video-card-views");
-    const line3Caption = within(overlay).getByTestId("video-card-caption");
-    const line4Sound = within(overlay).getByTestId("video-card-sound");
+    const line1Time = within(overlay).getByTestId("video-card-posted-at");
+    expect(within(overlay).queryByTestId("video-card-views")).toBeNull();
+    const line2Caption = within(overlay).getByTestId("video-card-caption");
+    const line3Sound = within(overlay).getByTestId("video-card-sound");
 
-    expect(line3Caption.textContent).toBe(longCaption);
-    expect(line4Sound.textContent).toBe("♫Original sound - @coolerup49");
-    expect(isBefore(line2Views, line3Caption)).toBe(true);
-    expect(isBefore(line3Caption, line4Sound)).toBe(true);
-    expect(overlay.lastElementChild).toBe(line4Sound);
+    expect(line2Caption.textContent).toBe(longCaption);
+    expect(line3Sound.textContent).toBe("♫Original sound - @coolerup49");
+    expect(isBefore(line1Time, line2Caption)).toBe(true);
+    expect(isBefore(line2Caption, line3Sound)).toBe(true);
+    expect(overlay.lastElementChild).toBe(line3Sound);
   });
 
-  it("omits Line 3 when both title and caption are empty and still pins Sound at the bottom", () => {
+  it("omits Line 2 when both title and caption are empty and still pins Sound at the bottom", () => {
     const { container } = renderCard({
       ...baseVideo,
       title: "",
@@ -222,13 +220,14 @@ describe("For You VideoCard bottom-left info layout", () => {
     });
 
     const overlay = container.querySelector(".video-caption") as HTMLElement;
-    const line2Views = within(overlay).getByTestId("video-card-views");
+    const line1Time = within(overlay).getByTestId("video-card-posted-at");
+    expect(within(overlay).queryByTestId("video-card-views")).toBeNull();
     expect(within(overlay).queryByTestId("video-card-caption")).toBeNull();
-    const line4Sound = within(overlay).getByTestId("video-card-sound");
+    const line3Sound = within(overlay).getByTestId("video-card-sound");
 
-    expect(line4Sound.textContent).toBe("♫Original sound - @coolerup49");
-    expect(isBefore(line2Views, line4Sound)).toBe(true);
-    expect(overlay.lastElementChild).toBe(line4Sound);
+    expect(line3Sound.textContent).toBe("♫Original sound - @coolerup49");
+    expect(isBefore(line1Time, line3Sound)).toBe(true);
+    expect(overlay.lastElementChild).toBe(line3Sound);
   });
 
   it('never duplicates "JJ" across Line 3, Line 4, or the right-rail disc label', () => {

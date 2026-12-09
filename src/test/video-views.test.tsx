@@ -29,25 +29,24 @@ describe("TikTok-style video views SQL & UI wiring", () => {
     expect(sql).toContain("user_id <> auth.uid()");
   });
 
-  it("shows formatted views without Eye or Heart icons on profile grid tiles", () => {
+  it("shows Eye + formatted views at bottom left of profile grid with no Heart/likes on tiles", () => {
     const profileTsx = readFileSync(resolve(process.cwd(), "src/routes/u.$username.tsx"), "utf8");
     const gridStart = profileTsx.indexOf('<div className="grid grid-cols-3 gap-1">');
     const gridEnd = profileTsx.indexOf("</div>\n        )}", gridStart);
     const gridBlock = profileTsx.slice(gridStart, gridEnd);
 
     expect(gridBlock).toContain("profile-grid-views-");
-    expect(gridBlock).not.toContain("<Eye");
-    expect(profileTsx).not.toMatch(/from "lucide-react"[\s\S]*\bEye\b/);
+    expect(gridBlock).toContain("<Eye ");
     expect(gridBlock).toContain("formatCount(v.views_count ?? 0)");
     expect(gridBlock).not.toContain("<Heart");
     expect(gridBlock).not.toContain("likes_count");
   });
 
-  it("shows formatted views without an Eye icon on For You VideoCard and skips creator self-views", () => {
+  it("removes views UI completely from For You VideoCard while keeping creator self-view exclusion", () => {
     const cardTsx = readFileSync(resolve(process.cwd(), "src/components/VideoCard.tsx"), "utf8");
-    expect(cardTsx).toContain('data-testid="video-card-views"');
+    expect(cardTsx).not.toContain('data-testid="video-card-views"');
     expect(cardTsx).not.toContain("<Eye");
-    expect(cardTsx).toContain("formatCount(views)");
+    expect(cardTsx).not.toContain("formatCount(views)");
     expect(cardTsx).toContain("isOwnVideo");
     expect(cardTsx).toContain("recordVideoViewResult");
   });

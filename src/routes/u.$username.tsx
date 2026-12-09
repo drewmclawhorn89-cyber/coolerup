@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Bookmark,
   Clock,
+  Eye,
   EyeOff,
   Grid3x3,
   Film,
@@ -1482,8 +1483,9 @@ function Profile() {
                 <div
                   data-testid={`profile-grid-views-${v.id}`}
                   aria-label={`${formatCount(v.views_count ?? 0)} views`}
-                  className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center bg-gradient-to-t from-black/75 to-transparent px-1.5 pb-1.5 pt-5 text-[11px] font-bold text-white drop-shadow"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/75 to-transparent px-1.5 pb-1.5 pt-5 text-[11px] font-bold text-white drop-shadow"
                 >
+                  <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden />
                   <span className="tabular-nums">{formatCount(v.views_count ?? 0)}</span>
                 </div>
               </button>

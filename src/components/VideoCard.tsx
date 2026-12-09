@@ -265,7 +265,6 @@ function VideoCardImpl({
   const [likes, setLikes] = useState(video.likes_count);
   const [comments, setComments] = useState(video.comments_count);
   const [shares, setShares] = useState(video.shares_count);
-  const [views, setViews] = useState(video.views_count ?? 0);
   const [reposted, setReposted] = useState(false);
   const [repostCount, setRepostCount] = useState(video.reposts ?? video.reposts_count ?? 0);
   // Long-press on the ❤️ opens a TikTok-style bottom sheet (Repost / Not
@@ -331,11 +330,7 @@ function VideoCardImpl({
         viewTimerRef.current = null;
         if (viewRecordedRef.current === videoId || isOwnVideo) return;
         viewRecordedRef.current = videoId;
-        void recordVideoViewResult(videoId).then((res) => {
-          if (res.counted) {
-            setViews((prev) => (typeof res.viewsCount === "number" ? res.viewsCount : prev + 1));
-          }
-        });
+        void recordVideoViewResult(videoId);
       }, 2000);
     },
     [isOwnVideo],
@@ -379,9 +374,6 @@ function VideoCardImpl({
   useEffect(() => {
     setShares(video.shares_count ?? 0);
   }, [video.id, video.shares_count]);
-  useEffect(() => {
-    setViews(video.views_count ?? 0);
-  }, [video.id, video.views_count]);
   useEffect(() => {
     setRepostCount(video.reposts ?? video.reposts_count ?? 0);
   }, [video.id, video.reposts, video.reposts_count]);
@@ -2029,9 +2021,8 @@ function VideoCardImpl({
                 bottom nav, clear of right-side action rail (pr-[90px] on mobile,
                 rail sits outside card on md+). Order top to bottom with 4px gap:
                 1. @username + badge + • time ago
-                2. Views (eye icon + views count)
-                3. Video Name / Caption (when non-empty)
-                4. Sound (always last at the bottom) */}
+                2. Video Name / Caption (when non-empty)
+                3. Sound (always last at the bottom) */}
             <div
               className={`video-caption pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col gap-1 pl-3 pr-[90px] pt-16 md:pb-3 md:pr-3 ${
                 overlayBottomNav
@@ -2076,16 +2067,7 @@ function VideoCardImpl({
                 )}
               </div>
 
-              {/* Line 2: Views */}
-              <div
-                data-testid="video-card-views"
-                aria-label={`${formatCount(views)} views`}
-                className="flex max-w-[calc(100vw-90px)] items-center text-[12px] font-semibold leading-tight text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] md:max-w-full"
-              >
-                <span className="tabular-nums">{formatCount(views)}</span>
-              </div>
-
-              {/* Line 3: Video Name / Caption */}
+              {/* Line 2: Video Name / Caption */}
               {(() => {
                 const videoLabel = currentVideo.title?.trim() || captionText.trim();
                 if (!videoLabel) return null;
@@ -2101,7 +2083,7 @@ function VideoCardImpl({
                 );
               })()}
 
-              {/* Line 4: Sound — always last at the bottom */}
+              {/* Line 3: Sound — always last at the bottom */}
               <SoundBar
                 soundId={soundId}
                 title={soundTitle}

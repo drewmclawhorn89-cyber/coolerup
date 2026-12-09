@@ -135,25 +135,28 @@ describe("Short-form VideoCard posted timestamp layout", () => {
     };
 
     const { container } = render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><VideoCard
-        video={video}
-        liked={false}
-        muted
-        onToggleMute={vi.fn()}
-        onLikeChange={vi.fn()}
-        preloadMode="idle"
-      /></QueryClientProvider>,
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <VideoCard
+          video={video}
+          liked={false}
+          muted
+          onToggleMute={vi.fn()}
+          onLikeChange={vi.fn()}
+          preloadMode="idle"
+        />
+      </QueryClientProvider>,
     );
 
     const overlay = container.querySelector(".video-caption");
     expect(overlay).not.toBeNull();
     const handle = within(overlay as HTMLElement).getByText("@drewmclawhorn3");
     const posted = within(overlay as HTMLElement).getByTestId("video-card-posted-at");
-    const views = within(overlay as HTMLElement).getByTestId("video-card-views");
     const caption = within(overlay as HTMLElement).getByText("Late night clip");
 
     expect(posted.textContent).toBe("• 2h ago");
-    expect(views.textContent).toContain("1.2K");
+    expect(within(overlay as HTMLElement).queryByTestId("video-card-views")).toBeNull();
 
     // Username + posted time are on the same line container
     expect(handle.parentElement).toBe(posted.parentElement);

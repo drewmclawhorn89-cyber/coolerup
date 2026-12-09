@@ -114,125 +114,73 @@ describe("Coolerup Google OAuth Sign-In", () => {
     });
   });
 
-  it('shows "Continue with Google" and routes directly through Supabase Google OAuth instead of Lovable', async () => {
+  it("starts managed Google sign-in from the sign-in dialog", async () => {
     render(<PhoneAuthDialog />);
-
-    const googleButton = await screen.findByRole("button", { name: /Continue with Google/i });
-    expect(googleButton).toHaveTextContent("Continue with Google");
-
-    fireEvent.click(googleButton);
-
+    fireEvent.click(await screen.findByRole("button", { name: /Continue with Google/i }));
     await waitFor(() => {
-      expect(mockSupabaseSignInWithOAuth).toHaveBeenCalledWith({
-        provider: "google",
-        options: {
-          redirectTo: window.location.origin,
-        },
-      });
-    });
-
-    expect(mockLovableSignInWithOAuth).not.toHaveBeenCalled();
-  });
-
-  it("keeps Apple and Microsoft sign-in working without interfering with Google OAuth", async () => {
-    render(<PhoneAuthDialog />);
-
-    const appleButton = await screen.findByRole("button", { name: /Continue with Apple/i });
-    fireEvent.click(appleButton);
-
-    await waitFor(() => {
-      expect(mockLovableSignInWithOAuth).toHaveBeenCalledWith("apple", {
+      expect(mockLovableSignInWithOAuth).toHaveBeenCalledWith("google", {
         redirect_uri: window.location.origin,
       });
     });
     expect(mockSupabaseSignInWithOAuth).not.toHaveBeenCalled();
   });
 
-  it("connects Google directly through Supabase Auth in LoginMethods so existing email accounts link cleanly", async () => {
-    render(<LoginMethods />);
-
-    const connectButtons = await screen.findAllByRole("button", { name: /^Connect$/i });
-    // First row is Google, second row is Apple.
-    fireEvent.click(connectButtons[0]!);
-
+  it("keeps Apple sign-in unchanged", async () => {
+    render(<PhoneAuthDialog />);
+    fireEvent.click(await screen.findByRole("button", { name: /Continue with Apple/i }));
     await waitFor(() => {
-      expect(mockSupabaseSignInWithOAuth).toHaveBeenCalledWith({
-        provider: "google",
-        options: {
-          redirectTo: window.location.origin,
-        },
+      expect(mockLovableSignInWithOAuth).toHaveBeenCalledWith("apple", {
+        redirect_uri: window.location.origin,
       });
     });
-    expect(mockLovableSignInWithOAuth).not.toHaveBeenCalled();
   });
 
-  it("navigates the top window to Supabase Google OAuth when running inside an embedded frame", async () => {
+  it("uses managed Google sign-in from account login methods", async () => {
+    render(<LoginMethods />);
+    const buttons = await screen.findAllByRole("button", { name: /^Connect$/i });
+    const google = buttons[0];
+    if (!google) throw new Error("Missing Google account action");
+    fireEvent.click(google);
+    await waitFor(() => {
+      expect(mockLovableSignInWithOAuth).toHaveBeenCalledWith("google", {
+        redirect_uri: window.location.origin,
+      });
+    });
+    expect(mockSupabaseSignInWithOAuth).not.toHaveBeenCalled();
+  });
+
+  it("lets the managed helper handle embedded previews without top navigation", async () => {
     const assignTop = vi.fn();
     const originalTop = Object.getOwnPropertyDescriptor(window, "top");
     Object.defineProperty(window, "top", {
       configurable: true,
       value: { location: { assign: assignTop } },
     });
-
     try {
-      const authUrl = "https://ojpwnulpmqfmjwqaplwe.supabase.co/auth/v1/authorize?provider=google";
-      mockSupabaseSignInWithOAuth.mockResolvedValueOnce({
-        data: { provider: "google", url: authUrl },
-        error: null,
+      const result = await signInWithCoolerupGoogle("https://coolerloop.app");
+      expect(result.error).toBeNull();
+      expect(mockLovableSignInWithOAuth).toHaveBeenCalledWith("google", {
+        redirect_uri: "https://coolerloop.app",
       });
-
-      const res = await signInWithCoolerupGoogle("https://coolerloop.app");
-      expect(res.error).toBeNull();
-      expect(mockSupabaseSignInWithOAuth).toHaveBeenCalledWith({
-        provider: "google",
-        options: {
-          redirectTo: "https://coolerloop.app",
-          skipBrowserRedirect: true,
-        },
-      });
-      expect(assignTop).toHaveBeenCalledWith(authUrl);
+      expect(assignTop).not.toHaveBeenCalled();
+      expect(mockSupabaseSignInWithOAuth).not.toHaveBeenCalled();
     } finally {
-      if (originalTop) {
-        Object.defineProperty(window, "top", originalTop);
-      }
+      if (originalTop) Object.defineProperty(window, "top", originalTop);
     }
   });
 
-  it("falls back to the Lovable broker when Supabase Google is missing its OAuth secret", async () => {
-    // This is the production failure: the Supabase project has no Google client
-    // secret, so /auth/v1/authorize returns
-    // `{"code":400,"error_code":"validation_failed","msg":"Unsupported provider: missing OAuth secret"}`.
-    mockSupabaseSignInWithOAuth.mockResolvedValueOnce({
-      data: { provider: "google", url: null },
-      error: new Error("Unsupported provider: missing OAuth secret"),
-    });
-
-    render(<PhoneAuthDialog />);
-    const googleButton = await screen.findByRole("button", { name: /Continue with Google/i });
-    fireEvent.click(googleButton);
-
-    await waitFor(() => {
-      expect(mockLovableSignInWithOAuth).toHaveBeenCalledWith("google", {
-        redirect_uri: window.location.origin,
-      });
-    });
-    // The visitor must not see a dead end when the broker can still sign them in.
-    expect(mockToastError).not.toHaveBeenCalled();
+  it("returns errors thrown by the managed helper", async () => {
+    mockLovableSignInWithOAuth.mockRejectedValueOnce(new Error("Network unavailable"));
+    const result = await signInWithCoolerupGoogle("https://coolerloop.app");
+    expect(result.error?.message).toBe("Network unavailable");
   });
 
-  it("surfaces a friendly error toast when both Supabase and the broker fail", async () => {
-    mockSupabaseSignInWithOAuth.mockResolvedValueOnce({
-      data: { provider: "google", url: null },
-      error: new Error("Unsupported provider: missing OAuth secret"),
-    });
+  it("shows a friendly error if the provider is unavailable", async () => {
     mockLovableSignInWithOAuth.mockResolvedValueOnce({
       error: new Error("Unsupported provider: provider is not enabled"),
     });
-
     render(<PhoneAuthDialog />);
-    const googleButton = await screen.findByRole("button", { name: /Continue with Google/i });
-    fireEvent.click(googleButton);
-
+    fireEvent.click(await screen.findByRole("button", { name: /Continue with Google/i }));
     await waitFor(() => {
       expect(mockToastError).toHaveBeenCalledWith(
         "Google sign-in isn't enabled for this app yet. Use phone or email instead.",

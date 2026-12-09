@@ -1,6 +1,8 @@
 # Roadmap
 
-- [x] Fix "Continue with Google" sign-in: the Supabase Google provider has no OAuth client secret, so the button returned `Unsupported provider: missing OAuth secret` and never left the app. Google now falls back to the Lovable OAuth broker (the path Apple and Microsoft already use) when Supabase cannot start the flow, so visitors reach Google's real consent screen instead of a dead end; 6 OAuth tests pass and the broker consent screen verified live.
+- [x] Follow the latest request to keep Google sign-in available; managed provider enabled, six tests pass, phone/desktop button verified, and clicking starts the OAuth flow. Completing Google account consent remains untested.
+
+- [x] Fix "Continue with Google" sign-in: use the managed OAuth helper directly for browser redirects and preview popups, rather than a raw-provider attempt or app-owned frame navigation.
 
 - [x] Add a Facebook tab to the More menu that plays Facebook inside the tab through Coolerup's own proxy (feed, Watch, Reels, saved links) instead of handing off to another app; phone layout, in-tab Reels playback, ?feed=facebook deep link and 4 panel tests verified.
 

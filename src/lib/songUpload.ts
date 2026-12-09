@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { cacheSound, type Sound } from "@/lib/sounds";
+import { untypedDb } from "@/lib/untypedDb";
 
 /**
  * Uploading your own song into the Music tab.
@@ -54,6 +55,7 @@ export function isMissingBucketError(message: string | null | undefined): boolea
  */
 export const MAX_SONG_UPLOAD_BYTES = 25 * 1024 * 1024;
 export const MAX_SONG_UPLOAD_MB = Math.round(MAX_SONG_UPLOAD_BYTES / (1024 * 1024));
+export const MAX_RECORDED_SOUND_SECONDS = 60;
 
 /** Cover art is optional and much smaller than the audio. */
 export const MAX_COVER_BYTES = 5 * 1024 * 1024;
@@ -139,7 +141,11 @@ export function describeUploadError(message: string | null | undefined, fallback
   if (text.includes("exceeded") || text.includes("too large") || text.includes("payload")) {
     return `That file is too big for the server. Songs must be ${MAX_SONG_UPLOAD_MB} MB or smaller.`;
   }
-  if (text.includes("row-level security") || text.includes("policy") || text.includes("permission")) {
+  if (
+    text.includes("row-level security") ||
+    text.includes("policy") ||
+    text.includes("permission")
+  ) {
     return "Your account isn't allowed to upload songs right now. Sign out, sign back in, and try again.";
   }
   if (text.includes("jwt") || text.includes("unauthorized") || text.includes("401")) {
@@ -148,7 +154,11 @@ export function describeUploadError(message: string | null | undefined, fallback
   if (text.includes("mime") || text.includes("content type")) {
     return "That audio format isn't supported. Try an MP3, M4A, WAV, OGG, OPUS or FLAC.";
   }
-  if (text.includes("failed to fetch") || text.includes("networkerror") || text.includes("network")) {
+  if (
+    text.includes("failed to fetch") ||
+    text.includes("networkerror") ||
+    text.includes("network")
+  ) {
     return "Couldn't reach the server. Check your connection and try again.";
   }
   return raw ? `${fallback} (${raw})` : fallback;
@@ -478,4 +488,62 @@ export async function getMyUploadedSongs(limit = 100): Promise<Sound[]> {
   const songs = (data ?? []) as Sound[];
   songs.forEach(cacheSound);
   return songs;
+}
+
+/** Rename a sound you own and sync `videos.sound_name` where supported. */
+export async function renameSound(soundId: string, newTitle: string): Promise<Sound> {
+  const cleanTitle = (newTitle ?? "").trim().slice(0, 140);
+  if (!cleanTitle) throw new Error("Enter a sound name.");
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error("Sign in to rename sounds.");
+
+  const rpcResult = await untypedDb.rpc("rename_sound", {
+    _sound_id: soundId,
+    _title: cleanTitle,
+  });
+
+  if (!rpcResult.error && rpcResult.data) {
+    const sound = rpcResult.data as Sound;
+    cacheSound(sound);
+    return sound;
+  }
+
+  const rpcMsg = (rpcResult.error?.message ?? "").toLowerCase();
+  const missingRpc =
+    rpcMsg.includes("rename_sound") ||
+    rpcMsg.includes("function") ||
+    rpcMsg.includes("schema cache");
+
+  if (!missingRpc && rpcResult.error) {
+    throw new Error(describeUploadError(rpcResult.error.message, "Couldn't rename that sound."));
+  }
+
+  const { data: updated, error: updateError } = await supabase
+    .from("sounds")
+    .update({ title: cleanTitle })
+    .eq("id", soundId)
+    .select("*")
+    .single();
+
+  if (updateError || !updated) {
+    throw new Error(describeUploadError(updateError?.message, "Couldn't rename that sound."));
+  }
+
+  // Best-effort sync on the caller's own videos when the RPC hasn't been deployed yet.
+  await untypedDb
+    .from("videos")
+    .update({ sound_name: cleanTitle })
+    .eq("sound_id", soundId)
+    .eq("user_id", user.id)
+    .then(
+      () => undefined,
+      () => undefined,
+    );
+
+  const sound = updated as Sound;
+  cacheSound(sound);
+  return sound;
 }

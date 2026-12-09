@@ -100,7 +100,13 @@ export function getCachedSound(id: string | null | undefined): Sound | null {
 }
 
 export function cacheSound(sound: Sound | null | undefined) {
-  if (sound) soundCache.set(sound.id, sound);
+  if (!sound) return;
+  soundCache.set(sound.id, sound);
+  for (const [key, cached] of soundCache.entries()) {
+    if (key.startsWith(SOUND_NAME_PARAM_PREFIX) && cached?.id === sound.id) {
+      soundCache.delete(key);
+    }
+  }
 }
 
 /** Load a sound by id (or `name:<encoded title>`), deduping concurrent lookups. */

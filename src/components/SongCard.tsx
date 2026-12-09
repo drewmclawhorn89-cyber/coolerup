@@ -1,4 +1,4 @@
-import { Heart, Music2, Pause, Play, Trash2 } from "lucide-react";
+import { Heart, Music2, Pause, Pencil, Play, Trash2 } from "lucide-react";
 import { DownloadButton } from "@/components/DownloadButton";
 import { useCompressedThumbnail } from "@/lib/thumbnailCache";
 import {
@@ -150,6 +150,7 @@ export function SongRow({
   onToggleSave,
   playing = false,
   index,
+  onRename,
   onDelete,
 }: {
   sound: Sound;
@@ -158,6 +159,8 @@ export function SongRow({
   onToggleSave?: () => void;
   playing?: boolean;
   index?: number;
+  /** Owner-only: rename this sound. */
+  onRename?: (() => void) | undefined;
   /** Owner-only: delete this song (used for songs the user uploaded). */
   onDelete?: (() => void) | undefined;
 }) {
@@ -192,13 +195,24 @@ export function SongRow({
         </span>
       </button>
       <DownloadButton sound={sound} variant="pill" />
+      {onRename && (
+        <button
+          type="button"
+          onClick={onRename}
+          aria-label={`Rename ${sound.title}`}
+          title="Rename sound"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground"
+        >
+          <Pencil className="h-4 w-4" />
+        </button>
+      )}
       {onDelete && (
         <button
           type="button"
           onClick={onDelete}
           aria-label={`Delete ${sound.title}`}
           title="Delete this upload"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-white/10 hover:text-red-400"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground"
         >
           <Trash2 className="h-4 w-4" />
         </button>

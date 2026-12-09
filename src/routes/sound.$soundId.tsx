@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Camera, Loader2, Music, Play, X } from "lucide-react";
+import { ArrowLeft, Camera, Loader2, Music, Pencil, Play, X } from "lucide-react";
+import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { VideoCard } from "@/components/VideoCard";
 import { RecordDialog } from "@/components/RecordDialog";
@@ -21,6 +22,7 @@ import {
   getSoundVideos,
   type Sound,
 } from "@/lib/sounds";
+import { renameSound } from "@/lib/songUpload";
 
 export const Route = createFileRoute("/sound/$soundId")({
   staticData: { sitemap: false },
@@ -96,6 +98,10 @@ function SoundPage() {
   const [recordingOpen, setRecordingOpen] = useState(false);
   const [photoOpen, setPhotoOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [draftName, setDraftName] = useState("");
+  const [renaming, setRenaming] = useState(false);
+  const [renameError, setRenameError] = useState("");
   const viewerRef = useRef<HTMLDivElement>(null);
 
   const decodedName = decodeSoundNameParam(soundId);
@@ -116,6 +122,8 @@ function SoundPage() {
   useEffect(() => {
     setSound(null);
     setVideos(null);
+    setEditingName(false);
+    setRenameError("");
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [soundId]);
@@ -152,6 +160,32 @@ function SoundPage() {
   const uses = Math.max(sound?.uses_count ?? 0, videos?.length ?? 0);
   const title = sound?.title || decodedName || "Original sound";
   const creator = sound?.creator_username ?? "";
+  const isOwner = Boolean(sound && auth.user?.id && sound.user_id === auth.user.id);
+
+  const handleRenameSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sound || renaming) return;
+    const trimmed = draftName.trim();
+    if (!trimmed) {
+      setRenameError("Enter a sound name.");
+      return;
+    }
+    setRenaming(true);
+    setRenameError("");
+    try {
+      const updated = await renameSound(sound.id, trimmed);
+      setSound(updated);
+      setEditingName(false);
+      toast.success("Sound renamed.");
+      void getSoundVideos(updated.id, updated.title)
+        .then((rows) => setVideos(rows))
+        .catch(() => undefined);
+    } catch (err) {
+      setRenameError(err instanceof Error ? err.message : "Couldn't rename this sound.");
+    } finally {
+      setRenaming(false);
+    }
+  };
 
   return (
     <div className="min-h-dvh bg-black text-white">
@@ -179,7 +213,68 @@ function SoundPage() {
             <Music className="relative h-9 w-9 text-white animate-spin-slow drop-shadow" />
           </div>
           <div className="min-w-0 flex-1">
-            <h1 className="break-words text-xl font-bold leading-tight">{title}</h1>
+            {editingName ? (
+              <form onSubmit={handleRenameSubmit} className="space-y-2">
+                <input
+                  aria-label="Sound name"
+                  value={draftName}
+                  onChange={(e) => {
+                    setDraftName(e.target.value);
+                    setRenameError("");
+                  }}
+                  placeholder="Name your sound"
+                  maxLength={140}
+                  disabled={renaming}
+                  className="h-10 w-full rounded-xl border border-white/25 bg-white/10 px-3 text-base text-white outline-none placeholder:text-white/45 sm:text-sm"
+                  autoFocus
+                />
+                {renameError && (
+                  <p role="alert" className="text-xs text-red-400">
+                    {renameError}
+                  </p>
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="submit"
+                    disabled={renaming || !draftName.trim()}
+                    className="rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-black disabled:opacity-50"
+                  >
+                    {renaming ? "Saving…" : "Save"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={renaming}
+                    onClick={() => {
+                      setEditingName(false);
+                      setRenameError("");
+                    }}
+                    className="rounded-full border border-white/25 px-3.5 py-1.5 text-xs font-semibold text-white"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="flex items-start gap-2">
+                <h1 className="min-w-0 flex-1 break-words text-xl font-bold leading-tight">
+                  {title}
+                </h1>
+                {isOwner && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftName(title);
+                      setRenameError("");
+                      setEditingName(true);
+                    }}
+                    aria-label="Rename sound"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-white/20 bg-white/10 px-2.5 py-1 text-xs font-semibold text-white"
+                  >
+                    <Pencil className="h-3 w-3" /> Rename
+                  </button>
+                )}
+              </div>
+            )}
             {creator && (
               <Link
                 to="/u/$username"

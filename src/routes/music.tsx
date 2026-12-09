@@ -13,6 +13,7 @@ import {
   Lock,
   Music2,
   Pause,
+  Pencil,
   Play,
   Plus,
   Search,
@@ -77,6 +78,7 @@ import {
   deleteUploadedSong,
   formatFileSize,
   getMyUploadedSongs,
+  renameSound,
   songTitleFromFileName,
   uploadSong,
   validateCoverFile,
@@ -192,6 +194,11 @@ function MusicPage() {
   /** Song queued for deletion (confirmation dialog). */
   const [deletingSong, setDeletingSong] = useState<Sound | null>(null);
   const [deleting, setDeleting] = useState(false);
+  /** Sound queued for renaming. */
+  const [renamingSong, setRenamingSong] = useState<Sound | null>(null);
+  const [renameTitle, setRenameTitle] = useState("");
+  const [renameError, setRenameError] = useState("");
+  const [renaming, setRenaming] = useState(false);
   /** Songs stored in IndexedDB — these play with no signal at all. */
   const [downloadedSongs, setDownloadedSongs] = useState<SavedSong[]>([]);
   const [downloadBytes, setDownloadBytes] = useState(0);
@@ -205,9 +212,19 @@ function MusicPage() {
   const [musicLimit, setMusicLimit] = useState<number | null>(null);
   useEffect(() => {
     let cancelled = false;
-    if (offlineUnlocked) void import("@/lib/offlineEntitlement").then(({ requireOfflineEntitlement }) => requireOfflineEntitlement("music")).then((limit) => { if (!cancelled) setMusicLimit(limit); }).catch(() => { if (!cancelled) setMusicLimit(null); });
+    if (offlineUnlocked)
+      void import("@/lib/offlineEntitlement")
+        .then(({ requireOfflineEntitlement }) => requireOfflineEntitlement("music"))
+        .then((limit) => {
+          if (!cancelled) setMusicLimit(limit);
+        })
+        .catch(() => {
+          if (!cancelled) setMusicLimit(null);
+        });
     else setMusicLimit(null);
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [offlineUnlocked, auth.user?.id]);
   const offlineTrial = useTrial(auth.handle, musicOfflinePlan().id);
 
@@ -598,6 +615,37 @@ function MusicPage() {
     }
   }, [deletingSong, deleting]);
 
+  const submitRename = useCallback(
+    async (event: FormEvent) => {
+      event.preventDefault();
+      if (!renamingSong || renaming) return;
+      const trimmed = renameTitle.trim();
+      if (!trimmed) {
+        setRenameError("Enter a sound name.");
+        return;
+      }
+      setRenaming(true);
+      setRenameError("");
+      try {
+        const updated = await renameSound(renamingSong.id, trimmed);
+        const replaceItem = (list: Sound[]) => list.map((s) => (s.id === updated.id ? updated : s));
+        setMyUploads(replaceItem);
+        setTop(replaceItem);
+        setTrending(replaceItem);
+        setAll(replaceItem);
+        setSaved(replaceItem);
+        setSearchResults((prev) => (prev ? replaceItem(prev) : prev));
+        toast.success("Sound renamed.");
+        setRenamingSong(null);
+      } catch (err) {
+        setRenameError(err instanceof Error ? err.message : "Couldn't rename that sound.");
+      } finally {
+        setRenaming(false);
+      }
+    },
+    [renamingSong, renaming, renameTitle],
+  );
+
   /**
    * Play a song and queue up the rest of the list behind it.
    *
@@ -742,9 +790,9 @@ function MusicPage() {
                 }
                 setUploadingSong(true);
               }}
-              className="flex items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground hover:opacity-90"
+              className="flex items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground"
             >
-              <Upload className="h-3.5 w-3.5" /> Upload
+              <Upload className="h-3.5 w-3.5" /> Add sound
             </button>
             <button
               type="button"
@@ -969,9 +1017,9 @@ function MusicPage() {
                   }
                   setUploadingSong(true);
                 }}
-                className="ml-auto flex items-center gap-1 rounded-full border border-white/15 px-2 py-0.5 text-[11px] font-bold text-muted-foreground hover:text-foreground"
+                className="ml-auto flex items-center gap-1 rounded-full border border-white/15 px-2 py-0.5 text-[11px] font-bold text-muted-foreground"
               >
-                <Plus className="h-3 w-3" /> Upload
+                <Plus className="h-3 w-3" /> Add sound
               </button>
             </div>
             {myUploads.length ? (
@@ -985,6 +1033,11 @@ function MusicPage() {
                     saved={savedIds.has(s.id)}
                     onToggleSave={() => void toggleSave(s)}
                     onOpen={() => void openSong(s, myUploads)}
+                    onRename={() => {
+                      setRenamingSong(s);
+                      setRenameTitle(s.title);
+                      setRenameError("");
+                    }}
                     onDelete={() => setDeletingSong(s)}
                   />
                 ))}
@@ -992,8 +1045,8 @@ function MusicPage() {
             ) : (
               <p className="px-1 py-4 text-sm text-muted-foreground">
                 {auth.user
-                  ? `No uploads yet. Tap Upload to add an MP3, M4A, WAV, OGG, OPUS or FLAC (up to ${MAX_SONG_UPLOAD_MB} MB).`
-                  : "Sign in to upload your own songs."}
+                  ? `No sounds added yet. Tap Add sound to add an MP3, M4A, WAV, OGG, OPUS or FLAC (up to ${MAX_SONG_UPLOAD_MB} MB) and name it.`
+                  : "Sign in to add your own sounds."}
               </p>
             )}
 
@@ -1120,6 +1173,64 @@ function MusicPage() {
         />
       )}
 
+      {renamingSong && (
+        <Dialog
+          open={Boolean(renamingSong)}
+          onOpenChange={(next) => {
+            if (!next && !renaming) setRenamingSong(null);
+          }}
+        >
+          <DialogContent className="w-[calc(100%-2rem)] rounded-lg" aria-describedby={undefined}>
+            <DialogHeader>
+              <DialogTitle>Rename sound</DialogTitle>
+            </DialogHeader>
+            <form className="space-y-3" onSubmit={submitRename}>
+              <div>
+                <label
+                  htmlFor="rename-sound-title"
+                  className="mb-1 block text-xs font-semibold text-muted-foreground"
+                >
+                  Sound name
+                </label>
+                <Input
+                  id="rename-sound-title"
+                  aria-label="Sound name"
+                  value={renameTitle}
+                  onChange={(e) => {
+                    setRenameTitle(e.target.value);
+                    setRenameError("");
+                  }}
+                  placeholder="Name your sound"
+                  maxLength={140}
+                  disabled={renaming}
+                  className="text-base sm:text-sm"
+                  autoFocus
+                />
+              </div>
+              {renameError && (
+                <p role="alert" className="text-sm text-destructive">
+                  {renameError}
+                </p>
+              )}
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => setRenamingSong(null)}
+                  disabled={renaming}
+                >
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={renaming || !renameTitle.trim()}>
+                  {renaming ? <Loader2 className="animate-spin" /> : null}{" "}
+                  {renaming ? "Saving…" : "Save"}
+                </Button>
+              </div>
+            </form>
+          </DialogContent>
+        </Dialog>
+      )}
+
       {deletingSong && (
         <Dialog
           open={Boolean(deletingSong)}
@@ -1213,7 +1324,8 @@ function DownloadedTab({
         <div className="flex items-center gap-2">
           <HardDriveDownload className="h-4 w-4 shrink-0 text-emerald-400" />
           <p className="text-sm font-bold text-emerald-300">
-            Downloaded: {songs.length}{limit === 20 ? " of 20" : ""} {songs.length === 1 && limit !== 20 ? "song" : "songs"} •{" "}
+            Downloaded: {songs.length}
+            {limit === 20 ? " of 20" : ""} {songs.length === 1 && limit !== 20 ? "song" : "songs"} •{" "}
             {formatStorage(bytes)}
           </p>
         </div>
@@ -1482,6 +1594,10 @@ function UploadSongDialog({
       setError("Choose an audio file first.");
       return;
     }
+    if (!title.trim()) {
+      setError("Enter a name for your sound.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -1508,7 +1624,7 @@ function UploadSongDialog({
     >
       <DialogContent className="w-[calc(100%-2rem)] rounded-lg" aria-describedby={undefined}>
         <DialogHeader>
-          <DialogTitle>Upload a song</DialogTitle>
+          <DialogTitle>Add &amp; name a sound</DialogTitle>
         </DialogHeader>
         <form className="space-y-3" onSubmit={submit}>
           <input
@@ -1590,15 +1706,19 @@ function UploadSongDialog({
               htmlFor="song-title"
               className="mb-1 block text-xs font-semibold text-muted-foreground"
             >
-              Song title
+              Sound name
             </label>
             <Input
               id="song-title"
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="My song"
+              onChange={(e) => {
+                setTitle(e.target.value);
+                setError("");
+              }}
+              placeholder="Name your sound"
               maxLength={140}
               disabled={busy}
+              className="text-base sm:text-sm"
             />
           </div>
 
@@ -1651,9 +1771,9 @@ function UploadSongDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={busy || !file}>
+            <Button type="submit" disabled={busy || !file || !title.trim()}>
               {busy ? <Loader2 className="animate-spin" /> : <Upload />}{" "}
-              {busy ? "Uploading…" : "Upload"}
+              {busy ? "Saving…" : "Save sound"}
             </Button>
           </div>
         </form>

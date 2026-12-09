@@ -19,6 +19,7 @@ export type Video = {
   id: string;
   user_id?: string | null;
   username: string;
+  title?: string | null;
   caption: string;
   video_url: string;
   likes_count: number;
@@ -322,11 +323,7 @@ async function loadVideoIds(): Promise<string[]> {
   for (let from = 0; ; from += ID_PAGE_SIZE) {
     const build = (withPrivacy: boolean) => {
       // Only feed videos that are not hidden (banned authors' rows are hidden).
-      let query = supabase
-        .from("videos")
-        .select("id")
-        .eq("hidden", false)
-        .is("hidden_at", null);
+      let query = supabase.from("videos").select("id").eq("hidden", false).is("hidden_at", null);
       if (withPrivacy) query = applyPrivacyFilter(query, viewerId);
       return query.order("id", { ascending: true }).range(from, from + ID_PAGE_SIZE - 1);
     };

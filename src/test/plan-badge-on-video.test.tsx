@@ -156,7 +156,7 @@ beforeEach(() => {
 });
 
 describe("plan badge on video surfaces", () => {
-  it("does not show the poster's plan on the feed video card", async () => {
+  it("shows the poster's badge inline on Line 1 of the feed video card", async () => {
     const { container } = renderWithClient(
       <VideoCard
         video={video}
@@ -172,12 +172,10 @@ describe("plan badge on video surfaces", () => {
     expect(overlay).not.toBeNull();
     within(overlay as HTMLElement).getByText("@drewmclawhorn3");
 
+    await waitFor(() => expect(planBadgeQueryFn).toHaveBeenCalled());
     await settle();
 
-    expect(planBadgeQueryFn).not.toHaveBeenCalled();
-    expect(container.querySelector('[title="VIP subscriber"]')).toBeNull();
-    expect(container.querySelector('[aria-label="VIP subscriber"]')).toBeNull();
-    expect(overlay?.textContent).not.toMatch(/VIP|\bPro\b|\bPlus\b/);
+    expect(within(overlay as HTMLElement).getByText("VIP")).toBeInTheDocument();
   });
 
   it("still shows the plan next to a name outside videos", async () => {

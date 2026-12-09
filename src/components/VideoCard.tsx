@@ -48,6 +48,7 @@ import {
   getCachedSound,
   getSound,
   soundAudioUrl,
+  soundTitleForVideo,
   type Sound,
 } from "@/lib/sounds";
 import { useAuth } from "@/hooks/useAuth";
@@ -398,7 +399,21 @@ function VideoCardImpl({
   const navigate = useNavigate();
   const [soundBusy, setSoundBusy] = useState(false);
   const [playing, setPlaying] = useState(false);
-  const soundTitle = sound?.title ?? `Original sound - @${video.username}`;
+  const parsedForLabels = parseCaption(currentVideo.caption);
+  const ownAutoTitle = soundTitleForVideo(currentVideo.caption, video.username);
+  const isOwnOriginalSound = Boolean(
+    sound &&
+    (sound.original_video_id === video.id ||
+      (sound.creator_username === video.username &&
+        (sound.title === ownAutoTitle || sound.title === `Original sound - @${video.username}`))),
+  );
+  const soundTitle = parsedForLabels.song
+    ? parsedForLabels.song.artist
+      ? `${parsedForLabels.song.title} · ${parsedForLabels.song.artist}`
+      : parsedForLabels.song.title
+    : sound && !isOwnOriginalSound && sound.title?.trim()
+      ? sound.title.trim()
+      : `Original sound - @${edits.username ?? posterUsername ?? video.poster_username ?? video.username}`;
 
   // Older videos (and rows created before the sounds backfill) have no sound
   // row yet, so the button creates one on demand and then opens the page.
@@ -522,7 +537,6 @@ function VideoCardImpl({
         ? "Low Data (360p)"
         : "Auto"
       : (QUALITY_OPTIONS.find((o) => o.id === quality)?.label ?? "Auto");
-  const [showCaptions] = useState(() => readBool("captions"));
   const [autoplayPref] = useState(() => readBool("autoplay", true));
   const autoplay = !lowData && autoplayPref;
 
@@ -1611,14 +1625,6 @@ function VideoCardImpl({
             {song && isImage && (
               <audio ref={songRef} src={songStreamUrl(song.id)} loop muted={muted} preload="none" />
             )}
-            {song && isImage && (
-              <div className="absolute left-3 top-[calc(env(safe-area-inset-top)+5.5rem)] flex max-w-[70%] items-center gap-2 rounded-full bg-black/50 px-3 py-1.5 text-xs font-semibold text-white/90 backdrop-blur-sm">
-                <span aria-hidden>♫</span>
-                <span className="truncate">
-                  {song.title} · {song.artist}
-                </span>
-              </div>
-            )}
             {src && !isImage && !isTikTok && (
               <div className="absolute inset-0 h-full w-full bg-black">
                 <video
@@ -1939,10 +1945,7 @@ function VideoCardImpl({
                     }
                   }
                   if (isTikTok && isCardActive) {
-                    postTikTokPlayerCommand(
-                      tiktokIframeRef.current,
-                      nextMuted ? "mute" : "unMute",
-                    );
+                    postTikTokPlayerCommand(tiktokIframeRef.current, nextMuted ? "mute" : "unMute");
                   }
                 }}
                 className="absolute right-3 top-[calc(env(safe-area-inset-top)+4rem)] z-20 flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1.5 text-xs font-semibold text-white backdrop-blur-sm md:top-3"
@@ -2023,84 +2026,90 @@ function VideoCardImpl({
               </div>
             )}
 
-            {/* Bottom-left metadata + sound + caption, anchored cleanly above the nav
-                and clear of the right-hand action rail (pr-[90px]). Order from top
-                to bottom on every card: @username • posted time, repost badge,
-                views counter, sound bar, caption. */}
+            {/* Bottom-left metadata stack pinned 12px from left and 12px above
+                bottom nav, clear of right-side action rail (pr-[90px] on mobile,
+                rail sits outside card on md+). Order top to bottom with 4px gap:
+                1. @username + badge + • time ago
+                2. Views (eye icon + views count)
+                3. Video Name / Caption (when non-empty)
+                4. Sound (always last at the bottom) */}
             <div
-              className={`video-caption pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col pl-3 pr-[90px] pt-16 md:pb-4 md:pr-20 ${
+              className={`video-caption pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col gap-1 pl-3 pr-[90px] pt-16 md:pb-3 md:pr-3 ${
                 overlayBottomNav
                   ? "pb-[calc(5rem+env(safe-area-inset-bottom))]"
-                  : "pb-[max(1rem,env(safe-area-inset-bottom))]"
+                  : "pb-[calc(12px+env(safe-area-inset-bottom))]"
               }`}
             >
-              {/* Always visible on every breakpoint: @username • 2h ago, repost, views */}
-              <div className="max-w-[calc(100vw-90px)] md:max-w-full">
-                <div className="flex min-w-0 max-w-full items-baseline gap-1.5 [text-shadow:0_1px_3px_rgba(0,0,0,0.9)]">
-                  <Link
-                    to="/u/$username"
-                    params={{ username: poster }}
-                    aria-label={`View @${poster}'s profile`}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => e.stopPropagation()}
-                    className="poster-handle pointer-events-auto min-w-0 truncate text-[15px] font-bold leading-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+              {reposter && (
+                <Link
+                  to="/u/$username"
+                  params={{ username: reposter }}
+                  aria-label={`View @${reposter}'s profile`}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
+                  className="repost-label pointer-events-auto flex max-w-[calc(100vw-90px)] items-center gap-1 text-[12px] font-semibold leading-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] md:max-w-full"
+                >
+                  <Repeat2 className="h-[13px] w-[13px] shrink-0" aria-hidden />
+                  <span className="truncate">@{reposter} reposted</span>
+                </Link>
+              )}
+
+              {/* Line 1: @username + badge + • time ago */}
+              <div className="flex min-w-0 max-w-[calc(100vw-90px)] items-center gap-1.5 [text-shadow:0_1px_3px_rgba(0,0,0,0.9)] md:max-w-full">
+                <Link
+                  to="/u/$username"
+                  params={{ username: poster }}
+                  aria-label={`View @${poster}'s profile`}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
+                  className="poster-handle pointer-events-auto min-w-0 truncate text-[15px] font-bold leading-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+                >
+                  @{poster}
+                </Link>
+                <VerifiedBadge username={poster} />
+                {postedLabel && (
+                  <span
+                    data-testid="video-card-posted-at"
+                    className="shrink-0 whitespace-nowrap text-[12px] font-medium leading-tight text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
                   >
-                    @{poster}
-                  </Link>
-                  <VerifiedBadge username={poster} showPlan={false} />
-                  {postedLabel && (
-                    <span
-                      data-testid="video-card-posted-at"
-                      className="shrink-0 whitespace-nowrap text-[12px] font-medium leading-tight text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
-                    >
-                      • {postedLabel}
-                    </span>
-                  )}
-                </div>
-                {reposter && (
-                  <Link
-                    to="/u/$username"
-                    params={{ username: reposter }}
-                    aria-label={`View @${reposter}'s profile`}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => e.stopPropagation()}
-                    className="repost-label pointer-events-auto mt-0.5 flex max-w-full items-center gap-1 text-[12px] font-semibold leading-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
-                  >
-                    <Repeat2 className="h-[13px] w-[13px] shrink-0" aria-hidden />
-                    <span className="truncate">@{reposter} reposted</span>
-                  </Link>
+                    • {postedLabel}
+                  </span>
                 )}
-                {/* TikTok-style Eye icon + views counter */}
-                <div
-                  data-testid="video-card-views"
-                  aria-label={`${formatCount(views)} views`}
-                  className="mt-0.5 flex items-center gap-1 text-[12px] font-semibold leading-tight text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
-                >
-                  <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                  <span className="tabular-nums">{formatCount(views)}</span>
-                </div>
               </div>
-              {soundId && (
-                <SoundBar
-                  soundId={soundId}
-                  title={sound?.title ?? `Original sound - @${video.username}`}
-                  creatorUsername={sound?.creator_username ?? video.username}
-                  className="mt-1.5 max-w-[calc(100vw-90px)] md:max-w-full"
-                />
-              )}
-              {captionText.trim().length > 0 && (
-                <div
-                  className={
-                    showCaptions
-                      ? "mt-1 max-w-[calc(100vw-90px)] md:max-w-full"
-                      : "mt-1 max-w-[calc(100vw-90px)] md:hidden"
-                  }
-                >
-                  <p className="line-clamp-3 break-words text-sm text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]">
-                    {captionText}
-                  </p>
-                </div>
-              )}
+
+              {/* Line 2: Views */}
+              <div
+                data-testid="video-card-views"
+                aria-label={`${formatCount(views)} views`}
+                className="flex max-w-[calc(100vw-90px)] items-center gap-1 text-[12px] font-semibold leading-tight text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] md:max-w-full"
+              >
+                <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span className="tabular-nums">{formatCount(views)}</span>
+              </div>
+
+              {/* Line 3: Video Name / Caption */}
+              {(() => {
+                const videoLabel = currentVideo.title?.trim() || captionText.trim();
+                if (!videoLabel) return null;
+                return (
+                  <div
+                    data-testid="video-card-caption"
+                    className="max-w-[calc(100vw-90px)] md:max-w-full"
+                  >
+                    <p className="line-clamp-3 break-words text-sm leading-snug text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]">
+                      {videoLabel}
+                    </p>
+                  </div>
+                );
+              })()}
+
+              {/* Line 4: Sound — always last at the bottom */}
+              <SoundBar
+                soundId={soundId}
+                title={soundTitle}
+                creatorUsername={sound?.creator_username ?? poster}
+                onOpenSound={!soundId && !isImage ? () => void openSound() : undefined}
+              />
             </div>
             {!isImage && (
               <div
@@ -2128,11 +2137,6 @@ function VideoCardImpl({
                 {qualitySource.badge}
               </span>
             )}
-          </div>
-          {/* Desktop caption column. The handle and repost label live on the
-              video itself now, so they are not repeated here. */}
-          <div className="hidden max-w-[calc((100dvh-11rem)*9/16)] md:block">
-            <p className="text-sm text-muted-foreground">{captionText}</p>
           </div>
         </div>
         <div
@@ -2486,19 +2490,16 @@ function SoundDisc({ spinning, busy }: { spinning?: boolean; busy?: boolean }) {
 }
 
 /**
- * TikTok shows the song name under the spinning record. The label scrolls so
- * long titles stay readable without widening the rail.
+ * Shows the sound name once under the spinning record and truncates long
+ * titles with an ellipsis rather than duplicating short labels like "JJ".
  */
 function SoundRailLabel({ title }: { title: string }) {
   return (
     <span
-      className="mt-0.5 block h-[13px] w-[72px] overflow-hidden text-[10px] font-bold leading-[13px] text-white drop-shadow"
+      className="mt-0.5 block h-[13px] w-[72px] truncate text-center text-[10px] font-bold leading-[13px] text-white drop-shadow"
       aria-hidden
     >
-      <span className="animate-marquee flex w-max">
-        <span className="whitespace-nowrap pr-4">{title}</span>
-        <span className="whitespace-nowrap pr-4">{title}</span>
-      </span>
+      {title}
     </span>
   );
 }

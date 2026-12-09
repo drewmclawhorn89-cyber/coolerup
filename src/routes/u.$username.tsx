@@ -1480,14 +1480,6 @@ function Profile() {
                   caption={parseCaption(v.caption || "").text}
                   mature={Boolean(v.is_mature)}
                 />
-                {v.is_mature && (
-                  <span
-                    className="pointer-events-none absolute left-1 top-1 z-10 flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold text-white"
-                    style={{ backgroundColor: "rgba(0,0,0,0.75)" }}
-                  >
-                    <span aria-hidden>🔒</span>18+
-                  </span>
-                )}
                 <div
                   data-testid={`profile-grid-views-${v.id}`}
                   aria-label={`${formatCount(v.views_count ?? 0)} views`}

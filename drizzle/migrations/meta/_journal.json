@@ -295,6 +295,13 @@
       "when": 1796769831446,
       "tag": "0041_yearly_app_subscriptions",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796784400000,
+      "tag": "0042_creator_subscriptions_500_followers",
+      "breakpoints": true
     }
   ]
 }

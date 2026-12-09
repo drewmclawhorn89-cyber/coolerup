@@ -1,6 +1,8 @@
 import { supabase } from "@/integrations/supabase/client";
+import { untypedDb } from "@/lib/untypedDb";
 import { resolveVideoUrl, type Video } from "@/lib/loop";
 import { filterVideosForPrivacy } from "@/lib/privateAccount";
+import { filterPrivateVideos } from "@/lib/videoPrivacy";
 
 /**
  * A copyright-safe "original sound". `audio_url` always points at the audio
@@ -68,6 +70,26 @@ export function youtubeIdFromUrl(url: string | null | undefined): string | null 
   }
 }
 
+export const SOUND_NAME_PARAM_PREFIX = "name:";
+
+export function encodeSoundNameParam(soundName: string): string {
+  return `${SOUND_NAME_PARAM_PREFIX}${encodeURIComponent(soundName.trim())}`;
+}
+
+export function decodeSoundNameParam(param: string): string | null {
+  if (!param?.startsWith(SOUND_NAME_PARAM_PREFIX)) return null;
+  try {
+    const decoded = decodeURIComponent(param.slice(SOUND_NAME_PARAM_PREFIX.length)).trim();
+    return decoded || null;
+  } catch {
+    return null;
+  }
+}
+
+function escapeIlikeExact(value: string): string {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
+
 /** Resolved per-session so the feed doesn't refetch the same sound per card. */
 const soundCache = new Map<string, Sound | null>();
 const soundInflight = new Map<string, Promise<Sound | null>>();
@@ -81,18 +103,28 @@ export function cacheSound(sound: Sound | null | undefined) {
   if (sound) soundCache.set(sound.id, sound);
 }
 
-/** Load a sound by id, deduping concurrent lookups. */
+/** Load a sound by id (or `name:<encoded title>`), deduping concurrent lookups. */
 export async function getSound(id: string): Promise<Sound | null> {
   if (soundCache.has(id)) return soundCache.get(id) ?? null;
   const pending = soundInflight.get(id);
   if (pending) return pending;
 
+  const soundName = decodeSoundNameParam(id);
   const promise = (async () => {
     try {
-      const { data, error } = await supabase.from("sounds").select("*").eq("id", id).maybeSingle();
+      const { data, error } = soundName
+        ? await supabase
+            .from("sounds")
+            .select("*")
+            .ilike("title", escapeIlikeExact(soundName))
+            .order("uses_count", { ascending: false })
+            .limit(1)
+            .maybeSingle()
+        : await supabase.from("sounds").select("*").eq("id", id).maybeSingle();
       if (error) throw error;
       const sound = (data as Sound | null) ?? null;
       soundCache.set(id, sound);
+      if (sound) soundCache.set(sound.id, sound);
       return sound;
     } catch {
       soundCache.set(id, null);
@@ -208,20 +240,89 @@ export async function searchSoundsCatalog(
   return sounds;
 }
 
-/** Every video that used this sound, newest first (the sound page grid). */
-export async function getSoundVideos(soundId: string): Promise<Video[]> {
-  const { data, error } = await supabase
-    .from("videos")
-    .select(
-      "id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id",
-    )
-    .eq("sound_id", soundId)
-    .order("created_at", { ascending: false });
+/**
+ * Every video using this sound (matching `sound_id` OR the same `sound_name`),
+ * newest first (the sound page grid).
+ */
+export async function getSoundVideos(
+  soundIdOrParam: string,
+  knownSoundName?: string | null,
+): Promise<Video[]> {
+  const nameFromParam = decodeSoundNameParam(soundIdOrParam);
+  let targetSoundName = knownSoundName?.trim() || nameFromParam || null;
+  if (!targetSoundName && !nameFromParam) {
+    const soundRow = await getSound(soundIdOrParam);
+    targetSoundName = soundRow?.title?.trim() || null;
+  }
 
-  if (error) throw error;
-  return filterVideosForPrivacy(
-    ((data ?? []) as Video[]).map((v) => ({ ...v, reposts: v.reposts_count ?? 0 })),
-  );
+  const matchingSoundIds = new Set<string>();
+  if (!nameFromParam && soundIdOrParam) matchingSoundIds.add(soundIdOrParam);
+  if (targetSoundName) {
+    const { data: sameNameSounds } = await supabase
+      .from("sounds")
+      .select("id")
+      .ilike("title", escapeIlikeExact(targetSoundName))
+      .limit(50);
+    for (const row of (sameNameSounds ?? []) as { id: string }[]) {
+      if (row.id) matchingSoundIds.add(row.id);
+    }
+  }
+
+  const ids = [...matchingSoundIds];
+  const withSoundNameCols =
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, sound_name, is_tiktok, tiktok_id, tiktok_author, source_provider, is_private, hidden, hidden_at";
+  const baseCols =
+    "id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id";
+
+  const collected: Video[] = [];
+  const collect = (rows: Video[] | null | undefined) => {
+    for (const r of rows ?? []) collected.push(r);
+  };
+
+  if (ids.length > 0) {
+    const first = await untypedDb
+      .from("videos")
+      .select(withSoundNameCols)
+      .in("sound_id", ids)
+      .order("created_at", { ascending: false });
+    if (first.error) {
+      const fallback = await untypedDb
+        .from("videos")
+        .select(baseCols)
+        .in("sound_id", ids)
+        .order("created_at", { ascending: false });
+      if (fallback.error) throw fallback.error;
+      collect(fallback.data as unknown as Video[]);
+    } else {
+      collect(first.data as unknown as Video[]);
+    }
+  }
+
+  if (targetSoundName) {
+    const byName = await untypedDb
+      .from("videos")
+      .select(withSoundNameCols)
+      .eq("sound_name", targetSoundName)
+      .order("created_at", { ascending: false });
+    if (!byName.error) {
+      collect(byName.data as unknown as Video[]);
+    } else if (!/sound_name|column|schema cache/i.test(`${byName.error.message ?? ""}`)) {
+      throw byName.error;
+    }
+  }
+
+  const seen = new Set<string>();
+  const deduped = collected
+    .filter((v) => {
+      if (!v?.id || seen.has(v.id)) return false;
+      if (v.hidden === true || v.hidden_at) return false;
+      seen.add(v.id);
+      return true;
+    })
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    .map((v) => ({ ...v, reposts: v.reposts_count ?? 0 }));
+
+  return filterVideosForPrivacy(await filterPrivateVideos(deduped));
 }
 
 /**
@@ -279,6 +380,56 @@ export function formatUses(count: number): string {
 export function soundTitleForVideo(caption: string, username: string): string {
   const clean = (caption ?? "").replace(/\s*\[\[(song:[^\]]*|full|baked)\]\]\s*/gi, "").trim();
   return clean || `Original sound - @${username}`;
+}
+
+export type ResolveSoundNameInput = {
+  /** Explicitly chosen sound title (Coolerup sound or YouTube song). */
+  chosenSoundTitle?: string | null | undefined;
+  /** Song attached to a photo/post. */
+  song?:
+    { title?: string | null | undefined; artist?: string | null | undefined } | null | undefined;
+  /** Real audio/music title returned by an external source (TikTok/Instagram/YouTube). */
+  sourceSoundName?: string | null | undefined;
+  /** External source identifier ("youtube", "tiktok", "instagram", "pexels", etc.). */
+  sourceProvider?: string | null | undefined;
+  /** Original title of an external video (used when the source has no separate sound name). */
+  sourceTitle?: string | null | undefined;
+  /** Creator username (with or without leading @). */
+  username?: string | null | undefined;
+};
+
+/**
+ * Resolve the canonical `sound_name` to persist on a video/post and display on the feed:
+ *   1. Attached photo/post song (`Title · Artist` or `Title`)
+ *   2. Chosen Coolerup or YouTube sound (`chosenSoundTitle`, e.g. `"Song Name - Artist"`)
+ *   3. Source-provided audio/music title (`sourceSoundName`)
+ *   4. For external imports (YouTube, TikTok, Instagram, Pexels, etc.), the source video's original title
+ *   5. Coolerup original recording/upload with no song -> `"Original sound - @username"`
+ */
+export function resolveVideoSoundName(input: ResolveSoundNameInput): string {
+  const songTitle = input.song?.title?.trim() ?? "";
+  if (songTitle) {
+    const artist = input.song?.artist?.trim() ?? "";
+    return (artist ? `${songTitle} · ${artist}` : songTitle).slice(0, 140);
+  }
+
+  const chosen = input.chosenSoundTitle?.trim() ?? "";
+  if (chosen) return chosen.slice(0, 140);
+
+  const sourceSound = input.sourceSoundName?.trim() ?? "";
+  if (sourceSound) return sourceSound.slice(0, 140);
+
+  const provider = (input.sourceProvider ?? "").trim().toLowerCase();
+  const cleanTitle = (input.sourceTitle ?? "")
+    .replace(/\s*\[\[(song:[^\]]*|full|baked)\]\]\s*/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (provider && cleanTitle) {
+    return cleanTitle.slice(0, 140);
+  }
+
+  const handle = (input.username ?? "").trim().replace(/^@/, "") || "creator";
+  return `Original sound - @${handle}`.slice(0, 140);
 }
 
 /* ===========================================================================

@@ -18,6 +18,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { parseTikTokInput, shortCaption, type TikTokImportOutcome } from "./tiktok";
+import { resolveVideoSoundName } from "./sounds";
 import { listSourceVideos, tiktokDiscoveryStatus } from "./tiktok.server";
 
 const db = supabaseAdmin as unknown as SupabaseClient;
@@ -301,7 +302,13 @@ export async function runTikTokSync(options: RunTikTokSyncOptions): Promise<TikT
         // Ingested clips go into the short-form feed (`videos`), not the
         // long-form library. `video_url` is the canonical TikTok share URL —
         // the card plays it through TikTok's embed, so nothing is rehosted.
-        const { error: insertError } = await db.from("videos").insert({
+        const soundName = resolveVideoSoundName({
+          sourceSoundName: item.soundName,
+          sourceProvider: "tiktok",
+          sourceTitle: item.title,
+          username: posterUsername ?? item.author,
+        });
+        const insertPayload: Record<string, unknown> = {
           user_id: ownerId,
           username: posterUsername ?? item.author,
           caption: shortCaption(item.title, 300),
@@ -312,9 +319,15 @@ export async function runTikTokSync(options: RunTikTokSyncOptions): Promise<TikT
           is_tiktok: true,
           tiktok_id: item.id,
           tiktok_author: item.author,
+          sound_name: soundName,
           // Show the original posting date so imports read like native posts.
           ...(item.createdAt ? { created_at: item.createdAt } : {}),
-        });
+        };
+        let { error: insertError } = await db.from("videos").insert(insertPayload);
+        if (insertError && /sound_name|column|schema cache/i.test(insertError.message ?? "")) {
+          delete insertPayload["sound_name"];
+          ({ error: insertError } = await db.from("videos").insert(insertPayload));
+        }
 
         if (insertError) {
           // A unique violation means another run got there first: that is a
@@ -464,7 +477,13 @@ export async function importTikTokVideos(links: string[]): Promise<TikTokImportS
       continue;
     }
 
-    const { error: insertError } = await db.from("videos").insert({
+    const soundName = resolveVideoSoundName({
+      sourceSoundName: item.soundName,
+      sourceProvider: "tiktok",
+      sourceTitle: item.title,
+      username: owner.handle ?? item.author,
+    });
+    const insertPayload: Record<string, unknown> = {
       user_id: owner.userId,
       username: owner.handle ?? item.author,
       caption: shortCaption(item.title, 300),
@@ -473,7 +492,13 @@ export async function importTikTokVideos(links: string[]): Promise<TikTokImportS
       is_tiktok: true,
       tiktok_id: item.id,
       tiktok_author: item.author,
-    });
+      sound_name: soundName,
+    };
+    let { error: insertError } = await db.from("videos").insert(insertPayload);
+    if (insertError && /sound_name|column|schema cache/i.test(insertError.message ?? "")) {
+      delete insertPayload["sound_name"];
+      ({ error: insertError } = await db.from("videos").insert(insertPayload));
+    }
 
     if (insertError) {
       if (/duplicate key|unique/i.test(insertError.message)) {

@@ -230,6 +230,11 @@ export function PhotoDialog({
           chosenSound ? null : song,
           false,
           chosenSound?.id ?? null,
+          null,
+          false,
+          null,
+          false,
+          chosenSound?.title ?? null,
         ),
       );
       toast.success("Your photo is posted!");

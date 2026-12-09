@@ -14,6 +14,7 @@ import {
 } from "./videoPrivacy";
 import { kickMediaScan } from "./safetyScan";
 import { isLiteMode } from "./network";
+import { getCachedSound, resolveVideoSoundName } from "./sounds";
 
 export type Video = {
   id: string;
@@ -46,6 +47,8 @@ export type Video = {
   reposts_count?: number;
   /** Sound this video plays (null/undefined = its own original audio). */
   sound_id?: string | null;
+  /** Canonical sound name persisted in DB (song title, source title, or Original sound - @username). */
+  sound_name?: string | null;
   /** Embedded sound row when the feed joins `sounds`. */
   sound?: SoundSummary | null;
   /** Quality renditions. All four point at the original until transcoding lands. */
@@ -377,12 +380,12 @@ export async function fetchVideos(page = 0, pageSize = 20) {
   // cannot tell an ingested clip from a normal upload: it would try to play the
   // TikTok share URL as a media file and silently fail.
   const withSound =
-    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature, is_private, sounds!videos_sound_id_fkey(id, original_video_id, audio_url, title, creator_username, uses_count)";
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, sound_name, is_tiktok, tiktok_id, tiktok_author, source_provider, is_paid, price_cents, is_mature, is_private, sounds!videos_sound_id_fkey(id, original_video_id, audio_url, title, creator_username, uses_count)";
   const withoutSound =
-    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature, is_private";
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, sound_name, is_tiktok, tiktok_id, tiktok_author, source_provider, is_paid, price_cents, is_mature, is_private";
   // Fallback when views_count migration hasn't been applied to the remote DB yet.
   const withoutViews =
-    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature, is_private";
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id, sound_name, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature, is_private";
   // Fallback when the per-video privacy migration hasn't been applied yet:
   // without the column every row is public, which is the old behaviour.
   const withoutPrivate =
@@ -405,10 +408,20 @@ export async function fetchVideos(page = 0, pageSize = 20) {
   let rows = (first.data ?? []) as unknown as FetchedVideoRow[];
   let error = first.error;
 
+  // Graceful fallback if sound_name / source_provider columns aren't migrated yet,
+  // while keeping the `sounds` embed intact.
+  if (error && /sound_name|source_provider/i.test(error.message ?? "")) {
+    const withSoundCompat = withSound.replace(", sound_name", "").replace(", source_provider", "");
+    const compat = await untypedDb.from("videos").select(withSoundCompat).in("id", ids);
+    rows = (compat.data ?? []) as unknown as FetchedVideoRow[];
+    error = compat.error;
+  }
+
   // A broken/ambiguous embed must never blank the feed. Retry with the plain
   // columns; the sound is then resolved lazily by the card.
   if (error) {
-    const retry = await untypedDb.from("videos").select(withoutSound).in("id", ids);
+    const retryCols = withoutSound.replace(", sound_name", "").replace(", source_provider", "");
+    const retry = await untypedDb.from("videos").select(retryCols).in("id", ids);
     rows = (retry.data ?? []) as unknown as FetchedVideoRow[];
     error = retry.error;
   }
@@ -422,7 +435,10 @@ export async function fetchVideos(page = 0, pageSize = 20) {
 
   // Graceful fallback if views_count column is not present yet.
   if (error && /views_count/i.test(error.message ?? "")) {
-    const noViews = await untypedDb.from("videos").select(withoutViews).in("id", ids);
+    const noViews = await untypedDb
+      .from("videos")
+      .select(withoutViews.replace(", sound_name", "").replace(", source_provider", ""))
+      .in("id", ids);
     rows = (noViews.data ?? []) as unknown as FetchedVideoRow[];
     error = noViews.error;
   }
@@ -700,6 +716,8 @@ export async function uploadVideo(
    * existing caller keeps posting publicly.
    */
   isPrivate = false,
+  /** Explicit sound name (e.g. chosenSound.title) to store in `videos.sound_name`. */
+  soundTitle?: string | null,
 ): Promise<string | null> {
   // Fail before the bytes leave the device. The `videos` bucket caps objects at
   // 1 GiB (see 20261122000000_videos_bucket_size_limit.sql); without this guard
@@ -743,8 +761,18 @@ export async function uploadVideo(
     isVideo && kids?.kidSafe && !mature && !paid?.isPaid && isKidsTextSafe(caption, username),
   );
   const kidAgeGroup = kids?.kidAgeGroup ?? "all";
+  const chosenTitle = soundTitle ?? getCachedSound(soundId)?.title ?? null;
+  const resolvedSong = file.type.startsWith("image/") && !soundId ? song : null;
+  const soundName =
+    chosenTitle || resolvedSong || !soundId
+      ? resolveVideoSoundName({
+          chosenSoundTitle: chosenTitle,
+          song: resolvedSong,
+          username,
+        })
+      : null;
 
-  // Paid videos / mature / smart watermark / kids flags add optional columns. If this
+  // Paid videos / mature / smart watermark / kids / sound_name flags add optional columns. If this
   // database hasn't run a migration yet, drop only the missing optional columns rather
   // than stripping unrelated flags or failing the upload.
   const extraRow: Record<string, unknown> = {
@@ -754,6 +782,7 @@ export async function uploadVideo(
     ...(allowKidSafe ? { kid_safe: true, kid_age_group: kidAgeGroup } : {}),
     ...(isPrivate ? { is_private: true } : {}),
     ...(fingerprint ? { content_hash: fingerprint } : {}),
+    ...(soundName ? { sound_name: soundName } : {}),
   };
   let kidsColumnsDropped = false;
   const insertVideo = (extra: Record<string, unknown>, includeKidsSelect: boolean) =>
@@ -778,7 +807,7 @@ export async function uploadVideo(
 
   const currentExtra = { ...extraRow };
   let { data, error } = await insertVideo(currentExtra, allowKidSafe);
-  for (let attempt = 0; attempt < 4 && error; attempt += 1) {
+  for (let attempt = 0; attempt < 5 && error; attempt += 1) {
     const errText = `${error.message ?? ""} ${error.details ?? ""}`;
     let changed = false;
     if (
@@ -814,6 +843,10 @@ export async function uploadVideo(
       delete currentExtra["is_private"];
       changed = true;
     }
+    if (/sound_name/i.test(errText) && "sound_name" in currentExtra) {
+      delete currentExtra["sound_name"];
+      changed = true;
+    }
     if (!changed) break;
     ({ data, error } = await insertVideo(currentExtra, allowKidSafe && !kidsColumnsDropped));
   }
@@ -837,6 +870,7 @@ export async function uploadRecording(
   soundId?: string | null,
   soundBaked = false,
   kids?: { kidSafe: boolean; kidAgeGroup?: "all" | "younger" | "older" | "tween" } | null,
+  soundTitle?: string | null,
 ): Promise<string | null> {
   const contentType = blob.type || "video/webm";
   const ext = contentType.includes("mp4") ? "mp4" : "webm";
@@ -854,6 +888,15 @@ export async function uploadRecording(
   const allowKidSafe = Boolean(kids?.kidSafe && isKidsTextSafe(caption, username));
   const kidAgeGroup = kids?.kidAgeGroup ?? "all";
   const fingerprint = await fileFingerprint(blob);
+  const chosenTitle = soundTitle ?? getCachedSound(soundId)?.title ?? null;
+  const soundName =
+    chosenTitle || !soundId
+      ? resolveVideoSoundName({
+          chosenSoundTitle: chosenTitle,
+          username,
+        })
+      : null;
+
   const baseRow = {
     // Same as uploadVideo: the row needs an owner or it is unreadable.
     user_id: recorder.id,
@@ -868,13 +911,14 @@ export async function uploadRecording(
   const extra: Record<string, unknown> = {
     ...(allowKidSafe ? { kid_safe: true, kid_age_group: kidAgeGroup } : {}),
     ...(fingerprint ? { content_hash: fingerprint } : {}),
+    ...(soundName ? { sound_name: soundName } : {}),
   };
   let { data, error } = await supabase
     .from("videos")
     .insert({ ...baseRow, ...extra })
     .select(allowKidSafe ? "id, kid_safe" : "id")
     .single();
-  for (let attempt = 0; attempt < 3 && error; attempt += 1) {
+  for (let attempt = 0; attempt < 4 && error; attempt += 1) {
     const errText = `${error.message ?? ""} ${error.details ?? ""}`;
     let changed = false;
     if (
@@ -889,6 +933,10 @@ export async function uploadRecording(
     }
     if (/content_hash/i.test(errText) && "content_hash" in extra) {
       delete extra["content_hash"];
+      changed = true;
+    }
+    if (/sound_name/i.test(errText) && "sound_name" in extra) {
+      delete extra["sound_name"];
       changed = true;
     }
     if (!changed) break;
@@ -1094,6 +1142,8 @@ export type VideoEditPatch = {
   username?: string;
   /** Borrowed sound for a video; null = the clip's own original audio. */
   sound_id?: string | null;
+  /** Canonical sound name persisted on the video row. */
+  sound_name?: string | null;
   is_paid?: boolean;
   price_cents?: number | null;
   kid_safe?: boolean;
@@ -1151,6 +1201,7 @@ export async function updateVideoDetails(videoId: string, patch: VideoEditPatch)
     ...paidEditColumns(patch),
     ...kidsEditColumns(patch),
     ...privateEditColumns(patch),
+    ...(patch.sound_name !== undefined ? { sound_name: patch.sound_name } : {}),
   };
   let kidsColumnsDropped = false;
 
@@ -1164,7 +1215,7 @@ export async function updateVideoDetails(videoId: string, patch: VideoEditPatch)
       .maybeSingle();
 
   let { data, error } = await write(currentExtra, patch.kid_safe !== undefined);
-  for (let attempt = 0; attempt < 3 && error; attempt += 1) {
+  for (let attempt = 0; attempt < 4 && error; attempt += 1) {
     const errText = `${error.message ?? ""} ${error.details ?? ""}`;
     let changed = false;
     if (
@@ -1190,6 +1241,10 @@ export async function updateVideoDetails(videoId: string, patch: VideoEditPatch)
     }
     if (/is_private/i.test(errText) && "is_private" in currentExtra) {
       delete currentExtra["is_private"];
+      changed = true;
+    }
+    if (/sound_name/i.test(errText) && "sound_name" in currentExtra) {
+      delete currentExtra["sound_name"];
       changed = true;
     }
     if (!changed) break;
@@ -1268,6 +1323,7 @@ export async function replaceVideoFile(
     ...paidEditColumns(patch),
     ...kidsEditColumns(patch),
     ...privateEditColumns(patch),
+    ...(patch.sound_name !== undefined ? { sound_name: patch.sound_name } : {}),
     has_external_watermark: externalWatermark.detected,
     ...(replacementFingerprint ? { content_hash: replacementFingerprint } : {}),
   };
@@ -1283,7 +1339,7 @@ export async function replaceVideoFile(
       .maybeSingle();
 
   let { data, error } = await write(currentExtra, patch.kid_safe !== undefined);
-  for (let attempt = 0; attempt < 4 && error; attempt += 1) {
+  for (let attempt = 0; attempt < 5 && error; attempt += 1) {
     const errText = `${error.message ?? ""} ${error.details ?? ""}`;
     let changed = false;
     if (/has_external_watermark/i.test(errText) && "has_external_watermark" in currentExtra) {
@@ -1313,6 +1369,10 @@ export async function replaceVideoFile(
     }
     if (/is_private/i.test(errText) && "is_private" in currentExtra) {
       delete currentExtra["is_private"];
+      changed = true;
+    }
+    if (/sound_name/i.test(errText) && "sound_name" in currentExtra) {
+      delete currentExtra["sound_name"];
       changed = true;
     }
     if (!changed) break;

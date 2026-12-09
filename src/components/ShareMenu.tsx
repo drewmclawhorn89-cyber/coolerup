@@ -56,6 +56,7 @@ export function ShareMenu({
         caption: string;
         username?: string;
         sound_id?: string | null;
+        sound_name?: string | null;
         is_paid?: boolean;
         price_cents?: number | null;
         kid_safe?: boolean;
@@ -98,7 +99,9 @@ export function ShareMenu({
       setSavedSize(size);
       toast.success("Saved for offline viewing");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Couldn't save this video. Check your connection.");
+      toast.error(
+        error instanceof Error ? error.message : "Couldn't save this video. Check your connection.",
+      );
     } finally {
       setProgress(null);
     }

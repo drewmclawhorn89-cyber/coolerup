@@ -31,20 +31,27 @@ export const Route = createFileRoute("/api/tiktok/videos")({
           const page = await listMyVideos(auth.token, Number.isFinite(cursor) ? cursor : 0);
           return jsonOk({
             username: auth.account.username,
-            videos: page.videos.map((v) => ({
-              id: v.id,
-              title: v.title ?? "",
-              description: v.video_description ?? "",
-              coverUrl: v.cover_image_url ?? null,
-              shareUrl: v.share_url ?? null,
-              duration: v.duration ?? 0,
-              createdAt: v.create_time ? new Date(v.create_time * 1000).toISOString() : null,
-            })),
+            videos: page.videos.map((v) => {
+              const raw = v as typeof v & { music_title?: string; sound_name?: string };
+              return {
+                id: v.id,
+                title: v.title ?? "",
+                description: v.video_description ?? "",
+                coverUrl: v.cover_image_url ?? null,
+                shareUrl: v.share_url ?? null,
+                duration: v.duration ?? 0,
+                soundName: raw.sound_name ?? raw.music_title ?? null,
+                createdAt: v.create_time ? new Date(v.create_time * 1000).toISOString() : null,
+              };
+            }),
             cursor: page.cursor,
             hasMore: page.hasMore,
           });
         } catch (error) {
-          return jsonError(error instanceof Error ? error.message : "TikTok video list failed.", 502);
+          return jsonError(
+            error instanceof Error ? error.message : "TikTok video list failed.",
+            502,
+          );
         }
       },
     },

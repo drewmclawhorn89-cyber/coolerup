@@ -41,43 +41,50 @@ async function fetchYouTubeDuration(id: string): Promise<number | null> {
 
 export const addYouTubeVideo = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .validator((input: {
-    url: string;
-    isPaid?: boolean;
-    priceCents?: number | null;
-    isMature?: boolean;
-    adVideoUrl?: string | null;
-  }) => {
-    if (typeof input?.url !== "string" || input.url.length > 2048)
-      throw new Error("Paste a valid YouTube link.");
-    const id = extractYouTubeId(input.url);
-    if (!id) throw new Error("Paste a valid YouTube video link.");
+  .validator(
+    (input: {
+      url: string;
+      isPaid?: boolean;
+      priceCents?: number | null;
+      isMature?: boolean;
+      adVideoUrl?: string | null;
+    }) => {
+      if (typeof input?.url !== "string" || input.url.length > 2048)
+        throw new Error("Paste a valid YouTube link.");
+      const id = extractYouTubeId(input.url);
+      if (!id) throw new Error("Paste a valid YouTube video link.");
 
-    // Paid is opt-in, and the price is validated here rather than trusted from
-    // the client. Anything outside $0.50-$1,000 is rejected outright.
-    const isPaid = input?.isPaid === true;
-    let priceCents: number | null = null;
-    if (isPaid) {
-      const raw = input?.priceCents;
-      if (
-        typeof raw !== "number" ||
-        !Number.isInteger(raw) ||
-        raw < MIN_PAID_PRICE_CENTS ||
-        raw > MAX_PAID_PRICE_CENTS
-      ) {
-        throw new Error("Pick a price between $0.50 and $1,000.");
+      // Paid is opt-in, and the price is validated here rather than trusted from
+      // the client. Anything outside $0.50-$1,000 is rejected outright.
+      const isPaid = input?.isPaid === true;
+      let priceCents: number | null = null;
+      if (isPaid) {
+        const raw = input?.priceCents;
+        if (
+          typeof raw !== "number" ||
+          !Number.isInteger(raw) ||
+          raw < MIN_PAID_PRICE_CENTS ||
+          raw > MAX_PAID_PRICE_CENTS
+        ) {
+          throw new Error("Pick a price between $0.50 and $1,000.");
+        }
+        priceCents = raw;
       }
-      priceCents = raw;
-    }
 
-    // 18+ is the creator's own call, exactly like the upload flows: off unless
-    // they deliberately turn it on. Nothing else about the row changes.
-    const adVideoUrl = input.adVideoUrl ?? null;
-    if (adVideoUrl !== null && (typeof adVideoUrl !== "string" || adVideoUrl.length > 256 || !/^storage:[a-f0-9-]+\/full-ads\/[a-f0-9-]+\.(mp4|webm|ogg)$/.test(adVideoUrl))) {
-      throw new Error("Upload a valid video ad first.");
-    }
-    return { id, isPaid, priceCents, isMature: input?.isMature === true, adVideoUrl };
-  })
+      // 18+ is the creator's own call, exactly like the upload flows: off unless
+      // they deliberately turn it on. Nothing else about the row changes.
+      const adVideoUrl = input.adVideoUrl ?? null;
+      if (
+        adVideoUrl !== null &&
+        (typeof adVideoUrl !== "string" ||
+          adVideoUrl.length > 256 ||
+          !/^storage:[a-f0-9-]+\/full-ads\/[a-f0-9-]+\.(mp4|webm|ogg)$/.test(adVideoUrl))
+      ) {
+        throw new Error("Upload a valid video ad first.");
+      }
+      return { id, isPaid, priceCents, isMature: input?.isMature === true, adVideoUrl };
+    },
+  )
   .handler(async ({ data, context }) => {
     const { supabase, userId } = context;
     const { data: profile } = await supabase
@@ -130,6 +137,7 @@ export const addYouTubeVideo = createServerFn({ method: "POST" })
       duration: duration ?? 0,
       status: "ready",
       category: "All",
+      sound_name: title.slice(0, 140),
     };
     if (data.isPaid) {
       payload["is_paid"] = true;
@@ -146,15 +154,19 @@ export const addYouTubeVideo = createServerFn({ method: "POST" })
       .select("*")
       .single();
 
-    // A database that predates the paid columns should still get the video,
-    // just as a free one, rather than failing the whole add.
-    if (
-      error &&
-      /is_paid|price_cents|is_mature/i.test(`${error.message ?? ""} ${error.details ?? ""}`)
-    ) {
-      delete payload["is_paid"];
-      delete payload["price_cents"];
-      delete payload["is_mature"];
+    // A database that predates optional columns should still save the video.
+    const optionalCols = ["is_paid", "price_cents", "is_mature", "ad_video_url", "sound_name"];
+    for (let attempt = 0; attempt < optionalCols.length && error; attempt += 1) {
+      const errText = `${error.message ?? ""} ${error.details ?? ""}`.toLowerCase();
+      let dropped = false;
+      for (const col of optionalCols) {
+        if (errText.includes(col) && col in payload) {
+          delete payload[col];
+          if (col === "price_cents") delete payload["is_paid"];
+          dropped = true;
+        }
+      }
+      if (!dropped) break;
       ({ data: row, error } = await supabase
         .from("full_videos")
         .insert(payload as never)

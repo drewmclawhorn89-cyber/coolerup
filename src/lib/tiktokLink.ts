@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { tiktokCanonicalUrl, tiktokCreatorUrl } from "@/lib/tiktok";
+import { resolveVideoSoundName } from "@/lib/sounds";
 import { withTikTokSchema } from "@/lib/tiktokDatabase";
 
 const tiktokDatabase = withTikTokSchema(supabase);
@@ -126,7 +127,8 @@ export async function linkTikTokAccount(): Promise<LinkedTikTok> {
     "tiktok-link",
     `width=${width},height=${height},left=${left},top=${top},scrollbars=yes,resizable=yes`,
   );
-  if (!popup) throw new Error("Your browser blocked the TikTok window. Allow popups and try again.");
+  if (!popup)
+    throw new Error("Your browser blocked the TikTok window. Allow popups and try again.");
 
   return new Promise<LinkedTikTok>((resolve, reject) => {
     let settled = false;
@@ -196,6 +198,7 @@ export type OwnTikTokVideo = {
   coverUrl: string | null;
   shareUrl: string | null;
   duration: number;
+  soundName?: string | null | undefined;
   createdAt: string | null;
 };
 
@@ -246,20 +249,36 @@ export async function importTikTokVideo(input: {
     .maybeSingle();
   if (existing?.id) return existing.id;
 
-  const { data, error } = await supabase
+  const soundName = resolveVideoSoundName({
+    sourceSoundName: video.soundName,
+    sourceProvider: "tiktok",
+    sourceTitle: caption || video.title || video.description,
+    username,
+  });
+  const payload = {
+    user_id: userId,
+    username,
+    caption,
+    video_url: video.shareUrl ?? tiktokCanonicalUrl(username, video.id),
+    is_tiktok: true,
+    tiktok_id: video.id,
+    tiktok_author: username,
+    sound_name: soundName,
+  };
+  let { data, error } = await supabase
     .from("videos")
-    .insert({
-      user_id: userId,
-      username,
-      caption,
-      video_url: video.shareUrl ?? tiktokCanonicalUrl(username, video.id),
-      is_tiktok: true,
-      tiktok_id: video.id,
-      tiktok_author: username,
-    })
+    .insert(payload as never)
     .select("id")
     .single();
-  if (error) throw error;
+  if (error && /sound_name|column|schema cache/i.test(error.message ?? "")) {
+    const { sound_name: _ignored, ...withoutSoundName } = payload;
+    ({ data, error } = await supabase
+      .from("videos")
+      .insert(withoutSoundName)
+      .select("id")
+      .single());
+  }
+  if (error || !data) throw error ?? new Error("Could not import TikTok video.");
 
   await tiktokDatabase
     .from("tiktok_imports")
@@ -282,10 +301,7 @@ export async function importedTikTokIds(): Promise<Set<string>> {
 // Post to TikTok
 // ---------------------------------------------------------------------------
 
-export type TikTokPrivacy =
-  | "PUBLIC_TO_EVERYONE"
-  | "MUTUAL_FOLLOW_FRIENDS"
-  | "SELF_ONLY";
+export type TikTokPrivacy = "PUBLIC_TO_EVERYONE" | "MUTUAL_FOLLOW_FRIENDS" | "SELF_ONLY";
 
 export type PublishOutcome = { ok: boolean; mode: "direct" | "inbox"; message: string };
 
@@ -398,8 +414,7 @@ export async function shareTikTokToCoolerup(input: {
   caption?: string;
 }): Promise<string> {
   const profile = tiktokCreatorUrl(input.username);
-  const caption =
-    (input.caption ?? "").trim() || `Find me on TikTok \u2192 ${profile}`;
+  const caption = (input.caption ?? "").trim() || `Find me on TikTok \u2192 ${profile}`;
   const image = input.avatarUrl || "/icon-512-coolerup.png";
 
   const { data, error } = await supabase

@@ -406,6 +406,7 @@ export function RecordDialog({
           chosenSound?.id ?? null,
           bakedRef.current,
           kidSafe ? { kidSafe: true, kidAgeGroup } : null,
+          chosenSound?.title ?? null,
         ),
       );
       toast.success("Your video is posted!");

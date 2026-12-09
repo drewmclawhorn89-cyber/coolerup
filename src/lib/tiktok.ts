@@ -168,9 +168,47 @@ export type TikTokMetadata = {
   duration: number;
   /** Canonical share URL. */
   url: string;
+  /** Real song/audio title reported by TikTok, when available. */
+  soundName?: string | null | undefined;
   /** Original posting time (ISO), when the Display API reports it. */
   createdAt?: string | undefined;
 };
+
+function decodeHtmlAndJsonText(raw: string): string {
+  const unescaped = raw
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/\\"/g, '"')
+    .replace(/\\\\/g, "\\")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/\s+/g, " ")
+    .trim();
+  return unescaped.slice(0, 140);
+}
+
+/**
+ * Best-effort extraction of TikTok's real music/sound title from page or embed HTML.
+ */
+export function parseTikTokMusicFromHtml(html: string): string | null {
+  if (!html) return null;
+  const patterns = [
+    /"music"\s*:\s*\{[^}]*?"title"\s*:\s*"((?:\\.|[^"\\]){1,180})"/i,
+    /"musicInfo"\s*:\s*\{[^}]*?"title"\s*:\s*"((?:\\.|[^"\\]){1,180})"/i,
+    /"musicName"\s*:\s*"((?:\\.|[^"\\]){1,180})"/i,
+    /<a[^>]*href="[^"]*\/music\/[^"]*"[^>]*>([^<]{1,180})<\/a>/i,
+  ];
+  for (const re of patterns) {
+    const match = re.exec(html);
+    const raw = match?.[1];
+    if (!raw) continue;
+    const cleaned = decodeHtmlAndJsonText(raw);
+    if (cleaned) return cleaned;
+  }
+  return null;
+}
 
 /**
  * Normalise TikTok's oEmbed payload.
@@ -189,6 +227,8 @@ export function normalizeOEmbed(json: unknown, fallbackUrl: string): TikTokMetad
     author_unique_id?: unknown;
     thumbnail_url?: unknown;
     html?: unknown;
+    music_title?: unknown;
+    sound_name?: unknown;
   };
 
   const author =
@@ -220,6 +260,15 @@ export function normalizeOEmbed(json: unknown, fallbackUrl: string): TikTokMetad
       ? row.title.trim().slice(0, 500)
       : `TikTok video · ${id}`;
 
+  const rawMusic =
+    typeof row.sound_name === "string" && row.sound_name.trim()
+      ? row.sound_name.trim()
+      : typeof row.music_title === "string" && row.music_title.trim()
+        ? row.music_title.trim()
+        : typeof row.html === "string"
+          ? parseTikTokMusicFromHtml(row.html)
+          : null;
+
   return {
     id,
     title,
@@ -228,6 +277,7 @@ export function normalizeOEmbed(json: unknown, fallbackUrl: string): TikTokMetad
     thumbnailUrl,
     duration: 0,
     url: author ? tiktokCanonicalUrl(author, id) : tiktokCanonicalUrl(null, id),
+    soundName: rawMusic ? rawMusic.slice(0, 140) : null,
   };
 }
 
@@ -247,6 +297,8 @@ export function normalizeDisplayApiItem(json: unknown): TikTokMetadata | null {
     share_url?: unknown;
     duration?: unknown;
     create_time?: unknown;
+    music_title?: unknown;
+    sound_name?: unknown;
   };
 
   const id = typeof row.id === "string" ? row.id : "";
@@ -275,6 +327,13 @@ export function normalizeDisplayApiItem(json: unknown): TikTokMetadata | null {
   const duration =
     typeof row.duration === "number" && row.duration > 0 ? Math.round(row.duration) : 0;
 
+  const rawMusic =
+    typeof row.sound_name === "string" && row.sound_name.trim()
+      ? row.sound_name.trim()
+      : typeof row.music_title === "string" && row.music_title.trim()
+        ? row.music_title.trim()
+        : null;
+
   return {
     id,
     title: (caption || `TikTok video · ${id}`).slice(0, 500),
@@ -283,6 +342,7 @@ export function normalizeDisplayApiItem(json: unknown): TikTokMetadata | null {
     thumbnailUrl: cover,
     duration,
     url: shareUrl,
+    soundName: rawMusic ? rawMusic.slice(0, 140) : null,
     createdAt:
       typeof row.create_time === "number" && row.create_time > 0
         ? new Date(row.create_time * 1000).toISOString()

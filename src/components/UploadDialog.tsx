@@ -218,6 +218,7 @@ export function UploadDialog({
             matureForPost,
             kidsForPost && isVid ? { kidSafe: true, kidAgeGroup } : null,
             privateForPost,
+            chosenSound?.title ?? null,
           );
           if (newId) postedIds.push(newId);
         }

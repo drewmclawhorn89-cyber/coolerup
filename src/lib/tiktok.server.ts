@@ -25,6 +25,7 @@ import {
   normalizeDisplayApiItem,
   normalizeOEmbed,
   parseTikTokInput,
+  parseTikTokMusicFromHtml,
   tiktokCanonicalUrl,
   tiktokEmbedUrl,
   tiktokOEmbedUrl,
@@ -77,7 +78,26 @@ export async function fetchOEmbed(url: string): Promise<TikTokMetadata | null> {
       }
       if (!response.ok) return null;
       const json: unknown = await response.json();
-      return normalizeOEmbed(json, url);
+      const meta = normalizeOEmbed(json, url);
+      if (meta && !meta.soundName) {
+        try {
+          const pageRes = await fetch(meta.url, {
+            headers: {
+              "user-agent": DESKTOP_UA,
+              accept: "text/html,application/xhtml+xml",
+              "accept-language": "en-US,en;q=0.9",
+            },
+            signal: AbortSignal.timeout(3000),
+          });
+          if (pageRes.ok) {
+            const soundName = parseTikTokMusicFromHtml(await pageRes.text());
+            if (soundName) meta.soundName = soundName;
+          }
+        } catch {
+          // Best-effort only; falls back to the video's original title.
+        }
+      }
+      return meta;
     } catch {
       if (attempt === 0) {
         await sleep(600);

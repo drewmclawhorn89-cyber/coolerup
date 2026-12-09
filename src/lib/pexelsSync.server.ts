@@ -33,6 +33,7 @@ import {
   type PexelsPage,
   type PexelsVideo,
 } from "./pexels.server";
+import { resolveVideoSoundName } from "./sounds";
 
 const db = supabaseAdmin as unknown as SupabaseClient;
 
@@ -120,10 +121,7 @@ async function resolveOwner(settings: PexelsSyncSettings): Promise<Owner> {
   return { userId, handle };
 }
 
-async function finishRun(
-  runId: string,
-  summary: Omit<PexelsSyncSummary, "runId">,
-): Promise<void> {
+async function finishRun(runId: string, summary: Omit<PexelsSyncSummary, "runId">): Promise<void> {
   await db
     .from("pexels_sync_runs")
     .update({
@@ -198,9 +196,7 @@ async function listSource(
   return fetchPopular(page, perPage, options);
 }
 
-export async function runPexelsSync(
-  options: RunPexelsSyncOptions,
-): Promise<PexelsSyncSummary> {
+export async function runPexelsSync(options: RunPexelsSyncOptions): Promise<PexelsSyncSummary> {
   const settings = await loadPexelsSettings();
 
   if (!settings.enabled && options.trigger === "cron") {
@@ -337,7 +333,10 @@ export async function runPexelsSync(
         const message = err instanceof Error ? err.message : "upstream failure";
         await db
           .from("pexels_sources")
-          .update({ last_synced_at: new Date().toISOString(), last_error: `${reason}: ${message}`.slice(0, 500) })
+          .update({
+            last_synced_at: new Date().toISOString(),
+            last_error: `${reason}: ${message}`.slice(0, 500),
+          })
           .eq("id", source.id);
         problems.push(`${name}: ${reason}`);
         // A missing key or a rejected key affects every source; stop early.
@@ -394,10 +393,16 @@ export async function runPexelsSync(
         }
 
         // 5. Publish the post.
-        const { error: insertError } = await db.from("videos").insert({
+        const caption = captionFor(video);
+        const soundName = resolveVideoSoundName({
+          sourceProvider: PROVIDER,
+          sourceTitle: caption,
+          username: owner.handle ?? "coolerup",
+        });
+        const insertPayload: Record<string, unknown> = {
           user_id: owner.userId,
           username: owner.handle ?? "coolerup",
-          caption: captionFor(video),
+          caption,
           video_url: `storage:${path}`,
           hidden: !settings.auto_publish,
           quality: "auto",
@@ -406,7 +411,13 @@ export async function runPexelsSync(
           source_url: video.url,
           source_author: video.user?.name ?? null,
           rights_basis: RIGHTS_BASIS,
-        });
+          sound_name: soundName,
+        };
+        let { error: insertError } = await db.from("videos").insert(insertPayload);
+        if (insertError && /sound_name|column|schema cache/i.test(insertError.message ?? "")) {
+          delete insertPayload["sound_name"];
+          ({ error: insertError } = await db.from("videos").insert(insertPayload));
+        }
 
         if (insertError) {
           if (/duplicate key|unique/i.test(insertError.message)) {

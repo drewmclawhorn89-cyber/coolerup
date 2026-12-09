@@ -14,7 +14,13 @@ import {
   resolveVideoUrl,
   type Video,
 } from "@/lib/loop";
-import { formatUses, getSound, getSoundVideos, type Sound } from "@/lib/sounds";
+import {
+  decodeSoundNameParam,
+  formatUses,
+  getSound,
+  getSoundVideos,
+  type Sound,
+} from "@/lib/sounds";
 
 export const Route = createFileRoute("/sound/$soundId")({
   staticData: { sitemap: false },
@@ -92,12 +98,14 @@ function SoundPage() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const viewerRef = useRef<HTMLDivElement>(null);
 
+  const decodedName = decodeSoundNameParam(soundId);
+
   const load = () => {
     setError(false);
     void getSound(soundId)
       .then((row) => setSound(row))
       .catch(() => setError(true));
-    void getSoundVideos(soundId)
+    void getSoundVideos(soundId, decodedName)
       .then((rows) => setVideos(rows))
       .catch(() => {
         setVideos([]);
@@ -141,8 +149,8 @@ function SoundPage() {
     setPhotoOpen(true);
   };
 
-  const uses = sound?.uses_count ?? videos?.length ?? 0;
-  const title = sound?.title ?? "Original sound";
+  const uses = Math.max(sound?.uses_count ?? 0, videos?.length ?? 0);
+  const title = sound?.title || decodedName || "Original sound";
   const creator = sound?.creator_username ?? "";
 
   return (

@@ -7,7 +7,7 @@ import { KidsVideoFields } from "@/components/KidsVideoFields";
 import { PrivateVideoFields } from "@/components/PrivateVideoFields";
 import { SoundPickerDialog } from "@/components/SoundPickerDialog";
 import { fetchTracks, type Track } from "@/components/MusicPlayer";
-import { getSound, type Sound } from "@/lib/sounds";
+import { getSound, resolveVideoSoundName, type Sound } from "@/lib/sounds";
 import { isKidsTextSafe, type VideoKidAgeGroup } from "@/lib/kidsMode";
 import { untypedDb } from "@/lib/untypedDb";
 import {
@@ -32,6 +32,7 @@ type Props = {
     caption: string;
     username?: string;
     sound_id?: string | null;
+    sound_name?: string | null;
     is_paid?: boolean;
     price_cents?: number | null;
     kid_safe?: boolean;
@@ -283,6 +284,13 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
       ? rebuildCaption(caption, video.caption, { song: chosenSound ? null : song })
       : rebuildCaption(caption, video.caption, { dropSong: true });
     const nextSoundId = chosenSound?.id ?? null;
+    const nextSoundName = resolveVideoSoundName({
+      chosenSoundTitle: chosenSound?.title ?? null,
+      song: isImage && !chosenSound ? song : null,
+      sourceProvider: video.is_tiktok ? "tiktok" : video.source_provider,
+      sourceTitle: caption.trim() || video.title || null,
+      username: cleanUsername,
+    });
     const paidPatch = isImage
       ? { is_paid: false, price_cents: null }
       : { is_paid: isPaid, price_cents: isPaid ? priceCents : null };
@@ -308,6 +316,7 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
           caption: nextCaption,
           username: cleanUsername,
           sound_id: nextSoundId,
+          sound_name: nextSoundName,
           ...paidPatch,
           ...kidsPatch,
           ...privatePatch,
@@ -316,6 +325,7 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
           caption: nextCaption,
           username: cleanUsername,
           sound_id: nextSoundId,
+          sound_name: nextSoundName,
           ...paidPatch,
           ...kidsPatch,
           ...privatePatch,
@@ -327,6 +337,7 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
           caption: nextCaption,
           username: cleanUsername,
           sound_id: nextSoundId,
+          sound_name: nextSoundName,
           ...paidPatch,
           ...kidsPatch,
           ...privatePatch,
@@ -335,6 +346,7 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
           caption: nextCaption,
           username: cleanUsername,
           sound_id: nextSoundId,
+          sound_name: nextSoundName,
           ...paidPatch,
           ...kidsPatch,
           ...privatePatch,

@@ -44,6 +44,7 @@ import { FREE_PREVIEW_SECONDS, useVideoOwnership } from "@/lib/paidVideos";
 import {
   cacheSound,
   createSoundFromVideo,
+  encodeSoundNameParam,
   getCachedSound,
   getSound,
   soundAudioUrl,
@@ -258,6 +259,7 @@ function VideoCardImpl({
     caption?: string;
     username?: string;
     sound_id?: string | null;
+    sound_name?: string | null;
     is_paid?: boolean;
     price_cents?: number | null;
     video_url?: string;
@@ -398,30 +400,53 @@ function VideoCardImpl({
       (sound.creator_username === video.username &&
         (sound.title === ownAutoTitle || sound.title === `Original sound - @${video.username}`))),
   );
+  const isExternalVideo = Boolean(currentVideo.is_tiktok || currentVideo.source_provider);
+  const rawPersistedSound = currentVideo.sound_name?.trim() || "";
+  // Ignore accidental caption-only sound_name on Coolerup original recordings/uploads.
+  const persistedSoundName =
+    rawPersistedSound &&
+    (isExternalVideo ||
+      Boolean(soundId) ||
+      Boolean(parsedForLabels.song) ||
+      rawPersistedSound !== parsedForLabels.text.trim())
+      ? rawPersistedSound
+      : "";
+  const posterHandle = edits.username ?? posterUsername ?? video.poster_username ?? video.username;
   const soundTitle = parsedForLabels.song
     ? parsedForLabels.song.artist
       ? `${parsedForLabels.song.title} · ${parsedForLabels.song.artist}`
       : parsedForLabels.song.title
-    : sound && !isOwnOriginalSound && sound.title?.trim()
-      ? sound.title.trim()
-      : `Original sound - @${edits.username ?? posterUsername ?? video.poster_username ?? video.username}`;
+    : persistedSoundName
+      ? persistedSoundName
+      : sound && (!isOwnOriginalSound || isExternalVideo) && sound.title?.trim()
+        ? sound.title.trim()
+        : isExternalVideo && (currentVideo.title?.trim() || parsedForLabels.text.trim())
+          ? currentVideo.title?.trim() || parsedForLabels.text.trim()
+          : `Original sound - @${posterHandle}`;
 
-  // Older videos (and rows created before the sounds backfill) have no sound
-  // row yet, so the button creates one on demand and then opens the page.
+  // Navigate to the Sound Page for this sound (by sound_id or by encoded sound_name).
   const openSound = useCallback(async () => {
     if (soundId) {
       void navigate({ to: "/sound/$soundId", params: { soundId } });
       return;
     }
-    setSoundBusy(true);
-    try {
-      const id = await createSoundFromVideo(video.id);
-      if (id) void navigate({ to: "/sound/$soundId", params: { soundId: id } });
-      else toast.error("Couldn't open this sound");
-    } finally {
-      setSoundBusy(false);
+    if (isOwnVideo && !isImage) {
+      setSoundBusy(true);
+      try {
+        const id = await createSoundFromVideo(video.id);
+        if (id) {
+          void navigate({ to: "/sound/$soundId", params: { soundId: id } });
+          return;
+        }
+      } finally {
+        setSoundBusy(false);
+      }
     }
-  }, [soundId, video.id, navigate]);
+    void navigate({
+      to: "/sound/$soundId",
+      params: { soundId: encodeSoundNameParam(soundTitle) },
+    });
+  }, [soundId, isOwnVideo, isImage, video.id, soundTitle, navigate]);
   // A borrowed sound is overlaid on top of the video. The video's own original
   // sound is already in the file, so it doesn't need a second audio element.
   // Recordings made with a sound have it baked into the file ([[baked]]), so
@@ -2088,7 +2113,7 @@ function VideoCardImpl({
                 soundId={soundId}
                 title={soundTitle}
                 creatorUsername={sound?.creator_username ?? poster}
-                onOpenSound={!soundId && !isImage ? () => void openSound() : undefined}
+                onOpenSound={!soundId ? () => void openSound() : undefined}
               />
             </div>
             {!isImage && (

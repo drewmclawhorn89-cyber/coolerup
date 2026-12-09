@@ -31,9 +31,7 @@ const db = untypedDb;
  */
 function withoutHidden(rows: FullVideo[]): FullVideo[] {
   return rows.filter(
-    (row) =>
-      row.hidden !== true &&
-      !(row as FullVideo & { hidden_at?: string | null }).hidden_at,
+    (row) => row.hidden !== true && !(row as FullVideo & { hidden_at?: string | null }).hidden_at,
   );
 }
 
@@ -114,6 +112,8 @@ export type FullVideo = {
    * RLS already hides these rows from everyone but the author, but the author's
    * own feed still needs to skip them so a taken-down video never plays.
    */
+  /** Canonical sound title (e.g. YouTube video/song title). */
+  sound_name?: string | null;
   hidden?: boolean | null;
 };
 
@@ -317,7 +317,9 @@ export async function listFullVideosByIds(ids: string[]): Promise<FullVideo[]> {
   if (unique.length === 0) return [];
   const { data, error } = await db.from("full_videos").select("*").in("id", unique);
   if (error) throw error;
-  return filterPrivateVideos(await withoutBannedAuthors(withoutHidden((data ?? []) as FullVideo[])));
+  return filterPrivateVideos(
+    await withoutBannedAuthors(withoutHidden((data ?? []) as FullVideo[])),
+  );
 }
 
 /** Related videos for the "Up Next" rail: same category first, then recent. */
@@ -1220,6 +1222,7 @@ const OPTIONAL_COLUMNS = [
   "is_mature",
   "has_external_watermark",
   "is_private",
+  "sound_name",
 ] as const;
 
 type PgError = { message?: string; details?: string; hint?: string; code?: string } | null;
@@ -1283,6 +1286,8 @@ export type CreateFullVideoInput = {
   hasExternalWatermark?: boolean;
   /** Uploaded and validated before the initial post is created. */
   adVideoUrl?: string | null;
+  /** Canonical sound name persisted on the video row. */
+  soundName?: string | null;
 };
 
 export async function createFullVideo(input: CreateFullVideoInput): Promise<FullVideo> {
@@ -1313,6 +1318,7 @@ export async function createFullVideo(input: CreateFullVideoInput): Promise<Full
   if (input.isPrivate) payload["is_private"] = true;
   if (input.hasExternalWatermark) payload["has_external_watermark"] = true;
   if (input.adVideoUrl) payload["ad_video_url"] = input.adVideoUrl;
+  if (input.soundName?.trim()) payload["sound_name"] = input.soundName.trim().slice(0, 140);
 
   // Retry without any column this database doesn't have yet, so posting still
   // works before the migrations are run.

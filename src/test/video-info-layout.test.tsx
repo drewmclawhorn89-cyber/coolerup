@@ -184,6 +184,7 @@ describe("For You VideoCard bottom-left info layout", () => {
     expect(line1Badge.parentElement).toBe(line1Time.parentElement);
     expect(line1Time.textContent).toBe("• 1m ago");
     expect(line2Views.textContent).toBe("0");
+    expect(line2Views.querySelector("svg")).toBeNull();
     expect(line3Caption.textContent).toBe("Evening sunset walk");
     expect(line4Sound.textContent).toBe("♫Midnight Groove");
 

@@ -1,6 +1,6 @@
 import { parseCaption, type Video } from "@/lib/loop";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Download, Eye, Lock, Trash2, ArrowLeft, Play, X } from "lucide-react";
+import { Download, Lock, Trash2, ArrowLeft, Play, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -298,7 +298,6 @@ function OfflinePage() {
                   </div>
                   <div className="flex items-center gap-2">
                     <Button size="sm" variant="outline" onClick={() => void handleView(item.id)}>
-                      <Eye className="mr-1 h-4 w-4" />
                       View
                     </Button>
                     <Button
@@ -361,7 +360,6 @@ function OfflinePage() {
                   </div>
                   <div className="flex items-center gap-2">
                     <Button size="sm" variant="outline" onClick={() => void handleFullView(item)}>
-                      <Eye className="mr-1 h-4 w-4" />
                       View
                     </Button>
                     <Button

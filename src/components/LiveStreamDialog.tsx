@@ -3,7 +3,6 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   Camera,
   Circle,
-  Eye,
   Gift,
   Heart,
   Image as ImageIcon,
@@ -1492,7 +1491,6 @@ export function LiveStreamDialog({
                           {host.title}
                         </span>
                       </span>
-                      <Eye className="h-4 w-4 shrink-0 text-zinc-400" />
                     </button>
                   ))}
                 </div>
@@ -1744,10 +1742,7 @@ export function LiveStreamDialog({
                 {(mode === "host" && broadcasting) || mode === "viewer" ? (
                   <span className="flex items-center gap-1.5 rounded-full bg-[#FE2C55] px-3 py-1 text-[11px] font-extrabold tracking-wide text-white shadow-lg shadow-black/30">
                     <Circle className="h-2 w-2 fill-white" /> LIVE
-                    <span className="ml-0.5 flex items-center gap-1 font-bold">
-                      <Eye className="h-3.5 w-3.5" />
-                      {viewers}
-                    </span>
+                    <span className="ml-0.5 font-bold tabular-nums">{viewers}</span>
                   </span>
                 ) : (
                   <span className="h-7" />

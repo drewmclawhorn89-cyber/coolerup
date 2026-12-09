@@ -12,7 +12,6 @@ import { createPortal } from "react-dom";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   Bookmark,
-  Eye,
   Heart,
   Loader2,
   MessageCircle,
@@ -2081,9 +2080,8 @@ function VideoCardImpl({
               <div
                 data-testid="video-card-views"
                 aria-label={`${formatCount(views)} views`}
-                className="flex max-w-[calc(100vw-90px)] items-center gap-1 text-[12px] font-semibold leading-tight text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] md:max-w-full"
+                className="flex max-w-[calc(100vw-90px)] items-center text-[12px] font-semibold leading-tight text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] md:max-w-full"
               >
-                <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden />
                 <span className="tabular-nums">{formatCount(views)}</span>
               </div>
 

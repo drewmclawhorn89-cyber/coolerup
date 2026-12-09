@@ -1,16 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import {
-  ArrowLeft,
-  Check,
-  Eye,
-  Gamepad2,
-  Loader2,
-  LogOut,
-  Search,
-  Tv,
-  UserPlus,
-  X,
-} from "lucide-react";
+import { ArrowLeft, Check, Gamepad2, Loader2, LogOut, Search, Tv, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   buildTwitchChatEmbedUrl,
@@ -493,8 +482,7 @@ export function TwitchPanel() {
                     <span className="absolute left-2 top-2 rounded bg-[#FE2C55] px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">
                       LIVE
                     </span>
-                    <span className="absolute bottom-2 left-2 flex items-center gap-1 rounded bg-black/80 px-2 py-0.5 text-[11px] font-bold text-white">
-                      <Eye className="h-3 w-3 text-[#FE2C55]" />
+                    <span className="absolute bottom-2 left-2 rounded bg-black/80 px-2 py-0.5 text-[11px] font-bold tabular-nums text-white">
                       {formatViewerCount(stream.viewer_count)}
                     </span>
                   </div>
@@ -608,8 +596,7 @@ export function TwitchPanel() {
                 LIVE
               </span>
               {activeStream.viewer_count > 0 && (
-                <span className="flex items-center gap-1 text-xs font-bold text-white/80">
-                  <Eye className="h-3.5 w-3.5 text-[#FE2C55]" />
+                <span className="text-xs font-bold tabular-nums text-white/80">
                   {formatViewerCount(activeStream.viewer_count)}
                 </span>
               )}

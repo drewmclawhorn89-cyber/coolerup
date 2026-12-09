@@ -1,4 +1,4 @@
-import { Eye, Lock, Radio } from "lucide-react";
+import { Lock, Radio } from "lucide-react";
 import type { LiveHost } from "@/lib/liveDirectory";
 
 /** Initials for the avatar bubble, so cards look like people not placeholders. */
@@ -25,8 +25,8 @@ export function LiveCard({ host, onWatch }: { host: LiveHost; onWatch: (host: Li
         <span className="block truncate text-sm font-bold">@{host.username}</span>
         <span className="block truncate text-xs text-white/50">{host.title}</span>
       </span>
-      <span className="flex shrink-0 items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white/80 group-hover:bg-[#fe2c55] group-hover:text-white">
-        <Eye className="h-3.5 w-3.5" /> Watch
+      <span className="flex shrink-0 items-center rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white/80 group-hover:bg-[#fe2c55] group-hover:text-white">
+        Watch
       </span>
     </button>
   );

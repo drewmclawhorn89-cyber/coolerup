@@ -5,7 +5,6 @@ import {
   ArrowUpRight,
   BadgeCheck,
   CheckCircle2,
-  Eye,
   Gem,
   Loader2,
   RefreshCw,
@@ -148,13 +147,8 @@ function CreatorPage() {
         </p>
 
         <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
+          <Metric label="Total views" value={formatViews(fund.totalViews)} />
           <Metric
-            icon={<Eye className="h-3.5 w-3.5" />}
-            label="Total views"
-            value={formatViews(fund.totalViews)}
-          />
-          <Metric
-            icon={<Eye className="h-3.5 w-3.5" />}
             label="Last 30 days"
             value={formatViews(fund.views30d)}
             highlight={fund.views30d >= QUALIFY_VIEWS_30D}
@@ -279,7 +273,7 @@ function Metric({
   value,
   highlight = false,
 }: {
-  icon: ReactNode;
+  icon?: ReactNode;
   label: string;
   value: string;
   highlight?: boolean;

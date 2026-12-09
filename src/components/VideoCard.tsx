@@ -2128,7 +2128,7 @@ function VideoCardImpl({
                 >
                   @{poster}
                 </Link>
-                <VerifiedBadge username={poster} />
+                <VerifiedBadge username={poster} showPlan={false} />
                 {postedLabel && (
                   <span
                     data-testid="video-card-posted-at"

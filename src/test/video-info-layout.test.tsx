@@ -34,7 +34,7 @@ vi.mock("@/lib/planBadges", () => ({
 vi.mock("@/lib/accountVerification", () => ({
   verifiedAccountsOptions: {
     queryKey: ["verified-accounts"],
-    queryFn: async () => new Set<string>(),
+    queryFn: async () => new Set<string>(["coolerup49"]),
   },
   botAccountsOptions: {
     queryKey: ["bot-accounts"],
@@ -174,7 +174,8 @@ describe("For You VideoCard bottom-left info layout", () => {
     expect(overlay.className).toContain("pb-[calc(5rem+env(safe-area-inset-bottom))]");
 
     const line1Handle = within(overlay).getByText("@coolerup49");
-    const line1Badge = await within(overlay).findByText("Plus");
+    const line1Badge = await within(overlay).findByLabelText("Verified account");
+    expect(within(overlay).queryByText("Plus")).toBeNull();
     const line1Time = within(overlay).getByTestId("video-card-posted-at");
     expect(within(overlay).queryByTestId("video-card-views")).toBeNull();
     const line2Caption = within(overlay).getByTestId("video-card-caption");

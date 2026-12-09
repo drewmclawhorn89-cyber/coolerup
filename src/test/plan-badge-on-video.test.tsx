@@ -156,26 +156,34 @@ beforeEach(() => {
 });
 
 describe("plan badge on video surfaces", () => {
-  it("shows the poster's badge inline on Line 1 of the feed video card", async () => {
-    const { container } = renderWithClient(
-      <VideoCard
-        video={video}
-        liked={false}
-        muted
-        onToggleMute={vi.fn()}
-        onLikeChange={vi.fn()}
-        preloadMode="idle"
-      />,
+  it("does not show the poster's subscription plan on the feed video card", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // Even if the poster's subscription was already cached from viewing their profile,
+    // feed videos must never show the Plus / Pro / VIP pill.
+    client.setQueryData(["profile-plan-badge", "drewmclawhorn3"], "vip");
+
+    const { container } = render(
+      <QueryClientProvider client={client}>
+        <VideoCard
+          video={video}
+          liked={false}
+          muted
+          onToggleMute={vi.fn()}
+          onLikeChange={vi.fn()}
+          preloadMode="idle"
+        />
+      </QueryClientProvider>,
     );
 
     const overlay = container.querySelector(".video-caption");
     expect(overlay).not.toBeNull();
     within(overlay as HTMLElement).getByText("@drewmclawhorn3");
 
-    await waitFor(() => expect(planBadgeQueryFn).toHaveBeenCalled());
     await settle();
 
-    expect(within(overlay as HTMLElement).getByText("VIP")).toBeInTheDocument();
+    expect(planBadgeQueryFn).not.toHaveBeenCalled();
+    expect(container.querySelector('[title="VIP subscriber"]')).toBeNull();
+    expect(within(overlay as HTMLElement).queryByText(/VIP|\bPro\b|\bPlus\b/)).toBeNull();
   });
 
   it("still shows the plan next to a name outside videos", async () => {

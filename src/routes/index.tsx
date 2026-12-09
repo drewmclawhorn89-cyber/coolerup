@@ -9,6 +9,7 @@ import {
   ChevronDown,
   Download,
   Ellipsis,
+  Facebook,
   Gift,
   Globe,
   Heart,
@@ -70,6 +71,11 @@ const GroupsPanel = lazy(() =>
 );
 const DatingPanel = lazy(() =>
   import("@/components/DatingPanel").then((m) => ({ default: m.DatingPanel })),
+);
+// Facebook runs through Coolerup's own proxy, so its feed, Watch and Reels all
+// play inside the tab instead of bouncing out to another app.
+const FacebookPanel = lazy(() =>
+  import("@/components/FacebookPanel").then((m) => ({ default: m.FacebookPanel })),
 );
 const ChristmasCodesPanel = lazy(() =>
   import("@/components/ChristmasCodesPanel").then((m) => ({ default: m.ChristmasCodesPanel })),
@@ -158,6 +164,7 @@ type FeedTab =
   | "marketplace"
   | "groups"
   | "dating"
+  | "facebook"
   | "live"
   | "codes";
 type NotificationFilter = "all" | "unread";
@@ -471,6 +478,7 @@ function Index() {
       wantedFeed === "marketplace" ||
       wantedFeed === "groups" ||
       wantedFeed === "dating" ||
+      wantedFeed === "facebook" ||
       wantedFeed === "live"
     ) {
       setFeedTab(wantedFeed);
@@ -1304,7 +1312,7 @@ function Index() {
   // One shared top tab bar (Home | Following | For You | Videos | Music | Browser | Marketplace | Groups | LIVE | Codes | Explore).
   // It renders on every screen and at every breakpoint, scrolls smoothly with touch/wheel,
   // and steps left/right with the always-visible arrows so no tab is ever unreachable.
-  // Browser, Shop, eBay, Netflix, Marketplace, Groups, Dating, LIVE, Codes and Explore sit inside one "More" menu.
+  // Browser, Shop, eBay, Facebook, Marketplace, Groups, Dating, LIVE, Codes and Explore sit inside one "More" menu.
   const moreTabItems: TopTabItem[] = [
     {
       key: "shop",
@@ -1319,6 +1327,13 @@ function Index() {
       icon: <Tag className="size-3.5" />,
       onClick: () => void navigate({ to: "/browser", search: { url: "https://www.ebay.com" } }),
       active: false,
+    },
+    {
+      key: "facebook",
+      label: "Facebook",
+      icon: <Facebook className="size-3.5" />,
+      onClick: () => pickFeedTab("facebook"),
+      active: topTab === "facebook",
     },
     {
       key: "marketplace",
@@ -1438,7 +1453,10 @@ function Index() {
     feedTab !== "codes" &&
     !(
       activeTab === "foryou" &&
-      (feedTab === "marketplace" || feedTab === "groups" || feedTab === "dating")
+      (feedTab === "marketplace" ||
+        feedTab === "groups" ||
+        feedTab === "dating" ||
+        feedTab === "facebook")
     ) &&
     activeTab !== "subscriptions" &&
     activeTab !== "shop" &&
@@ -1809,6 +1827,13 @@ function Index() {
                 <GroupsPanel />
               </Suspense>
             </div>
+          </div>
+        ) : activeTab === "foryou" && feedTab === "facebook" && !offlineMode ? (
+          <div className="relative flex min-h-0 flex-1 flex-col bg-black">
+            <TopTabs className={topTabsClass} ctx={topTabsCtx} />
+            <Suspense fallback={<PanelSkeleton />}>
+              <FacebookPanel />
+            </Suspense>
           </div>
         ) : activeTab === "foryou" && feedTab === "dating" && !offlineMode ? (
           <div className="relative flex min-h-0 flex-1 flex-col bg-background">

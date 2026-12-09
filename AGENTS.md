@@ -34,6 +34,7 @@
 - Managed payments use the shared gateway-backed Stripe utility and a signature-verified public webhook; confirm membership payment server-side before unlocking content and retain paid-through dates when canceling renewal.
 - Profile media tab totals use the shelf's visibility filters and full pagination; private sections show no visitor count.
 - Store profile-only section choices on the account profile, preserving independent whole-account privacy and liked-video visibility; section choices never grant feed access.
+- Never paint a status badge over the video picture itself: paid prices and the 18+ label belong on the gate or the shelf, not on the frame, so a creator watching their own paid or mature post sees a clean video.
 - Story replies reuse sendDirectMessage for inbox delivery and existing privacy/moderation checks; pause story progression while composing. A story tray is an ordered playlist: tapping the right third advances, the left third rewinds (restarting the first item), videos advance on end, and the last item closes the viewer; the top progress bars track the current item's real playback position.
 - Strike ladder lives in the hidden_content trigger (am_strike_ladder): strike = active Auto Ban takedown; 2 = 24h mute enforced by am_mute_guard insert triggers, 3 = ban + identity bans; owner/admins exempt.
 - 24/7 TikTok import runs via managed HTTP schedule to /api/public/jobs/tiktok-sync every 15 min; the DB claim (interval_minutes) still throttles runs.

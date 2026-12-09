@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Pencil, Play, Loader2 } from "lucide-react";
 import { PaidVideoGate } from "@/components/PaidVideoGate";
-import { formatPriceCents, useVideoOwnership } from "@/lib/paidVideos";
-import { MATURE_LABEL, isMatureVideo } from "@/lib/matureVideos";
+import { useVideoOwnership } from "@/lib/paidVideos";
+import { isMatureVideo } from "@/lib/matureVideos";
 import { useCompressedThumbnail } from "@/lib/thumbnailCache";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import {
@@ -105,26 +105,6 @@ export function FullVideoCard({
               </span>
             )}
 
-            {isPaid && !owned && (
-              <span
-                className="absolute left-1.5 top-1.5 flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-bold leading-none"
-                style={{ backgroundColor: "rgba(0,0,0,0.78)", color: "#FFC107" }}
-              >
-                <span aria-hidden>🔒</span>
-                {formatPriceCents(video.price_cents)}
-              </span>
-            )}
-
-            {mature && (
-              <span
-                className="absolute left-1.5 top-1.5 z-[1] flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-bold leading-none"
-                style={{ backgroundColor: "rgba(0,0,0,0.8)", color: "#fff" }}
-              >
-                <span aria-hidden>🔒</span>
-                {MATURE_LABEL}
-              </span>
-            )}
-
             {video.is_youtube && showBadge && (
               <span className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded bg-youtube px-1.5 py-1 text-[11px] font-semibold leading-none text-youtube-foreground">
                 <Play className="size-3 fill-current" /> YouTube
@@ -186,16 +166,6 @@ export function FullVideoCard({
                 thumbnailUrl={thumb || null}
                 variant="compact"
               />
-            )}
-
-            {mature && (
-              <span
-                className="absolute left-1.5 top-1.5 z-[1] flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-bold leading-none"
-                style={{ backgroundColor: "rgba(0,0,0,0.8)", color: "#fff" }}
-              >
-                <span aria-hidden>🔒</span>
-                {MATURE_LABEL}
-              </span>
             )}
 
             {video.is_youtube && showBadge && (

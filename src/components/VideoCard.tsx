@@ -41,7 +41,7 @@ import { scheduleIdle } from "@/lib/performance";
 import { SoundBar } from "@/components/SoundBar";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { PaidVideoGate } from "@/components/PaidVideoGate";
-import { FREE_PREVIEW_SECONDS, formatPriceCents, useVideoOwnership } from "@/lib/paidVideos";
+import { FREE_PREVIEW_SECONDS, useVideoOwnership } from "@/lib/paidVideos";
 import {
   cacheSound,
   createSoundFromVideo,
@@ -1773,16 +1773,8 @@ function VideoCardImpl({
               </div>
             )}
 
-            {matureGate.mature && (
-              <div
-                className="pointer-events-none absolute left-3 top-[calc(env(safe-area-inset-top)+8.5rem)] z-20 flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold"
-                style={{ backgroundColor: "rgba(0,0,0,0.7)", color: "#fff" }}
-              >
-                <span aria-hidden>🔒</span>
-                {MATURE_LABEL}
-              </div>
-            )}
-
+            {/* No 18+ pill on the video itself — the lock overlay below carries
+                the label when the viewer still needs to unlock it. */}
             {matureLocked && (
               <div
                 className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/55 px-6 text-center"
@@ -1862,29 +1854,18 @@ function VideoCardImpl({
               </Suspense>
             )}
 
-            {isPaid && !paidOwned && (
-              <>
-                <div
-                  className="pointer-events-none absolute left-3 top-[calc(env(safe-area-inset-top)+8.5rem)] z-10 flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold"
-                  style={{ backgroundColor: "rgba(0,0,0,0.6)", color: "#FFC107" }}
-                >
-                  <span aria-hidden>🔒</span>
-                  {formatPriceCents(video.price_cents)}
-                </div>
-                {previewEnded && (
-                  <PaidVideoGate
-                    videoId={video.id}
-                    kind="short"
-                    priceCents={video.price_cents ?? 0}
-                    title={captionText ? captionText.slice(0, 80) : undefined}
-                    onUnlocked={() => {
-                      setPreviewEnded(false);
-                      syncVideoAudioElement(ref.current, muted, hasBorrowedSound);
-                      void ref.current?.play().catch(() => {});
-                    }}
-                  />
-                )}
-              </>
+            {isPaid && !paidOwned && previewEnded && (
+              <PaidVideoGate
+                videoId={video.id}
+                kind="short"
+                priceCents={video.price_cents ?? 0}
+                title={captionText ? captionText.slice(0, 80) : undefined}
+                onUnlocked={() => {
+                  setPreviewEnded(false);
+                  syncVideoAudioElement(ref.current, muted, hasBorrowedSound);
+                  void ref.current?.play().catch(() => {});
+                }}
+              />
             )}
 
             {hasBorrowedSound && soundSrc && (

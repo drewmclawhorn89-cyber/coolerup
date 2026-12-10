@@ -388,9 +388,9 @@ export async function fetchVideos(page = 0, pageSize = 20) {
   // cannot tell an ingested clip from a normal upload: it would try to play the
   // TikTok share URL as a media file and silently fail.
   const withSound =
-    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, sound_name, is_tiktok, tiktok_id, tiktok_author, source_provider, has_external_watermark, original_source, is_paid, price_cents, is_mature, is_private, sounds!videos_sound_id_fkey(id, original_video_id, audio_url, title, creator_username, uses_count)";
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, sound_name, is_tiktok, tiktok_id, tiktok_author, source_provider, source_url, has_external_watermark, original_source, is_paid, price_cents, is_mature, is_private, sounds!videos_sound_id_fkey(id, original_video_id, audio_url, title, creator_username, uses_count)";
   const withoutSound =
-    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, sound_name, is_tiktok, tiktok_id, tiktok_author, source_provider, has_external_watermark, original_source, is_paid, price_cents, is_mature, is_private";
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, sound_name, is_tiktok, tiktok_id, tiktok_author, source_provider, source_url, has_external_watermark, original_source, is_paid, price_cents, is_mature, is_private";
   // Fallback when views_count migration hasn't been applied to the remote DB yet.
   const withoutViews =
     "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id, sound_name, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature, is_private";
@@ -420,11 +420,14 @@ export async function fetchVideos(page = 0, pageSize = 20) {
   // while keeping the `sounds` embed intact.
   if (
     error &&
-    /sound_name|source_provider|has_external_watermark|original_source/i.test(error.message ?? "")
+    /sound_name|source_provider|source_url|has_external_watermark|original_source/i.test(
+      error.message ?? "",
+    )
   ) {
     const withSoundCompat = withSound
       .replace(", sound_name", "")
       .replace(", source_provider", "")
+      .replace(", source_url", "")
       .replace(", has_external_watermark", "")
       .replace(", original_source", "");
     const compat = await untypedDb.from("videos").select(withSoundCompat).in("id", ids);
@@ -438,6 +441,7 @@ export async function fetchVideos(page = 0, pageSize = 20) {
     const retryCols = withoutSound
       .replace(", sound_name", "")
       .replace(", source_provider", "")
+      .replace(", source_url", "")
       .replace(", has_external_watermark", "")
       .replace(", original_source", "");
     const retry = await untypedDb.from("videos").select(retryCols).in("id", ids);

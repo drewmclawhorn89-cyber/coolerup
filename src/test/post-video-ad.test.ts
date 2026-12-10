@@ -5,8 +5,15 @@ vi.mock("@/lib/untypedDb", () => ({ untypedDb: { from: () => ({ insert }) } }));
 import { createFullVideo } from "@/lib/fullVideos";
 
 const input = {
-  userId: "creator", username: "creator", title: "New video", description: "", category: "Music",
-  tags: [], duration: 8, videoUrl: "storage:creator/full/main.mp4", thumbnailUrl: null,
+  userId: "creator",
+  username: "creator",
+  title: "New video",
+  description: "",
+  category: "Music",
+  tags: [],
+  duration: 8,
+  videoUrl: "storage:creator/full/main.mp4",
+  thumbnailUrl: null,
   source: "coolerup" as const,
 };
 beforeEach(() => {

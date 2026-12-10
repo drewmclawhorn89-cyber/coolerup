@@ -308,8 +308,10 @@ describe("Smart watermark detection before download", () => {
           hasExternalWatermark: resolveSavedExternalWatermark({
             has_external_watermark: false,
             original_source: "coolerup",
+            video_url: "storage:u-creator/native-clip.mp4",
           }),
           originalSource: "coolerup",
+          videoUrl: "storage:u-creator/native-clip.mp4",
           ownerUserId: "u-creator",
           viewerUserId: "u-viewer",
           viewerHandle: "viewer",
@@ -317,6 +319,59 @@ describe("Smart watermark detection before download", () => {
       ).rejects.toBeInstanceOf(WatermarkError);
     } finally {
       HTMLMediaElement.prototype.load = origLoad;
+    }
+  });
+
+  it("never watermarks old TikTok/YouTube/IG/FB/Snapchat videos even if database flags defaulted to coolerup / false", async () => {
+    const raw = new TextEncoder().encode("old-social-clip-bytes");
+    const blob = new Blob([raw], { type: "video/mp4" });
+
+    const externalUrls = [
+      "https://v16-webapp.tiktokcdn.com/old-tiktok-video.mp4",
+      "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      "https://youtu.be/dQw4w9WgXcQ",
+      "https://scontent.cdninstagram.com/instagram-reel.mp4",
+      "https://video.xx.fbcdn.net/facebook-clip.mp4",
+      "https://cf-st.sc-cdn.net/snapchat-story.mp4",
+    ];
+
+    for (const url of externalUrls) {
+      expect(
+        resolveSavedExternalWatermark({
+          has_external_watermark: false,
+          original_source: "coolerup",
+          video_url: url,
+        }),
+      ).toBe(true);
+
+      const exported = await prepareWatermarkedFile({
+        blob,
+        filename: "old-external.mp4",
+        username: "creator",
+        hasExternalWatermark: false,
+        originalSource: "coolerup",
+        videoUrl: url,
+        ownerUserId: "u-creator",
+        viewerUserId: "u-viewer",
+        viewerHandle: "viewer",
+      });
+      expect(exported.size).toBe(raw.byteLength);
+    }
+
+    // Also non-coolerup original_source ("other") and empty original_source on external URL
+    for (const origSource of ["other", "", null] as const) {
+      const exported = await prepareWatermarkedFile({
+        blob,
+        filename: "legacy-other.mp4",
+        username: "creator",
+        hasExternalWatermark: false,
+        originalSource: origSource,
+        videoUrl: "https://cdn.example.net/repost.mp4",
+        ownerUserId: "u-creator",
+        viewerUserId: "u-viewer",
+        viewerHandle: "viewer",
+      });
+      expect(exported.size).toBe(raw.byteLength);
     }
   });
 });

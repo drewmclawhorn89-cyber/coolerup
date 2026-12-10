@@ -241,6 +241,38 @@ describe("Video download loading overlay & toasts", () => {
       expect.objectContaining({
         hasExternalWatermark: true,
         originalSource: "tiktok",
+        videoUrl: "https://cdn.example.com/clip.mp4",
+        ownerUserId: "u-creator",
+        viewerUserId: "u-viewer",
+      }),
+    );
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("Saved to camera roll", { duration: 2000 });
+  });
+
+  it("treats old TikTok feed videos as external even when stale flags say coolerup / false", async () => {
+    const oldTiktokFile = new File(["old-tt"], "v-old-tt.mp4", { type: "video/mp4" });
+    mocks.prepareWatermarkedFile.mockResolvedValueOnce(oldTiktokFile);
+
+    const oldTiktokVideo: Video = {
+      ...sampleVideo,
+      id: "v-old-tt",
+      video_url: "https://v16.tiktokcdn.com/old-tiktok-clip.mp4",
+      has_external_watermark: false,
+      original_source: "coolerup",
+    };
+
+    render(<ShareMenu video={oldTiktokVideo} onClose={vi.fn()} onShared={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+
+    await waitFor(() => {
+      expect(mocks.saveFileToDisk).toHaveBeenCalledWith(oldTiktokFile);
+    });
+
+    expect(mocks.prepareWatermarkedFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hasExternalWatermark: true,
+        originalSource: "coolerup",
+        videoUrl: "https://v16.tiktokcdn.com/old-tiktok-clip.mp4",
         ownerUserId: "u-creator",
         viewerUserId: "u-viewer",
       }),

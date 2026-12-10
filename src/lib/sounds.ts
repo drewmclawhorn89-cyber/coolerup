@@ -275,7 +275,7 @@ export async function getSoundVideos(
 
   const ids = [...matchingSoundIds];
   const withSoundNameCols =
-    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, sound_name, is_tiktok, tiktok_id, tiktok_author, source_provider, is_private, hidden, hidden_at";
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, sound_name, is_tiktok, tiktok_id, tiktok_author, source_provider, source_url, has_external_watermark, original_source, is_private, hidden, hidden_at";
   const baseCols =
     "id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id";
 

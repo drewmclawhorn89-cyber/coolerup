@@ -147,13 +147,19 @@ export function ShareMenu({
       const ext = downloadExtension(src, blob);
       const filename = `${video.id}.${ext}`;
 
-      // Saved-provenance 3-rule download: external/owner stays untouched; other Coolerup posts get 1 mark.
+      // 5-step download check: original_source -> external video_url -> has_external_watermark -> owner -> 1 mark.
       const file = await prepareWatermarkedFile({
         blob,
         username: video.poster_username ?? video.username,
         filename,
         hasExternalWatermark: resolveSavedExternalWatermark(video),
         originalSource: video.original_source,
+        videoUrl: video.video_url,
+        resolvedUrl: src,
+        sourceUrl: video.source_url,
+        sourceProvider: video.source_provider,
+        isTiktok: video.is_tiktok,
+        tiktokId: video.tiktok_id,
         ownerUserId: video.user_id,
         viewerUserId: auth.user?.id,
         viewerHandle: auth.handle,

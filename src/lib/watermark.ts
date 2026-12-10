@@ -828,6 +828,27 @@ function isOwnPostedMedia(options: {
   return viewer === owner;
 }
 
+const EXTERNAL_PLATFORM_URL_RE =
+  /(tiktok|youtube|youtu\.be|instagram|facebook|snapchat|fb\.watch|instagr\.am|tiktokcdn|googlevideo|cdninstagram)/i;
+
+export function hasExternalPlatformUrl(...urls: Array<string | null | undefined>): boolean {
+  return urls.some((u) => {
+    const clean = (u ?? "").trim();
+    return clean.length > 0 && EXTERNAL_PLATFORM_URL_RE.test(clean);
+  });
+}
+
+function isDirectCoolerupStorageUrl(url: string | null | undefined): boolean {
+  const clean = (url ?? "").trim().toLowerCase();
+  if (!clean) return false;
+  return clean.startsWith("storage:") || clean.includes("coolerup") || clean.includes("supabase");
+}
+
+function hasExternalProvider(provider: string | null | undefined): boolean {
+  const clean = (provider ?? "").trim().toLowerCase();
+  return Boolean(clean && !["coolerup", "pexels", "internal", "local", "camera"].includes(clean));
+}
+
 /**
  * Reads a video's saved source. `true` = came from another app, `false` = the
  * creator said it is a Coolerup original, `undefined` = nothing saved.
@@ -836,30 +857,36 @@ export function resolveSavedExternalWatermark(source: {
   has_external_watermark?: boolean | null | undefined;
   original_source?: string | null | undefined;
   is_tiktok?: boolean | null | undefined;
+  tiktok_id?: string | null | undefined;
   is_youtube?: boolean | null | undefined;
   source_provider?: string | null | undefined;
   source_url?: string | null | undefined;
+  source_link?: string | null | undefined;
   video_url?: string | null | undefined;
 }): boolean | undefined {
-  if (source.has_external_watermark === true) return true;
-  if (source.is_tiktok === true || source.is_youtube === true) return true;
+  // 1. Non-Coolerup original_source
   const orig = (source.original_source ?? "").trim().toLowerCase();
   if (orig && orig !== "coolerup" && orig !== "pexels") return true;
-  const provider = (source.source_provider ?? "").trim().toLowerCase();
-  if (provider && !["coolerup", "pexels", "internal", "local", "camera"].includes(provider)) {
-    return true;
-  }
-  if (source.has_external_watermark === false || orig === "coolerup" || orig === "pexels") {
-    return false;
-  }
-  const urls = `${source.source_url ?? ""} ${source.video_url ?? ""}`.toLowerCase();
+
+  // 2. Safety backup: external platform URLs or platform flags (even if flags say coolerup/false)
   if (
-    /(tiktok\.com|tiktokcdn|youtube\.com|youtu\.be|googlevideo|cdninstagram|instagram\.com)/i.test(
-      urls,
-    )
+    hasExternalPlatformUrl(source.video_url, source.source_url, source.source_link) ||
+    source.is_tiktok === true ||
+    Boolean((source.tiktok_id ?? "").trim()) ||
+    source.is_youtube === true ||
+    hasExternalProvider(source.source_provider)
   ) {
     return true;
   }
+
+  // 3. Explicit external watermark flag
+  if (source.has_external_watermark === true) return true;
+
+  // 4. Explicit Coolerup original
+  if (source.has_external_watermark === false || orig === "coolerup" || orig === "pexels") {
+    return false;
+  }
+
   // No saved source (posted before the source picker existed): unknown, so the
   // download checks the file itself instead of assuming a Coolerup original.
   return undefined;
@@ -868,12 +895,12 @@ export function resolveSavedExternalWatermark(source: {
 /**
  * The one function every download / share-file path calls.
  *
- * Uses saved provenance (`hasExternalWatermark` + `ownerUserId` vs `viewerUserId`):
- * 1. If `hasExternalWatermark` is true -> returns the original bytes untouched.
- * 2. If `hasExternalWatermark` is false and the downloader owns the post -> returns clean original bytes.
- * 3. If `hasExternalWatermark` is false and downloader is not the owner -> burns one Coolerup mark.
- * 4. If `hasExternalWatermark` is unknown (older post with no saved source) -> the file itself is
- *    checked for another app's mark; found -> untouched, not found -> one Coolerup mark.
+ * Checks in strict order and stops at the first match:
+ * 1. original_source != "coolerup" -> untouched original bytes
+ * 2. video_url/source_url contains tiktok/youtube/youtu.be/instagram/facebook/snapchat -> untouched
+ * 3. has_external_watermark enabled -> untouched
+ * 4. downloader_user_id === video_owner_user_id -> untouched
+ * 5. Unknown older post -> inspects container/pixels for existing mark; otherwise burns ONE Coolerup mark
  */
 export async function prepareWatermarkedFile(options: {
   blob: Blob;
@@ -881,6 +908,13 @@ export async function prepareWatermarkedFile(options: {
   filename: string;
   hasExternalWatermark?: boolean | null | undefined;
   originalSource?: string | null | undefined;
+  videoUrl?: string | null | undefined;
+  resolvedUrl?: string | null | undefined;
+  sourceUrl?: string | null | undefined;
+  sourceProvider?: string | null | undefined;
+  isTiktok?: boolean | null | undefined;
+  tiktokId?: string | null | undefined;
+  isYoutube?: boolean | null | undefined;
   ownerUserId?: string | null | undefined;
   viewerUserId?: string | null | undefined;
   viewerHandle?: string | null | undefined;
@@ -892,6 +926,13 @@ export async function prepareWatermarkedFile(options: {
     filename,
     hasExternalWatermark,
     originalSource,
+    videoUrl,
+    resolvedUrl,
+    sourceUrl,
+    sourceProvider,
+    isTiktok,
+    tiktokId,
+    isYoutube,
     ownerUserId,
     viewerUserId,
     viewerHandle,
@@ -904,36 +945,56 @@ export async function prepareWatermarkedFile(options: {
       : filename.toLowerCase().endsWith(".mov")
         ? "video/quicktime"
         : "video/mp4";
+    const passthrough = () => {
+      onProgress?.({ percent: 100, stage: "Done" });
+      return new File([blob], filename, {
+        type: blob.type || fallbackMime,
+        lastModified: Date.now(),
+      });
+    };
+
+    // 1. IF original_source != "coolerup" -> download as-is without calling watermark encoder.
     const origSource = (originalSource ?? "").trim().toLowerCase();
-    const savedExternalFlag =
-      hasExternalWatermark === true ||
-      Boolean(origSource && origSource !== "coolerup" && origSource !== "pexels");
-
-    if (savedExternalFlag) {
-      onProgress?.({ percent: 100, stage: "Done" });
-      return new File([blob], filename, {
-        type: blob.type || fallbackMime,
-        lastModified: Date.now(),
-      });
+    if (originalSource !== undefined) {
+      if (origSource !== "" && origSource !== "coolerup" && origSource !== "pexels") {
+        return passthrough();
+      }
+      if (
+        origSource === "" &&
+        (videoUrl || resolvedUrl) &&
+        !isDirectCoolerupStorageUrl(videoUrl ?? resolvedUrl) &&
+        hasExternalWatermark !== undefined
+      ) {
+        return passthrough();
+      }
     }
 
+    // 2. ELSE IF video_url / source_url contains an external platform (safety backup for old rows).
+    if (
+      hasExternalPlatformUrl(videoUrl, resolvedUrl, sourceUrl) ||
+      isTiktok === true ||
+      Boolean((tiktokId ?? "").trim()) ||
+      isYoutube === true ||
+      hasExternalProvider(sourceProvider)
+    ) {
+      return passthrough();
+    }
+
+    // 3. ELSE IF has_external_watermark flag is set -> download as-is.
+    if (hasExternalWatermark === true) {
+      return passthrough();
+    }
+
+    // 4. ELSE IF downloader_user_id === video_owner_user_id -> owner gets clean copy.
     if (isOwnPostedMedia({ viewerUserId, viewerHandle, ownerUserId, username })) {
-      onProgress?.({ percent: 100, stage: "Done" });
-      return new File([blob], filename, {
-        type: blob.type || fallbackMime,
-        lastModified: Date.now(),
-      });
+      return passthrough();
     }
 
-    // Only invoke byte/pixel inspection when caller didn't provide saved DB metadata.
-    if (hasExternalWatermark === undefined) {
+    // Only invoke byte/pixel inspection when saved source metadata is unknown.
+    if (hasExternalWatermark === undefined || (hasExternalWatermark === null && !origSource)) {
       try {
         if (await detectExistingVideoWatermark(blob, onProgress)) {
-          onProgress?.({ percent: 100, stage: "Done" });
-          return new File([blob], filename, {
-            type: blob.type || fallbackMime,
-            lastModified: Date.now(),
-          });
+          return passthrough();
         }
       } catch (cause) {
         throw new WatermarkError("Could not check the video's existing watermark", { cause });

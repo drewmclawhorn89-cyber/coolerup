@@ -158,6 +158,8 @@ async function bannedHandles(): Promise<Set<string>> {
 
 const VIDEO_COLUMNS =
   "id, username, caption, video_url, likes_count, comments_count, shares_count, created_at, sound_id";
+const VIDEO_COLUMNS_WITH_SOURCE =
+  "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, created_at, sound_id, is_tiktok, tiktok_id, source_provider, source_url, has_external_watermark, original_source";
 
 /** Videos whose caption, username or hashtags match. Newest + most-liked first. */
 export async function searchVideos(
@@ -169,15 +171,26 @@ export async function searchVideos(
   if (!term) return [];
   const from = Math.max(0, offset);
   const to = from + Math.max(1, Math.min(100, limit)) - 1;
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from("videos")
-    .select(VIDEO_COLUMNS)
+    .select(VIDEO_COLUMNS_WITH_SOURCE)
     .eq("hidden", false)
     .is("hidden_at", null)
     .or(`caption.ilike.%${term}%,username.ilike.%${term}%`)
     .order("likes_count", { ascending: false })
     .order("created_at", { ascending: false })
     .range(from, to);
+  if (error) {
+    ({ data, error } = await supabase
+      .from("videos")
+      .select(VIDEO_COLUMNS)
+      .eq("hidden", false)
+      .is("hidden_at", null)
+      .or(`caption.ilike.%${term}%,username.ilike.%${term}%`)
+      .order("likes_count", { ascending: false })
+      .order("created_at", { ascending: false })
+      .range(from, to));
+  }
   if (error) return [];
   const banned = await bannedHandles();
   const visible = ((data ?? []) as unknown as Video[]).filter(
@@ -272,11 +285,15 @@ export async function suggestedUsers(limit = 6): Promise<SearchUser[]> {
   }
   if (error) return [];
   const banned = await bannedHandles();
-  const users = ((data ?? []) as SearchUser[]).filter((user) => !isBannedAuthor(banned, user.handle));
+  const users = ((data ?? []) as SearchUser[]).filter(
+    (user) => !isBannedAuthor(banned, user.handle),
+  );
   // Respect "Suggest your account to others" being turned off.
   const { settingsFor } = await import("@/lib/accountSettings");
   const prefs = await settingsFor(users.map((u) => (u as { id?: string }).id ?? ""));
-  return users.filter((u) => prefs.get((u as { id?: string }).id ?? "")?.["suggest-account"] !== "false");
+  return users.filter(
+    (u) => prefs.get((u as { id?: string }).id ?? "")?.["suggest-account"] !== "false",
+  );
 }
 
 /** One call for the Top tab: everything at once, in parallel. */

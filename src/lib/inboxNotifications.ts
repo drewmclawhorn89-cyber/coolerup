@@ -34,6 +34,8 @@ export type CommentMatchCandidate = {
   created_at: string;
 };
 
+const VIDEO_WITH_SOUND_FULL =
+  "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, source_provider, source_url, has_external_watermark, original_source, is_paid, price_cents, is_mature, sounds!videos_sound_id_fkey(id, original_video_id, audio_url, title, creator_username, uses_count)";
 const VIDEO_WITH_SOUND =
   "id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature, sounds!videos_sound_id_fkey(id, original_video_id, audio_url, title, creator_username, uses_count)";
 const VIDEO_WITHOUT_SOUND =
@@ -148,7 +150,16 @@ export async function hydrateNotificationVideos(videoIds: string[]): Promise<Map
   const out = new Map<string, Video>();
   if (unique.length === 0) return out;
 
-  let { data, error } = await supabase.from("videos").select(VIDEO_WITH_SOUND).in("id", unique);
+  let { data, error } = await supabase
+    .from("videos")
+    .select(VIDEO_WITH_SOUND_FULL)
+    .in("id", unique);
+
+  if (error) {
+    const compat = await supabase.from("videos").select(VIDEO_WITH_SOUND).in("id", unique);
+    data = compat.data as typeof data;
+    error = compat.error;
+  }
 
   if (error) {
     const retry = await supabase.from("videos").select(VIDEO_WITHOUT_SOUND).in("id", unique);

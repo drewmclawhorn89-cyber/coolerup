@@ -255,7 +255,7 @@ export async function importTikTokVideo(input: {
     sourceTitle: caption || video.title || video.description,
     username,
   });
-  const payload = {
+  const payload: Record<string, unknown> = {
     user_id: userId,
     username,
     caption,
@@ -263,6 +263,8 @@ export async function importTikTokVideo(input: {
     is_tiktok: true,
     tiktok_id: video.id,
     tiktok_author: username,
+    has_external_watermark: true,
+    original_source: "tiktok",
     sound_name: soundName,
     has_external_watermark: true,
     original_source: "tiktok",
@@ -272,11 +274,19 @@ export async function importTikTokVideo(input: {
     .insert(payload as never)
     .select("id")
     .single();
-  if (error && /sound_name|column|schema cache/i.test(error.message ?? "")) {
-    const { sound_name: _ignored, ...withoutSoundName } = payload;
+  if (
+    error &&
+    /sound_name|has_external_watermark|original_source|column|schema cache/i.test(
+      error.message ?? "",
+    )
+  ) {
+    const compatPayload = { ...payload };
+    delete compatPayload["sound_name"];
+    delete compatPayload["has_external_watermark"];
+    delete compatPayload["original_source"];
     ({ data, error } = await supabase
       .from("videos")
-      .insert(withoutSoundName)
+      .insert(compatPayload as never)
       .select("id")
       .single());
   }

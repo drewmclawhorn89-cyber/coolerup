@@ -17,7 +17,12 @@ import { useAuth } from "@/hooks/useAuth";
 import { offlinePlan, useOfflineUnlocked } from "@/lib/subscriptions";
 import { toast } from "sonner";
 import { DownloadingOverlay } from "@/components/DownloadingOverlay";
-import { prepareWatermarkedFile, saveFileToDisk, watermarkCause } from "@/lib/watermark";
+import {
+  prepareWatermarkedFile,
+  resolveSavedExternalWatermark,
+  saveFileToDisk,
+  watermarkCause,
+} from "@/lib/watermark";
 
 export const Route = createFileRoute("/offline")({
   staticData: { sitemap: false },
@@ -113,6 +118,8 @@ function OfflinePage() {
         blob: saved.blob,
         username: saved.video?.username,
         filename: `coolerup-${id}.mp4`,
+        hasExternalWatermark: saved.video ? resolveSavedExternalWatermark(saved.video) : false,
+        originalSource: saved.video?.original_source,
         ownerUserId: saved.video?.user_id,
         viewerUserId: auth.user?.id,
         viewerHandle: auth.handle,
@@ -163,6 +170,8 @@ function OfflinePage() {
         blob: item.blob,
         username: item.video?.username,
         filename: `coolerup-${item.id}.mp4`,
+        hasExternalWatermark: item.video ? resolveSavedExternalWatermark(item.video) : false,
+        originalSource: item.video?.original_source,
         ownerUserId: item.video?.user_id,
         viewerUserId: auth.user?.id,
         viewerHandle: auth.handle,

@@ -4,7 +4,7 @@ import { untypedDb } from "./untypedDb";
 import { createQualityVersions, qualityColumns } from "./videoQuality";
 import { requestOfflineSync } from "./offlineEvents";
 import { paidColumns } from "./paidVideos";
-import { detectExternalWatermark } from "./smartWatermark";
+import { detectExternalWatermark, normalizeOriginalSource } from "./smartWatermark";
 import { filterVideosForPrivacy } from "./privateAccount";
 import {
   currentViewerId,
@@ -84,6 +84,8 @@ export type Video = {
   source_url?: string | null;
   /** True when the uploaded file already carried a social media watermark. */
   has_external_watermark?: boolean | null;
+  /** Origin of the post: "coolerup" | "tiktok" | "youtube" | "other". */
+  original_source?: string | null;
   /** True only when an admin explicitly approved this video for Coolerup Kids. */
   kid_safe?: boolean | null;
   /** Kid age tier ('all' | 'younger' | 'older' | 'tween'). */
@@ -380,9 +382,9 @@ export async function fetchVideos(page = 0, pageSize = 20) {
   // cannot tell an ingested clip from a normal upload: it would try to play the
   // TikTok share URL as a media file and silently fail.
   const withSound =
-    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, sound_name, is_tiktok, tiktok_id, tiktok_author, source_provider, is_paid, price_cents, is_mature, is_private, sounds!videos_sound_id_fkey(id, original_video_id, audio_url, title, creator_username, uses_count)";
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, sound_name, is_tiktok, tiktok_id, tiktok_author, source_provider, has_external_watermark, original_source, is_paid, price_cents, is_mature, is_private, sounds!videos_sound_id_fkey(id, original_video_id, audio_url, title, creator_username, uses_count)";
   const withoutSound =
-    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, sound_name, is_tiktok, tiktok_id, tiktok_author, source_provider, is_paid, price_cents, is_mature, is_private";
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, sound_name, is_tiktok, tiktok_id, tiktok_author, source_provider, has_external_watermark, original_source, is_paid, price_cents, is_mature, is_private";
   // Fallback when views_count migration hasn't been applied to the remote DB yet.
   const withoutViews =
     "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id, sound_name, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature, is_private";
@@ -408,10 +410,17 @@ export async function fetchVideos(page = 0, pageSize = 20) {
   let rows = (first.data ?? []) as unknown as FetchedVideoRow[];
   let error = first.error;
 
-  // Graceful fallback if sound_name / source_provider columns aren't migrated yet,
+  // Graceful fallback if sound_name / source_provider / source watermark columns aren't migrated yet,
   // while keeping the `sounds` embed intact.
-  if (error && /sound_name|source_provider/i.test(error.message ?? "")) {
-    const withSoundCompat = withSound.replace(", sound_name", "").replace(", source_provider", "");
+  if (
+    error &&
+    /sound_name|source_provider|has_external_watermark|original_source/i.test(error.message ?? "")
+  ) {
+    const withSoundCompat = withSound
+      .replace(", sound_name", "")
+      .replace(", source_provider", "")
+      .replace(", has_external_watermark", "")
+      .replace(", original_source", "");
     const compat = await untypedDb.from("videos").select(withSoundCompat).in("id", ids);
     rows = (compat.data ?? []) as unknown as FetchedVideoRow[];
     error = compat.error;
@@ -420,7 +429,11 @@ export async function fetchVideos(page = 0, pageSize = 20) {
   // A broken/ambiguous embed must never blank the feed. Retry with the plain
   // columns; the sound is then resolved lazily by the card.
   if (error) {
-    const retryCols = withoutSound.replace(", sound_name", "").replace(", source_provider", "");
+    const retryCols = withoutSound
+      .replace(", sound_name", "")
+      .replace(", source_provider", "")
+      .replace(", has_external_watermark", "")
+      .replace(", original_source", "");
     const retry = await untypedDb.from("videos").select(retryCols).in("id", ids);
     rows = (retry.data ?? []) as unknown as FetchedVideoRow[];
     error = retry.error;
@@ -750,7 +763,11 @@ export async function uploadVideo(
   const externalWatermark = await detectExternalWatermark({
     blob: file,
     filename: file.name,
-  }).catch(() => ({ detected: false }));
+  }).catch(() => ({ detected: false, platform: null, reason: null }));
+  const originalSource = normalizeOriginalSource(
+    externalWatermark.detected ? externalWatermark.platform : "coolerup",
+    externalWatermark.detected,
+  );
 
   // Fingerprint before the row is written: the database uses it to hide a
   // re-upload of a file that was already removed.
@@ -778,7 +795,8 @@ export async function uploadVideo(
   const extraRow: Record<string, unknown> = {
     ...paidColumns(paid?.isPaid ?? false, paid?.priceCents ?? null),
     ...(mature ? { is_mature: true } : {}),
-    ...(externalWatermark.detected ? { has_external_watermark: true } : {}),
+    has_external_watermark: Boolean(externalWatermark.detected),
+    original_source: originalSource,
     ...(allowKidSafe ? { kid_safe: true, kid_age_group: kidAgeGroup } : {}),
     ...(isPrivate ? { is_private: true } : {}),
     ...(fingerprint ? { content_hash: fingerprint } : {}),
@@ -807,7 +825,7 @@ export async function uploadVideo(
 
   const currentExtra = { ...extraRow };
   let { data, error } = await insertVideo(currentExtra, allowKidSafe);
-  for (let attempt = 0; attempt < 5 && error; attempt += 1) {
+  for (let attempt = 0; attempt < 6 && error; attempt += 1) {
     const errText = `${error.message ?? ""} ${error.details ?? ""}`;
     let changed = false;
     if (
@@ -821,6 +839,10 @@ export async function uploadVideo(
     }
     if (/has_external_watermark/i.test(errText) && "has_external_watermark" in currentExtra) {
       delete currentExtra["has_external_watermark"];
+      changed = true;
+    }
+    if (/original_source/i.test(errText) && "original_source" in currentExtra) {
+      delete currentExtra["original_source"];
       changed = true;
     }
     if (
@@ -909,6 +931,8 @@ export async function uploadRecording(
 
   let kidsColumnsDropped = false;
   const extra: Record<string, unknown> = {
+    has_external_watermark: false,
+    original_source: "coolerup",
     ...(allowKidSafe ? { kid_safe: true, kid_age_group: kidAgeGroup } : {}),
     ...(fingerprint ? { content_hash: fingerprint } : {}),
     ...(soundName ? { sound_name: soundName } : {}),
@@ -918,7 +942,7 @@ export async function uploadRecording(
     .insert({ ...baseRow, ...extra })
     .select(allowKidSafe ? "id, kid_safe" : "id")
     .single();
-  for (let attempt = 0; attempt < 4 && error; attempt += 1) {
+  for (let attempt = 0; attempt < 5 && error; attempt += 1) {
     const errText = `${error.message ?? ""} ${error.details ?? ""}`;
     let changed = false;
     if (
@@ -929,6 +953,14 @@ export async function uploadRecording(
       delete extra["kid_safe"];
       delete extra["kid_age_group"];
       kidsColumnsDropped = true;
+      changed = true;
+    }
+    if (/has_external_watermark/i.test(errText) && "has_external_watermark" in extra) {
+      delete extra["has_external_watermark"];
+      changed = true;
+    }
+    if (/original_source/i.test(errText) && "original_source" in extra) {
+      delete extra["original_source"];
       changed = true;
     }
     if (/content_hash/i.test(errText) && "content_hash" in extra) {
@@ -1314,7 +1346,11 @@ export async function replaceVideoFile(
   const externalWatermark = await detectExternalWatermark({
     blob: file,
     filename: file.name,
-  }).catch(() => ({ detected: false }));
+  }).catch(() => ({ detected: false, platform: null, reason: null }));
+  const originalSource = normalizeOriginalSource(
+    externalWatermark.detected ? externalWatermark.platform : "coolerup",
+    externalWatermark.detected,
+  );
 
   // A replaced file needs a fresh fingerprint so the known-bad check applies.
   const replacementFingerprint = await fileFingerprint(file);
@@ -1324,7 +1360,8 @@ export async function replaceVideoFile(
     ...kidsEditColumns(patch),
     ...privateEditColumns(patch),
     ...(patch.sound_name !== undefined ? { sound_name: patch.sound_name } : {}),
-    has_external_watermark: externalWatermark.detected,
+    has_external_watermark: Boolean(externalWatermark.detected),
+    original_source: originalSource,
     ...(replacementFingerprint ? { content_hash: replacementFingerprint } : {}),
   };
   let kidsColumnsDropped = false;
@@ -1339,11 +1376,15 @@ export async function replaceVideoFile(
       .maybeSingle();
 
   let { data, error } = await write(currentExtra, patch.kid_safe !== undefined);
-  for (let attempt = 0; attempt < 5 && error; attempt += 1) {
+  for (let attempt = 0; attempt < 6 && error; attempt += 1) {
     const errText = `${error.message ?? ""} ${error.details ?? ""}`;
     let changed = false;
     if (/has_external_watermark/i.test(errText) && "has_external_watermark" in currentExtra) {
       delete currentExtra["has_external_watermark"];
+      changed = true;
+    }
+    if (/original_source/i.test(errText) && "original_source" in currentExtra) {
+      delete currentExtra["original_source"];
       changed = true;
     }
     if (

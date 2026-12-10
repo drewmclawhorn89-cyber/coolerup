@@ -233,13 +233,13 @@ export async function buildWatermarkPng(
   // inside a corner and never reaches the middle of the frame.
   const shortSide = Math.min(width, height);
   const margin = Math.max(6, Math.round(shortSide * WATERMARK_MARGIN_RATIO));
-  const markSize = Math.max(14, Math.round(shortSide * 0.075));
+  const markSize = Math.max(14, Math.round(shortSide * 0.065));
   const gap = Math.max(3, Math.round(markSize * 0.22));
-  let fontSize = Math.max(11, Math.round(markSize * 0.62));
-  let handle = watermarkHandle(username);
+  let fontSize = Math.max(10, Math.round(markSize * 0.56));
+  let label = `Coolerup ${watermarkHandle(username)}`;
 
   const fontFor = (size: number) =>
-    `600 ${size}px ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`;
+    `700 ${size}px ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`;
 
   // Measure on a scratch context first so the canvas is exactly as wide as the
   // mark needs to be — a full-frame PNG would bloat MEMFS for no reason.
@@ -248,20 +248,20 @@ export async function buildWatermarkPng(
   if (!measureCtx) throw new WatermarkError("Canvas 2D is unavailable");
 
   const pad = Math.max(2, Math.round(markSize * 0.12));
-  const maxArtWidth = Math.max(48, Math.floor(width * 0.44) - margin);
+  const maxArtWidth = Math.max(64, Math.floor(width * 0.46) - margin);
 
   measureCtx.font = fontFor(fontSize);
-  let textWidth = Math.ceil(measureCtx.measureText(handle).width);
+  let textWidth = Math.ceil(measureCtx.measureText(label).width);
 
   const fixedWidth = pad * 2 + markSize + gap;
   if (fixedWidth + textWidth > maxArtWidth && textWidth > 0) {
-    const availableText = Math.max(16, maxArtWidth - fixedWidth);
+    const availableText = Math.max(24, maxArtWidth - fixedWidth);
     fontSize = Math.max(9, Math.floor(fontSize * (availableText / textWidth)));
     measureCtx.font = fontFor(fontSize);
-    textWidth = Math.ceil(measureCtx.measureText(handle).width);
-    while (textWidth > availableText && handle.length > 2) {
-      handle = `${handle.slice(0, -2)}…`;
-      textWidth = Math.ceil(measureCtx.measureText(handle).width);
+    textWidth = Math.ceil(measureCtx.measureText(label).width);
+    while (textWidth > availableText && label.length > 10) {
+      label = `${label.slice(0, -2)}…`;
+      textWidth = Math.ceil(measureCtx.measureText(label).width);
     }
   }
 
@@ -278,12 +278,6 @@ export async function buildWatermarkPng(
   ctx.clearRect(0, 0, artWidth, artHeight);
   ctx.globalAlpha = WATERMARK_ALPHA;
 
-  // A soft dark halo keeps white text readable over bright frames without
-  // changing the white fill the brand uses.
-  ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
-  ctx.shadowBlur = Math.max(2, Math.round(markSize * 0.18));
-  ctx.shadowOffsetY = Math.max(1, Math.round(markSize * 0.04));
-
   const logo = await loadLogo();
   const logoX = pad;
   const logoY = pad;
@@ -296,20 +290,25 @@ export async function buildWatermarkPng(
     ctx.beginPath();
     ctx.roundRect(logoX, logoY, markSize, markSize, r);
     ctx.fill();
-    ctx.shadowColor = "transparent";
     ctx.fillStyle = "#000000";
     ctx.font = `700 ${Math.round(markSize * 0.62)}px ui-sans-serif, system-ui, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText("C", logoX + markSize / 2, logoY + markSize / 2 + markSize * 0.02);
-    ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
   }
 
-  ctx.fillStyle = "#ffffff";
+  const textX = logoX + markSize + gap;
+  const textY = logoY + markSize / 2 + fontSize * 0.03;
   ctx.font = font;
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  ctx.fillText(handle, logoX + markSize + gap, logoY + markSize / 2 + fontSize * 0.03);
+  ctx.lineJoin = "round";
+  ctx.miterLimit = 2;
+  ctx.lineWidth = Math.max(2, Math.round(fontSize * 0.22));
+  ctx.strokeStyle = "#000000";
+  ctx.strokeText(label, textX, textY);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText(label, textX, textY);
 
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
   if (!blob) throw new WatermarkError("Could not render the watermark");
@@ -332,15 +331,31 @@ async function probeVideo(blob: Blob): Promise<VideoMeta> {
   el.preload = "metadata";
   el.muted = true;
   el.playsInline = true;
-  el.src = url;
   try {
     await new Promise<void>((resolve, reject) => {
-      const done = () => resolve();
-      const fail = () => reject(new WatermarkError("Could not read this video"));
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const cleanup = () => {
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        el.removeEventListener("loadedmetadata", done);
+        el.removeEventListener("error", fail);
+      };
+      const done = () => {
+        cleanup();
+        resolve();
+      };
+      const fail = () => {
+        cleanup();
+        reject(new WatermarkError("Could not read this video"));
+      };
       el.addEventListener("loadedmetadata", done, { once: true });
       el.addEventListener("error", fail, { once: true });
       // Some browsers never fire either event for a truncated file.
-      setTimeout(fail, 15_000);
+      timer = setTimeout(fail, 15_000);
+      el.src = url;
+      el.load();
     });
     if (!el.videoWidth || !el.videoHeight) {
       throw new WatermarkError("Could not read this video's dimensions");
@@ -527,7 +542,6 @@ async function watermarkVideoWithRecorder(
   }
 
   const video = document.createElement("video");
-  video.src = srcUrl;
   video.muted = true;
   video.playsInline = true;
   video.preload = "auto";
@@ -541,13 +555,28 @@ async function watermarkVideoWithRecorder(
     });
 
     await new Promise<void>((resolve, reject) => {
-      video.addEventListener("loadeddata", () => resolve(), { once: true });
-      video.addEventListener(
-        "error",
-        () => reject(new WatermarkError("Could not read this video")),
-        { once: true },
-      );
-      setTimeout(() => reject(new WatermarkError("Could not read this video")), 20_000);
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const cleanup = () => {
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        video.removeEventListener("loadeddata", onLoaded);
+        video.removeEventListener("error", onError);
+      };
+      const onLoaded = () => {
+        cleanup();
+        resolve();
+      };
+      const onError = () => {
+        cleanup();
+        reject(new WatermarkError("Could not read this video"));
+      };
+      video.addEventListener("loadeddata", onLoaded, { once: true });
+      video.addEventListener("error", onError, { once: true });
+      timer = setTimeout(onError, 20_000);
+      video.src = srcUrl;
+      video.load();
     });
 
     // Carry the original audio across when the browser exposes it.
@@ -799,23 +828,67 @@ function isOwnPostedMedia(options: {
   return viewer === owner;
 }
 
+export function resolveSavedExternalWatermark(source: {
+  has_external_watermark?: boolean | null | undefined;
+  original_source?: string | null | undefined;
+  is_tiktok?: boolean | null | undefined;
+  is_youtube?: boolean | null | undefined;
+  source_provider?: string | null | undefined;
+  source_url?: string | null | undefined;
+  video_url?: string | null | undefined;
+}): boolean {
+  if (source.has_external_watermark === true) return true;
+  if (source.is_tiktok === true || source.is_youtube === true) return true;
+  const orig = (source.original_source ?? "").trim().toLowerCase();
+  if (orig && orig !== "coolerup" && orig !== "pexels") return true;
+  const provider = (source.source_provider ?? "").trim().toLowerCase();
+  if (provider && !["coolerup", "pexels", "internal", "local", "camera"].includes(provider)) {
+    return true;
+  }
+  if (source.has_external_watermark === false || orig === "coolerup" || orig === "pexels") {
+    return false;
+  }
+  const urls = `${source.source_url ?? ""} ${source.video_url ?? ""}`.toLowerCase();
+  if (
+    /(tiktok\.com|tiktokcdn|youtube\.com|youtu\.be|googlevideo|cdninstagram|instagram\.com)/i.test(
+      urls,
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * The one function every download / share-file path calls.
  *
- * Preserves videos posted by the signed-in owner and detected existing video
- * marks byte-for-byte; otherwise applies the mandatory Coolerup mark. Detection
- * or encoding failures reject instead of allowing an unchecked export.
+ * Uses saved provenance (`hasExternalWatermark` + `ownerUserId` vs `viewerUserId`):
+ * 1. If `hasExternalWatermark` is true -> returns the original bytes untouched.
+ * 2. If `hasExternalWatermark` is false and the downloader owns the post -> returns clean original bytes.
+ * 3. If `hasExternalWatermark` is false and downloader is not the owner -> burns one Coolerup mark.
  */
 export async function prepareWatermarkedFile(options: {
   blob: Blob;
   username: string | null | undefined;
   filename: string;
+  hasExternalWatermark?: boolean | null | undefined;
+  originalSource?: string | null | undefined;
   ownerUserId?: string | null | undefined;
   viewerUserId?: string | null | undefined;
   viewerHandle?: string | null | undefined;
   onProgress?: (progress: WatermarkProgress) => void;
 }): Promise<File> {
-  const { blob, username, filename, ownerUserId, viewerUserId, viewerHandle, onProgress } = options;
+  const {
+    blob,
+    username,
+    filename,
+    hasExternalWatermark,
+    originalSource,
+    ownerUserId,
+    viewerUserId,
+    viewerHandle,
+    onProgress,
+  } = options;
   if (!blob || blob.size === 0) throw new WatermarkError("Nothing to watermark");
   if (!isImageBlob(blob, filename)) {
     const fallbackMime = filename.toLowerCase().endsWith(".webm")
@@ -823,6 +896,19 @@ export async function prepareWatermarkedFile(options: {
       : filename.toLowerCase().endsWith(".mov")
         ? "video/quicktime"
         : "video/mp4";
+    const origSource = (originalSource ?? "").trim().toLowerCase();
+    const savedExternalFlag =
+      hasExternalWatermark === true ||
+      Boolean(origSource && origSource !== "coolerup" && origSource !== "pexels");
+
+    if (savedExternalFlag) {
+      onProgress?.({ percent: 100, stage: "Done" });
+      return new File([blob], filename, {
+        type: blob.type || fallbackMime,
+        lastModified: Date.now(),
+      });
+    }
+
     if (isOwnPostedMedia({ viewerUserId, viewerHandle, ownerUserId, username })) {
       onProgress?.({ percent: 100, stage: "Done" });
       return new File([blob], filename, {
@@ -830,16 +916,20 @@ export async function prepareWatermarkedFile(options: {
         lastModified: Date.now(),
       });
     }
-    try {
-      if (await detectExistingVideoWatermark(blob, onProgress)) {
-        onProgress?.({ percent: 100, stage: "Done" });
-        return new File([blob], filename, {
-          type: blob.type || fallbackMime,
-          lastModified: Date.now(),
-        });
+
+    // Only invoke byte/pixel inspection when caller didn't provide saved DB metadata.
+    if (hasExternalWatermark === undefined) {
+      try {
+        if (await detectExistingVideoWatermark(blob, onProgress)) {
+          onProgress?.({ percent: 100, stage: "Done" });
+          return new File([blob], filename, {
+            type: blob.type || fallbackMime,
+            lastModified: Date.now(),
+          });
+        }
+      } catch (cause) {
+        throw new WatermarkError("Could not check the video's existing watermark", { cause });
       }
-    } catch (cause) {
-      throw new WatermarkError("Could not check the video's existing watermark", { cause });
     }
   }
   const watermarked = await watermarkMediaBlob(blob, username, { filename, onProgress });

@@ -411,11 +411,21 @@ export async function runPexelsSync(options: RunPexelsSyncOptions): Promise<Pexe
           source_url: video.url,
           source_author: video.user?.name ?? null,
           rights_basis: RIGHTS_BASIS,
+          has_external_watermark: false,
+          original_source: "coolerup",
           sound_name: soundName,
         };
         let { error: insertError } = await db.from("videos").insert(insertPayload);
-        if (insertError && /sound_name|column|schema cache/i.test(insertError.message ?? "")) {
-          delete insertPayload["sound_name"];
+        for (let attempt = 0; attempt < 3 && insertError; attempt += 1) {
+          const msg = insertError.message ?? "";
+          let removed = false;
+          for (const col of ["sound_name", "has_external_watermark", "original_source"]) {
+            if ((msg.includes(col) || /column|schema cache/i.test(msg)) && col in insertPayload) {
+              delete insertPayload[col];
+              removed = true;
+            }
+          }
+          if (!removed) break;
           ({ error: insertError } = await db.from("videos").insert(insertPayload));
         }
 

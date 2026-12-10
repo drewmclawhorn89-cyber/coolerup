@@ -137,6 +137,8 @@ export const addYouTubeVideo = createServerFn({ method: "POST" })
       duration: duration ?? 0,
       status: "ready",
       category: "All",
+      has_external_watermark: true,
+      original_source: "youtube",
       sound_name: title.slice(0, 140),
     };
     if (data.isPaid) {
@@ -155,7 +157,15 @@ export const addYouTubeVideo = createServerFn({ method: "POST" })
       .single();
 
     // A database that predates optional columns should still save the video.
-    const optionalCols = ["is_paid", "price_cents", "is_mature", "ad_video_url", "sound_name"];
+    const optionalCols = [
+      "is_paid",
+      "price_cents",
+      "is_mature",
+      "ad_video_url",
+      "sound_name",
+      "has_external_watermark",
+      "original_source",
+    ];
     for (let attempt = 0; attempt < optionalCols.length && error; attempt += 1) {
       const errText = `${error.message ?? ""} ${error.details ?? ""}`.toLowerCase();
       let dropped = false;

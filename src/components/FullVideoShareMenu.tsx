@@ -13,6 +13,7 @@ import { closeBottomSheetOverlay, openBottomSheetOverlay } from "@/lib/commentsO
 import {
   downloadExtension,
   prepareWatermarkedFile,
+  resolveSavedExternalWatermark,
   saveFileToDisk,
   watermarkCause,
 } from "@/lib/watermark";
@@ -83,11 +84,13 @@ export function FullVideoShareMenu({
       const ext = downloadExtension(src, blob);
       const filename = `${video.id}.${ext}`;
 
-      // Smart detection preserves owner downloads and existing stamps; clean others must be marked.
+      // Saved-provenance 3-rule download: external/owner stays untouched; other Coolerup posts get 1 mark.
       const file = await prepareWatermarkedFile({
         blob,
         username: video.username,
         filename,
+        hasExternalWatermark: resolveSavedExternalWatermark(video),
+        originalSource: video.original_source,
         ownerUserId: video.user_id,
         viewerUserId: auth.user?.id,
         viewerHandle: auth.handle,

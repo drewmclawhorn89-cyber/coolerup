@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { detectExistingVideoWatermark, hasExistingWatermark } from "@/lib/existingWatermark";
 import { analyzeCornerWatermarkFrames } from "@/lib/smartWatermark";
-import { prepareWatermarkedFile, WatermarkError } from "@/lib/watermark";
+import {
+  prepareWatermarkedFile,
+  resolveSavedExternalWatermark,
+  WatermarkError,
+} from "@/lib/watermark";
 
 describe("Smart watermark detection before download", () => {
   it("detects TikTok, Instagram, CapCut, and Coolerup text stamps via OCR readings", () => {
@@ -246,6 +250,69 @@ describe("Smart watermark detection before download", () => {
           username: "user",
           viewerUserId: "viewer-1",
           viewerHandle: "user",
+        }),
+      ).rejects.toBeInstanceOf(WatermarkError);
+    } finally {
+      HTMLMediaElement.prototype.load = origLoad;
+    }
+  });
+
+  it("follows the 3 saved-data download rules without image detection", async () => {
+    const raw = new TextEncoder().encode("saved-metadata-clip");
+    const blob = new Blob([raw], { type: "video/mp4" });
+
+    // Case 1: TikTok / external video someone posted -> untouched, no Coolerup watermark
+    const tiktokExport = await prepareWatermarkedFile({
+      blob,
+      filename: "tiktok.mp4",
+      username: "poster",
+      hasExternalWatermark: resolveSavedExternalWatermark({
+        has_external_watermark: true,
+        original_source: "tiktok",
+        is_tiktok: true,
+      }),
+      originalSource: "tiktok",
+      ownerUserId: "u-poster",
+      viewerUserId: "u-viewer",
+      viewerHandle: "viewer",
+    });
+    expect(tiktokExport.size).toBe(raw.byteLength);
+
+    // Case 2: Your own Coolerup video -> untouched, no Coolerup watermark
+    const ownExport = await prepareWatermarkedFile({
+      blob,
+      filename: "mine.mp4",
+      username: "viewer",
+      hasExternalWatermark: resolveSavedExternalWatermark({
+        has_external_watermark: false,
+        original_source: "coolerup",
+      }),
+      originalSource: "coolerup",
+      ownerUserId: "u-viewer",
+      viewerUserId: "u-viewer",
+      viewerHandle: "viewer",
+    });
+    expect(ownExport.size).toBe(raw.byteLength);
+
+    // Case 3: Someone else's Coolerup video with no watermark -> runs Coolerup watermark encoder
+    const origLoad = HTMLMediaElement.prototype.load;
+    HTMLMediaElement.prototype.load = function loadMock(this: HTMLMediaElement) {
+      queueMicrotask(() => this.dispatchEvent(new Event("error")));
+    };
+    try {
+      await expect(
+        prepareWatermarkedFile({
+          blob,
+          filename: "other-coolerup.mp4",
+          username: "creator",
+          hasExternalWatermark: resolveSavedExternalWatermark({
+            has_external_watermark: false,
+            original_source: "coolerup",
+          }),
+          originalSource: "coolerup",
+          ownerUserId: "u-creator",
+          viewerUserId: "u-viewer",
+          viewerHandle: "viewer",
         }),
       ).rejects.toBeInstanceOf(WatermarkError);
     } finally {

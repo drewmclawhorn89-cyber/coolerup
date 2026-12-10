@@ -39,7 +39,11 @@ import {
   compressionHint,
   shouldCompress,
 } from "@/lib/videoCompression";
-import { detectExternalWatermark } from "@/lib/smartWatermark";
+import {
+  detectExternalWatermark,
+  normalizeOriginalSource,
+  type OriginalVideoSource,
+} from "@/lib/smartWatermark";
 
 export const Route = createFileRoute("/upload-full")({
   staticData: { sitemap: false },
@@ -159,7 +163,10 @@ function UploadFullPage() {
   const videoPathRef = useRef<string>("");
   const [videoPath, setVideoPath] = useState("");
   /** Smart Watermark detection promise on the un-compressed original upload file. */
-  const externalWatermarkRef = useRef<Promise<boolean> | null>(null);
+  const externalWatermarkRef = useRef<Promise<{
+    detected: boolean;
+    source: OriginalVideoSource;
+  }> | null>(null);
 
   // Release object URLs when they are replaced or the page unmounts.
   useEffect(
@@ -270,8 +277,11 @@ function UploadFullPage() {
       blob: next,
       filename: next.name,
     })
-      .then((res) => res.detected)
-      .catch(() => false);
+      .then((res) => ({
+        detected: res.detected,
+        source: normalizeOriginalSource(res.detected ? res.platform : "coolerup", res.detected),
+      }))
+      .catch(() => ({ detected: false, source: "coolerup" as OriginalVideoSource }));
     try {
       const meta = await probeVideo(next);
       if (flow !== flowRef.current) return;
@@ -403,9 +413,12 @@ function UploadFullPage() {
       // second, while the bytes keep moving in the background.
       setStage("saving");
       const adVideoUrl = adFile ? await uploadCreatorAd(adFile, auth.user.id, setAdProgress) : null;
-      const hasExternalWatermark = externalWatermarkRef.current
-        ? await externalWatermarkRef.current.catch(() => false)
-        : false;
+      const sourceMeta = externalWatermarkRef.current
+        ? await externalWatermarkRef.current.catch(() => ({
+            detected: false,
+            source: "coolerup" as OriginalVideoSource,
+          }))
+        : { detected: false, source: "coolerup" as OriginalVideoSource };
       const created = await createFullVideo({
         userId: auth.user.id,
         username: auth.handle ?? auth.name ?? "coolerup",
@@ -425,7 +438,8 @@ function UploadFullPage() {
         priceCents,
         isMature,
         isPrivate,
-        hasExternalWatermark,
+        hasExternalWatermark: sourceMeta.detected,
+        originalSource: sourceMeta.source,
         adVideoUrl,
       });
 

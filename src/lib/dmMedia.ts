@@ -1033,6 +1033,7 @@ export async function saveDmMediaToDevice(params: {
       blob,
       username: msg.from_username,
       filename,
+      hasExternalWatermark: msg.media_has_external_watermark,
       ...(onProgress ? { onProgress } : {}),
     });
   } else {

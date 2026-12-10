@@ -631,6 +631,32 @@ export async function detectExternalWatermark(params: {
  * Return the uploaded media bytes untouched in a `File`, preserving extension
  * and MIME type when downloading a video that already carries a social watermark.
  */
+export type OriginalVideoSource = "coolerup" | "tiktok" | "youtube" | "other";
+
+export function normalizeOriginalSource(
+  value: string | null | undefined,
+  detectedExternal = false,
+): OriginalVideoSource {
+  const clean = (value ?? "").trim().toLowerCase();
+  if (clean.includes("tiktok") || clean.includes("douyin") || clean.includes("musically")) {
+    return "tiktok";
+  }
+  if (clean.includes("youtube") || clean.includes("youtu.be") || clean.includes("ytshorts")) {
+    return "youtube";
+  }
+  if (
+    !clean ||
+    clean === "coolerup" ||
+    clean === "pexels" ||
+    clean === "internal" ||
+    clean === "local" ||
+    clean === "camera"
+  ) {
+    return detectedExternal ? "other" : "coolerup";
+  }
+  return "other";
+}
+
 export function wrapOriginalUploadedFile(blob: Blob, filename: string): File {
   const safeName = (filename || "").trim() || "coolerup.mp4";
   const fallbackMime = /\.(png|jpe?g|webp|gif|avif|heic)$/i.test(safeName)

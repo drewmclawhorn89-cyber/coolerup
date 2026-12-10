@@ -107,6 +107,8 @@ export type FullVideo = {
   source_provider?: string | null;
   /** True when the uploaded file already carried a social media watermark. */
   has_external_watermark?: boolean | null;
+  /** Origin of the post: "coolerup" | "tiktok" | "youtube" | "other". */
+  original_source?: string | null;
   /**
    * Set by Auto Ban when the title/description tripped the safety classifier.
    * RLS already hides these rows from everyone but the author, but the author's
@@ -1221,6 +1223,7 @@ const OPTIONAL_COLUMNS = [
   "price_cents",
   "is_mature",
   "has_external_watermark",
+  "original_source",
   "is_private",
   "sound_name",
 ] as const;
@@ -1284,6 +1287,8 @@ export type CreateFullVideoInput = {
   isPrivate?: boolean;
   /** True when upload detection found a TikTok/Instagram/YouTube watermark. */
   hasExternalWatermark?: boolean;
+  /** Origin of the post: "coolerup" | "tiktok" | "youtube" | "other". */
+  originalSource?: string | null;
   /** Uploaded and validated before the initial post is created. */
   adVideoUrl?: string | null;
   /** Canonical sound name persisted on the video row. */
@@ -1303,6 +1308,8 @@ export async function createFullVideo(input: CreateFullVideoInput): Promise<Full
     thumbnail_url: input.thumbnailUrl,
     status: input.status ?? "ready",
     expected_bytes: input.expectedBytes ?? null,
+    has_external_watermark: Boolean(input.hasExternalWatermark),
+    original_source: input.originalSource ?? (input.hasExternalWatermark ? "other" : "coolerup"),
   };
 
   // Only write the paid columns when the video is actually for sale, so a free
@@ -1316,7 +1323,6 @@ export async function createFullVideo(input: CreateFullVideoInput): Promise<Full
   if (input.isMature) payload["is_mature"] = true;
   // And for Private: a public upload never writes the column at all.
   if (input.isPrivate) payload["is_private"] = true;
-  if (input.hasExternalWatermark) payload["has_external_watermark"] = true;
   if (input.adVideoUrl) payload["ad_video_url"] = input.adVideoUrl;
   if (input.soundName?.trim()) payload["sound_name"] = input.soundName.trim().slice(0, 140);
 

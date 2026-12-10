@@ -178,6 +178,7 @@ describe("Video download loading overlay & toasts", () => {
       expect.objectContaining({
         username: "creator",
         filename: "v-dl-1.mp4",
+        hasExternalWatermark: false,
         ownerUserId: "u-creator",
         viewerUserId: "u-viewer",
         viewerHandle: "viewer",
@@ -206,6 +207,7 @@ describe("Video download loading overlay & toasts", () => {
       expect.objectContaining({
         username: "creator",
         filename: "fv-dl-1.mp4",
+        hasExternalWatermark: false,
         ownerUserId: "u-creator",
         viewerUserId: "u-viewer",
         viewerHandle: "viewer",
@@ -214,5 +216,35 @@ describe("Video download loading overlay & toasts", () => {
     expect(screen.queryByTestId("downloading-overlay")).not.toBeInTheDocument();
     expect(mocks.toastLoading).not.toHaveBeenCalled();
     expect(mocks.toastError).toHaveBeenCalledWith("Couldn't download. Try again.");
+  });
+
+  it("passes saved external watermark provenance for TikTok posts to ShareMenu downloads", async () => {
+    const tiktokFile = new File(["tt"], "v-tt-1.mp4", { type: "video/mp4" });
+    mocks.prepareWatermarkedFile.mockResolvedValueOnce(tiktokFile);
+
+    const tiktokVideo: Video = {
+      ...sampleVideo,
+      id: "v-tt-1",
+      source: "tiktok",
+      has_external_watermark: true,
+      original_source: "tiktok",
+    };
+
+    render(<ShareMenu video={tiktokVideo} onClose={vi.fn()} onShared={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+
+    await waitFor(() => {
+      expect(mocks.saveFileToDisk).toHaveBeenCalledWith(tiktokFile);
+    });
+
+    expect(mocks.prepareWatermarkedFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hasExternalWatermark: true,
+        originalSource: "tiktok",
+        ownerUserId: "u-creator",
+        viewerUserId: "u-viewer",
+      }),
+    );
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("Saved to camera roll", { duration: 2000 });
   });
 });

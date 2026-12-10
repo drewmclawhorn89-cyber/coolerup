@@ -14,16 +14,64 @@ COMMENT ON COLUMN public.full_videos.has_external_watermark IS 'True when the vi
 UPDATE public.videos
 SET has_external_watermark = true, original_source = 'tiktok'
 WHERE original_source IS NULL
-  AND (is_tiktok = true OR coalesce(source_provider, '') ILIKE '%tiktok%' OR video_url ILIKE '%tiktok.com%');
+  AND (
+    coalesce(is_tiktok, false) = true
+    OR nullif(btrim(coalesce(tiktok_id, '')), '') IS NOT NULL
+    OR coalesce(source_provider, '') ILIKE '%tiktok%'
+    OR coalesce(video_url, '') ILIKE '%tiktok%'
+    OR coalesce(to_jsonb(videos)->>'source_link', '') ILIKE '%tiktok%'
+    OR coalesce(to_jsonb(videos)->>'source_url', '') ILIKE '%tiktok%'
+    OR coalesce(caption, '') ILIKE '%tiktok%'
+  );
 
 UPDATE public.videos
 SET has_external_watermark = true, original_source = 'youtube'
 WHERE original_source IS NULL
-  AND (coalesce(source_provider, '') ILIKE '%youtube%' OR video_url ILIKE '%youtube.com%' OR video_url ILIKE '%youtu.be%');
+  AND (
+    coalesce(source_provider, '') ILIKE '%youtube%'
+    OR coalesce(video_url, '') ILIKE '%youtube%'
+    OR coalesce(video_url, '') ILIKE '%youtu.be%'
+    OR coalesce(to_jsonb(videos)->>'source_link', '') ILIKE '%youtube%'
+    OR coalesce(to_jsonb(videos)->>'source_link', '') ILIKE '%youtu.be%'
+    OR coalesce(to_jsonb(videos)->>'source_url', '') ILIKE '%youtube%'
+    OR coalesce(to_jsonb(videos)->>'source_url', '') ILIKE '%youtu.be%'
+  );
+
+UPDATE public.videos
+SET has_external_watermark = true, original_source = 'other'
+WHERE original_source IS NULL
+  AND (
+    coalesce(video_url, '') ~* '(instagram|instagr\.am|facebook|fb\.watch|snapchat|capcut|threads\.net)'
+    OR coalesce(to_jsonb(videos)->>'source_link', '') ~* '(instagram|instagr\.am|facebook|fb\.watch|snapchat)'
+    OR coalesce(to_jsonb(videos)->>'source_url', '') ~* '(instagram|instagr\.am|facebook|fb\.watch|snapchat)'
+  );
+
+UPDATE public.full_videos
+SET has_external_watermark = true, original_source = 'tiktok'
+WHERE original_source IS NULL
+  AND (
+    coalesce(is_tiktok, false) = true
+    OR nullif(btrim(coalesce(tiktok_id, '')), '') IS NOT NULL
+    OR coalesce(source_provider, '') ILIKE '%tiktok%'
+    OR coalesce(video_url, '') ILIKE '%tiktok%'
+    OR coalesce(to_jsonb(full_videos)->>'source_link', '') ILIKE '%tiktok%'
+    OR coalesce(to_jsonb(full_videos)->>'source_url', '') ILIKE '%tiktok%'
+    OR coalesce(title, '') ILIKE '%tiktok%'
+    OR coalesce(description, '') ILIKE '%tiktok%'
+  );
 
 UPDATE public.full_videos
 SET has_external_watermark = true, original_source = 'youtube'
-WHERE original_source IS NULL AND is_youtube = true;
+WHERE original_source IS NULL
+  AND (
+    coalesce(is_youtube, false) = true
+    OR nullif(btrim(coalesce(youtube_id, '')), '') IS NOT NULL
+    OR coalesce(source_provider, '') ILIKE '%youtube%'
+    OR coalesce(video_url, '') ILIKE '%youtube%'
+    OR coalesce(video_url, '') ILIKE '%youtu.be%'
+    OR coalesce(to_jsonb(full_videos)->>'source_link', '') ILIKE '%youtube%'
+    OR coalesce(to_jsonb(full_videos)->>'source_url', '') ILIKE '%youtube%'
+  );
 
 ALTER TABLE public.videos
   ADD CONSTRAINT videos_original_source_check

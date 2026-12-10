@@ -188,19 +188,22 @@ describe("YouTube Music songs in sounds and videos", () => {
     expect(mockStopYouTubeAudio).toHaveBeenCalled();
   });
 
-  it("enables YouTube borrowed sound playback only for unbaked YouTube sounds and sends player commands", () => {
+  it("enables YouTube borrowed sound playback for every YouTube sound and sends player commands", () => {
     expect(
       shouldUseBorrowedYouTubeSound({
         sound: { source: "youtube", youtube_url: "https://www.youtube.com/watch?v=4NRXx6U8ABQ" },
         soundBakedIn: false,
       }),
     ).toBe(true);
+    // `[[baked]]` never meant the song was really in the file — a YouTube song
+    // cannot be mixed into a recording. Honouring it left posted Shorts silent,
+    // so the overlay always plays.
     expect(
       shouldUseBorrowedYouTubeSound({
         sound: { source: "youtube", youtube_url: "https://www.youtube.com/watch?v=4NRXx6U8ABQ" },
         soundBakedIn: true,
       }),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       shouldUseBorrowedYouTubeSound({
         sound: { source: "own", youtube_url: null },

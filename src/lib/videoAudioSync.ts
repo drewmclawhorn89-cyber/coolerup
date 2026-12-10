@@ -79,19 +79,23 @@ export function shouldUseBorrowedSoundOverlay(params: {
 
 /**
  * True when a feed video or photo should stream an attached YouTube / YouTube
- * Music song via an embedded player instead of playing silent/raw audio.
- * Recordings made while the YouTube clip played into the mic set `[[baked]]`,
- * so they keep their baked recording audio and skip a duplicate overlay.
+ * Music song via YouTube's own player instead of playing the file's audio.
+ *
+ * The `[[baked]]` caption flag is deliberately ignored here. A YouTube song is
+ * never mixed into the recording — the only thing the microphone could capture
+ * was speaker bleed — so an old post tagged `[[baked]]` has a silent audio track
+ * and skipping the overlay left it mute. The overlay is the only way the song is
+ * ever audible, so it always plays.
  */
 export function shouldUseBorrowedYouTubeSound(params: {
   sound: {
     source?: string | null;
     youtube_url?: string | null;
   } | null;
-  soundBakedIn: boolean;
+  soundBakedIn?: boolean;
 }): boolean {
-  const { sound, soundBakedIn } = params;
-  if (!sound || sound.source !== "youtube" || soundBakedIn) return false;
+  const { sound } = params;
+  if (!sound || sound.source !== "youtube") return false;
   return Boolean(sound.youtube_url?.trim());
 }
 

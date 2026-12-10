@@ -254,10 +254,12 @@ export function RecordDialog({
     // Mix the chosen sound with the microphone so the song ends up inside the
     // recorded file. If the browser can't mix it, we still record the mic and
     // attach the sound as metadata (the feed plays it over the video).
-    // A YouTube song plays out loud from its embed, so the microphone captures
-    // it into the recording — treat it as already baked in.
+    // A YouTube song can never be mixed into the file: it streams from YouTube's
+    // own player and the only thing the microphone might pick up is speaker
+    // bleed. Marking it `[[baked]]` made the feed skip the YouTube overlay and
+    // play a silent file instead, which is why posted Shorts had no sound. Leave
+    // it un-baked so the sound is always attached and played back on top.
     const youTubeSound = isYouTubeSound(chosenSound);
-    if (youTubeSound) bakedRef.current = true;
 
     const soundTrack = soundTrackRef.current;
     if (!youTubeSound && chosenSound && soundTrack && !soundTrack.failed && canMixSound()) {

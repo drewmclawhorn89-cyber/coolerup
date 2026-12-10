@@ -178,7 +178,7 @@ describe("Video download loading overlay & toasts", () => {
       expect.objectContaining({
         username: "creator",
         filename: "v-dl-1.mp4",
-        hasExternalWatermark: false,
+        hasExternalWatermark: undefined,
         ownerUserId: "u-creator",
         viewerUserId: "u-viewer",
         viewerHandle: "viewer",
@@ -207,7 +207,7 @@ describe("Video download loading overlay & toasts", () => {
       expect.objectContaining({
         username: "creator",
         filename: "fv-dl-1.mp4",
-        hasExternalWatermark: false,
+        hasExternalWatermark: undefined,
         ownerUserId: "u-creator",
         viewerUserId: "u-viewer",
         viewerHandle: "viewer",

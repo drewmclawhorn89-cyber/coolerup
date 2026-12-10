@@ -75,10 +75,24 @@ let player: YTPlayerLike | null = null;
 let apiPromise: Promise<YTNamespace> | null = null;
 let pollTimer = 0;
 let ready = false;
+/**
+ * True between `new YT.Player(...)` and its `onReady`.
+ *
+ * While this is set the player exists but cannot accept commands yet, so new
+ * requests are parked in `pendingVideoId` instead of tearing the player down.
+ * Destroying a half-built player used to leave YouTube bound to a dead iframe,
+ * which is why a second tap on a YouTube sound went silent for the whole
+ * session.
+ */
+let initializing = false;
 let currentVideoId = "";
+/** A video requested while the player was still booting. */
+let pendingVideoId = "";
 let pendingAutoplay = false;
 let pendingSeek: number | null = null;
 let volume = 90;
+/** One-off volume for the next load (the sound picker previews at full). */
+let pendingVolume: number | null = null;
 
 /** The API script is global \u2014 load it once for the whole session. */
 function loadYouTubeApi(): Promise<YTNamespace> {
@@ -106,9 +120,10 @@ function loadYouTubeApi(): Promise<YTNamespace> {
 /**
  * The off-screen container the player renders into.
  *
- * Kept 1x1 and almost transparent instead of `display:none` / `visibility:
- * hidden`, because YouTube checks whether its element is actually rendered and
- * refuses to play if it is not.
+ * Kept small, almost transparent and off the bottom edge instead of
+ * `display:none` / `visibility:hidden`, because YouTube checks whether its
+ * element is actually rendered and refuses to play if it is not. It is a bit
+ * bigger than the old 1x1 box so YouTube reliably starts playback on iOS.
  */
 function ensureHost(): HTMLDivElement {
   if (host && host.isConnected) return host;
@@ -119,19 +134,33 @@ function ensureHost(): HTMLDivElement {
     "position:fixed",
     "left:0",
     "bottom:0",
-    "width:1px",
-    "height:1px",
+    "width:200px",
+    "height:200px",
     "opacity:0.01",
     "pointer-events:none",
     "overflow:hidden",
     "z-index:-1",
   ].join(";");
-  const inner = document.createElement("div");
-  inner.id = "coolerup-youtube-audio-inner";
-  el.appendChild(inner);
   document.body.appendChild(el);
   host = el;
   return el;
+}
+
+/**
+ * A brand new mount node for one player instance.
+ *
+ * `new YT.Player(div)` replaces that div with an iframe, so the mount can never
+ * be reused. Handing YouTube the leftover iframe (what used to happen on a
+ * rebuild) gives a player that reports itself ready but never loads a video.
+ */
+function freshMount(): HTMLDivElement {
+  const el = ensureHost();
+  const previous = el.querySelector("#coolerup-youtube-audio-inner");
+  if (previous) previous.remove();
+  const mount = document.createElement("div");
+  mount.id = "coolerup-youtube-audio-inner";
+  el.appendChild(mount);
+  return mount;
 }
 
 function startPolling() {
@@ -156,8 +185,10 @@ function stopPolling() {
 }
 
 function createPlayer(YT: YTNamespace, videoId: string) {
-  const inner = ensureHost().firstElementChild as HTMLDivElement;
-  player = new YT.Player(inner, {
+  const mount = freshMount();
+  initializing = true;
+  ready = false;
+  player = new YT.Player(mount, {
     videoId,
     playerVars: {
       autoplay: 1,
@@ -173,14 +204,41 @@ function createPlayer(YT: YTNamespace, videoId: string) {
     events: {
       onReady: () => {
         ready = true;
-        player?.setVolume(volume);
+        initializing = false;
+        const effectiveVolume = pendingVolume ?? volume;
+        pendingVolume = null;
+        try {
+          player?.setVolume(effectiveVolume);
+        } catch {
+          /* player gone between ready and here */
+        }
+        // A song asked for while we were still booting wins over the one the
+        // player was constructed with. Compare against the constructor argument,
+        // not `currentVideoId` (which already points at the newer request).
+        if (pendingVideoId && pendingVideoId !== videoId) {
+          currentVideoId = pendingVideoId;
+          try {
+            player?.loadVideoById(pendingVideoId);
+          } catch {
+            /* ignore */
+          }
+        }
+        pendingVideoId = "";
         if (pendingSeek !== null) {
-          player?.seekTo(pendingSeek, true);
+          try {
+            player?.seekTo(pendingSeek, true);
+          } catch {
+            /* ignore */
+          }
           pendingSeek = null;
         }
         if (pendingAutoplay) {
           pendingAutoplay = false;
-          player?.playVideo();
+          try {
+            player?.playVideo();
+          } catch {
+            /* ignore */
+          }
         }
         startPolling();
       },
@@ -213,12 +271,20 @@ function createPlayer(YT: YTNamespace, videoId: string) {
  * The player is created lazily on the first song \u2014 which always happens inside a
  * tap, so the browser's autoplay policy is satisfied \u2014 and reused afterwards.
  */
-export async function loadYouTubeAudio(videoId: string, autoplay = true): Promise<void> {
+export async function loadYouTubeAudio(
+  videoId: string,
+  autoplay = true,
+  options: { volume?: number } = {},
+): Promise<void> {
   if (!videoId) return;
   pendingAutoplay = autoplay;
   pendingSeek = null;
+  if (typeof options.volume === "number") {
+    pendingVolume = Math.max(0, Math.min(100, Math.round(options.volume)));
+  }
 
   if (player && ready) {
+    pendingVideoId = "";
     if (currentVideoId !== videoId) {
       currentVideoId = videoId;
       try {
@@ -226,27 +292,85 @@ export async function loadYouTubeAudio(videoId: string, autoplay = true): Promis
       } catch {
         /* player mid-teardown; nothing more to do */
       }
-      if (autoplay) player.playVideo();
-    } else if (autoplay) {
-      player.playVideo();
+    }
+    if (autoplay) {
+      try {
+        player.playVideo();
+      } catch {
+        /* ignore */
+      }
+    }
+    if (pendingVolume !== null) {
+      try {
+        player.setVolume(pendingVolume);
+      } catch {
+        /* ignore */
+      }
+      pendingVolume = null;
     }
     startPolling();
     return;
   }
 
+  // Still booting: park the request and let `onReady` apply it. Tearing down a
+  // half-built player leaves YouTube bound to a dead iframe, which used to make
+  // every later preview silent for the rest of the session.
+  if (initializing) {
+    pendingVideoId = videoId;
+    currentVideoId = videoId;
+    return;
+  }
+
+  initializing = true;
   currentVideoId = videoId;
-  const YT = await loadYouTubeApi();
-  if (player) {
-    // A player exists but never became ready \u2014 rebuild it once.
-    try {
-      player.destroy();
-    } catch {
-      /* already gone */
+  let YT: YTNamespace;
+  try {
+    YT = await loadYouTubeApi();
+  } catch (error) {
+    initializing = false;
+    pendingVolume = null;
+    throw error;
+  }
+
+  // Another call may have finished booting while the API script was loading.
+  if (player && ready) {
+    initializing = false;
+    if (currentVideoId !== videoId) {
+      currentVideoId = videoId;
+      try {
+        player.loadVideoById(videoId);
+      } catch {
+        /* ignore */
+      }
     }
+    if (autoplay) {
+      try {
+        player.playVideo();
+      } catch {
+        /* ignore */
+      }
+    }
+    if (pendingVolume !== null) {
+      try {
+        player.setVolume(pendingVolume);
+      } catch {
+        /* ignore */
+      }
+      pendingVolume = null;
+    }
+    startPolling();
+    return;
+  }
+
+  try {
+    createPlayer(YT, videoId);
+  } catch (error) {
+    initializing = false;
     player = null;
     ready = false;
+    pendingVolume = null;
+    throw error;
   }
-  createPlayer(YT, videoId);
 }
 
 export function playYouTubeAudio() {
@@ -291,6 +415,11 @@ export function setYouTubeVolume(percent: number) {
   }
 }
 
+/** The volume the player is using, so callers can put it back afterwards. */
+export function getYouTubeVolume() {
+  return volume;
+}
+
 /** Stop playback and forget the loaded video. */
 export function stopYouTubeAudio() {
   stopPolling();
@@ -302,6 +431,8 @@ export function stopYouTubeAudio() {
   currentVideoId = "";
   pendingAutoplay = false;
   pendingSeek = null;
+  pendingVideoId = "";
+  pendingVolume = null;
 }
 
 /** True once the hidden player is ready to accept commands. */
@@ -324,7 +455,10 @@ export function destroyYouTubeAudio() {
   }
   player = null;
   ready = false;
+  initializing = false;
   currentVideoId = "";
+  pendingVideoId = "";
+  pendingVolume = null;
   host?.remove();
   host = null;
   apiPromise = null;

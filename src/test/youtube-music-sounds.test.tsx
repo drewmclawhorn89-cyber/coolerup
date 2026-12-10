@@ -15,6 +15,8 @@ const {
   mockGetTrendingSounds,
   mockLoadYouTubeAudio,
   mockStopYouTubeAudio,
+  mockGetYouTubeVolume,
+  mockSetYouTubeVolume,
   mockToastSuccess,
 } = vi.hoisted(() => ({
   mockGetUser: vi.fn(),
@@ -23,6 +25,8 @@ const {
   mockGetTrendingSounds: vi.fn(),
   mockLoadYouTubeAudio: vi.fn(),
   mockStopYouTubeAudio: vi.fn(),
+  mockGetYouTubeVolume: vi.fn(),
+  mockSetYouTubeVolume: vi.fn(),
   mockToastSuccess: vi.fn(),
 }));
 
@@ -53,6 +57,8 @@ vi.mock("@/lib/songUpload", async (importOriginal) => {
 vi.mock("@/lib/youtubeAudio", () => ({
   loadYouTubeAudio: (...args: unknown[]) => mockLoadYouTubeAudio(...args),
   stopYouTubeAudio: (...args: unknown[]) => mockStopYouTubeAudio(...args),
+  getYouTubeVolume: (...args: unknown[]) => mockGetYouTubeVolume(...args),
+  setYouTubeVolume: (...args: unknown[]) => mockSetYouTubeVolume(...args),
 }));
 
 vi.mock("@/lib/youtubeSongs", async (importOriginal) => {
@@ -174,7 +180,9 @@ describe("YouTube Music songs in sounds and videos", () => {
     const playButtons = screen.getAllByRole("button", { name: /Play preview/i });
     fireEvent.click(playButtons[0]!);
 
-    expect(mockLoadYouTubeAudio).toHaveBeenCalledWith("4NRXx6U8ABQ", true);
+    // Previews must always play at full volume: the Music tab can leave the
+    // shared player muted, which used to make every preview silent.
+    expect(mockLoadYouTubeAudio).toHaveBeenCalledWith("4NRXx6U8ABQ", true, { volume: 100 });
 
     fireEvent.click(screen.getByRole("button", { name: /Pause preview/i }));
     expect(mockStopYouTubeAudio).toHaveBeenCalled();

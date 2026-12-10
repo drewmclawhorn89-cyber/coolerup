@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy, Download, Loader2, Lock, Share2, Trash2, WifiOff, X } from "lucide-react";
 import { toast } from "sonner";
+import { useAuth } from "@/hooks/useAuth";
 import { formatBytes } from "@/lib/offline";
 import { useFullVideoOffline } from "@/lib/useFullVideoOffline";
 import { resolveFullVideoUrl, type FullVideo } from "@/lib/fullVideos";
@@ -33,6 +34,7 @@ export function FullVideoShareMenu({
 }) {
   const { savedSize, progress, isSaved, offlineUnlocked, paywallOpen, closePaywall, toggle } =
     useFullVideoOffline(video);
+  const auth = useAuth();
   const [downloading, setDownloading] = useState(false);
 
   const url = publicUrl(`/watch/${encodeURIComponent(video.id)}`);
@@ -81,11 +83,14 @@ export function FullVideoShareMenu({
       const ext = downloadExtension(src, blob);
       const filename = `${video.id}.${ext}`;
 
-      // Smart detection preserves existing stamps; clean videos must be marked.
+      // Smart detection preserves owner downloads and existing stamps; clean others must be marked.
       const file = await prepareWatermarkedFile({
         blob,
         username: video.username,
         filename,
+        ownerUserId: video.user_id,
+        viewerUserId: auth.user?.id,
+        viewerHandle: auth.handle,
       });
 
       // On phones the share sheet is the way to save to the camera roll / Files.

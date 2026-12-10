@@ -783,30 +783,55 @@ export function watermarkedMimeType(image: boolean): string {
   return image ? "image/png" : "video/mp4";
 }
 
+function isOwnPostedMedia(options: {
+  viewerUserId?: string | null | undefined;
+  viewerHandle?: string | null | undefined;
+  ownerUserId?: string | null | undefined;
+  username?: string | null | undefined;
+}): boolean {
+  if (!options.viewerUserId && !options.viewerHandle) return false;
+  if (options.viewerUserId && options.ownerUserId) {
+    return options.viewerUserId === options.ownerUserId;
+  }
+  const viewer = (options.viewerHandle ?? "").trim().replace(/^@+/, "").toLowerCase();
+  const owner = (options.username ?? "").trim().replace(/^@+/, "").toLowerCase();
+  return Boolean(viewer && owner && viewer === owner);
+}
+
 /**
  * The one function every download / share-file path calls.
  *
- * Preserves detected existing video marks byte-for-byte; otherwise applies the
- * mandatory Coolerup mark. No caller-controlled bypass. Detection/encoding
- * failures reject instead of allowing an unchecked original download.
+ * Preserves videos posted by the signed-in owner and detected existing video
+ * marks byte-for-byte; otherwise applies the mandatory Coolerup mark. Detection
+ * or encoding failures reject instead of allowing an unchecked export.
  */
 export async function prepareWatermarkedFile(options: {
   blob: Blob;
   username: string | null | undefined;
   filename: string;
+  ownerUserId?: string | null | undefined;
+  viewerUserId?: string | null | undefined;
+  viewerHandle?: string | null | undefined;
   onProgress?: (progress: WatermarkProgress) => void;
 }): Promise<File> {
-  const { blob, username, filename, onProgress } = options;
+  const { blob, username, filename, ownerUserId, viewerUserId, viewerHandle, onProgress } = options;
   if (!blob || blob.size === 0) throw new WatermarkError("Nothing to watermark");
   if (!isImageBlob(blob, filename)) {
+    const fallbackMime = filename.toLowerCase().endsWith(".webm")
+      ? "video/webm"
+      : filename.toLowerCase().endsWith(".mov")
+        ? "video/quicktime"
+        : "video/mp4";
+    if (isOwnPostedMedia({ viewerUserId, viewerHandle, ownerUserId, username })) {
+      onProgress?.({ percent: 100, stage: "Done" });
+      return new File([blob], filename, {
+        type: blob.type || fallbackMime,
+        lastModified: Date.now(),
+      });
+    }
     try {
       if (await detectExistingVideoWatermark(blob, onProgress)) {
         onProgress?.({ percent: 100, stage: "Done" });
-        const fallbackMime = filename.toLowerCase().endsWith(".webm")
-          ? "video/webm"
-          : filename.toLowerCase().endsWith(".mov")
-            ? "video/quicktime"
-            : "video/mp4";
         return new File([blob], filename, {
           type: blob.type || fallbackMime,
           lastModified: Date.now(),

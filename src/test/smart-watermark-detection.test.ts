@@ -86,4 +86,60 @@ describe("Smart watermark detection before download", () => {
       HTMLMediaElement.prototype.load = origLoad;
     }
   });
+
+  it("preserves a clean video posted by the signed-in owner without adding a watermark", async () => {
+    const cleanBytes = new TextEncoder().encode("clean-original-owner-upload");
+    const blob = new Blob([cleanBytes], { type: "video/mp4" });
+
+    const exported = await prepareWatermarkedFile({
+      blob,
+      filename: "my-post.mp4",
+      username: "oldhandle",
+      ownerUserId: "user-123",
+      viewerUserId: "user-123",
+      viewerHandle: "newhandle",
+    });
+
+    expect(exported.name).toBe("my-post.mp4");
+    expect(exported.type).toBe("video/mp4");
+    expect(exported.size).toBe(cleanBytes.byteLength);
+  });
+
+  it("falls back to normalized handle match when ownerUserId is absent", async () => {
+    const cleanBytes = new TextEncoder().encode("legacy-owner-upload");
+    const blob = new Blob([cleanBytes], { type: "video/webm" });
+
+    const exported = await prepareWatermarkedFile({
+      blob,
+      filename: "legacy.webm",
+      username: "@Drew",
+      viewerHandle: "drew",
+    });
+
+    expect(exported.name).toBe("legacy.webm");
+    expect(exported.type).toBe("video/webm");
+    expect(exported.size).toBe(cleanBytes.byteLength);
+  });
+
+  it("still enforces watermark rules when viewer UUID does not match owner UUID even if handles match", async () => {
+    const origLoad = HTMLMediaElement.prototype.load;
+    HTMLMediaElement.prototype.load = function loadMock(this: HTMLMediaElement) {
+      queueMicrotask(() => this.dispatchEvent(new Event("error")));
+    };
+    try {
+      const cleanDummy = new Blob(["other-users-clean-video"], { type: "video/mp4" });
+      await expect(
+        prepareWatermarkedFile({
+          blob: cleanDummy,
+          filename: "other.mp4",
+          username: "drew",
+          ownerUserId: "owner-1",
+          viewerUserId: "viewer-2",
+          viewerHandle: "drew",
+        }),
+      ).rejects.toBeInstanceOf(WatermarkError);
+    } finally {
+      HTMLMediaElement.prototype.load = origLoad;
+    }
+  });
 });

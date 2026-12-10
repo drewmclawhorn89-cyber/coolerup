@@ -107,12 +107,15 @@ function OfflinePage() {
         toast.error("Couldn't download. Try again.");
         return;
       }
-      // Coolerup's moving watermark is mandatory for original Coolerup videos;
-      // Smart Watermark leaves already-watermarked external uploads untouched.
+      // Coolerup's moving watermark applies to other creators' unwatermarked videos;
+      // owner downloads and already-watermarked external uploads stay untouched.
       const file = await prepareWatermarkedFile({
         blob: saved.blob,
         username: saved.video?.username,
         filename: `coolerup-${id}.mp4`,
+        ownerUserId: saved.video?.user_id,
+        viewerUserId: auth.user?.id,
+        viewerHandle: auth.handle,
       });
       saveFileToDisk(file);
       setDownloading(false);
@@ -154,12 +157,15 @@ function OfflinePage() {
     if (downloading) return;
     setDownloading(true);
     try {
-      // Coolerup's moving watermark is mandatory for original Coolerup videos;
-      // Smart Watermark leaves already-watermarked external uploads untouched.
+      // Coolerup's moving watermark applies to other creators' unwatermarked videos;
+      // owner downloads and already-watermarked external uploads stay untouched.
       const file = await prepareWatermarkedFile({
         blob: item.blob,
         username: item.video?.username,
         filename: `coolerup-${item.id}.mp4`,
+        ownerUserId: item.video?.user_id,
+        viewerUserId: auth.user?.id,
+        viewerHandle: auth.handle,
       });
       saveFileToDisk(file);
       setDownloading(false);

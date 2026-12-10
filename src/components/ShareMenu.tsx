@@ -146,11 +146,14 @@ export function ShareMenu({
       const ext = downloadExtension(src, blob);
       const filename = `${video.id}.${ext}`;
 
-      // Smart detection preserves existing stamps; clean videos must be marked.
+      // Smart detection preserves owner downloads and existing stamps; clean others must be marked.
       const file = await prepareWatermarkedFile({
         blob,
         username: video.poster_username ?? video.username,
         filename,
+        ownerUserId: video.user_id,
+        viewerUserId: auth.user?.id,
+        viewerHandle: auth.handle,
       });
 
       // On phones, the share sheet is the way to save to the camera roll / Files.

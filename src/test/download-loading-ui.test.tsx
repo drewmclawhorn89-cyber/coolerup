@@ -178,6 +178,9 @@ describe("Video download loading overlay & toasts", () => {
       expect.objectContaining({
         username: "creator",
         filename: "v-dl-1.mp4",
+        ownerUserId: "u-creator",
+        viewerUserId: "u-viewer",
+        viewerHandle: "viewer",
       }),
     );
     expect(mocks.saveFileToDisk).toHaveBeenCalledWith(exportedFile);
@@ -199,6 +202,15 @@ describe("Video download loading overlay & toasts", () => {
       expect(mocks.toastError).toHaveBeenCalledTimes(1);
     });
 
+    expect(mocks.prepareWatermarkedFile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        username: "creator",
+        filename: "fv-dl-1.mp4",
+        ownerUserId: "u-creator",
+        viewerUserId: "u-viewer",
+        viewerHandle: "viewer",
+      }),
+    );
     expect(screen.queryByTestId("downloading-overlay")).not.toBeInTheDocument();
     expect(mocks.toastLoading).not.toHaveBeenCalled();
     expect(mocks.toastError).toHaveBeenCalledWith("Couldn't download. Try again.");

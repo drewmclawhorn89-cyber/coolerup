@@ -412,7 +412,7 @@ export function PhoneAuthDialog() {
             </Button>
             <Button
               variant="outline"
-              className="google-sign-in w-full rounded-full"
+              className="w-full rounded-full"
               onClick={() => void signInWithOAuth("google")}
               disabled={oauth !== null}
               aria-label="Continue with Google"

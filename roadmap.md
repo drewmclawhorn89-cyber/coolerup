@@ -1,5 +1,8 @@
 # Roadmap
 
+- [ ] Fix watermark exports for new and old videos: preserve external-platform originals and verify the moving Coolerup mark on clean originals.
+- [ ] Fix uploading and playing a video as the profile page background without changing other features or stored posts.
+
 - [x] Follow the latest request to keep Google sign-in available; managed provider enabled, six tests pass, phone/desktop button verified, and clicking starts the OAuth flow. Completing Google account consent remains untested.
 
 - [x] Fix "Continue with Google" sign-in: use the managed OAuth helper directly for browser redirects and preview popups, rather than a raw-provider attempt or app-owned frame navigation.

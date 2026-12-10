@@ -4,6 +4,7 @@ import {
   isProxyable,
   proxyErrorPage,
   proxyUrlFor,
+  rewriteFacebookJs,
   rewriteHtml,
   rewriteNavUrl,
   sanitizeHeaders,
@@ -137,7 +138,7 @@ describe("rewriteHtml", () => {
     );
   });
 
-  it("does not rewrite subresources", () => {
+  it("does not rewrite subresources on standard sites", () => {
     expect(out).toContain('src="/logo.png"');
     expect(out).toContain('src="/app.js"');
   });
@@ -155,6 +156,74 @@ describe("rewriteHtml", () => {
     const out2 = rewriteHtml("<p>hi</p>", "https://example.com/");
     expect(out2).toContain("<base href=");
     expect(out2).toContain("<p>hi</p>");
+  });
+
+  it("rewrites Facebook login scripts, preloads, missing-action forms, and seeds client cookies", () => {
+    const fbHtml = `<!doctype html><html><head>
+      <link rel="preload" href="https://z-m-static.xx.fbcdn.net/rsrc.php/app.js" as="script" crossorigin="anonymous" />
+      <script src="https://z-m-static.xx.fbcdn.net/rsrc.php/app.js" crossorigin="anonymous" integrity="sha256-abc"></script>
+      <script type="application/json" data-sjs>{"origin":"window.location.origin"}</script>
+      <script>var h = window.location.hostname; var firstParty = window.self === window.top;</script>
+    </head><body>
+      <form id="login_form" method="POST"><input name="email"></form>
+    </body></html>`;
+
+    const rewritten = rewriteHtml(
+      fbHtml,
+      "https://www.facebook.com/login/",
+      "http://localhost:8099",
+      {
+        initialCookies: { c_user: "1000123" },
+      },
+    );
+
+    expect(rewritten).toContain(
+      `src="http://localhost:8099${PROXY_PATH}?url=${encodeURIComponent(
+        "https://z-m-static.xx.fbcdn.net/rsrc.php/app.js",
+      )}"`,
+    );
+    expect(rewritten).not.toContain("crossorigin=");
+    expect(rewritten).not.toContain("integrity=");
+    expect(rewritten).toContain('{"origin":"window.location.origin"}');
+    expect(rewritten).toContain("window.__coolerupLoc.hostname");
+    expect(rewritten).toContain("window.self === window.__coolerupTop");
+    expect(rewritten).toContain(
+      `action="http://localhost:8099${PROXY_PATH}?url=${encodeURIComponent(
+        "https://www.facebook.com/login/",
+      )}"`,
+    );
+    expect(rewritten).toContain('id="__coolerup_cfg"');
+    expect(rewritten).toContain('"c_user":"1000123"');
+  });
+});
+
+describe("rewriteFacebookJs", () => {
+  it("rewrites window/document/self location, top, and parent without corrupting strings, comments, regexes, or object properties", () => {
+    const input = [
+      "var a = window.location.origin + '/' + document.location.hostname;",
+      "var b = location.href;",
+      "window.location.href = '/home.php';",
+      "var inTop = window.self === window.top && window.parent !== window;",
+      "var safeStr = 'window.location.origin';",
+      "var safeRe = /window\\.location\\.href/;",
+      "// window.location.href comment",
+      "var obj = { location: 1, href: item.location.href };",
+      "var tpl = `https://${window.location.hostname}/api`;",
+    ].join("\n");
+
+    const output = rewriteFacebookJs(input);
+    expect(output).toContain("window.__coolerupLoc.origin");
+    expect(output).toContain("document.__coolerupLoc.hostname");
+    expect(output).toContain("var b = window.__coolerupLoc.href;");
+    expect(output).toContain("window.__coolerupLoc.href = '/home.php';");
+    expect(output).toContain(
+      "window.self === window.__coolerupTop && window.__coolerupParent !== window",
+    );
+    expect(output).toContain("'window.location.origin'");
+    expect(output).toContain("/window\\.location\\.href/");
+    expect(output).toContain("// window.location.href comment");
+    expect(output).toContain("{ location: 1, href: item.location.href }");
+    expect(output).toContain("`https://${window.__coolerupLoc.hostname}/api`");
   });
 });
 

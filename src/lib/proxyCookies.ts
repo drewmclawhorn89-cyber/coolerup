@@ -1,3 +1,7 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
 /**
  * Lightweight per-session server-side cookie jar for Coolerup's in-app proxy.
  *
@@ -15,10 +19,13 @@ export type StoredCookie = {
   hostOnly: boolean;
   path: string;
   expiresAt: number | null;
+  httpOnly?: boolean;
 };
 
 const MAX_SESSIONS = 300;
 const MAX_COOKIES_PER_SESSION = 150;
+const GLOBAL_JAR_KEY = "__coolerup_proxy_cookie_jar__";
+const COOKIE_STORE_FILE = path.join(os.tmpdir(), "coolerup-proxy-cookies-v1.json");
 
 export function isMobilePreferredHost(hostname: string): boolean {
   const host = hostname.toLowerCase();
@@ -40,8 +47,16 @@ export function isFacebookFamilyHost(hostname: string): boolean {
     host === "fb.watch" ||
     host.endsWith(".fb.watch") ||
     host === "messenger.com" ||
-    host.endsWith(".messenger.com")
+    host.endsWith(".messenger.com") ||
+    host === "auth.meta.com" ||
+    host === "accountscenter.meta.com"
   );
+}
+
+/** Facebook pages plus static/CDN hosts that serve Facebook's login/app scripts. */
+export function isFacebookAssetHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return isFacebookFamilyHost(host) || host === "fbcdn.net" || host.endsWith(".fbcdn.net");
 }
 
 /** Shared server-side cookie session key so one Netflix sign-in persists for everyone in Coolerup. */
@@ -111,6 +126,7 @@ export function parseSetCookie(raw: string, targetUrl: URL): StoredCookie | null
   let hostOnly = true;
   let path = defaultPathFor(targetUrl.pathname);
   let expiresAt: number | null = null;
+  let httpOnly = false;
 
   for (const attr of parts) {
     if (!attr) continue;
@@ -133,10 +149,12 @@ export function parseSetCookie(raw: string, targetUrl: URL): StoredCookie | null
     } else if (key === "expires" && val && expiresAt === null) {
       const ms = Date.parse(val);
       if (Number.isFinite(ms)) expiresAt = ms;
+    } else if (key === "httponly") {
+      httpOnly = true;
     }
   }
 
-  return { name, value, domain, hostOnly, path, expiresAt };
+  return { name, value, domain, hostOnly, path, expiresAt, httpOnly };
 }
 
 /** Extract Set-Cookie header lines from standard Headers (Node 20+ or fallback). */
@@ -162,8 +180,76 @@ export function readRequestCookie(cookieHeader: string | null, name: string): st
   return null;
 }
 
+type PersistedSessions = Array<[string, Array<[string, StoredCookie]>]>;
+
+function canPersistToDisk(): boolean {
+  return (
+    typeof process !== "undefined" &&
+    !process.env["VITEST"] &&
+    typeof fs.readFileSync === "function"
+  );
+}
+
 export class ProxyCookieJar {
   private sessions = new Map<string, Map<string, StoredCookie>>();
+  private persistTimer: ReturnType<typeof setTimeout> | null = null;
+  private persistEnabled: boolean;
+
+  constructor(options?: { persist?: boolean }) {
+    this.persistEnabled = options?.persist ?? canPersistToDisk();
+    if (this.persistEnabled) {
+      this.hydrateFromDisk();
+    }
+  }
+
+  private hydrateFromDisk(): void {
+    try {
+      if (!fs.existsSync(COOKIE_STORE_FILE)) return;
+      const raw = fs.readFileSync(COOKIE_STORE_FILE, "utf8");
+      const parsed = JSON.parse(raw) as PersistedSessions;
+      if (!Array.isArray(parsed)) return;
+      const now = Date.now();
+      for (const [sid, entries] of parsed) {
+        if (typeof sid !== "string" || !Array.isArray(entries)) continue;
+        const map = new Map<string, StoredCookie>();
+        for (const [k, c] of entries) {
+          if (
+            typeof k === "string" &&
+            c &&
+            typeof c.name === "string" &&
+            typeof c.value === "string" &&
+            (c.expiresAt === null || c.expiresAt > now)
+          ) {
+            map.set(k, c);
+          }
+        }
+        if (map.size > 0) this.sessions.set(sid, map);
+      }
+    } catch {
+      /* ignore corrupt or unavailable temp cache */
+    }
+  }
+
+  private schedulePersist(): void {
+    if (!this.persistEnabled || this.persistTimer) return;
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null;
+      try {
+        const snapshot: PersistedSessions = [];
+        for (const [sid, jar] of this.sessions.entries()) {
+          if (jar.size > 0) {
+            snapshot.push([sid, Array.from(jar.entries())]);
+          }
+        }
+        fs.writeFileSync(COOKIE_STORE_FILE, JSON.stringify(snapshot), "utf8");
+      } catch {
+        /* best-effort persistence */
+      }
+    }, 250);
+    if (typeof this.persistTimer.unref === "function") {
+      this.persistTimer.unref();
+    }
+  }
 
   private touchSession(sessionId: string): Map<string, StoredCookie> {
     let jar = this.sessions.get(sessionId);
@@ -189,6 +275,7 @@ export class ProxyCookieJar {
     if (!sessionId || setCookieHeaders.length === 0) return;
     const jar = this.touchSession(sessionId);
     const now = Date.now();
+    let changed = false;
     for (const raw of setCookieHeaders) {
       const parsed = parseSetCookie(raw, targetUrl);
       if (!parsed) continue;
@@ -198,7 +285,7 @@ export class ProxyCookieJar {
         parsed.value.toLowerCase() === "deleted" ||
         (parsed.expiresAt !== null && parsed.expiresAt <= now)
       ) {
-        jar.delete(key);
+        if (jar.delete(key)) changed = true;
         continue;
       }
       if (!jar.has(key) && jar.size >= MAX_COOKIES_PER_SESSION) {
@@ -207,12 +294,64 @@ export class ProxyCookieJar {
       }
       jar.delete(key);
       jar.set(key, parsed);
+      changed = true;
     }
+    if (changed) this.schedulePersist();
   }
 
-  getCookieHeader(sessionId: string, targetUrl: URL): string | null {
+  /**
+   * Apply non-HttpOnly cookies set by page JS (`document.cookie = ...`) to the
+   * server jar. Existing HttpOnly cookies cannot be read or overwritten by JS.
+   */
+  setClientCookies(sessionId: string, targetUrl: URL, rawCookies: string[]): void {
+    if (!sessionId || rawCookies.length === 0) return;
+    const jar = this.touchSession(sessionId);
+    const now = Date.now();
+    let changed = false;
+    for (const raw of rawCookies) {
+      const parsed = parseSetCookie(raw, targetUrl);
+      if (!parsed) continue;
+      // Never honor HttpOnly flag from client JS, and never overwrite an existing HttpOnly cookie.
+      parsed.httpOnly = false;
+      const key = `${parsed.domain}|${parsed.path}|${parsed.name}`;
+      const existing = jar.get(key);
+      if (existing?.httpOnly) continue;
+      // Also guard against a path/subdomain override shadowing an HttpOnly cookie of the same name.
+      let blockedByHttpOnly = false;
+      for (const candidate of jar.values()) {
+        if (
+          candidate.httpOnly &&
+          candidate.name === parsed.name &&
+          domainMatches(targetUrl.hostname, candidate.domain, candidate.hostOnly)
+        ) {
+          blockedByHttpOnly = true;
+          break;
+        }
+      }
+      if (blockedByHttpOnly) continue;
+
+      if (
+        parsed.value === "" ||
+        parsed.value.toLowerCase() === "deleted" ||
+        (parsed.expiresAt !== null && parsed.expiresAt <= now)
+      ) {
+        if (jar.delete(key)) changed = true;
+        continue;
+      }
+      if (!jar.has(key) && jar.size >= MAX_COOKIES_PER_SESSION) {
+        const oldestKey = jar.keys().next().value;
+        if (oldestKey) jar.delete(oldestKey);
+      }
+      jar.delete(key);
+      jar.set(key, parsed);
+      changed = true;
+    }
+    if (changed) this.schedulePersist();
+  }
+
+  private matchingCookies(sessionId: string, targetUrl: URL): StoredCookie[] {
     const jar = this.sessions.get(sessionId);
-    if (!jar || jar.size === 0) return null;
+    if (!jar || jar.size === 0) return [];
     const now = Date.now();
     const matched: StoredCookie[] = [];
 
@@ -226,11 +365,41 @@ export class ProxyCookieJar {
       matched.push(cookie);
     }
 
-    if (matched.length === 0) return null;
     // More specific paths first per RFC 6265.
     matched.sort((a, b) => b.path.length - a.path.length);
+    return matched;
+  }
+
+  getCookieHeader(sessionId: string, targetUrl: URL): string | null {
+    const matched = this.matchingCookies(sessionId, targetUrl);
+    if (matched.length === 0) return null;
     return matched.map((c) => `${c.name}=${c.value}`).join("; ");
+  }
+
+  /** Returns non-HttpOnly cookies visible to `document.cookie` on the target page. */
+  getClientCookies(sessionId: string, targetUrl: URL): Record<string, string> {
+    const matched = this.matchingCookies(sessionId, targetUrl);
+    const out: Record<string, string> = {};
+    // Iterate reverse so more specific paths win if duplicated in the flat map.
+    for (let i = matched.length - 1; i >= 0; i -= 1) {
+      const c = matched[i];
+      if (!c.httpOnly) {
+        out[c.name] = c.value;
+      }
+    }
+    return out;
   }
 }
 
-export const proxyCookieJar = new ProxyCookieJar();
+function resolveSharedJar(): ProxyCookieJar {
+  if (typeof process !== "undefined" && process.env["VITEST"]) {
+    return new ProxyCookieJar({ persist: false });
+  }
+  const g = globalThis as Record<string, unknown>;
+  if (!(g[GLOBAL_JAR_KEY] instanceof ProxyCookieJar)) {
+    g[GLOBAL_JAR_KEY] = new ProxyCookieJar();
+  }
+  return g[GLOBAL_JAR_KEY] as ProxyCookieJar;
+}
+
+export const proxyCookieJar = resolveSharedJar();

@@ -3,14 +3,18 @@ import {
   isProxyable,
   proxyErrorPage,
   proxyUrlFor,
+  rewriteFacebookJs,
   rewriteHtml,
   sanitizeHeaders,
+  targetFromProxyUrl,
 } from "@/lib/browserProxy";
 import { isBlockedUrl } from "@/lib/coolerupBrowser";
 import {
+  isFacebookAssetHost,
   isFacebookFamilyHost,
   isMobilePreferredHost,
   isNetflixFamilyHost,
+  parseSetCookie,
   proxyCookieJar,
   readRequestCookie,
   readSetCookieHeaders,
@@ -29,8 +33,9 @@ import {
  *
  * Fetches a page server-side, drops the headers that stop it being framed, and
  * streams it back from our own origin. HTML is rewritten so links keep opening
- * inside Coolerup; everything else (JS, CSS, images, fonts, video) streams
- * through untouched so real web apps keep working.
+ * inside Coolerup; Facebook-family pages and scripts also receive virtual
+ * location/top/parent isolation and cookie sync so sign-in and checkpoints work
+ * cleanly inside the frame.
  */
 
 const DESKTOP_UA =
@@ -40,6 +45,7 @@ const MOBILE_UA =
 const TIMEOUT_MS = 20_000;
 const MAX_POST_BYTES = 2_000_000;
 const SID_COOKIE = "coolerup_proxy_sid";
+const SID_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 
 const BOT_BLOCK_RE =
   /<title>[^<]*(error page|access denied|just a moment|attention required|verify you are human|pardon our interruption|robot check)/i;
@@ -54,13 +60,33 @@ const errorResponse = (message: string, target: string, status = 502) =>
   });
 
 function sidCookieHeader(sid: string, isHttps: boolean): string {
-  const attrs = [`${SID_COOKIE}=${sid}`, "Path=/api/browser/proxy", "HttpOnly"];
+  const attrs = [
+    `${SID_COOKIE}=${sid}`,
+    "Path=/api/browser/proxy",
+    `Max-Age=${SID_MAX_AGE_SECONDS}`,
+    "HttpOnly",
+  ];
   if (isHttps) {
     attrs.push("Secure", "SameSite=None", "Partitioned");
   } else {
     attrs.push("SameSite=Lax");
   }
   return attrs.join("; ");
+}
+
+function parseClientCookiesPayload(raw: string | null): string[] {
+  if (!raw || raw.length > 16_384) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is string => typeof item === "string" && item.length > 0 && item.length < 4096,
+      )
+      .slice(0, 40);
+  } catch {
+    return [];
+  }
 }
 
 async function handle(request: Request): Promise<Response> {
@@ -93,6 +119,7 @@ async function handle(request: Request): Promise<Response> {
 
   const targetUrl = new URL(target);
   const isFb = isFacebookFamilyHost(targetUrl.hostname);
+  const isFbAsset = isFacebookAssetHost(targetUrl.hostname);
   const isNetflix = isNetflixFamilyHost(targetUrl.hostname);
   const method = request.method.toUpperCase();
   if (method === "OPTIONS" && isNetflix) {
@@ -101,7 +128,8 @@ async function handle(request: Request): Promise<Response> {
       headers: {
         "access-control-allow-origin": "*",
         "access-control-allow-methods": "GET, HEAD, POST, OPTIONS",
-        "access-control-allow-headers": request.headers.get("access-control-request-headers") ?? "*",
+        "access-control-allow-headers":
+          request.headers.get("access-control-request-headers") ?? "*",
       },
     });
   }
@@ -125,11 +153,80 @@ async function handle(request: Request): Promise<Response> {
   const isNewSid = !existingSid;
   const cookieSessionId = sessionIdForHost(sid, targetUrl.hostname);
 
+  // Sync non-HttpOnly client cookie writes before forwarding upstream requests.
+  if (
+    method === "POST" &&
+    (requestUrl.searchParams.get("__coolerup_ck") === "1" ||
+      request.headers.get("x-coolerup-cookie-sync") === "1")
+  ) {
+    const rawSync = await request.text().catch(() => "");
+    const list = parseClientCookiesPayload(rawSync);
+    if (list.length > 0) {
+      proxyCookieJar.setClientCookies(cookieSessionId, targetUrl, list);
+    }
+    const syncHeaders = new Headers({ "cache-control": "no-store" });
+    if (isNewSid) syncHeaders.append("set-cookie", sidCookieHeader(sid, isHttps));
+    return new Response(null, { status: 204, headers: syncHeaders });
+  }
+
+  const inlineClientCookies = parseClientCookiesPayload(
+    request.headers.get("x-coolerup-client-cookies"),
+  );
+  if (inlineClientCookies.length > 0) {
+    proxyCookieJar.setClientCookies(cookieSessionId, targetUrl, inlineClientCookies);
+  }
+
+  const reqDest = (request.headers.get("sec-fetch-dest") ?? "").trim().toLowerCase();
+  const isScriptReq = reqDest === "script";
+  const isAjaxReq =
+    method === "POST" ||
+    reqDest === "empty" ||
+    request.headers.has("x-fb-lsd") ||
+    request.headers.has("x-requested-with");
+  const isDocNav = !isScriptReq && !isAjaxReq;
+
+  const upstreamReferer = targetFromProxyUrl(request.headers.get("referer") ?? "");
+  let sameSiteReferer = false;
+  if (upstreamReferer) {
+    try {
+      const refHost = new URL(upstreamReferer).hostname.toLowerCase();
+      const tgtHost = targetUrl.hostname.toLowerCase();
+      sameSiteReferer =
+        refHost === tgtHost || (isFacebookFamilyHost(refHost) && isFacebookFamilyHost(tgtHost));
+    } catch {
+      sameSiteReferer = false;
+    }
+  }
+
   const outbound = new Headers();
   outbound.set("user-agent", isMobilePreferredHost(targetUrl.hostname) ? MOBILE_UA : DESKTOP_UA);
-  outbound.set("accept", request.headers.get("accept") ?? "text/html,*/*;q=0.8");
+  outbound.set(
+    "accept",
+    isDocNav
+      ? "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8"
+      : (request.headers.get("accept") ?? "*/*"),
+  );
   outbound.set("accept-language", request.headers.get("accept-language") ?? "en-US,en;q=0.9");
   outbound.set("accept-encoding", "identity");
+
+  if (isDocNav) {
+    outbound.set("sec-fetch-dest", "document");
+    outbound.set("sec-fetch-mode", "navigate");
+    outbound.set(
+      "sec-fetch-site",
+      upstreamReferer ? (sameSiteReferer ? "same-origin" : "cross-site") : "none",
+    );
+    outbound.set("sec-fetch-user", "?1");
+    outbound.set("upgrade-insecure-requests", "1");
+  } else if (isScriptReq) {
+    outbound.set("sec-fetch-dest", "script");
+    outbound.set("sec-fetch-mode", "no-cors");
+    outbound.set("sec-fetch-site", sameSiteReferer ? "same-origin" : "cross-site");
+  } else {
+    outbound.set("sec-fetch-dest", "empty");
+    outbound.set("sec-fetch-mode", "cors");
+    outbound.set("sec-fetch-site", "same-origin");
+  }
 
   const contentType = request.headers.get("content-type");
   if (contentType) outbound.set("content-type", contentType);
@@ -137,15 +234,25 @@ async function handle(request: Request): Promise<Response> {
   if (range) outbound.set("range", range);
 
   if (method === "POST") {
-    outbound.set("referer", `${targetUrl.origin}/`);
+    outbound.set("referer", upstreamReferer ?? `${targetUrl.origin}/`);
     outbound.set("origin", targetUrl.origin);
   }
 
   if (isFb) {
-    if (method === "GET" || method === "HEAD") outbound.set("referer", `${targetUrl.origin}/`);
+    if (method === "GET" || method === "HEAD") {
+      outbound.set("referer", upstreamReferer ?? `${targetUrl.origin}/`);
+    }
     for (const [key, value] of request.headers.entries()) {
       const lower = key.toLowerCase();
-      if (lower.startsWith("x-fb-") || lower === "x-asbd-id" || lower === "x-requested-with") {
+      if (
+        lower.startsWith("x-fb-") ||
+        lower.startsWith("x-maa-") ||
+        lower.startsWith("x-bloks-") ||
+        lower.startsWith("x-ig-") ||
+        lower === "x-asbd-id" ||
+        lower === "x-requested-with" ||
+        lower === "x-csrftoken"
+      ) {
         outbound.set(lower, value);
       }
     }
@@ -199,13 +306,23 @@ async function handle(request: Request): Promise<Response> {
   }
 
   const setCookies = readSetCookieHeaders(upstream.headers);
+  const nonHttpOnlyCookies: string[] = [];
   if (setCookies.length > 0) {
     proxyCookieJar.setFromHeaders(cookieSessionId, targetUrl, setCookies);
+    for (const raw of setCookies) {
+      const parsed = parseSetCookie(raw, targetUrl);
+      if (parsed && !parsed.httpOnly) {
+        nonHttpOnlyCookies.push(raw.replace(/[\r\n]+/g, " "));
+      }
+    }
   }
 
   const headers = sanitizeHeaders(upstream.headers);
   if (isNewSid) {
     headers.append("set-cookie", sidCookieHeader(sid, isHttps));
+  }
+  if (nonHttpOnlyCookies.length > 0) {
+    headers.set("x-coolerup-set-cookies", JSON.stringify(nonHttpOnlyCookies));
   }
 
   // Redirects: keep the browser inside the proxy and block unsafe targets.
@@ -250,13 +367,25 @@ async function handle(request: Request): Promise<Response> {
     }
     headers.set("content-type", "text/html; charset=utf-8");
     headers.set("cache-control", "no-store");
-    return new Response(rewriteHtml(html, target, publicOrigin), {
+    const initialCookies = proxyCookieJar.getClientCookies(cookieSessionId, targetUrl);
+    return new Response(rewriteHtml(html, target, publicOrigin, { initialCookies }), {
       status: upstream.status,
       headers,
     });
   }
 
-  // Everything else (CSS, JS, images, fonts, JSON, video) streams straight through.
+  // Rewrite Facebook/fbcdn JavaScript bundles so `window.location`, `window.top`,
+  // and `window.parent` resolve against the virtual Facebook origin instead of Coolerup's.
+  if (isFbAsset && /(?:text|application)\/(?:x-)?(?:java|ecma)script/i.test(type)) {
+    const js = await upstream.text().catch(() => "");
+    headers.set("content-type", "application/javascript; charset=utf-8");
+    return new Response(rewriteFacebookJs(js), {
+      status: upstream.status,
+      headers,
+    });
+  }
+
+  // Everything else (CSS, other JS, images, fonts, JSON, video) streams straight through.
   return new Response(upstream.body, { status: upstream.status, headers });
 }
 

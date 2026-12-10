@@ -81,7 +81,12 @@ import {
   resolveFacebookBarInput,
   setFacebookHostMode,
 } from "./facebook";
-import { ProxyCookieJar, isFacebookFamilyHost, isMobilePreferredHost } from "./proxyCookies";
+import {
+  ProxyCookieJar,
+  isFacebookAssetHost,
+  isFacebookFamilyHost,
+  isMobilePreferredHost,
+} from "./proxyCookies";
 
 describe("facebook in-app browser helpers", () => {
   it("swaps between mobile and desktop Facebook hosts while keeping path", () => {
@@ -109,7 +114,7 @@ describe("facebook in-app browser helpers", () => {
 
 describe("proxyCookies jar", () => {
   it("isolates sessions and enforces domain/path scoping", () => {
-    const jar = new ProxyCookieJar();
+    const jar = new ProxyCookieJar({ persist: false });
     const fbUrl = new URL("https://m.facebook.com/login/");
     jar.setFromHeaders("sess-1", fbUrl, [
       "datr=abc123; Domain=.facebook.com; Path=/; HttpOnly; Secure",
@@ -123,11 +128,37 @@ describe("proxyCookies jar", () => {
     expect(jar.getCookieHeader("sess-2", fbUrl)).toBeNull();
   });
 
-  it("identifies mobile-preferred and Facebook-family hosts", () => {
+  it("exposes only non-HttpOnly cookies to document.cookie and prevents JS overwriting HttpOnly cookies", () => {
+    const jar = new ProxyCookieJar({ persist: false });
+    const fbUrl = new URL("https://m.facebook.com/");
+    jar.setFromHeaders("sess-fb", fbUrl, [
+      "xs=secret-token; Domain=.facebook.com; Path=/; HttpOnly; Secure",
+      "c_user=100012345; Domain=.facebook.com; Path=/; Secure",
+    ]);
+
+    expect(jar.getClientCookies("sess-fb", fbUrl)).toEqual({ c_user: "100012345" });
+
+    // JS sets wd cookie and tries to tamper with xs (which must be rejected because xs is HttpOnly)
+    jar.setClientCookies("sess-fb", fbUrl, [
+      "wd=390x844; Domain=.facebook.com; Path=/; Secure",
+      "xs=forged; Domain=.facebook.com; Path=/",
+    ]);
+
+    const header = jar.getCookieHeader("sess-fb", new URL("https://m.facebook.com/home.php"));
+    expect(header).toContain("xs=secret-token");
+    expect(header).not.toContain("xs=forged");
+    expect(header).toContain("wd=390x844");
+    expect(header).toContain("c_user=100012345");
+  });
+
+  it("identifies mobile-preferred and Facebook-family/asset hosts", () => {
     expect(isMobilePreferredHost("m.facebook.com")).toBe(true);
     expect(isMobilePreferredHost("www.facebook.com")).toBe(false);
     expect(isFacebookFamilyHost("m.facebook.com")).toBe(true);
     expect(isFacebookFamilyHost("fb.watch")).toBe(true);
+    expect(isFacebookFamilyHost("auth.meta.com")).toBe(true);
     expect(isFacebookFamilyHost("example.com")).toBe(false);
+    expect(isFacebookAssetHost("z-m-static.xx.fbcdn.net")).toBe(true);
+    expect(isFacebookAssetHost("example.com")).toBe(false);
   });
 });

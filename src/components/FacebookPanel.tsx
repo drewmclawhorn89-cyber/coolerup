@@ -21,13 +21,23 @@ import { useAuth } from "@/hooks/useAuth";
 import { proxyUrlFor, targetFromProxyUrl } from "@/lib/browserProxy";
 import { ensureBrowserProxySession } from "@/lib/browserProxySession";
 
-/** Only real Facebook addresses may drive the address bar and watch history. */
+/** Only real Facebook/Meta auth addresses may drive the address bar and watch history. */
 function isTrustedFacebookAddress(url: string): boolean {
   try {
     const u = new URL(url);
     if (u.protocol !== "https:") return false;
     const h = u.hostname.toLowerCase();
-    return h === "facebook.com" || h.endsWith(".facebook.com") || h === "fb.watch";
+    return (
+      h === "facebook.com" ||
+      h.endsWith(".facebook.com") ||
+      h === "fb.watch" ||
+      h === "fb.com" ||
+      h.endsWith(".fb.com") ||
+      h === "messenger.com" ||
+      h.endsWith(".messenger.com") ||
+      h === "auth.meta.com" ||
+      h === "accountscenter.meta.com"
+    );
   } catch {
     return false;
   }

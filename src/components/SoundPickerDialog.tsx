@@ -45,7 +45,12 @@ import {
   type Sound,
 } from "@/lib/sounds";
 import { extractYouTubeId } from "@/lib/youtube";
-import { loadYouTubeAudio, stopYouTubeAudio } from "@/lib/youtubeAudio";
+import {
+  getYouTubeVolume,
+  loadYouTubeAudio,
+  setYouTubeVolume,
+  stopYouTubeAudio,
+} from "@/lib/youtubeAudio";
 import { addYouTubeSong, getYouTubeSongs, youtubeSongId } from "@/lib/youtubeSongs";
 import { useChristmasMode } from "@/lib/christmas";
 
@@ -208,6 +213,8 @@ export function SoundPickerDialog({
   const [playingId, setPlayingId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const ytPreviewActiveRef = useRef(false);
+  /** The Music tab's volume, saved so a full-volume preview can restore it. */
+  const ytVolumeRef = useRef<number | null>(null);
   const requestRef = useRef(0);
 
   // Create-and-name sound state
@@ -243,6 +250,11 @@ export function SoundPickerDialog({
     if (ytPreviewActiveRef.current) {
       ytPreviewActiveRef.current = false;
       stopYouTubeAudio();
+      // Previews always play at full volume; put the Music tab's volume back.
+      if (ytVolumeRef.current !== null) {
+        setYouTubeVolume(ytVolumeRef.current);
+        ytVolumeRef.current = null;
+      }
     }
     setPlayingId(null);
   };
@@ -367,9 +379,13 @@ export function SoundPickerDialog({
         return;
       }
       ytPreviewActiveRef.current = true;
+      // The Music tab can leave the shared player muted, which used to make
+      // every preview silent. Always preview at full volume.
+      ytVolumeRef.current = getYouTubeVolume();
       setPlayingId(sound.id);
-      void loadYouTubeAudio(ytId, true).catch(() => {
+      void loadYouTubeAudio(ytId, true, { volume: 100 }).catch(() => {
         ytPreviewActiveRef.current = false;
+        ytVolumeRef.current = null;
         setPlayingId((id) => (id === sound.id ? null : id));
         toast.error("Tap again to preview this YouTube Music song");
       });

@@ -1033,7 +1033,9 @@ export async function saveDmMediaToDevice(params: {
       blob,
       username: msg.from_username,
       filename,
-      hasExternalWatermark: msg.media_has_external_watermark,
+      // Only "yes" is trusted from the message; anything else is checked on
+      // the file itself before a Coolerup mark is added.
+      hasExternalWatermark: msg.media_has_external_watermark ? true : undefined,
       ...(onProgress ? { onProgress } : {}),
     });
   } else {

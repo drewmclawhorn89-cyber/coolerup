@@ -828,6 +828,10 @@ function isOwnPostedMedia(options: {
   return viewer === owner;
 }
 
+/**
+ * Reads a video's saved source. `true` = came from another app, `false` = the
+ * creator said it is a Coolerup original, `undefined` = nothing saved.
+ */
 export function resolveSavedExternalWatermark(source: {
   has_external_watermark?: boolean | null | undefined;
   original_source?: string | null | undefined;
@@ -836,7 +840,7 @@ export function resolveSavedExternalWatermark(source: {
   source_provider?: string | null | undefined;
   source_url?: string | null | undefined;
   video_url?: string | null | undefined;
-}): boolean {
+}): boolean | undefined {
   if (source.has_external_watermark === true) return true;
   if (source.is_tiktok === true || source.is_youtube === true) return true;
   const orig = (source.original_source ?? "").trim().toLowerCase();
@@ -856,7 +860,9 @@ export function resolveSavedExternalWatermark(source: {
   ) {
     return true;
   }
-  return false;
+  // No saved source (posted before the source picker existed): unknown, so the
+  // download checks the file itself instead of assuming a Coolerup original.
+  return undefined;
 }
 
 /**
@@ -866,6 +872,8 @@ export function resolveSavedExternalWatermark(source: {
  * 1. If `hasExternalWatermark` is true -> returns the original bytes untouched.
  * 2. If `hasExternalWatermark` is false and the downloader owns the post -> returns clean original bytes.
  * 3. If `hasExternalWatermark` is false and downloader is not the owner -> burns one Coolerup mark.
+ * 4. If `hasExternalWatermark` is unknown (older post with no saved source) -> the file itself is
+ *    checked for another app's mark; found -> untouched, not found -> one Coolerup mark.
  */
 export async function prepareWatermarkedFile(options: {
   blob: Blob;

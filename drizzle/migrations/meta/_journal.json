@@ -302,6 +302,13 @@
       "when": 1796784400000,
       "tag": "0042_creator_subscriptions_500_followers",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796943782174,
+      "tag": "0043_video_original_source",
+      "breakpoints": true
     }
   ]
 }

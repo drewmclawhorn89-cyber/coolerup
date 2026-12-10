@@ -163,8 +163,6 @@ export const addYouTubeVideo = createServerFn({ method: "POST" })
       "is_mature",
       "ad_video_url",
       "sound_name",
-      "has_external_watermark",
-      "original_source",
     ];
     for (let attempt = 0; attempt < optionalCols.length && error; attempt += 1) {
       const errText = `${error.message ?? ""} ${error.details ?? ""}`.toLowerCase();

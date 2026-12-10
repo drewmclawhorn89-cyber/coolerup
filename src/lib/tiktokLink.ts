@@ -264,6 +264,8 @@ export async function importTikTokVideo(input: {
     tiktok_id: video.id,
     tiktok_author: username,
     sound_name: soundName,
+    has_external_watermark: true,
+    original_source: "tiktok",
   };
   let { data, error } = await supabase
     .from("videos")

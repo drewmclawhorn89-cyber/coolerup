@@ -6,6 +6,7 @@ import { untypedDb } from "@/lib/untypedDb";
 import { isBannedAuthor, loadBannedHandles } from "@/lib/safety";
 import { filterVideosForPrivacy } from "@/lib/privateAccount";
 import { filterPrivateVideos } from "@/lib/videoPrivacy";
+import { videoSourceColumns, type VideoSourceChoice } from "@/lib/videoSource";
 
 /**
  * Long-form ("YouTube style") videos.
@@ -1222,8 +1223,6 @@ const OPTIONAL_COLUMNS = [
   "is_paid",
   "price_cents",
   "is_mature",
-  "has_external_watermark",
-  "original_source",
   "is_private",
   "sound_name",
 ] as const;
@@ -1285,10 +1284,8 @@ export type CreateFullVideoInput = {
   isMature?: boolean;
   /** Publish this video Private: only the creator can see it. */
   isPrivate?: boolean;
-  /** True when upload detection found a TikTok/Instagram/YouTube watermark. */
-  hasExternalWatermark?: boolean;
-  /** Origin of the post: "coolerup" | "tiktok" | "youtube" | "other". */
-  originalSource?: string | null;
+  /** Where the creator said the video came from. Required: no post is saved without it. */
+  source: VideoSourceChoice;
   /** Uploaded and validated before the initial post is created. */
   adVideoUrl?: string | null;
   /** Canonical sound name persisted on the video row. */
@@ -1308,8 +1305,8 @@ export async function createFullVideo(input: CreateFullVideoInput): Promise<Full
     thumbnail_url: input.thumbnailUrl,
     status: input.status ?? "ready",
     expected_bytes: input.expectedBytes ?? null,
-    has_external_watermark: Boolean(input.hasExternalWatermark),
-    original_source: input.originalSource ?? (input.hasExternalWatermark ? "other" : "coolerup"),
+    // Saved in the same write as the video and never dropped by the retries.
+    ...videoSourceColumns(input.source),
   };
 
   // Only write the paid columns when the video is actually for sale, so a free

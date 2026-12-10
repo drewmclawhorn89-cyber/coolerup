@@ -21,6 +21,8 @@ import {
   type TikTokPrivacy,
 } from "@/lib/tiktokLink";
 import { useAuth } from "@/hooks/useAuth";
+import { VideoSourcePicker } from "@/components/VideoSourcePicker";
+import { VIDEO_SOURCE_REQUIRED_MESSAGE, type VideoSourceChoice } from "@/lib/videoSource";
 
 export function UploadDialog({
   onClose,
@@ -63,6 +65,8 @@ export function UploadDialog({
   // Private: OFF by default. Only this one post is hidden from everyone else;
   // the account-wide switch in Settings is a separate decision.
   const [isPrivate, setIsPrivate] = useState(false);
+  // Required for videos: where it came from. Nothing is preselected.
+  const [videoSource, setVideoSource] = useState<VideoSourceChoice | null>(null);
   // Coolerup Kids: OFF by default, so creators pick explicitly when a video goes to Kids Mode.
   const [kidSafe, setKidSafe] = useState(false);
   const [kidAgeGroup, setKidAgeGroup] = useState<VideoKidAgeGroup>("all");
@@ -161,9 +165,16 @@ export function UploadDialog({
     setFiles([f]);
   };
 
+  const needsSource = files.length === 0 || files.some(isVideoFile);
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!file || !username.trim()) return;
+    if (files.some(isVideoFile) && !videoSource) {
+      toast.error(VIDEO_SOURCE_REQUIRED_MESSAGE);
+      return;
+    }
+    const sourceForPost = videoSource;
     if (readBool("wifi-upload") && isCellularConnection()) {
       toast.error("Upload over Wi-Fi only is on. Connect to Wi-Fi to post.");
       return;
@@ -219,6 +230,7 @@ export function UploadDialog({
             kidsForPost && isVid ? { kidSafe: true, kidAgeGroup } : null,
             privateForPost,
             chosenSound?.title ?? null,
+            isVid ? sourceForPost : null,
           );
           if (newId) postedIds.push(newId);
         }
@@ -309,6 +321,7 @@ export function UploadDialog({
                 <X className="h-5 w-5" />
               </button>
             </div>
+            {needsSource && <VideoSourcePicker value={videoSource} onChange={setVideoSource} />}
             <label className="text-sm font-semibold">
               Username
               <input
@@ -487,7 +500,7 @@ export function UploadDialog({
               />
             )}
             <button
-              disabled={!file || busy}
+              disabled={!file || busy || (needsSource && !videoSource)}
               className="mt-auto rounded-full bg-primary py-3 font-bold text-primary-foreground disabled:opacity-50"
             >
               {busy ? "Uploading…" : files.length > 1 ? `Post ${files.length}` : "Post"}

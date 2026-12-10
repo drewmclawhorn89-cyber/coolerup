@@ -39,11 +39,8 @@ import {
   compressionHint,
   shouldCompress,
 } from "@/lib/videoCompression";
-import {
-  detectExternalWatermark,
-  normalizeOriginalSource,
-  type OriginalVideoSource,
-} from "@/lib/smartWatermark";
+import { VideoSourcePicker } from "@/components/VideoSourcePicker";
+import { VIDEO_SOURCE_REQUIRED_MESSAGE, type VideoSourceChoice } from "@/lib/videoSource";
 
 export const Route = createFileRoute("/upload-full")({
   staticData: { sitemap: false },
@@ -162,11 +159,8 @@ function UploadFullPage() {
   /** Storage path reserved when the file was picked, so the row can point at it. */
   const videoPathRef = useRef<string>("");
   const [videoPath, setVideoPath] = useState("");
-  /** Smart Watermark detection promise on the un-compressed original upload file. */
-  const externalWatermarkRef = useRef<Promise<{
-    detected: boolean;
-    source: OriginalVideoSource;
-  }> | null>(null);
+  /** Required: where the creator says the video came from. Nothing is preselected. */
+  const [videoSource, setVideoSource] = useState<VideoSourceChoice | null>(null);
 
   // Release object URLs when they are replaced or the page unmounts.
   useEffect(
@@ -273,15 +267,6 @@ function UploadFullPage() {
     setCompStage("");
     setCompressing(false);
     setSourceFile(next);
-    externalWatermarkRef.current = detectExternalWatermark({
-      blob: next,
-      filename: next.name,
-    })
-      .then((res) => ({
-        detected: res.detected,
-        source: normalizeOriginalSource(res.detected ? res.platform : "coolerup", res.detected),
-      }))
-      .catch(() => ({ detected: false, source: "coolerup" as OriginalVideoSource }));
     try {
       const meta = await probeVideo(next);
       if (flow !== flowRef.current) return;
@@ -396,6 +381,10 @@ function UploadFullPage() {
       setError("Choose a video file first.");
       return;
     }
+    if (!videoSource) {
+      setError(VIDEO_SOURCE_REQUIRED_MESSAGE);
+      return;
+    }
     if (title.trim().length < 3) {
       setError("Give your video a title of at least 3 characters.");
       return;
@@ -413,12 +402,6 @@ function UploadFullPage() {
       // second, while the bytes keep moving in the background.
       setStage("saving");
       const adVideoUrl = adFile ? await uploadCreatorAd(adFile, auth.user.id, setAdProgress) : null;
-      const sourceMeta = externalWatermarkRef.current
-        ? await externalWatermarkRef.current.catch(() => ({
-            detected: false,
-            source: "coolerup" as OriginalVideoSource,
-          }))
-        : { detected: false, source: "coolerup" as OriginalVideoSource };
       const created = await createFullVideo({
         userId: auth.user.id,
         username: auth.handle ?? auth.name ?? "coolerup",
@@ -438,8 +421,7 @@ function UploadFullPage() {
         priceCents,
         isMature,
         isPrivate,
-        hasExternalWatermark: sourceMeta.detected,
-        originalSource: sourceMeta.source,
+        source: videoSource,
         adVideoUrl,
       });
 
@@ -532,6 +514,8 @@ function UploadFullPage() {
             </button>
           </div>
         )}
+
+        <VideoSourcePicker value={videoSource} onChange={setVideoSource} disabled={publishing} />
 
         {/* Step 1 — the file */}
         <section className="space-y-3">
@@ -875,7 +859,12 @@ function UploadFullPage() {
           <Button
             onClick={() => void submit()}
             disabled={
-              publishing || stage === "probing" || stage === "saving" || !file || !auth.user
+              publishing ||
+              stage === "probing" ||
+              stage === "saving" ||
+              !file ||
+              !auth.user ||
+              !videoSource
             }
             className="create-pink"
           >

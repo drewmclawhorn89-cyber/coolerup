@@ -7,6 +7,12 @@ import { paidColumns } from "./paidVideos";
 import { detectExternalWatermark, normalizeOriginalSource } from "./smartWatermark";
 import { filterVideosForPrivacy } from "./privateAccount";
 import {
+  VIDEO_SOURCE_REQUIRED_MESSAGE,
+  isVideoSourceChoice,
+  videoSourceColumns,
+  type VideoSourceChoice,
+} from "./videoSource";
+import {
   currentViewerId,
   filterPrivateVideos,
   missingPrivateColumn,
@@ -731,7 +737,20 @@ export async function uploadVideo(
   isPrivate = false,
   /** Explicit sound name (e.g. chosenSound.title) to store in `videos.sound_name`. */
   soundTitle?: string | null,
+  /**
+   * Where the creator said this video came from. Required for every video: the
+   * post is refused without it, so a video is never saved with no source.
+   */
+  source?: VideoSourceChoice | null,
 ): Promise<string | null> {
+  const isVideo =
+    file.type.startsWith("video/") ||
+    (!file.type.startsWith("image/") && /\.(mp4|mov|m4v|webm|ogg|mkv|3gp)$/i.test(file.name));
+  if (isVideo && !isVideoSourceChoice(source)) {
+    throw new Error(VIDEO_SOURCE_REQUIRED_MESSAGE);
+  }
+  // Photos are always Coolerup originals; videos use the creator's choice.
+  const sourceColumns = videoSourceColumns(isVideo && source ? source : "coolerup");
   // Fail before the bytes leave the device. The `videos` bucket caps objects at
   // 1 GiB (see 20261122000000_videos_bucket_size_limit.sql); without this guard
   // the browser streams the whole file and only then gets a 413, which surfaced
@@ -754,20 +773,9 @@ export async function uploadVideo(
     .from("videos")
     .upload(path, file, { contentType: file.type });
   if (upErr) throw upErr;
-  const isVideo =
-    file.type.startsWith("video/") ||
-    (!file.type.startsWith("image/") && /\.(mp4|mov|m4v|webm|ogg|mkv|3gp)$/i.test(file.name));
   // The upload is the 1080p rendition. Lower qualities reuse it until the
   // transcode-video Edge Function exists, so the selector works today.
   const renditions = isVideo ? await createQualityVersions(STORAGE_PREFIX + path) : null;
-  const externalWatermark = await detectExternalWatermark({
-    blob: file,
-    filename: file.name,
-  }).catch(() => ({ detected: false, platform: null, reason: null }));
-  const originalSource = normalizeOriginalSource(
-    externalWatermark.detected ? externalWatermark.platform : "coolerup",
-    externalWatermark.detected,
-  );
 
   // Fingerprint before the row is written: the database uses it to hide a
   // re-upload of a file that was already removed.
@@ -795,8 +803,6 @@ export async function uploadVideo(
   const extraRow: Record<string, unknown> = {
     ...paidColumns(paid?.isPaid ?? false, paid?.priceCents ?? null),
     ...(mature ? { is_mature: true } : {}),
-    has_external_watermark: Boolean(externalWatermark.detected),
-    original_source: originalSource,
     ...(allowKidSafe ? { kid_safe: true, kid_age_group: kidAgeGroup } : {}),
     ...(isPrivate ? { is_private: true } : {}),
     ...(fingerprint ? { content_hash: fingerprint } : {}),
@@ -819,6 +825,9 @@ export async function uploadVideo(
         sound_id: soundId ?? null,
         ...(renditions ? qualityColumns(renditions) : {}),
         ...extra,
+        // Always last and never dropped by the retries below: the source is
+        // saved in the same write as the video, or the post fails.
+        ...sourceColumns,
       })
       .select(includeKidsSelect ? "id, kid_safe" : "id")
       .single();
@@ -835,14 +844,6 @@ export async function uploadVideo(
       delete currentExtra["kid_safe"];
       delete currentExtra["kid_age_group"];
       kidsColumnsDropped = true;
-      changed = true;
-    }
-    if (/has_external_watermark/i.test(errText) && "has_external_watermark" in currentExtra) {
-      delete currentExtra["has_external_watermark"];
-      changed = true;
-    }
-    if (/original_source/i.test(errText) && "original_source" in currentExtra) {
-      delete currentExtra["original_source"];
       changed = true;
     }
     if (
@@ -927,12 +928,12 @@ export async function uploadRecording(
     video_url: STORAGE_PREFIX + path,
     sound_id: soundId ?? null,
     ...qualityColumns(await createQualityVersions(STORAGE_PREFIX + path)),
+    // Recorded with the Coolerup camera: saved with the video, never dropped.
+    ...videoSourceColumns("coolerup"),
   };
 
   let kidsColumnsDropped = false;
   const extra: Record<string, unknown> = {
-    has_external_watermark: false,
-    original_source: "coolerup",
     ...(allowKidSafe ? { kid_safe: true, kid_age_group: kidAgeGroup } : {}),
     ...(fingerprint ? { content_hash: fingerprint } : {}),
     ...(soundName ? { sound_name: soundName } : {}),
@@ -953,14 +954,6 @@ export async function uploadRecording(
       delete extra["kid_safe"];
       delete extra["kid_age_group"];
       kidsColumnsDropped = true;
-      changed = true;
-    }
-    if (/has_external_watermark/i.test(errText) && "has_external_watermark" in extra) {
-      delete extra["has_external_watermark"];
-      changed = true;
-    }
-    if (/original_source/i.test(errText) && "original_source" in extra) {
-      delete extra["original_source"];
       changed = true;
     }
     if (/content_hash/i.test(errText) && "content_hash" in extra) {
@@ -1360,8 +1353,11 @@ export async function replaceVideoFile(
     ...kidsEditColumns(patch),
     ...privateEditColumns(patch),
     ...(patch.sound_name !== undefined ? { sound_name: patch.sound_name } : {}),
-    has_external_watermark: Boolean(externalWatermark.detected),
-    original_source: originalSource,
+    // Keep the creator's saved source unless the new file clearly carries
+    // another app's mark; a clean scan must never undo a TikTok/YouTube choice.
+    ...(externalWatermark.detected
+      ? { has_external_watermark: true, original_source: originalSource }
+      : {}),
     ...(replacementFingerprint ? { content_hash: replacementFingerprint } : {}),
   };
   let kidsColumnsDropped = false;

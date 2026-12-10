@@ -1513,6 +1513,7 @@ export type Database = {
           created_at: string
           description: string
           duration: number
+          has_external_watermark: boolean | null
           hidden: boolean
           hidden_at: string | null
           hidden_by: string | null
@@ -1522,6 +1523,7 @@ export type Database = {
           is_paid: boolean
           is_private: boolean
           is_youtube: boolean
+          original_source: string | null
           price_cents: number | null
           status: string
           tags: string[]
@@ -1544,6 +1546,7 @@ export type Database = {
           created_at?: string
           description?: string
           duration?: number
+          has_external_watermark?: boolean | null
           hidden?: boolean
           hidden_at?: string | null
           hidden_by?: string | null
@@ -1553,6 +1556,7 @@ export type Database = {
           is_paid?: boolean
           is_private?: boolean
           is_youtube?: boolean
+          original_source?: string | null
           price_cents?: number | null
           status?: string
           tags?: string[]
@@ -1574,6 +1578,7 @@ export type Database = {
           created_at?: string
           description?: string
           duration?: number
+          has_external_watermark?: boolean | null
           hidden?: boolean
           hidden_at?: string | null
           hidden_by?: string | null
@@ -1583,6 +1588,7 @@ export type Database = {
           is_paid?: boolean
           is_private?: boolean
           is_youtube?: boolean
+          original_source?: string | null
           price_cents?: number | null
           status?: string
           tags?: string[]
@@ -4285,6 +4291,7 @@ export type Database = {
           comments_count: number
           content_hash: string | null
           created_at: string
+          has_external_watermark: boolean | null
           hidden: boolean
           hidden_at: string | null
           hidden_by: string | null
@@ -4297,6 +4304,7 @@ export type Database = {
           kid_age_group: string
           kid_safe: boolean
           likes_count: number
+          original_source: string | null
           price_cents: number | null
           quality: string
           reposts_count: number
@@ -4326,6 +4334,7 @@ export type Database = {
           comments_count?: number
           content_hash?: string | null
           created_at?: string
+          has_external_watermark?: boolean | null
           hidden?: boolean
           hidden_at?: string | null
           hidden_by?: string | null
@@ -4338,6 +4347,7 @@ export type Database = {
           kid_age_group?: string
           kid_safe?: boolean
           likes_count?: number
+          original_source?: string | null
           price_cents?: number | null
           quality?: string
           reposts_count?: number
@@ -4366,6 +4376,7 @@ export type Database = {
           comments_count?: number
           content_hash?: string | null
           created_at?: string
+          has_external_watermark?: boolean | null
           hidden?: boolean
           hidden_at?: string | null
           hidden_by?: string | null
@@ -4378,6 +4389,7 @@ export type Database = {
           kid_age_group?: string
           kid_safe?: boolean
           likes_count?: number
+          original_source?: string | null
           price_cents?: number | null
           quality?: string
           reposts_count?: number

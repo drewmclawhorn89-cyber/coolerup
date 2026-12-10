@@ -1284,8 +1284,8 @@ export type CreateFullVideoInput = {
   isMature?: boolean;
   /** Publish this video Private: only the creator can see it. */
   isPrivate?: boolean;
-  /** Where the creator said the video came from. Required: no post is saved without it. */
-  source: VideoSourceChoice;
+  /** File-inspected provenance; null preserves unknown legacy/unreadable media. */
+  source: VideoSourceChoice | null;
   /** Uploaded and validated before the initial post is created. */
   adVideoUrl?: string | null;
   /** Canonical sound name persisted on the video row. */
@@ -1306,7 +1306,7 @@ export async function createFullVideo(input: CreateFullVideoInput): Promise<Full
     status: input.status ?? "ready",
     expected_bytes: input.expectedBytes ?? null,
     // Saved in the same write as the video and never dropped by the retries.
-    ...videoSourceColumns(input.source),
+    ...(input.source ? videoSourceColumns(input.source) : { has_external_watermark: null, original_source: null }),
   };
 
   // Only write the paid columns when the video is actually for sale, so a free

@@ -39,6 +39,28 @@ describe("Smart Watermark", () => {
     vi.mocked(detectExistingVideoWatermark).mockRejectedValue(new Error("Unreadable video"));
     await expect(prepareWatermarkedFile({ blob: new Blob(["clip"], { type: "video/mp4" }), filename: "clip.mp4", username: "drew" })).rejects.toBeInstanceOf(WatermarkError);
   });
+  it.each(["TikTok", "Coolerup"])("preserves an existing %s mark even when saved as a clean Coolerup upload", async () => {
+    vi.mocked(detectExistingVideoWatermark).mockResolvedValue(true);
+    const blob = new Blob([new Uint8Array([1, 2, 3, 4])], { type: "video/mp4" });
+    const file = await prepareWatermarkedFile({
+      blob, filename: "reuploaded.mp4", username: "creator",
+      originalSource: "coolerup", hasExternalWatermark: false,
+      ownerUserId: "creator-id", viewerUserId: "viewer-id",
+    });
+    expect(detectExistingVideoWatermark).toHaveBeenCalledWith(blob, undefined);
+    const bytes = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsDataURL(file);
+    });
+    expect(bytes).toBe("data:video/mp4;base64,AQIDBA==");
+  });
+  it.each(["tiktok", "youtube", "other"])("preserves a file declared as %s without invoking an encoder", async (originalSource) => {
+    const blob = new Blob([new Uint8Array([1, 2, 3, 4])], { type: "video/mp4" });
+    const file = await prepareWatermarkedFile({ blob, filename: "external.mp4", username: "creator", originalSource, hasExternalWatermark: true });
+    expect(file.size).toBe(4);
+    expect(detectExistingVideoWatermark).not.toHaveBeenCalled();
+  });
   it("a clean video still requires encoding, not an original-byte fallback", async () => {
     vi.mocked(detectExistingVideoWatermark).mockResolvedValue(false);
     await expect(prepareWatermarkedFile({ blob: new Blob(["invalid clip"], { type: "video/mp4" }), filename: "clip.mp4", username: "drew" })).rejects.toBeInstanceOf(WatermarkError);

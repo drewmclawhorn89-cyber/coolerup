@@ -1,9 +1,7 @@
-/**
- * Where a creator says a video came from, chosen on the posting screens.
- * The choice is saved with the video and decides whether a download gets the
- * Coolerup mark: videos from another app already carry that app's mark, so
- * they download untouched.
- */
+import { detectExistingVideoWatermark } from "./existingWatermark";
+import { readBlobHeaderAndTailBytes, scanMediaHeaderSignatures, normalizeOriginalSource } from "./smartWatermark";
+
+/** Saved provenance used by downloads, without asking the uploader to choose. */
 export type VideoSourceChoice = "coolerup" | "tiktok" | "youtube" | "other";
 
 export const VIDEO_SOURCE_QUESTION = "Where did this video come from?";
@@ -28,4 +26,15 @@ export function videoSourceColumns(choice: VideoSourceChoice): {
 } {
   if (!isVideoSourceChoice(choice)) throw new Error(VIDEO_SOURCE_REQUIRED_MESSAGE);
   return { has_external_watermark: choice !== "coolerup", original_source: choice };
+}
+
+/** Inspect the actual file, never its name. Unreadable files stay unknown. */
+export async function detectUploadVideoSource(blob: Blob): Promise<VideoSourceChoice | null> {
+  try {
+    const header = scanMediaHeaderSignatures(await readBlobHeaderAndTailBytes(blob));
+    if (header.detected) return normalizeOriginalSource(header.platform, true);
+    return await detectExistingVideoWatermark(blob) ? "other" : "coolerup";
+  } catch {
+    return null;
+  }
 }

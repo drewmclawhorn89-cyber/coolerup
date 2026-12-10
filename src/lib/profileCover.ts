@@ -309,7 +309,8 @@ export async function uploadProfileCover(
     }
   }
 
-  const videosPath = `covers/${userId}/${filename}`;
+  // Match the existing videos-bucket owner-folder upload rule.
+  const videosPath = `${userId}/covers/${filename}`;
   const videoTry = await supabase.storage
     .from(COVER_FALLBACK_VIDEOS)
     .upload(videosPath, file, { contentType, upsert: true });
@@ -364,9 +365,6 @@ export async function saveProfileCover(
   }
 
   if (error) {
-    if (isMissingColumnError(error) && !authErrorMsg) {
-      return { ok: true };
-    }
     return { ok: false, error: error.message || authErrorMsg || "Couldn't save cover" };
   }
   return { ok: true };
@@ -447,7 +445,8 @@ export async function fetchUserGalleryMedia(
 
   const resolved = await Promise.all(
     eligible.map(async (row) => {
-      const raw = row.video_url!.trim();
+      const raw = row.video_url?.trim();
+      if (!raw) return null;
       const url = await resolveVideoUrl(raw);
       if (!url) return null;
       return {

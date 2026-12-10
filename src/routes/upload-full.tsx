@@ -39,8 +39,7 @@ import {
   compressionHint,
   shouldCompress,
 } from "@/lib/videoCompression";
-import { VideoSourcePicker } from "@/components/VideoSourcePicker";
-import { VIDEO_SOURCE_REQUIRED_MESSAGE, type VideoSourceChoice } from "@/lib/videoSource";
+import { detectUploadVideoSource } from "@/lib/videoSource";
 
 export const Route = createFileRoute("/upload-full")({
   staticData: { sitemap: false },
@@ -160,7 +159,6 @@ function UploadFullPage() {
   const videoPathRef = useRef<string>("");
   const [videoPath, setVideoPath] = useState("");
   /** Required: where the creator says the video came from. Nothing is preselected. */
-  const [videoSource, setVideoSource] = useState<VideoSourceChoice | null>(null);
 
   // Release object URLs when they are replaced or the page unmounts.
   useEffect(
@@ -381,10 +379,6 @@ function UploadFullPage() {
       setError("Choose a video file first.");
       return;
     }
-    if (!videoSource) {
-      setError(VIDEO_SOURCE_REQUIRED_MESSAGE);
-      return;
-    }
     if (title.trim().length < 3) {
       setError("Give your video a title of at least 3 characters.");
       return;
@@ -401,6 +395,7 @@ function UploadFullPage() {
       // video is visible in the grid and playable from local disk within a
       // second, while the bytes keep moving in the background.
       setStage("saving");
+      const videoSource = await detectUploadVideoSource(file);
       const adVideoUrl = adFile ? await uploadCreatorAd(adFile, auth.user.id, setAdProgress) : null;
       const created = await createFullVideo({
         userId: auth.user.id,
@@ -514,8 +509,6 @@ function UploadFullPage() {
             </button>
           </div>
         )}
-
-        <VideoSourcePicker value={videoSource} onChange={setVideoSource} disabled={publishing} />
 
         {/* Step 1 — the file */}
         <section className="space-y-3">
@@ -863,8 +856,7 @@ function UploadFullPage() {
               stage === "probing" ||
               stage === "saving" ||
               !file ||
-              !auth.user ||
-              !videoSource
+              !auth.user
             }
             className="create-pink"
           >

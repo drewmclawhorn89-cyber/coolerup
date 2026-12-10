@@ -1,7 +1,9 @@
 # Roadmap
 
-- [ ] Fix watermark exports for new and old videos: preserve external-platform originals and verify the moving Coolerup mark on clean originals.
-- [ ] Fix uploading and playing a video as the profile page background without changing other features or stored posts.
+- [x] Fix watermark exports for new and old videos: real posted TikTok file downloads byte-for-byte unchanged; clean sample exports carry one moving Coolerup mark and sound, verified at 1/4/7 seconds.
+- [x] Include existing watermarks on older or mislabeled uploads: inspect before encoding even for Coolerup/false rows; real re-uploaded Coolerup-marked sample remains byte-for-byte unchanged. Already-burned marks are not removed from source files.
+- [x] Fix video profile backgrounds: cover storage now accepts video up to 50 MB; fallback uses account-first folders; signed-in upload, reload, and visitor playback verified. Removed only the test post and test background.
+- [x] Remove the source question from both posting screens and inspect each uploaded video automatically; phone screens verified without picker, real TikTok source saves on posting, 182 focused tests pass.
 
 - [x] Follow the latest request to keep Google sign-in available; managed provider enabled, six tests pass, phone/desktop button verified, and clicking starts the OAuth flow. Completing Google account consent remains untested.
 
@@ -67,7 +69,7 @@
 - [ ] Submit Coolerup to Google Play (requires developer account access, a verified signed Android release, required testing, and store review).
 - [x] Verified accounts: user requests, admin review, public badges, and permission/flow tests.
 - [x] Open the sign-in dialog automatically on app launch for signed-out users.
-- [ ] Smart video downloads: detect existing social watermarks, preserve marked originals, and verify mandatory moving Coolerup marks on clean videos.
+- [x] Smart video downloads: preserve existing social marks and verify a moving Coolerup mark and sound on clean video; share, full-video, offline short/full and message exports read and use the shared helper.
 - [x] Fix preview type errors in TikTok linking and age verification, then verify app loading.
 - [x] Add YouTube links to Videos with embedded playback and verify saving.
 - [x] Mark a YouTube video added from the Videos tab as 18+ (is_mature) and verify it.

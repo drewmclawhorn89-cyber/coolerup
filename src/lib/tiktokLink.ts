@@ -274,14 +274,12 @@ export async function importTikTokVideo(input: {
     .single();
   if (
     error &&
-    /sound_name|has_external_watermark|original_source|column|schema cache/i.test(
+    /sound_name/i.test(
       error.message ?? "",
     )
   ) {
     const compatPayload = { ...payload };
     delete compatPayload["sound_name"];
-    delete compatPayload["has_external_watermark"];
-    delete compatPayload["original_source"];
     ({ data, error } = await supabase
       .from("videos")
       .insert(compatPayload as never)

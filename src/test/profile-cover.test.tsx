@@ -195,12 +195,24 @@ describe("profile cover persistence & storage", () => {
       new Blob(["vid"], { type: "video/quicktime" }),
       { fileName: "bg.mov", contentType: "video/quicktime" },
     );
-    expect(fallbackUrl).toMatch(/^videos:covers\/user-123\/cover-\d+\.mov$/);
+    expect(fallbackUrl).toMatch(/^videos:user-123\/covers\/cover-\d+\.mov$/);
+    expect(storageUploadMock).toHaveBeenLastCalledWith(
+      expect.stringMatching(/^user-123\/covers\/cover-\d+\.mov$/),
+      expect.any(Blob),
+      expect.objectContaining({ contentType: "video/quicktime" }),
+    );
 
     storageCreateSignedUrlMock.mockResolvedValueOnce({
       data: { signedUrl: "https://cdn.example/signed-video.mov" },
     });
     expect(await resolveProfileCoverUrl(fallbackUrl)).toBe("https://cdn.example/signed-video.mov");
+  });
+
+  it("does not report a background saved when the account row rejects it", async () => {
+    const eqMock = vi.fn().mockResolvedValue({ error: { code: "PGRST204", message: "Missing cover_url column" } });
+    fromMock.mockReturnValue({ update: vi.fn().mockReturnValue({ eq: eqMock }) });
+    const saved = await saveProfileCover("user-123", "https://cdn.example/background.mp4");
+    expect(saved).toEqual({ ok: false, error: "Missing cover_url column" });
   });
 
   it("fetches public non-mature non-paid videos and photos for the cover gallery", async () => {

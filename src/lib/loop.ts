@@ -7,8 +7,7 @@ import { paidColumns } from "./paidVideos";
 import { detectExternalWatermark, normalizeOriginalSource } from "./smartWatermark";
 import { filterVideosForPrivacy } from "./privateAccount";
 import {
-  VIDEO_SOURCE_REQUIRED_MESSAGE,
-  isVideoSourceChoice,
+  detectUploadVideoSource,
   videoSourceColumns,
   type VideoSourceChoice,
 } from "./videoSource";
@@ -742,19 +741,13 @@ export async function uploadVideo(
   /** Explicit sound name (e.g. chosenSound.title) to store in `videos.sound_name`. */
   soundTitle?: string | null,
   /**
-   * Where the creator said this video came from. Required for every video: the
-   * post is refused without it, so a video is never saved with no source.
+   * Optional trusted provenance for imports; ordinary uploads inspect the file.
    */
   source?: VideoSourceChoice | null,
 ): Promise<string | null> {
   const isVideo =
     file.type.startsWith("video/") ||
     (!file.type.startsWith("image/") && /\.(mp4|mov|m4v|webm|ogg|mkv|3gp)$/i.test(file.name));
-  if (isVideo && !isVideoSourceChoice(source)) {
-    throw new Error(VIDEO_SOURCE_REQUIRED_MESSAGE);
-  }
-  // Photos are always Coolerup originals; videos use the creator's choice.
-  const sourceColumns = videoSourceColumns(isVideo && source ? source : "coolerup");
   // Fail before the bytes leave the device. The `videos` bucket caps objects at
   // 1 GiB (see 20261122000000_videos_bucket_size_limit.sql); without this guard
   // the browser streams the whole file and only then gets a 413, which surfaced
@@ -767,6 +760,10 @@ export async function uploadVideo(
   if (file.size === 0) {
     throw new Error("That file is empty. Pick another one.");
   }
+  const detectedSource = isVideo ? source ?? await detectUploadVideoSource(file) : "coolerup";
+  const sourceColumns = detectedSource
+    ? videoSourceColumns(detectedSource)
+    : { has_external_watermark: null, original_source: null };
   const ext = file.name.split(".").pop() || "mp4";
   const {
     data: { user: uploader },
@@ -1379,14 +1376,6 @@ export async function replaceVideoFile(
   for (let attempt = 0; attempt < 6 && error; attempt += 1) {
     const errText = `${error.message ?? ""} ${error.details ?? ""}`;
     let changed = false;
-    if (/has_external_watermark/i.test(errText) && "has_external_watermark" in currentExtra) {
-      delete currentExtra["has_external_watermark"];
-      changed = true;
-    }
-    if (/original_source/i.test(errText) && "original_source" in currentExtra) {
-      delete currentExtra["original_source"];
-      changed = true;
-    }
     if (
       /kid_safe|kid_age_group/i.test(errText) &&
       ("kid_safe" in currentExtra || "kid_age_group" in currentExtra || !kidsColumnsDropped)

@@ -10,7 +10,8 @@
  *
  * There is deliberately **no** flag, prop, setting or query parameter that can
  * turn this off. `prepareWatermarkedFile` is the only exported way to turn a
- * media blob into a downloadable file, and it checks video pixels first. If the mark
+ * media blob into a downloadable file. Saved external sources stay untouched;
+ * all remaining non-owner videos are inspected before encoding. If the mark
  * cannot be applied (no ffmpeg, out of memory, unsupported codec) it throws
  * `WatermarkError` and the caller must abort the download. Handing back an
  * unwatermarked clean file is never an option — a failed watermark is a failed
@@ -547,6 +548,9 @@ async function watermarkVideoWithRecorder(
   video.preload = "auto";
 
   let raf = 0;
+  let recordingStream: MediaStream | undefined;
+  let audioContext: AudioContext | undefined;
+  let activeRecorder: MediaRecorder | undefined;
   try {
     const mark = new Image();
     mark.src = markUrl;
@@ -581,13 +585,26 @@ async function watermarkVideoWithRecorder(
 
     // Carry the original audio across when the browser exposes it.
     const stream = canvas.captureStream(30);
+    recordingStream = stream;
     const captured = (
       video as HTMLVideoElement & { captureStream?: () => MediaStream }
     ).captureStream?.();
-    captured?.getAudioTracks().forEach((track) => stream.addTrack(track));
+    const audioTracks = captured?.getAudioTracks() ?? [];
+    audioTracks.forEach((track) => stream.addTrack(track));
+    // Safari does not expose video.captureStream. Route the source audio to
+    // the recording, not the speakers, so its exports keep sound too.
+    if (audioTracks.length === 0 && typeof AudioContext !== "undefined") {
+      audioContext = new AudioContext();
+      const source = audioContext.createMediaElementSource(video);
+      const destination = audioContext.createMediaStreamDestination();
+      source.connect(destination);
+      destination.stream.getAudioTracks().forEach((track) => stream.addTrack(track));
+      await audioContext.resume();
+    }
 
     const chunks: BlobPart[] = [];
     const recorder = new MediaRecorder(stream, { mimeType: mime });
+    activeRecorder = recorder;
     recorder.ondataavailable = (event) => {
       if (event.data && event.data.size > 0) chunks.push(event.data);
     };
@@ -629,19 +646,22 @@ async function watermarkVideoWithRecorder(
     await video.play();
     draw();
 
-    await new Promise<void>((resolve) => {
-      video.addEventListener("ended", () => resolve(), { once: true });
-      // A stalled or silent-ended element must not hang the download.
-      const guard = setInterval(() => {
-        if (video.ended) {
-          clearInterval(guard);
-          resolve();
-        }
-      }, 500);
-      setTimeout(() => {
-        clearInterval(guard);
-        resolve();
-      }, 15 * 60_000);
+    await new Promise<void>((resolve, reject) => {
+      const cleanup = () => {
+        clearTimeout(timeout);
+        video.removeEventListener("ended", ended);
+        video.removeEventListener("error", failed);
+      };
+      const ended = () => { cleanup(); resolve(); };
+      const failed = () => {
+        cleanup();
+        reject(new WatermarkError("Could not finish recording this video"));
+      };
+      // Never return a partial clip as a successful download.
+      const timeout = setTimeout(failed, 15 * 60_000);
+      video.addEventListener("ended", ended, { once: true });
+      video.addEventListener("error", failed, { once: true });
+      if (video.ended) ended();
     });
 
     cancelAnimationFrame(raf);
@@ -655,6 +675,9 @@ async function watermarkVideoWithRecorder(
     return new Blob(chunks, { type: container });
   } finally {
     if (raf) cancelAnimationFrame(raf);
+    if (activeRecorder && activeRecorder.state !== "inactive") activeRecorder.stop();
+    recordingStream?.getTracks().forEach((track) => track.stop());
+    await audioContext?.close().catch(() => undefined);
     try {
       video.pause();
     } catch {
@@ -990,15 +1013,15 @@ export async function prepareWatermarkedFile(options: {
       return passthrough();
     }
 
-    // Only invoke byte/pixel inspection when saved source metadata is unknown.
-    if (hasExternalWatermark === undefined || (hasExternalWatermark === null && !origSource)) {
-      try {
-        if (await detectExistingVideoWatermark(blob, onProgress)) {
-          return passthrough();
-        }
-      } catch (cause) {
-        throw new WatermarkError("Could not check the video's existing watermark", { cause });
+    // A saved false/"coolerup" is not proof that the pixels are clean. Older
+    // uploads may have been mislabeled, and a re-upload can already carry our
+    // moving mark. Inspect every remaining video so neither gets a second mark.
+    try {
+      if (await detectExistingVideoWatermark(blob, onProgress)) {
+        return passthrough();
       }
+    } catch (cause) {
+      throw new WatermarkError("Could not check the video's existing watermark", { cause });
     }
   }
   const watermarked = await watermarkMediaBlob(blob, username, { filename, onProgress });

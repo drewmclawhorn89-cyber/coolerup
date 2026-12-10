@@ -383,7 +383,7 @@ export class ProxyCookieJar {
     // Iterate reverse so more specific paths win if duplicated in the flat map.
     for (let i = matched.length - 1; i >= 0; i -= 1) {
       const c = matched[i];
-      if (!c.httpOnly) {
+      if (c && !c.httpOnly) {
         out[c.name] = c.value;
       }
     }

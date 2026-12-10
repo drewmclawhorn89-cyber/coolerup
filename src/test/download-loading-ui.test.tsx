@@ -119,9 +119,9 @@ const sampleFullVideo: FullVideo = {
   video_url: "https://cdn.example.com/full.mp4",
   thumbnail_url: null,
   duration: 120,
-  views_count: 10,
-  likes_count: 1,
-  comments_count: 0,
+  views: 10,
+  category: "General",
+  tags: [],
   created_at: "2026-12-01T00:00:00Z",
 };
 
@@ -225,7 +225,7 @@ describe("Video download loading overlay & toasts", () => {
     const tiktokVideo: Video = {
       ...sampleVideo,
       id: "v-tt-1",
-      source: "tiktok",
+      source_provider: "tiktok",
       has_external_watermark: true,
       original_source: "tiktok",
     };

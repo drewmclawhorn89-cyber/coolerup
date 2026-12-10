@@ -171,7 +171,7 @@ export async function searchVideos(
   if (!term) return [];
   const from = Math.max(0, offset);
   const to = from + Math.max(1, Math.min(100, limit)) - 1;
-  let { data, error } = await supabase
+  const response = await supabase
     .from("videos")
     .select(VIDEO_COLUMNS_WITH_SOURCE)
     .eq("hidden", false)
@@ -180,8 +180,10 @@ export async function searchVideos(
     .order("likes_count", { ascending: false })
     .order("created_at", { ascending: false })
     .range(from, to);
+  let data = response.data as unknown as Video[] | null;
+  let error = response.error;
   if (error) {
-    ({ data, error } = await supabase
+    const legacy = await supabase
       .from("videos")
       .select(VIDEO_COLUMNS)
       .eq("hidden", false)
@@ -189,7 +191,9 @@ export async function searchVideos(
       .or(`caption.ilike.%${term}%,username.ilike.%${term}%`)
       .order("likes_count", { ascending: false })
       .order("created_at", { ascending: false })
-      .range(from, to));
+      .range(from, to);
+    data = legacy.data as unknown as Video[] | null;
+    error = legacy.error;
   }
   if (error) return [];
   const banned = await bannedHandles();

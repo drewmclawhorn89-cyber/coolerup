@@ -212,7 +212,7 @@ export function rewriteFacebookJs(code: string): string {
   }
 
   while (i < len) {
-    const ch = code[i];
+    const ch = code.charAt(i);
 
     if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r") {
       i += 1;
@@ -259,14 +259,16 @@ export function rewriteFacebookJs(code: string): string {
 
     if (tplBraceStack.length > 0) {
       if (ch === "{") {
-        tplBraceStack[tplBraceStack.length - 1] += 1;
+        const top = tplBraceStack.length - 1;
+        tplBraceStack[top] = (tplBraceStack[top] ?? 0) + 1;
         prevChar = "{";
         prevWord = "";
         i += 1;
         continue;
       }
       if (ch === "}") {
-        tplBraceStack[tplBraceStack.length - 1] -= 1;
+        const top = tplBraceStack.length - 1;
+        tplBraceStack[top] = (tplBraceStack[top] ?? 0) - 1;
         if (tplBraceStack[tplBraceStack.length - 1] === 0) {
           tplBraceStack.pop();
           i += 1;
@@ -298,7 +300,7 @@ export function rewriteFacebookJs(code: string): string {
         }
         i += 1;
       }
-      while (i < len && /[a-z]/i.test(code[i])) i += 1;
+      while (i < len && /[a-z]/i.test(code.charAt(i))) i += 1;
       prevChar = "/";
       prevWord = "";
       continue;
@@ -308,7 +310,7 @@ export function rewriteFacebookJs(code: string): string {
       const start = i;
       i += 1;
       while (i < len) {
-        const c = code[i];
+        const c = code.charAt(i);
         if (
           (c >= "a" && c <= "z") ||
           (c >= "A" && c <= "Z") ||
@@ -331,7 +333,7 @@ export function rewriteFacebookJs(code: string): string {
           j += 1;
           while (j < len && (code[j] === " " || code[j] === "\t")) j += 1;
           const mStart = j;
-          while (j < len && /[a-zA-Z0-9_$]/.test(code[j])) j += 1;
+          while (j < len && /[a-zA-Z0-9_$]/.test(code.charAt(j))) j += 1;
           const prop = code.slice(mStart, j);
           if (prop === "location") {
             out.push(code.slice(lastChunk, mStart), "__coolerupLoc");
@@ -369,7 +371,7 @@ export function rewriteFacebookJs(code: string): string {
           j += 1;
           while (j < len && (code[j] === " " || code[j] === "\t")) j += 1;
           const mStart = j;
-          while (j < len && /[a-zA-Z0-9_$]/.test(code[j])) j += 1;
+          while (j < len && /[a-zA-Z0-9_$]/.test(code.charAt(j))) j += 1;
           const prop = code.slice(mStart, j);
           if (LOC_PROPS.has(prop)) {
             out.push(code.slice(lastChunk, start), "window.__coolerupLoc");
@@ -994,7 +996,7 @@ function rewriteDataScriptUrl(dataUrl: string): string {
   const match = dataUrl.match(
     /^(data:(?:text|application)\/(?:x-)?javascript[^,]*;base64,)([A-Za-z0-9+/=_-]+)$/i,
   );
-  if (!match) return dataUrl;
+  if (!match?.[1] || !match[2]) return dataUrl;
   try {
     const decoded = Buffer.from(match[2], "base64").toString("utf8");
     const rewritten = rewriteFacebookJs(decoded);
@@ -1054,7 +1056,7 @@ export function rewriteHtml(
       /(<script\b[^>]*>)([\s\S]*?)(<\/script>)/gi,
       (_full, openTag: string, body: string, closeTag: string) => {
         const srcMatch = /(\bsrc\s*=\s*)(["'])(.*?)\2/i.exec(openTag);
-        if (srcMatch) {
+        if (srcMatch?.[3] !== undefined) {
           const rawSrc = srcMatch[3];
           if (/^data:/i.test(rawSrc.trim())) {
             const nextData = rewriteDataScriptUrl(rawSrc.trim());
@@ -1090,7 +1092,7 @@ export function rewriteHtml(
     out = out.replace(/<link\b[^>]*>/gi, (tag) => {
       if (!/\bas\s*=\s*(["']?)script\1/i.test(tag)) return tag;
       const hrefMatch = /\bhref\s*=\s*(["'])(.*?)\1/i.exec(tag);
-      if (!hrefMatch) return tag;
+      if (hrefMatch?.[2] === undefined) return tag;
       try {
         const absHref = new URL(hrefMatch[2].trim(), baseUrl).href;
         if (!isFacebookAssetHost(new URL(absHref).hostname)) return tag;

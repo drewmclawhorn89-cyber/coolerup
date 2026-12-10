@@ -802,7 +802,15 @@ export async function prepareWatermarkedFile(options: {
     try {
       if (await detectExistingVideoWatermark(blob, onProgress)) {
         onProgress?.({ percent: 100, stage: "Done" });
-        return new File([blob], filename, { type: blob.type, lastModified: Date.now() });
+        const fallbackMime = filename.toLowerCase().endsWith(".webm")
+          ? "video/webm"
+          : filename.toLowerCase().endsWith(".mov")
+            ? "video/quicktime"
+            : "video/mp4";
+        return new File([blob], filename, {
+          type: blob.type || fallbackMime,
+          lastModified: Date.now(),
+        });
       }
     } catch (cause) {
       throw new WatermarkError("Could not check the video's existing watermark", { cause });

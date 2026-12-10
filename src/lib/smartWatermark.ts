@@ -204,7 +204,7 @@ async function readBlobSliceBytes(blob: Blob): Promise<ArrayBuffer> {
   return new ArrayBuffer(0);
 }
 
-async function readBlobHeaderAndTailBytes(blob: Blob): Promise<Uint8Array> {
+export async function readBlobHeaderAndTailBytes(blob: Blob): Promise<Uint8Array> {
   if (!blob || blob.size === 0) return new Uint8Array(0);
   if (blob.size <= HEADER_SCAN_BYTES * 2) {
     return new Uint8Array(await readBlobSliceBytes(blob));

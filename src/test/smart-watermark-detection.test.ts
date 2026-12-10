@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+import { detectExistingVideoWatermark, hasExistingWatermark } from "@/lib/existingWatermark";
+import { analyzeCornerWatermarkFrames } from "@/lib/smartWatermark";
+import { prepareWatermarkedFile, WatermarkError } from "@/lib/watermark";
+
+describe("Smart watermark detection before download", () => {
+  it("detects TikTok, Instagram, CapCut, and Coolerup text stamps via OCR readings", () => {
+    expect(hasExistingWatermark([{ text: "CapCut", confidence: 80 }])).toBe(true);
+    expect(hasExistingWatermark([{ text: "Coolerup", confidence: 85 }])).toBe(true);
+    expect(hasExistingWatermark([{ text: "Cooler Up", confidence: 85 }])).toBe(true);
+    expect(hasExistingWatermark([{ text: "Threads", confidence: 85 }])).toBe(true);
+    expect(hasExistingWatermark([{ text: "InShot", confidence: 85 }])).toBe(true);
+  });
+
+  it("preserves videos with existing container metadata watermarks without adding a Coolerup watermark", async () => {
+    const rawBytes = new TextEncoder().encode("ftypmp42....udta....com.zhiliaoapp.musically....");
+    const blob = new Blob([rawBytes], { type: "video/mp4" });
+
+    expect(await detectExistingVideoWatermark(blob)).toBe(true);
+
+    const exported = await prepareWatermarkedFile({
+      blob,
+      filename: "clip.mp4",
+      username: "drew",
+    });
+
+    expect(exported.name).toBe("clip.mp4");
+    expect(exported.type).toBe("video/mp4");
+    expect(exported.size).toBe(rawBytes.byteLength);
+  });
+
+  it("detects logo-only TikTok chromatic corner badges visually without text OCR", () => {
+    const width = 80;
+    const height = 80;
+    const data = new Uint8ClampedArray(width * height * 4);
+    for (let i = 0; i < data.length; i += 4) {
+      data[i] = 24;
+      data[i + 1] = 24;
+      data[i + 2] = 24;
+      data[i + 3] = 255;
+    }
+
+    // Paint small TikTok cyan + magenta + white stroke badge in bottom-right corner
+    for (let y = 66; y < 74; y += 1) {
+      for (let x = 62; x < 72; x += 1) {
+        const i = (y * width + x) * 4;
+        if (x < 65) {
+          data[i] = 37;
+          data[i + 1] = 244;
+          data[i + 2] = 238;
+        } else if (x < 68) {
+          data[i] = 254;
+          data[i + 1] = 44;
+          data[i + 2] = 85;
+        } else {
+          data[i] = 255;
+          data[i + 1] = 255;
+          data[i + 2] = 255;
+        }
+      }
+    }
+
+    const res = analyzeCornerWatermarkFrames([
+      { width, height, data },
+      { width, height, data },
+    ]);
+    expect(res.detected).toBe(true);
+    expect(res.platform).toBe("tiktok");
+  });
+
+  it("never falls back to unwatermarked bytes when a clean video cannot be encoded", async () => {
+    const origLoad = HTMLMediaElement.prototype.load;
+    HTMLMediaElement.prototype.load = function loadMock(this: HTMLMediaElement) {
+      queueMicrotask(() => this.dispatchEvent(new Event("error")));
+    };
+    try {
+      const cleanDummy = new Blob(["clean-no-watermark-video"], { type: "video/mp4" });
+      await expect(
+        prepareWatermarkedFile({
+          blob: cleanDummy,
+          filename: "clean.mp4",
+          username: "drew",
+        }),
+      ).rejects.toBeInstanceOf(WatermarkError);
+    } finally {
+      HTMLMediaElement.prototype.load = origLoad;
+    }
+  });
+});

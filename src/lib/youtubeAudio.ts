@@ -21,32 +21,11 @@
  * all work the same way for both kinds of song.
  */
 
-/** Minimal shape of the bits of the IFrame API we actually use. */
-type YTPlayerLike = {
-  playVideo: () => void;
-  pauseVideo: () => void;
-  seekTo: (seconds: number, allowSeekAhead?: boolean) => void;
-  setVolume: (volume: number) => void;
-  getCurrentTime: () => number;
-  getDuration: () => number;
-  loadVideoById: (videoId: string) => void;
-  destroy: () => void;
-};
-
-type YTNamespace = {
-  Player: new (
-    element: HTMLElement | string,
-    options: {
-      videoId?: string;
-      playerVars?: Record<string, string | number>;
-      events?: {
-        onReady?: () => void;
-        onStateChange?: (event: { data: number }) => void;
-        onError?: () => void;
-      };
-    },
-  ) => YTPlayerLike;
-};
+import {
+  loadYouTubeIframeApi,
+  type YTNamespace,
+  type YTPlayer as YTPlayerLike,
+} from "@/lib/youtubeIframeLoader";
 
 /** YouTube player state codes. */
 const YT_PLAYING = 1;
@@ -72,7 +51,6 @@ export function setYouTubeAudioListeners(next: YouTubeAudioEvents) {
 
 let host: HTMLDivElement | null = null;
 let player: YTPlayerLike | null = null;
-let apiPromise: Promise<YTNamespace> | null = null;
 let pollTimer = 0;
 let ready = false;
 /**
@@ -93,29 +71,6 @@ let pendingSeek: number | null = null;
 let volume = 90;
 /** One-off volume for the next load (the sound picker previews at full). */
 let pendingVolume: number | null = null;
-
-/** The API script is global \u2014 load it once for the whole session. */
-function loadYouTubeApi(): Promise<YTNamespace> {
-  if (typeof window === "undefined") return Promise.reject(new Error("No browser"));
-  const w = window as unknown as { YT?: YTNamespace; onYouTubeIframeAPIReady?: () => void };
-  if (w.YT?.Player) return Promise.resolve(w.YT);
-  if (apiPromise) return apiPromise;
-
-  apiPromise = new Promise<YTNamespace>((resolve, reject) => {
-    const previous = w.onYouTubeIframeAPIReady;
-    w.onYouTubeIframeAPIReady = () => {
-      previous?.();
-      if (w.YT) resolve(w.YT);
-      else reject(new Error("YouTube player unavailable"));
-    };
-    const script = document.createElement("script");
-    script.src = "https://www.youtube.com/iframe_api";
-    script.async = true;
-    script.onerror = () => reject(new Error("Couldn't load the YouTube player."));
-    document.head.appendChild(script);
-  });
-  return apiPromise;
-}
 
 /**
  * The off-screen container the player renders into.
@@ -325,7 +280,7 @@ export async function loadYouTubeAudio(
   currentVideoId = videoId;
   let YT: YTNamespace;
   try {
-    YT = await loadYouTubeApi();
+    YT = await loadYouTubeIframeApi();
   } catch (error) {
     initializing = false;
     pendingVolume = null;
@@ -461,5 +416,4 @@ export function destroyYouTubeAudio() {
   pendingVolume = null;
   host?.remove();
   host = null;
-  apiPromise = null;
 }

@@ -89,13 +89,20 @@ import type { HighlightCommentTarget } from "@/lib/inboxNotifications";
 import {
   isUnsupportedAudioError,
   postTikTokPlayerCommand,
-  postYouTubePlayerCommand,
   shouldAutoMuteOnPlayError,
   shouldUseBorrowedSoundOverlay,
   shouldUseBorrowedYouTubeSound,
   syncVideoAudioElement,
 } from "@/lib/videoAudioSync";
-import { youtubeClipStart, youtubeEmbedUrl, youtubeSongId } from "@/lib/youtubeSongs";
+import { youtubeClipStart, youtubeSongId } from "@/lib/youtubeSongs";
+import {
+  pauseYouTubeSoundOverlay,
+  playYouTubeSoundOverlay,
+  setYouTubeSoundOverlayMuted,
+  setYouTubeSoundOverlayVisible,
+  stopYouTubeSoundOverlay,
+  useYouTubeSoundOverlay,
+} from "@/lib/youtubeSoundOverlay";
 
 const Comments = lazy(() => import("./Comments").then((m) => ({ default: m.Comments })));
 const ShareMenu = lazy(() => import("./ShareMenu").then((m) => ({ default: m.ShareMenu })));
@@ -390,8 +397,12 @@ function VideoCardImpl({
   const [soundSrc, setSoundSrc] = useState("");
   const [soundAudioFailed, setSoundAudioFailed] = useState(false);
   const soundAudioRef = useRef<HTMLAudioElement>(null);
+  /** Identity of this card in the shared YouTube overlay player. */
+  const overlayOwnerRef = useRef<string>("");
+  if (!overlayOwnerRef.current) {
+    overlayOwnerRef.current = `card-${video.id}-${Math.random().toString(36).slice(2, 8)}`;
+  }
   const tiktokIframeRef = useRef<HTMLIFrameElement>(null);
-  const ytSoundIframeRef = useRef<HTMLIFrameElement>(null);
   const soundId = video.sound_id ?? sound?.id ?? null;
   const navigate = useNavigate();
   const [soundBusy, setSoundBusy] = useState(false);
@@ -472,7 +483,19 @@ function VideoCardImpl({
     soundBakedIn,
   });
   const borrowedYouTubeId = hasBorrowedYouTubeSound ? youtubeSongId(sound) : null;
-  const hasAnyBorrowedSound = hasBorrowedSound || Boolean(borrowedYouTubeId);
+
+  // Borrowed YouTube sounds are played by ONE shared overlay player
+  // (`@/lib/youtubeSoundOverlay`) instead of an iframe living inside the card.
+  // A 1px frame never starts on iOS, and the old fire-and-forget postMessage
+  // commands were dropped before YouTube's player existed — which is why every
+  // video that borrowed a YouTube sound played silently.
+  const ytOverlay = useYouTubeSoundOverlay();
+  const ytOverlayMine = Boolean(borrowedYouTubeId) && ytOverlay.videoId === borrowedYouTubeId;
+  /** The player refused to start with sound (iOS / strict autoplay). */
+  const ytOverlayBlocked = ytOverlayMine && ytOverlay.status === "blocked";
+  /** YouTube can't play this one at all: fall back to the file's own audio. */
+  const ytOverlayFailed = ytOverlayMine && ytOverlay.status === "error";
+  const hasAnyBorrowedSound = hasBorrowedSound || (Boolean(borrowedYouTubeId) && !ytOverlayFailed);
 
   // --- moderation -----------------------------------------------------------
   const [isBanned, setIsBanned] = useState(false);
@@ -989,18 +1012,32 @@ function VideoCardImpl({
     }
   }, [muted, hasAnyBorrowedSound, src]);
 
-  // Keep borrowed YouTube / YouTube Music sound embed aligned with active card playback and mute state.
+  // Drive the shared YouTube overlay player from this card's playback state.
+  // `owner` keeps two cards from pausing each other's song.
   useEffect(() => {
-    const iframe = ytSoundIframeRef.current;
-    if (!iframe || !borrowedYouTubeId) return;
-    if (!isCardActive || matureLocked) {
-      postYouTubePlayerCommand(iframe, "mute");
-      postYouTubePlayerCommand(iframe, "pauseVideo");
+    const owner = overlayOwnerRef.current;
+    if (!borrowedYouTubeId) {
+      stopYouTubeSoundOverlay(owner);
       return;
     }
-    postYouTubePlayerCommand(iframe, muted ? "mute" : "unMute");
-    postYouTubePlayerCommand(iframe, isImage || playing ? "playVideo" : "pauseVideo");
-  }, [borrowedYouTubeId, isCardActive, matureLocked, isImage, playing, muted]);
+    if (!isCardActive || matureLocked || (!isImage && !playing)) {
+      pauseYouTubeSoundOverlay(owner);
+      return;
+    }
+    void playYouTubeSoundOverlay({
+      videoId: borrowedYouTubeId,
+      owner,
+      start: youtubeClipStart(sound?.id ?? borrowedYouTubeId),
+      muted,
+      volume: 100,
+    });
+  }, [borrowedYouTubeId, isCardActive, matureLocked, isImage, playing, muted, sound?.id]);
+
+  // Never leave a borrowed song playing behind the next screen.
+  useEffect(() => {
+    const owner = overlayOwnerRef.current;
+    return () => stopYouTubeSoundOverlay(owner);
+  }, []);
 
   // Resume paused overlay audio cleanly when unmuted while the card is active
   // without pausing/restarting audio that is already playing smoothly.
@@ -1935,22 +1972,65 @@ function VideoCardImpl({
               />
             )}
 
-            {borrowedYouTubeId && isCardActive && !matureLocked && (
-              <iframe
-                ref={ytSoundIframeRef}
-                key={`${sound?.id ?? borrowedYouTubeId}-${video.id}`}
-                src={youtubeEmbedUrl(borrowedYouTubeId, {
-                  autoplay: isImage || playing,
-                  mute: muted,
-                  loop: true,
-                  start: youtubeClipStart(sound?.id ?? borrowedYouTubeId),
-                  origin: typeof window !== "undefined" ? window.location.origin : undefined,
-                })}
-                title={sound?.title ?? "YouTube Music sound"}
-                allow="autoplay; encrypted-media"
-                aria-hidden
-                className="pointer-events-none absolute bottom-0 left-0 h-px w-px opacity-[0.01]"
-              />
+            {/*
+              Escape hatch for browsers that will not let a page start a
+              cross-origin YouTube player with sound (iOS Safari, strict
+              autoplay). The shared player is normally off-screen; this grows it
+              into a small on-screen player so the viewer's tap lands inside
+              YouTube's own frame, which is the one gesture YouTube always
+              honours.
+            */}
+            {ytOverlayMine && (ytOverlayBlocked || ytOverlay.visible) && !matureLocked && (
+              <button
+                type="button"
+                aria-label={ytOverlay.visible ? "Hide sound player" : "Tap to hear the sound"}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (ytOverlay.visible) {
+                    setYouTubeSoundOverlayVisible(false);
+                    return;
+                  }
+                  if (muted) onToggleMute();
+                  setYouTubeSoundOverlayVisible(true);
+                  if (borrowedYouTubeId) {
+                    void playYouTubeSoundOverlay({
+                      videoId: borrowedYouTubeId,
+                      owner: overlayOwnerRef.current,
+                      start: youtubeClipStart(sound?.id ?? borrowedYouTubeId),
+                      muted: false,
+                      volume: 100,
+                    });
+                  }
+                }}
+                className="absolute right-3 top-[calc(env(safe-area-inset-top)+6.5rem)] z-20 flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1.5 text-xs font-semibold text-white backdrop-blur-sm md:top-[3.25rem]"
+              >
+                {ytOverlay.visible ? (
+                  <>
+                    <VolumeX className="h-4 w-4" aria-hidden />
+                    <span>Hide sound player</span>
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="h-4 w-4" aria-hidden />
+                    <span>Tap to hear the sound</span>
+                  </>
+                )}
+              </button>
+            )}
+
+            {/*
+              Some songs are not embeddable at all (YouTube error 150). Say so
+              instead of leaving the viewer with a silent video and no clue.
+            */}
+            {ytOverlayFailed && !matureLocked && (
+              <div
+                aria-live="polite"
+                className="absolute right-3 top-[calc(env(safe-area-inset-top)+6.5rem)] z-20 flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1.5 text-xs font-semibold text-white/80 backdrop-blur-sm md:top-[3.25rem]"
+              >
+                <VolumeX className="h-4 w-4" aria-hidden />
+                <span>Sound unavailable</span>
+              </div>
             )}
 
             {!isImage && lowData && loadState === "ready" && !playing && !matureLocked && (
@@ -2002,10 +2082,7 @@ function VideoCardImpl({
                     }
                   }
                   if (borrowedYouTubeId && isCardActive) {
-                    postYouTubePlayerCommand(
-                      ytSoundIframeRef.current,
-                      nextMuted ? "mute" : "unMute",
-                    );
+                    setYouTubeSoundOverlayMuted(nextMuted, overlayOwnerRef.current);
                   }
                   if (isTikTok && isCardActive) {
                     postTikTokPlayerCommand(tiktokIframeRef.current, nextMuted ? "mute" : "unMute");

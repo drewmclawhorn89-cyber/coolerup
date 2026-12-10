@@ -795,7 +795,8 @@ function isOwnPostedMedia(options: {
   }
   const viewer = (options.viewerHandle ?? "").trim().replace(/^@+/, "").toLowerCase();
   const owner = (options.username ?? "").trim().replace(/^@+/, "").toLowerCase();
-  return Boolean(viewer && owner && viewer === owner);
+  if (!viewer || !owner || owner === "user" || owner === "coolerup") return false;
+  return viewer === owner;
 }
 
 /**

@@ -11,7 +11,7 @@ export type WatermarkReading = { text: string; confidence: number };
 export function hasExistingWatermark(readings: readonly WatermarkReading[]): boolean {
   const handles = new Map<string, number>();
   for (const reading of readings) {
-    if (reading.confidence < 40) continue;
+    if (reading.confidence < 55) continue;
     const text = reading.text.toLowerCase();
     const compact = text.replace(/\s+/g, "");
     if (
@@ -115,8 +115,8 @@ export async function detectExistingVideoWatermark(
 
     const ocrCanvas = document.createElement("canvas");
     const ocrCtx = ocrCanvas.getContext("2d");
-    const cw = video.videoWidth * 0.45;
-    const ch = video.videoHeight * 0.23;
+    const cw = video.videoWidth * 0.36;
+    const ch = video.videoHeight * 0.17;
     const scale = 600 / cw;
     const tileHeight = Math.round(ch * scale);
     ocrCanvas.width = 1200;

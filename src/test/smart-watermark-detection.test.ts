@@ -142,4 +142,114 @@ describe("Smart watermark detection before download", () => {
       HTMLMediaElement.prototype.load = origLoad;
     }
   });
+
+  it("does not false-positive on clean videos with bright corner walls/windows or colorful scene objects", () => {
+    const width = 96;
+    const height = 96;
+    const makeCleanFrame = (shift: number) => {
+      const data = new Uint8ClampedArray(width * height * 4);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const i = (y * width + x) * 4;
+          // Bright window/wall patch filling top-left corner + cyan/red objects far apart
+          const inWindow = x < 18 && y < 14;
+          const inRedShirt = x > 74 && x < 84 && y > 70 && y < 82;
+          const inCenterPerson = x >= 35 + shift && x <= 55 + shift && y >= 32 && y <= 64;
+          if (inWindow) {
+            data[i] = 220;
+            data[i + 1] = 220;
+            data[i + 2] = 220;
+          } else if (inRedShirt) {
+            data[i] = 210;
+            data[i + 1] = 30;
+            data[i + 2] = 30;
+          } else if (inCenterPerson) {
+            data[i] = 200;
+            data[i + 1] = 170;
+            data[i + 2] = 150;
+          } else {
+            data[i] = 35;
+            data[i + 1] = 38;
+            data[i + 2] = 42;
+          }
+          data[i + 3] = 255;
+        }
+      }
+      return { width, height, data };
+    };
+
+    const res = analyzeCornerWatermarkFrames([
+      makeCleanFrame(0),
+      makeCleanFrame(8),
+      makeCleanFrame(16),
+    ]);
+    expect(res.detected).toBe(false);
+  });
+
+  it("still detects genuine thin static corner watermark overlays over moving video", () => {
+    const width = 120;
+    const height = 120;
+    const makeWatermarkedFrame = (phase: number) => {
+      const data = new Uint8ClampedArray(width * height * 4);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const i = (y * width + x) * 4;
+          // Moving striped video background across entire frame (including behind corner)
+          const stripe = (x + y + phase * 12) % 24 < 12 ? 95 : 25;
+          data[i] = stripe;
+          data[i + 1] = stripe;
+          data[i + 2] = stripe;
+          data[i + 3] = 255;
+        }
+      }
+      // Crisp 1px-thick static text strokes ("I G") in bottom-right corner
+      for (let k = 0; k < 20; k += 1) {
+        const y = 96 + (k % 10);
+        const x = 92 + (k >= 10 ? 6 : 0);
+        const idx = (y * width + x) * 4;
+        data[idx] = 248;
+        data[idx + 1] = 248;
+        data[idx + 2] = 248;
+      }
+      for (let x = 98; x < 108; x += 1) {
+        const idxTop = (96 * width + x) * 4;
+        const idxBot = (105 * width + x) * 4;
+        data[idxTop] = 248;
+        data[idxTop + 1] = 248;
+        data[idxTop + 2] = 248;
+        data[idxBot] = 248;
+        data[idxBot + 1] = 248;
+        data[idxBot + 2] = 248;
+      }
+      return { width, height, data };
+    };
+
+    const res = analyzeCornerWatermarkFrames([
+      makeWatermarkedFrame(0),
+      makeWatermarkedFrame(1),
+      makeWatermarkedFrame(2),
+    ]);
+    expect(res.detected).toBe(true);
+  });
+
+  it("never treats generic placeholder handles without ownerUserId as owned by viewer", async () => {
+    const origLoad = HTMLMediaElement.prototype.load;
+    HTMLMediaElement.prototype.load = function loadMock(this: HTMLMediaElement) {
+      queueMicrotask(() => this.dispatchEvent(new Event("error")));
+    };
+    try {
+      const cleanDummy = new Blob(["clean-placeholder-handle-video"], { type: "video/mp4" });
+      await expect(
+        prepareWatermarkedFile({
+          blob: cleanDummy,
+          filename: "clip.mp4",
+          username: "user",
+          viewerUserId: "viewer-1",
+          viewerHandle: "user",
+        }),
+      ).rejects.toBeInstanceOf(WatermarkError);
+    } finally {
+      HTMLMediaElement.prototype.load = origLoad;
+    }
+  });
 });

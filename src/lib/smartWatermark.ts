@@ -97,7 +97,10 @@ const CONTAINER_SIGNATURES: Array<[RegExp, SmartWatermarkPlatform]> = [
     /(?:bytedance|aigc_info|com\.zhiliaoapp\.musically|com\.ss\.android\.ugc\.trill|com\.ss\.android\.ugc\.aweme|tiktok|snaptik|ssstik|tikmate|tikwm|musical\.ly|douyin)/i,
     "tiktok",
   ],
-  [/(?:com\.instagram|instagram\.com|instagr\.am|fbav|fb4a|fblite|cdninstagram)/i, "instagram"],
+  [
+    /(?:com\.instagram|instagram\.com|instagr\.am|cdninstagram|fbav\/|fb4a\/|fblite\/)/i,
+    "instagram",
+  ],
   [/(?:com\.google\.android\.youtube|youtube\.com|googlevideo|youtu\.be)/i, "youtube"],
   [/(?:facebook\.com|fbcdn\.net|com\.facebook)/i, "facebook"],
   [/(?:com\.snapchat|snapchat\.com)/i, "snapchat"],
@@ -237,35 +240,59 @@ function getCornerZones(width: number, height: number): CornerZone[] {
       name: "top-left",
       x0: padX,
       y0: padY,
-      x1: Math.min(width - 2, zoneW),
-      y1: Math.min(height - 2, zoneH),
+      x1: Math.min(width - 3, zoneW),
+      y1: Math.min(height - 3, zoneH),
     },
     {
       name: "top-right",
       x0: Math.max(2, width - zoneW),
       y0: padY,
-      x1: width - padX,
-      y1: Math.min(height - 2, zoneH),
+      x1: width - padX - 1,
+      y1: Math.min(height - 3, zoneH),
     },
     {
       name: "bottom-right",
       x0: Math.max(2, width - zoneW),
       y0: Math.max(2, height - zoneH),
-      x1: width - padX,
-      y1: height - padY,
+      x1: width - padX - 1,
+      y1: height - padY - 1,
     },
     {
       name: "bottom-left",
       x0: padX,
       y0: Math.max(2, height - zoneH),
-      x1: Math.min(width - 2, zoneW),
-      y1: height - padY,
+      x1: Math.min(width - 3, zoneW),
+      y1: height - padY - 1,
     },
   ];
 }
 
 function lumaAt(data: Uint8ClampedArray, idx: number): number {
   return data[idx]! * 0.299 + data[idx + 1]! * 0.587 + data[idx + 2]! * 0.114;
+}
+
+function hasNearbyPixel(
+  width: number,
+  height: number,
+  data: Uint8ClampedArray,
+  cx: number,
+  cy: number,
+  radius: number,
+  predicate: (r: number, g: number, b: number, idx: number) => boolean,
+): boolean {
+  const xStart = Math.max(0, cx - radius);
+  const xEnd = Math.min(width - 2, cx + radius);
+  const yStart = Math.max(0, cy - radius);
+  const yEnd = Math.min(height - 2, cy + radius);
+  for (let ny = yStart; ny <= yEnd; ny += 1) {
+    for (let nx = xStart; nx <= xEnd; nx += 1) {
+      const nIdx = (ny * width + nx) * 4;
+      if (predicate(data[nIdx]!, data[nIdx + 1]!, data[nIdx + 2]!, nIdx)) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 function analyzeFrameCornerColors(frame: FrameSample): {
@@ -281,12 +308,17 @@ function analyzeFrameCornerColors(frame: FrameSample): {
   let tiktok = false;
   let youtube = false;
 
+  const isMagenta = (r: number, g: number, b: number) => r > 140 && b > 55 && r - g > 65 && b < r;
+  const isYtRed = (r: number, g: number, b: number) => r > 180 && g < 60 && b < 60 && r - g > 130;
+
   for (const zone of zones) {
     const area = Math.max(1, (zone.x1 - zone.x0) * (zone.y1 - zone.y0));
     let cyanCount = 0;
     let magentaCount = 0;
+    let tiktokAdjacentPairs = 0;
     let whiteStrokeCount = 0;
     let ytRedCount = 0;
+    let ytAdjacentWhiteCount = 0;
 
     for (let y = zone.y0; y < zone.y1; y += 1) {
       for (let x = zone.x0; x < zone.x1; x += 1) {
@@ -298,39 +330,52 @@ function analyzeFrameCornerColors(frame: FrameSample): {
         // TikTok iconic cyan (#25F4EE) and pink/magenta (#FE2C55) chromatic fringe
         if (b > 135 && g > 135 && b - r > 55 && g - r > 45) {
           cyanCount += 1;
+          if (hasNearbyPixel(width, height, data, x, y, 4, (nr, ng, nb) => isMagenta(nr, ng, nb))) {
+            tiktokAdjacentPairs += 1;
+          }
         }
-        if (r > 140 && b > 55 && r - g > 65 && b < r) {
+        if (isMagenta(r, g, b)) {
           magentaCount += 1;
         }
         // YouTube iconic red badge (#FF0000 / #E62117)
-        if (r > 175 && g < 65 && b < 65 && r - g > 125) {
+        if (isYtRed(r, g, b)) {
           ytRedCount += 1;
         }
 
         // High-contrast bright logo/text stroke against neighbor pixels
         const lum = r * 0.299 + g * 0.587 + b * 0.114;
-        if (lum > 175 && Math.abs(r - g) < 40 && Math.abs(g - b) < 40) {
+        if (lum > 180 && Math.abs(r - g) < 40 && Math.abs(g - b) < 40) {
           const rightLum = lumaAt(data, i + 4);
           const downLum = lumaAt(data, i + width * 4);
           if (Math.abs(lum - rightLum) > 28 || Math.abs(lum - downLum) > 28) {
             whiteStrokeCount += 1;
+            if (hasNearbyPixel(width, height, data, x, y, 3, (nr, ng, nb) => isYtRed(nr, ng, nb))) {
+              ytAdjacentWhiteCount += 1;
+            }
           }
         }
       }
     }
 
-    // Small, concentrated badge — exclude full-zone neon flood lighting
+    // Require tight chromatic proximity (cyan abutting magenta near white stroke) so
+    // unrelated colorful scene objects (sky + red/pink clothing) never match.
     if (
-      cyanCount >= 5 &&
-      magentaCount >= 5 &&
-      whiteStrokeCount >= 6 &&
-      cyanCount / area < 0.25 &&
-      magentaCount / area < 0.25
+      cyanCount >= 6 &&
+      magentaCount >= 6 &&
+      tiktokAdjacentPairs >= 4 &&
+      whiteStrokeCount >= 8 &&
+      cyanCount / area < 0.16 &&
+      magentaCount / area < 0.16
     ) {
       tiktok = true;
     }
 
-    if (ytRedCount >= 8 && whiteStrokeCount >= 6 && ytRedCount / area < 0.22) {
+    if (
+      ytRedCount >= 18 &&
+      ytAdjacentWhiteCount >= 8 &&
+      whiteStrokeCount >= 10 &&
+      ytRedCount / area < 0.14
+    ) {
       youtube = true;
     }
   }
@@ -339,30 +384,16 @@ function analyzeFrameCornerColors(frame: FrameSample): {
 }
 
 /**
- * Detect a crisp, spatially-locked bright corner overlay (Instagram Reels,
- * Snapchat, CapCut, Facebook Reels, Likee, etc.) while the center scene moves.
+ * Detect a crisp, spatially-locked thin text/logo corner overlay (Instagram Reels,
+ * Snapchat, CapCut, Facebook Reels, Likee, etc.) floating over moving corner video.
+ *
+ * Requires corner background motion (`bgMotion`) AND two-sided thin stroke ridges so
+ * static scene geometry (windows, walls, ceiling lights, horizon lines) never false-positives.
  */
 function hasStaticCornerOverlayPair(a: FrameSample, b: FrameSample): boolean {
   if (a.width !== b.width || a.height !== b.height) return false;
   const { width, height } = a;
   if (width < 48 || height < 48) return false;
-
-  // Measure center motion so still photos / tripod frames don't trigger false positives.
-  const cx0 = Math.floor(width * 0.3);
-  const cx1 = Math.floor(width * 0.7);
-  const cy0 = Math.floor(height * 0.3);
-  const cy1 = Math.floor(height * 0.7);
-  let centerDiffSum = 0;
-  let centerPixels = 0;
-  for (let y = cy0; y < cy1; y += 2) {
-    for (let x = cx0; x < cx1; x += 2) {
-      const i = (y * width + x) * 4;
-      centerDiffSum += Math.abs(lumaAt(a.data, i) - lumaAt(b.data, i));
-      centerPixels += 1;
-    }
-  }
-  const centerMotion = centerPixels > 0 ? centerDiffSum / centerPixels : 0;
-  if (centerMotion < 7) return false;
 
   const zones = getCornerZones(width, height);
   for (const zone of zones) {
@@ -372,26 +403,28 @@ function hasStaticCornerOverlayPair(a: FrameSample, b: FrameSample): boolean {
     let nonStrokeDiffSum = 0;
     let nonStrokeCount = 0;
 
-    for (let y = zone.y0; y < zone.y1; y += 1) {
-      for (let x = zone.x0; x < zone.x1; x += 1) {
+    for (let y = Math.max(2, zone.y0); y < Math.min(height - 2, zone.y1); y += 1) {
+      for (let x = Math.max(2, zone.x0); x < Math.min(width - 2, zone.x1); x += 1) {
         const i = (y * width + x) * 4;
         const lumA = lumaAt(a.data, i);
         const lumB = lumaAt(b.data, i);
 
-        // Edge / stroke check in frame A
-        const gradA = Math.max(
-          Math.abs(lumA - lumaAt(a.data, i + 4)),
-          Math.abs(lumA - lumaAt(a.data, i + width * 4)),
-        );
-        const isBrightStrokeA = lumA > 155 && gradA > 26;
+        // Two-sided ridge check: thin bright watermark glyph/icon stroke rather than
+        // one side of a bright wall, window, or sky patch.
+        const horizRidgeA =
+          lumA - lumaAt(a.data, i - 8) >= 28 && lumA - lumaAt(a.data, i + 8) >= 28;
+        const vertRidgeA =
+          lumA - lumaAt(a.data, i - width * 8) >= 28 && lumA - lumaAt(a.data, i + width * 8) >= 28;
+        const isThinStrokeA = lumA > 170 && (horizRidgeA || vertRidgeA);
 
-        if (isBrightStrokeA) {
+        if (isThinStrokeA) {
           strokeA += 1;
-          const gradB = Math.max(
-            Math.abs(lumB - lumaAt(b.data, i + 4)),
-            Math.abs(lumB - lumaAt(b.data, i + width * 4)),
-          );
-          if (lumB > 145 && gradB > 20 && Math.abs(lumA - lumB) < 28) {
+          const horizRidgeB =
+            lumB - lumaAt(b.data, i - 8) >= 22 && lumB - lumaAt(b.data, i + 8) >= 22;
+          const vertRidgeB =
+            lumB - lumaAt(b.data, i - width * 8) >= 22 &&
+            lumB - lumaAt(b.data, i + width * 8) >= 22;
+          if (lumB > 155 && (horizRidgeB || vertRidgeB) && Math.abs(lumA - lumB) < 24) {
             strokeStable += 1;
           }
         } else {
@@ -404,15 +437,7 @@ function hasStaticCornerOverlayPair(a: FrameSample, b: FrameSample): boolean {
     const stabilityRatio = strokeA > 0 ? strokeStable / strokeA : 0;
     const bgMotion = nonStrokeCount > 0 ? nonStrokeDiffSum / nonStrokeCount : 0;
 
-    // A watermark creates dense, locked bright strokes (`>= 18` edge pixels)
-    // occupying a small badge footprint (`<= 28%` of corner) that stay still
-    // even as either the corner background or main scene moves.
-    if (
-      strokeA >= 18 &&
-      strokeA / area <= 0.28 &&
-      stabilityRatio >= 0.78 &&
-      (bgMotion >= 2.5 || centerMotion >= 12)
-    ) {
+    if (strokeA >= 28 && strokeA / area <= 0.18 && stabilityRatio >= 0.85 && bgMotion >= 6.0) {
       return true;
     }
   }
@@ -445,14 +470,14 @@ export function analyzeCornerWatermarkFrames(frames: readonly FrameSample[]): Sm
     return { detected: true, platform: "youtube", reason: "visual_youtube_badge" };
   }
 
-  if (frames.length >= 2) {
+  if (frames.length >= 3) {
     let staticPairHits = 0;
     for (let i = 0; i < frames.length - 1; i += 1) {
       if (hasStaticCornerOverlayPair(frames[i]!, frames[i + 1]!)) {
         staticPairHits += 1;
       }
     }
-    if (staticPairHits >= 1) {
+    if (staticPairHits >= 2) {
       return { detected: true, platform: "external", reason: "visual_static_corner_overlay" };
     }
   }

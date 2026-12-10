@@ -1,5 +1,5 @@
 import { publicUrl } from "@/lib/siteIdentity";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy, Download, Loader2, Lock, Share2, Trash2, WifiOff, X } from "lucide-react";
 import { toast } from "sonner";
@@ -7,12 +7,12 @@ import { formatBytes } from "@/lib/offline";
 import { useFullVideoOffline } from "@/lib/useFullVideoOffline";
 import { resolveFullVideoUrl, type FullVideo } from "@/lib/fullVideos";
 import { OfflinePaywallDialog } from "@/components/OfflinePaywallDialog";
+import { DownloadingOverlay } from "@/components/DownloadingOverlay";
 import { closeBottomSheetOverlay, openBottomSheetOverlay } from "@/lib/commentsOverlay";
 import {
   downloadExtension,
   prepareWatermarkedFile,
   saveFileToDisk,
-  WatermarkError,
   watermarkCause,
 } from "@/lib/watermark";
 
@@ -33,6 +33,7 @@ export function FullVideoShareMenu({
 }) {
   const { savedSize, progress, isSaved, offlineUnlocked, paywallOpen, closePaywall, toggle } =
     useFullVideoOffline(video);
+  const [downloading, setDownloading] = useState(false);
 
   const url = publicUrl(`/watch/${encodeURIComponent(video.id)}`);
 
@@ -69,7 +70,8 @@ export function FullVideoShareMenu({
   };
 
   const download = async () => {
-    const t = toast.loading("Preparing download…");
+    if (downloading) return;
+    setDownloading(true);
     try {
       const src = await resolveFullVideoUrl(video.video_url);
       if (!src) throw new Error("No video URL");
@@ -84,7 +86,6 @@ export function FullVideoShareMenu({
         blob,
         username: video.username,
         filename,
-        onProgress: ({ percent, stage }) => toast.loading(`${stage}… ${percent}%`, { id: t }),
       });
 
       // On phones the share sheet is the way to save to the camera roll / Files.
@@ -92,29 +93,28 @@ export function FullVideoShareMenu({
         typeof navigator !== "undefined" && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
       if (isTouch && navigator.canShare?.({ files: [file] })) {
         try {
+          setDownloading(false);
           await navigator.share({ files: [file] });
-          toast.success("Saved", { id: t });
+          toast.success("Saved to camera roll", { duration: 2000 });
           onShared?.();
           return;
         } catch (e) {
           if (e instanceof DOMException && e.name === "AbortError") {
-            toast.dismiss(t);
             return;
           }
         }
       }
 
       saveFileToDisk(file);
-      toast.success("Download started", { id: t });
+      setDownloading(false);
+      toast.success("Saved to camera roll", { duration: 2000 });
       onShared?.();
     } catch (err) {
       console.error("Download failed:", watermarkCause(err) || err);
-      toast.error(
-        err instanceof WatermarkError
-          ? `Couldn't watermark this video, so the download was cancelled.${watermarkCause(err) ? ` (${watermarkCause(err)})` : ""}`
-          : "Couldn't download this video. Try again.",
-        { id: t },
-      );
+      setDownloading(false);
+      toast.error("Couldn't download. Try again.");
+    } finally {
+      setDownloading(false);
     }
   };
 
@@ -243,6 +243,7 @@ export function FullVideoShareMenu({
       </aside>
 
       <OfflinePaywallDialog open={paywallOpen} onClose={closePaywall} />
+      <DownloadingOverlay open={downloading} />
     </div>
   );
 

@@ -16,12 +16,8 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { offlinePlan, useOfflineUnlocked } from "@/lib/subscriptions";
 import { toast } from "sonner";
-import {
-  prepareWatermarkedFile,
-  saveFileToDisk,
-  WatermarkError,
-  watermarkCause,
-} from "@/lib/watermark";
+import { DownloadingOverlay } from "@/components/DownloadingOverlay";
+import { prepareWatermarkedFile, saveFileToDisk, watermarkCause } from "@/lib/watermark";
 
 export const Route = createFileRoute("/offline")({
   staticData: { sitemap: false },
@@ -47,6 +43,7 @@ function OfflinePage() {
   const [items, setItems] = useState<FeedItem[] | null>(null);
   const [fullItems, setFullItems] = useState<SavedFullVideo[] | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState(false);
   const [playing, setPlaying] = useState<{ url: string; title: string } | null>(null);
 
   useEffect(() => {
@@ -101,11 +98,13 @@ function OfflinePage() {
   };
 
   const handleDownload = async (id: string) => {
-    const t = toast.loading("Preparing download…");
+    if (downloading) return;
+    setDownloading(true);
     try {
       const saved = await getSaved(id);
       if (!saved?.blob) {
-        toast.error("Couldn't find saved video", { id: t });
+        setDownloading(false);
+        toast.error("Couldn't download. Try again.");
         return;
       }
       // Coolerup's moving watermark is mandatory for original Coolerup videos;
@@ -114,18 +113,16 @@ function OfflinePage() {
         blob: saved.blob,
         username: saved.video?.username,
         filename: `coolerup-${id}.mp4`,
-        onProgress: ({ percent, stage }) => toast.loading(`${stage}… ${percent}%`, { id: t }),
       });
       saveFileToDisk(file);
-      toast.success("Download started", { id: t });
+      setDownloading(false);
+      toast.success("Saved to camera roll", { duration: 2000 });
     } catch (e) {
       console.error("Download failed:", watermarkCause(e) || e);
-      toast.error(
-        e instanceof WatermarkError
-          ? `Couldn't watermark this video, so the download was cancelled.${watermarkCause(e) ? ` (${watermarkCause(e)})` : ""}`
-          : "Couldn't download saved video",
-        { id: t },
-      );
+      setDownloading(false);
+      toast.error("Couldn't download. Try again.");
+    } finally {
+      setDownloading(false);
     }
   };
 
@@ -154,7 +151,8 @@ function OfflinePage() {
   };
 
   const handleFullDownload = async (item: SavedFullVideo) => {
-    const t = toast.loading("Preparing download…");
+    if (downloading) return;
+    setDownloading(true);
     try {
       // Coolerup's moving watermark is mandatory for original Coolerup videos;
       // Smart Watermark leaves already-watermarked external uploads untouched.
@@ -162,18 +160,16 @@ function OfflinePage() {
         blob: item.blob,
         username: item.video?.username,
         filename: `coolerup-${item.id}.mp4`,
-        onProgress: ({ percent, stage }) => toast.loading(`${stage}… ${percent}%`, { id: t }),
       });
       saveFileToDisk(file);
-      toast.success("Download started", { id: t });
+      setDownloading(false);
+      toast.success("Saved to camera roll", { duration: 2000 });
     } catch (e) {
       console.error("Download failed:", watermarkCause(e) || e);
-      toast.error(
-        e instanceof WatermarkError
-          ? `Couldn't watermark this video, so the download was cancelled.${watermarkCause(e) ? ` (${watermarkCause(e)})` : ""}`
-          : "Couldn't download saved video",
-        { id: t },
-      );
+      setDownloading(false);
+      toast.error("Couldn't download. Try again.");
+    } finally {
+      setDownloading(false);
     }
   };
 
@@ -391,6 +387,7 @@ function OfflinePage() {
           No saved videos yet. Save videos from the feed or Videos tab.
         </p>
       )}
+      <DownloadingOverlay open={downloading} />
     </div>
   );
 }

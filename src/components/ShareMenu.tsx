@@ -21,11 +21,11 @@ import { formatBytes, getSaved, removeOffline, saveOffline } from "@/lib/offline
 import { useOfflineUnlocked } from "@/lib/subscriptions";
 import { OfflinePaywallDialog } from "@/components/OfflinePaywallDialog";
 import { EditVideoDialog } from "@/components/EditVideoDialog";
+import { DownloadingOverlay } from "@/components/DownloadingOverlay";
 import {
   downloadExtension,
   prepareWatermarkedFile,
   saveFileToDisk,
-  WatermarkError,
   watermarkCause,
 } from "@/lib/watermark";
 
@@ -76,6 +76,7 @@ export function ShareMenu({
   const auth = useAuth();
   const [paywallOpen, setPaywallOpen] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   // Offline mode is a paid feature — no trial, no downloads without a plan.
   const offlineUnlocked = useOfflineUnlocked(auth.handle);
   const isOwner = !!auth.user && !!auth.handle && auth.handle === video.username;
@@ -126,6 +127,7 @@ export function ShareMenu({
   };
 
   const download = async () => {
+    if (downloading) return;
     if (!isOwner && video.user_id) {
       const { settingsFor } = await import("@/lib/accountSettings");
       const owner = (await settingsFor([video.user_id])).get(video.user_id);
@@ -134,7 +136,7 @@ export function ShareMenu({
         return;
       }
     }
-    const t = toast.loading("Preparing download…");
+    setDownloading(true);
     try {
       const src = await resolveVideoUrl(video.video_url);
       if (!src) throw new Error("No video URL");
@@ -149,7 +151,6 @@ export function ShareMenu({
         blob,
         username: video.poster_username ?? video.username,
         filename,
-        onProgress: ({ percent, stage }) => toast.loading(`${stage}… ${percent}%`, { id: t }),
       });
 
       // On phones, the share sheet is the way to save to the camera roll / Files.
@@ -157,29 +158,28 @@ export function ShareMenu({
         typeof navigator !== "undefined" && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
       if (isTouch && navigator.canShare?.({ files: [file] })) {
         try {
+          setDownloading(false);
           await navigator.share({ files: [file] });
-          toast.success("Saved", { id: t });
+          toast.success("Saved to camera roll", { duration: 2000 });
           onShared();
           return;
         } catch (e) {
           if (e instanceof Error && e.name === "AbortError") {
-            toast.dismiss(t);
             return;
           }
         }
       }
 
       saveFileToDisk(file);
-      toast.success("Download started", { id: t });
+      setDownloading(false);
+      toast.success("Saved to camera roll", { duration: 2000 });
       onShared();
     } catch (err) {
       console.error("Download failed:", watermarkCause(err) || err);
-      toast.error(
-        err instanceof WatermarkError
-          ? `Couldn't watermark this video, so the download was cancelled.${watermarkCause(err) ? ` (${watermarkCause(err)})` : ""}`
-          : "Couldn't download this video. Try again.",
-        { id: t },
-      );
+      setDownloading(false);
+      toast.error("Couldn't download. Try again.");
+    } finally {
+      setDownloading(false);
     }
   };
 
@@ -380,6 +380,8 @@ export function ShareMenu({
           }}
         />
       </div>
+
+      <DownloadingOverlay open={downloading} />
     </div>
   );
 

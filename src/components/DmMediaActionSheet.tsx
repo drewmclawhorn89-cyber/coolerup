@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ArrowLeft, Copy, Download, Flag, Forward, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { ReportDialog } from "@/components/ReportDialog";
+import { DownloadingOverlay } from "@/components/DownloadingOverlay";
 import { Button } from "@/components/ui/button";
 import {
   deleteDirectMessage,
@@ -10,7 +11,7 @@ import {
   sendDirectMessage,
   type DirectMessage,
 } from "@/lib/dmMedia";
-import { WatermarkError, watermarkCause } from "@/lib/watermark";
+import { watermarkCause } from "@/lib/watermark";
 
 export function DmMediaActionSheet({
   msg,
@@ -34,6 +35,7 @@ export function DmMediaActionSheet({
   const [mode, setMode] = useState<"menu" | "forward">("menu");
   const [forwardTo, setForwardTo] = useState("");
   const [busy, setBusy] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
 
   const expired = isViewOnceExpired(msg);
@@ -60,27 +62,24 @@ export function DmMediaActionSheet({
       toast.error("View Once media cannot be saved.");
       return;
     }
-    const toastId = toast.loading("Saving media...");
+    if (downloading) return;
+    setDownloading(true);
     setBusy(true);
     try {
-      const res = await saveDmMediaToDevice({
+      await saveDmMediaToDevice({
         msg,
         ...(resolvedUrl ? { resolvedUrl } : {}),
-        onProgress: ({ percent, stage }) =>
-          toast.loading(`${stage}... ${percent}%`, { id: toastId }),
       });
-      toast.success(res.shared ? "Shared" : "Saved", { id: toastId });
+      setDownloading(false);
+      toast.success("Saved to camera roll", { duration: 2000 });
       onClose();
     } catch (err) {
-      toast.error(
-        err instanceof WatermarkError
-          ? `Couldn't prepare watermarked download (${watermarkCause(err) || "try again"}).`
-          : err instanceof Error
-            ? err.message
-            : "Couldn't save media.",
-        { id: toastId },
-      );
+      if (err instanceof Error && err.name === "AbortError") return;
+      console.error("Download failed:", watermarkCause(err) || err);
+      setDownloading(false);
+      toast.error("Couldn't download. Try again.");
     } finally {
+      setDownloading(false);
       setBusy(false);
     }
   };
@@ -311,6 +310,7 @@ export function DmMediaActionSheet({
           </>
         )}
       </div>
+      <DownloadingOverlay open={downloading} />
     </div>
   );
 }

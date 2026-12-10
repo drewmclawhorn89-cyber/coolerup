@@ -46,15 +46,25 @@ vi.mock("@/integrations/supabase/client", () => ({
 
 import {
   checkProfileCoverSafety,
+  fetchUserGalleryMedia,
   isOwnerExempt,
+  isVideoCoverFile,
+  isVideoCoverUrl,
   removeProfileCover,
   resolveProfileCoverUrl,
   saveProfileCover,
   uploadProfileCover,
 } from "@/lib/profileCover";
-import { ProfileCover } from "@/components/ProfileCover";
+import { ProfileBannerBackdrop, ProfileCover } from "@/components/ProfileCover";
 
 const read = (rel: string) => readFileSync(resolve(process.cwd(), rel), "utf8");
+
+if (typeof HTMLMediaElement !== "undefined") {
+  Object.defineProperty(HTMLMediaElement.prototype, "play", {
+    configurable: true,
+    value: vi.fn().mockResolvedValue(undefined),
+  });
+}
 
 describe("profile cover safety & owner immunity", () => {
   it("flags sexual, hate, threats, and personal info with Warning + soft-delete", () => {
@@ -143,6 +153,116 @@ describe("profile cover persistence & storage", () => {
     );
     expect(await resolveProfileCoverUrl(null)).toBeNull();
   });
+
+  it("detects video cover URLs and files cleanly", () => {
+    expect(isVideoCoverUrl("https://cdn.example/clip.mp4")).toBe(true);
+    expect(isVideoCoverUrl("videos:covers/u1/cover-1.webm")).toBe(true);
+    expect(isVideoCoverUrl("storage:u1/post-1.mov")).toBe(true);
+    expect(isVideoCoverUrl("storage:u1/photo-1.jpg")).toBe(false);
+    expect(isVideoCoverUrl("https://cdn.example/banner.jpg")).toBe(false);
+    expect(isVideoCoverUrl(null)).toBe(false);
+
+    expect(isVideoCoverFile({ type: "video/mp4", name: "clip.mp4" })).toBe(true);
+    expect(isVideoCoverFile({ type: "", name: "iphone_clip.MOV" })).toBe(true);
+    expect(isVideoCoverFile({ type: "image/jpeg", name: "photo.jpg" })).toBe(false);
+  });
+
+  it("uploads video covers to profile-covers and falls back to videos bucket cleanly", async () => {
+    storageUploadMock.mockResolvedValueOnce({ error: null });
+    storageGetPublicUrlMock.mockReturnValueOnce({
+      data: { publicUrl: "https://cdn.example/profile-covers/user-123/cover-2.mp4" },
+    });
+
+    const primaryUrl = await uploadProfileCover(
+      "user-123",
+      new Blob(["vid"], { type: "video/mp4" }),
+      { fileName: "loop.mp4", contentType: "video/mp4" },
+    );
+    expect(storageUploadMock).toHaveBeenCalledWith(
+      expect.stringMatching(/^user-123\/cover-\d+\.mp4$/),
+      expect.any(Blob),
+      expect.objectContaining({ contentType: "video/mp4", upsert: true }),
+    );
+    expect(primaryUrl).toBe("https://cdn.example/profile-covers/user-123/cover-2.mp4");
+
+    // When profile-covers rejects video MIME, fallback goes straight to videos bucket (skips avatars).
+    storageUploadMock
+      .mockResolvedValueOnce({ error: { message: "mime type not allowed" } })
+      .mockResolvedValueOnce({ error: null });
+
+    const fallbackUrl = await uploadProfileCover(
+      "user-123",
+      new Blob(["vid"], { type: "video/quicktime" }),
+      { fileName: "bg.mov", contentType: "video/quicktime" },
+    );
+    expect(fallbackUrl).toMatch(/^videos:covers\/user-123\/cover-\d+\.mov$/);
+
+    storageCreateSignedUrlMock.mockResolvedValueOnce({
+      data: { signedUrl: "https://cdn.example/signed-video.mov" },
+    });
+    expect(await resolveProfileCoverUrl(fallbackUrl)).toBe("https://cdn.example/signed-video.mov");
+  });
+
+  it("fetches public non-mature non-paid videos and photos for the cover gallery", async () => {
+    const limitMock = vi.fn().mockResolvedValue({
+      data: [
+        { id: "v1", video_url: "https://cdn.example/clip1.mp4", caption: "Beach" },
+        { id: "v2", video_url: "https://cdn.example/pic1.jpg", caption: "Sunset" },
+        {
+          id: "v3",
+          video_url: "https://cdn.example/secret.mp4",
+          caption: "Priv",
+          is_private: true,
+        },
+        { id: "v4", video_url: "https://cdn.example/paid.mp4", caption: "Paid", is_paid: true },
+        { id: "v5", video_url: "https://cdn.example/mature.mp4", caption: "18+", is_mature: true },
+        { id: "v6", video_url: "https://cdn.example/tt.mp4", caption: "TT", tiktok_id: "12345" },
+      ],
+      error: null,
+    });
+    const orderMock = vi.fn().mockReturnValue({ limit: limitMock });
+    const eqMock = vi.fn().mockReturnValue({ order: orderMock });
+    const orMock = vi.fn().mockReturnValue({ order: orderMock });
+    const eqHiddenMock = vi.fn().mockReturnValue({ order: orderMock, eq: eqMock, or: orMock });
+    const selectMock = vi.fn().mockReturnValue({ eq: eqHiddenMock });
+    orderMock.mockReturnValue({ limit: limitMock, or: orMock, eq: eqMock });
+    limitMock.mockReturnValue({ or: orMock, eq: eqMock });
+    orMock.mockResolvedValue({
+      data: [
+        { id: "v1", video_url: "https://cdn.example/clip1.mp4", caption: "Beach" },
+        { id: "v2", video_url: "https://cdn.example/pic1.jpg", caption: "Sunset" },
+        {
+          id: "v3",
+          video_url: "https://cdn.example/secret.mp4",
+          caption: "Priv",
+          is_private: true,
+        },
+        { id: "v4", video_url: "https://cdn.example/paid.mp4", caption: "Paid", is_paid: true },
+        { id: "v5", video_url: "https://cdn.example/mature.mp4", caption: "18+", is_mature: true },
+        { id: "v6", video_url: "https://cdn.example/tt.mp4", caption: "TT", tiktok_id: "12345" },
+      ],
+      error: null,
+    });
+    fromMock.mockReturnValue({ select: selectMock });
+
+    const items = await fetchUserGalleryMedia("alex", "user-1");
+    expect(items).toEqual([
+      {
+        id: "v1",
+        rawUrl: "https://cdn.example/clip1.mp4",
+        url: "https://cdn.example/clip1.mp4",
+        caption: "Beach",
+        kind: "video",
+      },
+      {
+        id: "v2",
+        rawUrl: "https://cdn.example/pic1.jpg",
+        url: "https://cdn.example/pic1.jpg",
+        caption: "Sunset",
+        kind: "image",
+      },
+    ]);
+  });
 });
 
 describe("ProfileCover UI & owner-only controls", () => {
@@ -169,6 +289,7 @@ describe("ProfileCover UI & owner-only controls", () => {
     expect(addBtn).toBeInTheDocument();
 
     fireEvent.click(addBtn);
+    expect(screen.getByRole("button", { name: "Upload Video" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Upload Photo" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Choose from Gallery" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove Cover" })).toBeDisabled();
@@ -202,6 +323,45 @@ describe("ProfileCover UI & owner-only controls", () => {
     );
     expect(screen.queryByRole("button", { name: "Add Cover" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Change Cover" })).not.toBeInTheDocument();
+  });
+
+  it("renders looping muted video cover with sound toggle and falls back on error", () => {
+    render(
+      <ProfileCover
+        userId="user-1"
+        username="alex"
+        displayName="Alex"
+        coverUrl="https://cdn.example/loop-bg.mp4"
+        isOwn={false}
+      />,
+    );
+
+    const video = screen.getByTestId("profile-cover-video") as HTMLVideoElement;
+    expect(video).toHaveAttribute("src", "https://cdn.example/loop-bg.mp4");
+    expect(video.muted).toBe(true);
+
+    const unmuteBtn = screen.getByRole("button", { name: "Unmute background video" });
+    fireEvent.click(unmuteBtn);
+    expect(screen.getByRole("button", { name: "Mute background video" })).toBeInTheDocument();
+    expect(video.muted).toBe(false);
+
+    fireEvent.error(video);
+    expect(screen.queryByTestId("profile-cover-video")).not.toBeInTheDocument();
+    expect(screen.getByTestId("profile-default-cover")).toBeInTheDocument();
+  });
+
+  it("renders video cover in ProfileBannerBackdrop on Search, Follow Requests, and Dating cards", () => {
+    render(
+      <ProfileBannerBackdrop
+        coverUrl="https://cdn.example/card-bg.mp4"
+        displayName="Alex"
+        compact
+      />,
+    );
+
+    const video = screen.getByTestId("profile-banner-backdrop-video") as HTMLVideoElement;
+    expect(video).toHaveAttribute("src", "https://cdn.example/card-bg.mp4");
+    expect(video.muted).toBe(true);
   });
 
   it("falls back to default cover when coverHidden soft-delete is true", () => {
@@ -244,6 +404,10 @@ describe("Profile layout, migration & non-interference guarantees", () => {
     expect(sql).toContain("grant update (cover_url, cover_hidden, cover_deleted_at)");
     expect(sql).toContain("'profile-covers'");
     expect(sql).toContain("(storage.foldername(name))[1] = auth.uid()::text");
+
+    const videoSql = read("supabase/migrations/20261337000000_profile_cover_videos.sql");
+    expect(videoSql).toContain("'video/mp4'");
+    expect(videoSql).toContain("'video/quicktime'");
   });
 
   it("falls back to default cover if custom image fails to load", () => {

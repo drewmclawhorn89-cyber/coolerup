@@ -1,19 +1,39 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type CSSProperties,
+} from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, Camera, Image as ImageIcon, Loader2, Trash2, Upload } from "lucide-react";
+import {
+  ArrowLeft,
+  Camera,
+  Image as ImageIcon,
+  Loader2,
+  Trash2,
+  Upload,
+  Video as VideoIcon,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   checkProfileCoverSafety,
   cropCoverToBannerBlob,
-  fetchUserGalleryImages,
+  fetchUserGalleryMedia,
+  isVideoCoverFile,
+  isVideoCoverUrl,
   MAX_COVER_UPLOAD_BYTES,
+  MAX_COVER_VIDEO_BYTES,
   removeProfileCover,
   resolveProfileCoverUrl,
   saveProfileCover,
   uploadProfileCover,
-  type GalleryPhotoItem,
+  type GalleryMediaItem,
 } from "@/lib/profileCover";
 import { refreshProfile } from "@/hooks/useAuth";
 
@@ -34,6 +54,76 @@ type CropDraft = {
   caption?: string;
   revokeOnClose: boolean;
 };
+
+type VideoDraft = {
+  previewUrl: string;
+  file: File | null;
+  existingRawUrl: string | null;
+  fileName: string;
+  caption?: string;
+  revokeOnClose: boolean;
+};
+
+function directHttpCover(rawCover: string | null): string | null {
+  if (!rawCover) return null;
+  const trimmed = rawCover.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return null;
+  if (trimmed.includes("/object/public/videos/")) return null;
+  return trimmed;
+}
+
+function CoverVideoElement({
+  src,
+  label,
+  muted = true,
+  onError,
+  className = "",
+  style,
+  testId,
+}: {
+  src: string;
+  label: string;
+  muted?: boolean;
+  onError?: () => void;
+  className?: string;
+  style?: CSSProperties;
+  testId?: string;
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    el.defaultMuted = muted;
+    el.muted = muted;
+    el.playsInline = true;
+    try {
+      const playAttempt = el.play?.();
+      if (playAttempt && typeof playAttempt.catch === "function") {
+        playAttempt.catch(() => {});
+      }
+    } catch {
+      /* autoplay blocked or unsupported in test DOM */
+    }
+  }, [src, muted]);
+
+  return (
+    <video
+      ref={videoRef}
+      data-testid={testId}
+      src={src}
+      aria-label={label}
+      autoPlay
+      loop
+      muted={muted}
+      playsInline
+      preload="metadata"
+      onError={onError}
+      style={style}
+      className={className}
+    />
+  );
+}
 
 export function DefaultBannerArtwork({
   compact = false,
@@ -94,13 +184,13 @@ export function ProfileBannerBackdrop({
 }) {
   const effectiveHidden = Boolean(coverHidden);
   const rawCover = effectiveHidden ? null : (coverUrl ?? null);
-  const directCover = rawCover && /^https?:\/\//i.test(rawCover.trim()) ? rawCover.trim() : null;
+  const directCover = directHttpCover(rawCover);
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(directCover);
-  const [imgError, setImgError] = useState(false);
+  const [mediaError, setMediaError] = useState(false);
 
   useEffect(() => {
     let alive = true;
-    setImgError(false);
+    setMediaError(false);
     if (!rawCover) {
       setResolvedUrl(null);
       return;
@@ -111,7 +201,10 @@ export function ProfileBannerBackdrop({
     }
     void resolveProfileCoverUrl(rawCover)
       .then((u) => {
-        if (alive) setResolvedUrl(u);
+        if (alive) {
+          setMediaError(false);
+          setResolvedUrl(u);
+        }
       })
       .catch(() => {
         if (alive) setResolvedUrl(null);
@@ -121,7 +214,8 @@ export function ProfileBannerBackdrop({
     };
   }, [rawCover, directCover]);
 
-  const activeUrl = effectiveHidden || imgError ? null : (resolvedUrl ?? directCover);
+  const activeUrl = effectiveHidden || mediaError ? null : (resolvedUrl ?? directCover);
+  const isVideo = Boolean(activeUrl && (isVideoCoverUrl(rawCover) || isVideoCoverUrl(activeUrl)));
 
   return (
     <div
@@ -129,15 +223,26 @@ export function ProfileBannerBackdrop({
       className={`relative h-full w-full overflow-hidden bg-background ${className}`}
     >
       {activeUrl ? (
-        <img
-          src={activeUrl}
-          alt={`${displayName} cover`}
-          loading="lazy"
-          decoding="async"
-          referrerPolicy="no-referrer"
-          onError={() => setImgError(true)}
-          className="h-full w-full object-cover"
-        />
+        isVideo ? (
+          <CoverVideoElement
+            src={activeUrl}
+            label={`${displayName} cover`}
+            muted
+            testId="profile-banner-backdrop-video"
+            onError={() => setMediaError(true)}
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          <img
+            src={activeUrl}
+            alt={`${displayName} cover`}
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onError={() => setMediaError(true)}
+            className="h-full w-full object-cover"
+          />
+        )
       ) : (
         <DefaultBannerArtwork compact={compact} />
       )}
@@ -155,19 +260,22 @@ export function ProfileCover({
   onCoverChanged,
 }: Props) {
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(null);
-  const [imgError, setImgError] = useState(false);
+  const [mediaError, setMediaError] = useState(false);
+  const [coverMuted, setCoverMuted] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [galleryLoading, setGalleryLoading] = useState(false);
-  const [galleryItems, setGalleryItems] = useState<GalleryPhotoItem[]>([]);
+  const [galleryItems, setGalleryItems] = useState<GalleryMediaItem[]>([]);
 
   const [cropDraft, setCropDraft] = useState<CropDraft | null>(null);
+  const [videoDraft, setVideoDraft] = useState<VideoDraft | null>(null);
   const [offsetX, setOffsetX] = useState(0);
   const [offsetY, setOffsetY] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [saving, setSaving] = useState(false);
 
   const uploadInputRef = useRef<HTMLInputElement>(null);
+  const videoUploadInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
   const dragRef = useRef<{
     startX: number;
@@ -178,11 +286,12 @@ export function ProfileCover({
 
   const effectiveHidden = Boolean(coverHidden);
   const rawCover = effectiveHidden ? null : (coverUrl ?? null);
-  const directCover = rawCover && /^https?:\/\//i.test(rawCover.trim()) ? rawCover.trim() : null;
+  const directCover = directHttpCover(rawCover);
 
   useEffect(() => {
     let alive = true;
-    setImgError(false);
+    setMediaError(false);
+    setCoverMuted(true);
     if (!rawCover) {
       setResolvedUrl(null);
       return;
@@ -193,7 +302,10 @@ export function ProfileCover({
     }
     void resolveProfileCoverUrl(rawCover)
       .then((u) => {
-        if (alive) setResolvedUrl(u);
+        if (alive) {
+          setMediaError(false);
+          setResolvedUrl(u);
+        }
       })
       .catch(() => {
         if (alive) setResolvedUrl(null);
@@ -210,6 +322,10 @@ export function ProfileCover({
     setZoom(1);
   }, []);
 
+  const closeVideoPreview = useCallback(() => {
+    setVideoDraft(null);
+  }, []);
+
   useEffect(() => {
     const draft = cropDraft;
     return () => {
@@ -217,8 +333,18 @@ export function ProfileCover({
     };
   }, [cropDraft]);
 
-  const activeCoverUrl = effectiveHidden || imgError ? null : (resolvedUrl ?? directCover);
+  useEffect(() => {
+    const draft = videoDraft;
+    return () => {
+      if (draft?.revokeOnClose) URL.revokeObjectURL(draft.previewUrl);
+    };
+  }, [videoDraft]);
+
+  const activeCoverUrl = effectiveHidden || mediaError ? null : (resolvedUrl ?? directCover);
   const hasCover = Boolean(activeCoverUrl);
+  const isVideoCover = Boolean(
+    activeCoverUrl && (isVideoCoverUrl(rawCover) || isVideoCoverUrl(activeCoverUrl)),
+  );
 
   const startCropWithFile = (file: File | null) => {
     if (!file || !isOwn) return;
@@ -234,6 +360,7 @@ export function ProfileCover({
     const previewUrl = URL.createObjectURL(file);
     setMenuOpen(false);
     setGalleryOpen(false);
+    setVideoDraft(null);
     setOffsetX(0);
     setOffsetY(0);
     setZoom(1);
@@ -245,10 +372,51 @@ export function ProfileCover({
     });
   };
 
-  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+  const startVideoPreviewWithFile = (file: File | null) => {
+    if (!file || !isOwn) return;
+    if (!isVideoCoverFile(file)) {
+      toast.error("Pick a video file (MP4, MOV, or WebM)");
+      return;
+    }
+    if (file.size > MAX_COVER_VIDEO_BYTES) {
+      toast.error("Cover videos must be under 50 MB");
+      return;
+    }
+
+    const previewUrl = URL.createObjectURL(file);
+    setMenuOpen(false);
+    setGalleryOpen(false);
+    setCropDraft(null);
+    setVideoDraft({
+      previewUrl,
+      file,
+      existingRawUrl: null,
+      fileName: file.name,
+      revokeOnClose: true,
+    });
+  };
+
+  const handlePhotoFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] ?? null;
     e.target.value = "";
     startCropWithFile(file);
+  };
+
+  const handleVideoFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] ?? null;
+    e.target.value = "";
+    startVideoPreviewWithFile(file);
+  };
+
+  const handleMixedFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] ?? null;
+    e.target.value = "";
+    if (!file) return;
+    if (isVideoCoverFile(file)) {
+      startVideoPreviewWithFile(file);
+    } else {
+      startCropWithFile(file);
+    }
   };
 
   const openGalleryPicker = async () => {
@@ -257,7 +425,7 @@ export function ProfileCover({
     setGalleryOpen(true);
     setGalleryLoading(true);
     try {
-      const items = await fetchUserGalleryImages(username, userId);
+      const items = await fetchUserGalleryMedia(username, userId);
       setGalleryItems(items);
     } catch {
       setGalleryItems([]);
@@ -266,8 +434,21 @@ export function ProfileCover({
     }
   };
 
-  const startCropWithGalleryItem = (item: GalleryPhotoItem) => {
+  const startWithGalleryItem = (item: GalleryMediaItem) => {
     setGalleryOpen(false);
+    if (item.kind === "video") {
+      setCropDraft(null);
+      setVideoDraft({
+        previewUrl: item.url,
+        file: null,
+        existingRawUrl: item.rawUrl,
+        fileName: "gallery-cover.mp4",
+        caption: item.caption,
+        revokeOnClose: false,
+      });
+      return;
+    }
+    setVideoDraft(null);
     setOffsetX(0);
     setOffsetY(0);
     setZoom(1);
@@ -312,6 +493,7 @@ export function ProfileCover({
       }
 
       const viewable = await resolveProfileCoverUrl(storedUrl);
+      setMediaError(false);
       setResolvedUrl(viewable ?? storedUrl);
       onCoverChanged?.(storedUrl, false);
       refreshProfile();
@@ -319,6 +501,58 @@ export function ProfileCover({
       closeCropper();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't save cover photo");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveVideoCover = async () => {
+    if (!isOwn || !userId || !videoDraft || saving) return;
+
+    setSaving(true);
+    try {
+      const safety = checkProfileCoverSafety(
+        { fileName: videoDraft.fileName, text: videoDraft.caption ?? "" },
+        username,
+      );
+      if (!safety.safe) {
+        await saveProfileCover(userId, null, { softDelete: true });
+        setResolvedUrl(null);
+        onCoverChanged?.(null, true);
+        refreshProfile();
+        toast.warning(safety.reason);
+        closeVideoPreview();
+        return;
+      }
+
+      let storedUrl = videoDraft.existingRawUrl;
+      if (videoDraft.file) {
+        storedUrl = await uploadProfileCover(userId, videoDraft.file, {
+          fileName: videoDraft.file.name,
+          contentType: videoDraft.file.type,
+        });
+      }
+      if (!storedUrl) {
+        toast.error("Couldn't save video background");
+        return;
+      }
+
+      const saved = await saveProfileCover(userId, storedUrl, { softDelete: false });
+      if (!saved.ok) {
+        toast.error(saved.error || "Couldn't save video background");
+        return;
+      }
+
+      const viewable = await resolveProfileCoverUrl(storedUrl);
+      setMediaError(false);
+      setCoverMuted(true);
+      setResolvedUrl(viewable ?? storedUrl);
+      onCoverChanged?.(storedUrl, false);
+      refreshProfile();
+      toast.success("Video background saved");
+      closeVideoPreview();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't save video background");
     } finally {
       setSaving(false);
     }
@@ -351,13 +585,24 @@ export function ProfileCover({
       >
         {hasCover && activeCoverUrl ? (
           <>
-            <img
-              src={activeCoverUrl}
-              alt={`${displayName} cover`}
-              referrerPolicy="no-referrer"
-              onError={() => setImgError(true)}
-              className="h-full w-full object-cover"
-            />
+            {isVideoCover ? (
+              <CoverVideoElement
+                src={activeCoverUrl}
+                label={`${displayName} cover`}
+                muted={coverMuted}
+                testId="profile-cover-video"
+                onError={() => setMediaError(true)}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <img
+                src={activeCoverUrl}
+                alt={`${displayName} cover`}
+                referrerPolicy="no-referrer"
+                onError={() => setMediaError(true)}
+                className="h-full w-full object-cover"
+              />
+            )}
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/35 via-transparent to-black/45"
@@ -369,17 +614,28 @@ export function ProfileCover({
 
         <Link
           to="/"
-          className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] z-20 inline-flex items-center gap-1.5 rounded-full bg-black/55 px-3 py-1.5 text-sm font-medium text-white backdrop-blur-sm"
+          className="absolute left-3 top-[max(0.75rem,env(safe-area-inset-top))] z-20 inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-black/55 px-3 py-1.5 text-sm font-medium text-white backdrop-blur-sm"
         >
           <ArrowLeft className="h-4 w-4" /> Home
         </Link>
+
+        {isVideoCover && (
+          <button
+            type="button"
+            onClick={() => setCoverMuted((m) => !m)}
+            aria-label={coverMuted ? "Unmute background video" : "Mute background video"}
+            className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-20 inline-flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm"
+          >
+            {coverMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+          </button>
+        )}
 
         {isOwn && (
           <button
             type="button"
             onClick={() => setMenuOpen(true)}
             aria-label={hasCover ? "Change Cover" : "Add Cover"}
-            className="absolute bottom-3 right-3 z-20 inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-black/75 px-3.5 py-1.5 text-xs font-semibold text-white backdrop-blur-sm"
+            className="absolute bottom-3 right-3 z-20 inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/25 bg-black/75 px-3.5 py-1.5 text-xs font-semibold text-white backdrop-blur-sm"
           >
             <Camera className="h-3.5 w-3.5" />
             <span>{hasCover ? "Change Cover" : "Add Cover"}</span>
@@ -394,14 +650,21 @@ export function ProfileCover({
             type="file"
             accept="image/*"
             className="hidden"
-            onChange={handleFileChange}
+            onChange={handlePhotoFileChange}
+          />
+          <input
+            ref={videoUploadInputRef}
+            type="file"
+            accept="video/*,.mp4,.mov,.webm,.m4v"
+            className="hidden"
+            onChange={handleVideoFileChange}
           />
           <input
             ref={galleryInputRef}
             type="file"
-            accept="image/*"
+            accept="image/*,video/*,.mp4,.mov,.webm,.m4v"
             className="hidden"
-            onChange={handleFileChange}
+            onChange={handleMixedFileChange}
           />
 
           <Dialog open={menuOpen} onOpenChange={setMenuOpen}>
@@ -415,8 +678,17 @@ export function ProfileCover({
                 <Button
                   type="button"
                   variant="outline"
+                  onClick={() => videoUploadInputRef.current?.click()}
+                  className="min-h-[44px] justify-start gap-2.5 border-white/20 bg-zinc-900 text-white"
+                >
+                  <VideoIcon className="h-4 w-4" />
+                  Upload Video
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
                   onClick={() => uploadInputRef.current?.click()}
-                  className="justify-start gap-2.5 border-white/20 bg-zinc-900 text-white"
+                  className="min-h-[44px] justify-start gap-2.5 border-white/20 bg-zinc-900 text-white"
                 >
                   <Upload className="h-4 w-4" />
                   Upload Photo
@@ -425,7 +697,7 @@ export function ProfileCover({
                   type="button"
                   variant="outline"
                   onClick={() => void openGalleryPicker()}
-                  className="justify-start gap-2.5 border-white/20 bg-zinc-900 text-white"
+                  className="min-h-[44px] justify-start gap-2.5 border-white/20 bg-zinc-900 text-white"
                 >
                   <ImageIcon className="h-4 w-4" />
                   Choose from Gallery
@@ -435,7 +707,7 @@ export function ProfileCover({
                   variant="outline"
                   disabled={!hasCover || saving}
                   onClick={() => void handleRemoveCover()}
-                  className="justify-start gap-2.5 border-white/20 bg-zinc-900 text-white disabled:opacity-40"
+                  className="min-h-[44px] justify-start gap-2.5 border-white/20 bg-zinc-900 text-white disabled:opacity-40"
                 >
                   <Trash2 className="h-4 w-4" />
                   Remove Cover
@@ -454,7 +726,7 @@ export function ProfileCover({
                   type="button"
                   variant="outline"
                   onClick={() => galleryInputRef.current?.click()}
-                  className="w-full justify-center gap-2 border-white/25 bg-white text-black font-semibold"
+                  className="min-h-[44px] w-full justify-center gap-2 border-white/25 bg-white font-semibold text-black"
                 >
                   <ImageIcon className="h-4 w-4" />
                   Pick from Phone Gallery
@@ -465,7 +737,7 @@ export function ProfileCover({
                   </div>
                 ) : galleryItems.length === 0 ? (
                   <p className="py-6 text-center text-xs text-white/60">
-                    No Coolerup photo posts yet — tap Pick from Phone Gallery above.
+                    No Coolerup videos or photos yet — tap Pick from Phone Gallery above.
                   </p>
                 ) : (
                   <div className="grid max-h-[50dvh] grid-cols-3 gap-1.5 overflow-y-auto">
@@ -473,15 +745,35 @@ export function ProfileCover({
                       <button
                         key={item.id}
                         type="button"
-                        onClick={() => startCropWithGalleryItem(item)}
-                        className="aspect-[16/9] overflow-hidden rounded-lg bg-zinc-900"
-                        aria-label="Use photo as cover"
+                        onClick={() => startWithGalleryItem(item)}
+                        className="relative aspect-[16/9] overflow-hidden rounded-lg bg-zinc-900"
+                        aria-label={
+                          item.kind === "video" ? "Use video as cover" : "Use photo as cover"
+                        }
                       >
-                        <img
-                          src={item.url}
-                          alt={item.caption || "Gallery photo"}
-                          className="h-full w-full object-cover"
-                        />
+                        {item.kind === "video" ? (
+                          <>
+                            <video
+                              src={item.url}
+                              muted
+                              playsInline
+                              preload="metadata"
+                              className="h-full w-full object-cover"
+                            />
+                            <span
+                              aria-hidden="true"
+                              className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-black/70 text-white"
+                            >
+                              <VideoIcon className="h-3 w-3" />
+                            </span>
+                          </>
+                        ) : (
+                          <img
+                            src={item.url}
+                            alt={item.caption || "Gallery photo"}
+                            className="h-full w-full object-cover"
+                          />
+                        )}
                       </button>
                     ))}
                   </div>
@@ -498,7 +790,7 @@ export function ProfileCover({
               {cropDraft && (
                 <div className="space-y-4">
                   <div
-                    className="relative aspect-[16/6] w-full cursor-grab overflow-hidden rounded-lg border border-white/20 bg-zinc-950 touch-none active:cursor-grabbing"
+                    className="relative aspect-[16/6] w-full cursor-grab touch-none overflow-hidden rounded-lg border border-white/20 bg-zinc-950 active:cursor-grabbing"
                     onPointerDown={(e) => {
                       dragRef.current = {
                         startX: e.clientX,
@@ -577,6 +869,58 @@ export function ProfileCover({
                     >
                       {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                       Save Cover
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </DialogContent>
+          </Dialog>
+
+          <Dialog
+            open={videoDraft !== null}
+            onOpenChange={(o) => !o && !saving && closeVideoPreview()}
+          >
+            <DialogContent className="max-w-md border-white/15 bg-black text-white">
+              <DialogHeader>
+                <DialogTitle className="text-white">Preview Video Background</DialogTitle>
+              </DialogHeader>
+              {videoDraft && (
+                <div className="space-y-4">
+                  <div className="relative aspect-[16/6] w-full overflow-hidden rounded-lg border border-white/20 bg-zinc-950">
+                    <CoverVideoElement
+                      src={videoDraft.previewUrl}
+                      label="Video background preview"
+                      muted
+                      testId="profile-cover-video-preview"
+                      className="h-full w-full object-cover"
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/25 via-transparent to-black/35"
+                    />
+                  </div>
+                  <p className="text-xs text-white/70">
+                    Loops automatically as the background on your page. Visitors can tap the sound
+                    icon to unmute.
+                  </p>
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={saving}
+                      onClick={closeVideoPreview}
+                      className="border-white/25 bg-transparent text-white"
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void handleSaveVideoCover()}
+                      className="bg-white font-bold text-black"
+                    >
+                      {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                      Save Video Cover
                     </Button>
                   </div>
                 </div>

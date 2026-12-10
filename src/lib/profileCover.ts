@@ -12,10 +12,32 @@ export const COVER_ASPECT_HEIGHT = 6;
 export const COVER_OUTPUT_WIDTH = 1600;
 export const COVER_OUTPUT_HEIGHT = 600;
 export const MAX_COVER_UPLOAD_BYTES = 10 * 1024 * 1024;
+export const MAX_COVER_VIDEO_BYTES = 50 * 1024 * 1024;
 
 export const COVER_PREFIX = "profile-covers:";
 export const AVATAR_COVER_PREFIX = "avatars:";
 export const VIDEO_COVER_PREFIX = "videos:";
+const STORAGE_VIDEO_PREFIX = "storage:";
+
+const VIDEO_EXT_RE = /\.(mp4|mov|webm|m4v|ogv|ogg|3gp|3g2|mkv|avi)(\?|#|$)/i;
+const SAFE_VIDEO_NAME_RE = /\.(mp4|mov|webm|m4v|ogv|ogg|3gp|3g2|mkv|avi)$/i;
+
+export function isVideoCoverFile(file: { type?: string | null; name?: string | null }): boolean {
+  const mime = (file.type ?? "").toLowerCase();
+  if (mime.startsWith("video/")) return true;
+  return SAFE_VIDEO_NAME_RE.test(file.name ?? "");
+}
+
+export function isVideoCoverUrl(url: string | null | undefined): boolean {
+  const raw = typeof url === "string" ? url.trim() : "";
+  if (!raw) return false;
+  if (/^data:video\//i.test(raw)) return true;
+  if (VIDEO_EXT_RE.test(raw)) return true;
+  if (raw.startsWith(STORAGE_VIDEO_PREFIX) && !isImageUrl(raw)) return true;
+  if (raw.startsWith(VIDEO_COVER_PREFIX) && !isImageUrl(raw)) return true;
+  if (raw.includes("/object/public/videos/") && !isImageUrl(raw.split("?")[0] ?? "")) return true;
+  return false;
+}
 
 const OWNER_HANDLE = "drewmclawhorn3";
 
@@ -43,7 +65,7 @@ export function isOwnerExempt(handle: string | null | undefined): boolean {
 }
 
 /**
- * Automated safety screening for profile cover images/filenames/captions:
+ * Automated safety screening for profile cover images/videos/filenames/captions:
  * checks for sexual content, hate, threats, and personal info.
  * - Owner @drewmclawhorn3 is always exempt and never banned.
  * - Violations trigger a Warning + soft-delete only (`cover_hidden = true`),
@@ -62,7 +84,7 @@ export function checkProfileCoverSafety(
     return {
       safe: false,
       category: "sexual",
-      reason: "Warning: Sexual or explicit cover photos aren't allowed. Cover was soft-deleted.",
+      reason: "Warning: Sexual or explicit cover media isn't allowed. Cover was soft-deleted.",
     };
   }
   if (HATE_RE.test(combined)) {
@@ -104,7 +126,7 @@ function isMissingColumnError(
   );
 }
 
-/** Resolve any stored profile cover reference into a viewable image URL. */
+/** Resolve any stored profile cover reference into a viewable image or video URL. */
 export async function resolveProfileCoverUrl(
   url: string | null | undefined,
 ): Promise<string | null> {
@@ -135,6 +157,12 @@ export async function resolveProfileCoverUrl(
     if (data?.signedUrl) return data.signedUrl;
     const pub = supabase.storage.from(COVER_FALLBACK_VIDEOS).getPublicUrl(path);
     return pub.data?.publicUrl ?? null;
+  }
+
+  if (raw.startsWith(STORAGE_VIDEO_PREFIX) || raw.includes("/object/public/videos/")) {
+    const signed = await resolveVideoUrl(raw);
+    if (signed) return signed;
+    return /^https?:\/\//i.test(raw) ? raw : null;
   }
 
   return raw;
@@ -211,38 +239,89 @@ export async function cropCoverToBannerBlob(
   return blob;
 }
 
+function inferCoverUploadMeta(
+  file: Blob,
+  options?: { fileName?: string; contentType?: string },
+): { isVideo: boolean; ext: string; contentType: string } {
+  const rawType =
+    (options?.contentType || file.type || "").split(";")[0]?.trim().toLowerCase() ?? "";
+  const fileName =
+    options?.fileName || (typeof File !== "undefined" && file instanceof File ? file.name : "");
+  const nameMatch = fileName.match(/\.([a-z0-9]+)$/i);
+  const fileExt = nameMatch?.[1]?.toLowerCase() ?? "";
+  const isVideo = rawType.startsWith("video/") || SAFE_VIDEO_NAME_RE.test(fileName);
+
+  if (!isVideo) {
+    return {
+      isVideo: false,
+      ext: "jpg",
+      contentType: rawType.startsWith("image/") ? rawType : "image/jpeg",
+    };
+  }
+
+  let ext = "mp4";
+  if (rawType === "video/webm" || fileExt === "webm") ext = "webm";
+  else if (rawType === "video/quicktime" || fileExt === "mov") ext = "mov";
+  else if (rawType === "video/x-m4v" || fileExt === "m4v") ext = "m4v";
+  else if (rawType === "video/ogg" || fileExt === "ogv" || fileExt === "ogg") ext = "ogv";
+  else if (rawType === "video/3gpp" || fileExt === "3gp") ext = "3gp";
+  else if (fileExt === "mp4") ext = "mp4";
+
+  const contentType = rawType.startsWith("video/")
+    ? rawType
+    : ext === "mov"
+      ? "video/quicktime"
+      : ext === "webm"
+        ? "video/webm"
+        : "video/mp4";
+
+  return { isVideo: true, ext, contentType };
+}
+
 /**
- * Upload cover banner to account-scoped storage (`user_id/` folder).
- * Uses `profile-covers` first, falling back cleanly to `avatars` or `videos`
- * if the bucket has not yet been created in the target project.
+ * Upload cover banner (photo or video) to account-scoped storage (`user_id/` folder).
+ * Uses `profile-covers` first, falling back cleanly to `avatars` (images) or `videos`
+ * if the bucket rejects the MIME/size or has not yet been updated in the target project.
  */
-export async function uploadProfileCover(userId: string, file: Blob): Promise<string> {
-  const filename = `cover-${Date.now()}.jpg`;
+export async function uploadProfileCover(
+  userId: string,
+  file: Blob,
+  options?: { fileName?: string; contentType?: string },
+): Promise<string> {
+  const { isVideo, ext, contentType } = inferCoverUploadMeta(file, options);
+  const filename = `cover-${Date.now()}.${ext}`;
   const ownerPath = `${userId}/${filename}`;
 
   const primary = await supabase.storage
     .from(COVER_BUCKET)
-    .upload(ownerPath, file, { contentType: "image/jpeg", upsert: true });
+    .upload(ownerPath, file, { contentType, upsert: true });
   if (!primary.error) {
     const { data } = supabase.storage.from(COVER_BUCKET).getPublicUrl(ownerPath);
     return data?.publicUrl || `${COVER_PREFIX}${ownerPath}`;
   }
 
-  const avatarTry = await supabase.storage
-    .from(COVER_FALLBACK_AVATARS)
-    .upload(ownerPath, file, { contentType: "image/jpeg", upsert: true });
-  if (!avatarTry.error) {
-    return `${AVATAR_COVER_PREFIX}${ownerPath}`;
+  if (!isVideo) {
+    const avatarTry = await supabase.storage
+      .from(COVER_FALLBACK_AVATARS)
+      .upload(ownerPath, file, { contentType, upsert: true });
+    if (!avatarTry.error) {
+      return `${AVATAR_COVER_PREFIX}${ownerPath}`;
+    }
   }
 
   const videosPath = `covers/${userId}/${filename}`;
   const videoTry = await supabase.storage
     .from(COVER_FALLBACK_VIDEOS)
-    .upload(videosPath, file, { contentType: "image/jpeg", upsert: true });
+    .upload(videosPath, file, { contentType, upsert: true });
   if (videoTry.error) {
     throw new Error(
-      videoTry.error.message || primary.error.message || "Couldn't upload cover photo",
+      videoTry.error.message ||
+        primary.error.message ||
+        (isVideo ? "Couldn't upload cover video" : "Couldn't upload cover photo"),
     );
+  }
+  if (isVideo) {
+    return `${VIDEO_COVER_PREFIX}${videosPath}`;
   }
   const { data } = supabase.storage.from(COVER_FALLBACK_VIDEOS).getPublicUrl(videosPath);
   return data?.publicUrl || `${VIDEO_COVER_PREFIX}${videosPath}`;
@@ -288,7 +367,7 @@ export async function saveProfileCover(
     if (isMissingColumnError(error) && !authErrorMsg) {
       return { ok: true };
     }
-    return { ok: false, error: error.message || authErrorMsg || "Couldn't save cover photo" };
+    return { ok: false, error: error.message || authErrorMsg || "Couldn't save cover" };
   }
   return { ok: true };
 }
@@ -297,46 +376,97 @@ export async function removeProfileCover(userId: string): Promise<{ ok: boolean;
   return saveProfileCover(userId, null, { softDelete: false });
 }
 
-export type GalleryPhotoItem = {
+export type GalleryMediaItem = {
   id: string;
   rawUrl: string;
   url: string;
   caption: string;
+  kind: "image" | "video";
 };
+
+export type GalleryPhotoItem = GalleryMediaItem;
+
+function isYouTubeUrl(url: string): boolean {
+  return /(?:youtube\.com|youtu\.be|youtube-nocookie\.com)/i.test(url);
+}
+
+/**
+ * Fetch the owner's public uploaded videos and photo posts from Coolerup
+ * so they can pick either a video or a photo as their page background.
+ */
+export async function fetchUserGalleryMedia(
+  username: string,
+  userId?: string | null,
+): Promise<GalleryMediaItem[]> {
+  const buildQuery = (cols: string) => {
+    let q = untypedDb
+      .from("videos")
+      .select(cols)
+      .eq("hidden", false)
+      .order("created_at", { ascending: false })
+      .limit(60);
+    if (userId) {
+      q = q.or(`user_id.eq.${userId},username.eq.${username}`);
+    } else {
+      q = q.eq("username", username);
+    }
+    return q;
+  };
+
+  type RawGalleryRow = {
+    id: string;
+    video_url?: string | null;
+    caption?: string | null;
+    is_private?: boolean | null;
+    is_mature?: boolean | null;
+    is_paid?: boolean | null;
+    tiktok_id?: string | null;
+  };
+
+  let result = (await buildQuery(
+    "id, video_url, caption, created_at, is_private, is_mature, is_paid, tiktok_id",
+  )) as { data: RawGalleryRow[] | null; error: { code?: string; message?: string } | null };
+
+  if (result.error && isMissingColumnError(result.error)) {
+    result = (await buildQuery("id, video_url, caption, created_at")) as {
+      data: RawGalleryRow[] | null;
+      error: { code?: string; message?: string } | null;
+    };
+  }
+
+  if (result.error || !result.data) return [];
+
+  const eligible = result.data.filter((row) => {
+    const raw = typeof row.video_url === "string" ? row.video_url.trim() : "";
+    if (!raw) return false;
+    if (row.tiktok_id) return false;
+    if (row.is_private || row.is_mature || row.is_paid) return false;
+    if (isYouTubeUrl(raw)) return false;
+    return isImageUrl(raw) || isVideoCoverUrl(raw);
+  });
+
+  const resolved = await Promise.all(
+    eligible.map(async (row) => {
+      const raw = row.video_url!.trim();
+      const url = await resolveVideoUrl(raw);
+      if (!url) return null;
+      return {
+        id: row.id,
+        rawUrl: raw,
+        url,
+        caption: row.caption ?? "",
+        kind: isImageUrl(raw) ? "image" : "video",
+      } as GalleryMediaItem;
+    }),
+  );
+  return resolved.filter((item): item is GalleryMediaItem => item !== null);
+}
 
 /** Fetch the owner's uploaded photo posts from Coolerup so they can pick one for their cover. */
 export async function fetchUserGalleryImages(
   username: string,
   userId?: string | null,
 ): Promise<GalleryPhotoItem[]> {
-  let query = supabase
-    .from("videos")
-    .select("id, video_url, caption, created_at")
-    .eq("hidden", false)
-    .order("created_at", { ascending: false })
-    .limit(40);
-
-  if (userId) {
-    query = query.or(`user_id.eq.${userId},username.eq.${username}`);
-  } else {
-    query = query.eq("username", username);
-  }
-
-  const { data, error } = await query;
-  if (error || !data) return [];
-
-  const photos = data.filter((row) => row.video_url && isImageUrl(row.video_url));
-  const resolved = await Promise.all(
-    photos.map(async (row) => {
-      const url = await resolveVideoUrl(row.video_url);
-      if (!url) return null;
-      return {
-        id: row.id,
-        rawUrl: row.video_url,
-        url,
-        caption: row.caption ?? "",
-      } as GalleryPhotoItem;
-    }),
-  );
-  return resolved.filter((item): item is GalleryPhotoItem => item !== null);
+  const items = await fetchUserGalleryMedia(username, userId);
+  return items.filter((item) => item.kind === "image");
 }

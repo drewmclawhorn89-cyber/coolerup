@@ -106,8 +106,8 @@ function SoundSection({
 }) {
   if (hidden || sounds.length === 0) return null;
   return (
-    <div className="space-y-1">
-      <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
+    <div className="w-full min-w-0 max-w-full space-y-1 overflow-hidden">
+      <p className="w-full min-w-0 max-w-full truncate text-[11px] font-bold uppercase tracking-widest text-muted-foreground">
         {label}
       </p>
       {sounds.map((sound) => {
@@ -116,24 +116,26 @@ function SoundSection({
         return (
           <div
             key={sound.id}
-            className={`flex items-center gap-2 rounded-lg p-2 ${
+            className={`box-border flex w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-lg p-2 ${
               selected ? "bg-[#2ecc55]/15" : ""
             }`}
           >
             <button
               type="button"
               onClick={() => onChoose(sound)}
-              className="flex min-w-0 flex-1 items-center gap-2 text-left"
+              className="flex w-full min-w-0 max-w-full flex-1 items-center gap-3 overflow-hidden text-left"
             >
               <span
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
+                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full"
                 style={{ backgroundColor: `${accent}33` }}
               >
                 {yt ? <Youtube className="h-4 w-4 text-red-500" /> : <Music className="h-4 w-4" />}
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-semibold">{sound.title}</span>
-                <span className="block truncate text-xs text-muted-foreground">
+              <span className="min-w-0 max-w-full flex-1 overflow-hidden">
+                <span className="block max-w-full truncate text-sm font-semibold">
+                  {sound.title}
+                </span>
+                <span className="block max-w-full truncate text-xs text-muted-foreground">
                   {soundSubtitle(sound)}
                 </span>
               </span>
@@ -571,29 +573,33 @@ export function SoundPickerDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[88dvh] overflow-y-auto bg-black text-white sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{description}</DialogDescription>
+      <DialogContent className="left-0 right-0 top-auto bottom-0 box-border w-[100vw] max-w-[100vw] max-h-[88dvh] translate-x-0 translate-y-0 gap-3 overflow-x-hidden overflow-y-auto rounded-t-2xl rounded-b-none border-0 bg-black px-4 pb-6 pt-5 text-white [&>*]:box-border [&>*]:min-w-0 sm:left-1/2 sm:right-auto sm:top-1/2 sm:bottom-auto sm:w-full sm:max-w-md sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-xl sm:border sm:border-white/10">
+        <DialogHeader className="w-full min-w-0 max-w-full box-border pr-11 text-left">
+          <DialogTitle className="block max-w-full truncate text-base font-bold leading-tight">
+            {title}
+          </DialogTitle>
+          <DialogDescription className="max-w-full break-words text-xs leading-snug text-white/60">
+            {description}
+          </DialogDescription>
         </DialogHeader>
 
         {mode !== "create" && mode !== "youtube" && (
-          <div className="space-y-2">
+          <div className="w-full min-w-0 max-w-full space-y-2 overflow-hidden">
             <button
               type="button"
               onClick={() => choose(null)}
-              className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left ${
+              className={`box-border flex w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-xl border p-3 text-left ${
                 selectedSound === null
                   ? "border-[#fe2c55] bg-[#fe2c55]/10"
                   : "border-white/15 bg-white/5"
               }`}
             >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white/10">
                 <Volume2 className="h-5 w-5" />
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-bold">{noneHeading}</span>
-                <span className="block truncate text-xs text-white/60">
+              <span className="min-w-0 max-w-full flex-1 overflow-hidden">
+                <span className="block max-w-full truncate text-sm font-bold">{noneHeading}</span>
+                <span className="block max-w-full truncate text-xs text-white/60">
                   {originalLabel || "Your voice"}
                 </span>
               </span>
@@ -603,16 +609,18 @@ export function SoundPickerDialog({
             <button
               type="button"
               onClick={() => setMode("browse")}
-              className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left ${
+              className={`box-border flex w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-xl border p-3 text-left ${
                 selectedSound ? "border-[#fe2c55] bg-[#fe2c55]/10" : "border-white/15 bg-white/5"
               }`}
             >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white/10">
                 <Music className="h-5 w-5" />
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-bold">Use sound from video</span>
-                <span className="block truncate text-xs text-white/60">
+              <span className="min-w-0 max-w-full flex-1 overflow-hidden">
+                <span className="block max-w-full truncate text-sm font-bold">
+                  Use sound from video
+                </span>
+                <span className="block max-w-full truncate text-xs text-white/60">
                   {selectedSound
                     ? `${selectedSound.title} · ${
                         isYouTubeSound(selectedSound)
@@ -632,14 +640,16 @@ export function SoundPickerDialog({
                 setYtError("");
                 setMode("youtube");
               }}
-              className="flex w-full items-center gap-3 rounded-xl border border-white/15 bg-white/5 p-3 text-left"
+              className="box-border flex w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-xl border border-white/15 bg-white/5 p-3 text-left"
             >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-600/20">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-red-600/20">
                 <Youtube className="h-5 w-5 text-red-500" />
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-bold">From YouTube Music</span>
-                <span className="block truncate text-xs text-white/60">
+              <span className="min-w-0 max-w-full flex-1 overflow-hidden">
+                <span className="block max-w-full truncate text-sm font-bold">
+                  From YouTube Music
+                </span>
+                <span className="block max-w-full truncate text-xs text-white/60">
                   Paste a YouTube Music or YouTube song link to use in your video
                 </span>
               </span>
@@ -652,14 +662,16 @@ export function SoundPickerDialog({
                 setCreateError("");
                 setMode("create");
               }}
-              className="flex w-full items-center gap-3 rounded-xl border border-white/15 bg-white/5 p-3 text-left"
+              className="box-border flex w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-xl border border-white/15 bg-white/5 p-3 text-left"
             >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white/10">
                 <Plus className="h-5 w-5" />
               </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-bold">Add &amp; name a sound</span>
-                <span className="block truncate text-xs text-white/60">
+              <span className="min-w-0 max-w-full flex-1 overflow-hidden">
+                <span className="block max-w-full truncate text-sm font-bold">
+                  Add &amp; name a sound
+                </span>
+                <span className="block max-w-full truncate text-xs text-white/60">
                   Upload or record audio and give it a name
                 </span>
               </span>
@@ -668,16 +680,16 @@ export function SoundPickerDialog({
         )}
 
         {mode === "browse" && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="flex min-w-[10rem] flex-1 items-center gap-2 rounded-full bg-white/10 px-3">
+          <div className="w-full min-w-0 max-w-full space-y-3 overflow-hidden">
+            <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-2 overflow-hidden">
+              <label className="box-border flex w-full min-w-0 max-w-full shrink grow basis-full items-center gap-2 overflow-hidden rounded-full bg-white/10 px-3">
                 <Search className="h-4 w-4 shrink-0 text-white/60" />
                 <input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Search sounds or YouTube Music"
                   aria-label="Search sounds"
-                  className="h-10 w-full bg-transparent text-base text-white outline-none placeholder:text-white/50 sm:text-sm"
+                  className="h-10 w-full min-w-0 bg-transparent text-base text-white outline-none placeholder:text-white/50 sm:text-sm"
                 />
               </label>
               <button
@@ -744,7 +756,7 @@ export function SoundPickerDialog({
                   {query.trim() ? "Results" : "Trending sounds"}
                 </p>
 
-                <div className="max-h-[38dvh] space-y-1 overflow-y-auto pr-1">
+                <div className="w-full min-w-0 max-w-full max-h-[38dvh] space-y-1 overflow-y-auto overflow-x-hidden">
                   {loading && remainingSounds.length === 0 ? (
                     <div className="flex items-center justify-center gap-2 py-8 text-sm text-white/60">
                       <Loader2 className="h-4 w-4 animate-spin" /> Loading sounds…
@@ -760,27 +772,27 @@ export function SoundPickerDialog({
                       return (
                         <div
                           key={sound.id}
-                          className={`flex items-center gap-2 rounded-lg p-2 ${
+                          className={`box-border flex w-full min-w-0 max-w-full items-center gap-3 overflow-hidden rounded-lg p-2 ${
                             selected ? "bg-[#fe2c55]/15" : ""
                           }`}
                         >
                           <button
                             type="button"
                             onClick={() => choose(sound)}
-                            className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                            className="flex w-full min-w-0 max-w-full flex-1 items-center gap-3 overflow-hidden text-left"
                           >
-                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10">
+                            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white/10">
                               {yt ? (
                                 <Youtube className="h-4 w-4 text-red-500" />
                               ) : (
                                 <Music className="h-4 w-4" />
                               )}
                             </span>
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate text-sm font-semibold">
+                            <span className="min-w-0 max-w-full flex-1 overflow-hidden">
+                              <span className="block max-w-full truncate text-sm font-semibold">
                                 {sound.title}
                               </span>
-                              <span className="block truncate text-xs text-white/60">
+                              <span className="block max-w-full truncate text-xs text-white/60">
                                 {soundSubtitle(sound)}
                               </span>
                             </span>
@@ -813,7 +825,7 @@ export function SoundPickerDialog({
         )}
 
         {mode === "youtube" && (
-          <div className="space-y-3">
+          <div className="w-full min-w-0 max-w-full space-y-3 overflow-hidden">
             <button
               type="button"
               onClick={() => {
@@ -898,7 +910,7 @@ export function SoundPickerDialog({
         )}
 
         {mode === "create" && (
-          <div className="space-y-3">
+          <div className="w-full min-w-0 max-w-full space-y-3 overflow-hidden">
             <button
               type="button"
               onClick={() => {

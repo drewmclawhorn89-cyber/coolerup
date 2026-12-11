@@ -212,10 +212,7 @@ describe("TikTok-style share post to story", () => {
       expect(storyOriginalPostHref(parsed.postMeta!)).toBe("/u/creator?video=v-1");
 
       const resolved = await resolveStoryUrl(encoded);
-      expect(mocks.createSignedUrl).toHaveBeenCalledWith(
-        "u-creator/sunset.mp4",
-        expect.any(Number),
-      );
+      expect(mocks.createSignedUrl).toHaveBeenCalledWith("u-creator/sunset.mp4", expect.any(Number));
       expect(resolved).toBe("https://signed.test/v.mp4");
     });
 
@@ -227,9 +224,9 @@ describe("TikTok-style share post to story", () => {
       expect(validatePostForStory({ video_url: "storage:u1/a.mp4", is_mature: true }).ok).toBe(
         false,
       );
-      expect(validatePostForStory({ video_url: "https://youtu.be/abc", is_youtube: true }).ok).toBe(
-        false,
-      );
+      expect(
+        validatePostForStory({ video_url: "https://youtu.be/abc", is_youtube: true }).ok,
+      ).toBe(false);
       expect(validatePostForStory({ video_url: "storage:u1/a.mp4", is_live: true }).ok).toBe(false);
       expect(validatePostForStory({ video_url: "storage:u1/a.mp4", status: "processing" }).ok).toBe(
         false,
@@ -248,12 +245,7 @@ describe("TikTok-style share post to story", () => {
       window.addEventListener(STORIES_CHANGED_EVENT, listener);
 
       await sharePostToStory(
-        {
-          id: "v-img",
-          username: "creator",
-          caption: "Pic",
-          video_url: "storage:u-creator/pic.jpg",
-        },
+        { id: "v-img", username: "creator", caption: "Pic", video_url: "storage:u-creator/pic.jpg" },
         "viewer",
         { kind: "short", note: "Love this", bg: "blur" },
       );

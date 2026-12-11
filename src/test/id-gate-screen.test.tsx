@@ -67,8 +67,15 @@ describe("ID lock screen", () => {
     await waitFor(() => expect(screen.getByText("the app")).toBeTruthy());
   });
 
-  it("locks an existing non-UK account without an ID", async () => {
+  it("never locks an account outside the UK", async () => {
     fetchAgeVerification.mockResolvedValue({ ...check("none"), idRequired: false });
+    render(<IdGate><div>the app</div></IdGate>);
+    await waitFor(() => expect(screen.getByText("the app")).toBeTruthy());
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("locks a UK account without an ID", async () => {
+    fetchAgeVerification.mockResolvedValue({ ...check("none"), idRequired: true });
     render(<IdGate><div>the app</div></IdGate>);
     await screen.findByRole("dialog");
     expect(screen.queryByText("the app")).toBeNull();

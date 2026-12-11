@@ -5,12 +5,13 @@
  * thing:
  *
  *   1. ACCOUNT check ("account") — proves the person is 16 or older.
- *      An approval unlocks the app itself and nothing else. It never unlocks
- *      18+ videos or Coolerup Dating.
+ *      It applies in the United Kingdom only. An approval unlocks the app
+ *      itself and nothing else: it never unlocks 18+ videos or Coolerup
+ *      Dating, and accounts outside the UK are never asked for it.
  *
  *   2. ADULT check ("adult") — proves the person is 18 or older.
- *      An approval unlocks 18+ videos and Dating and nothing else. It never
- *      unlocks the account gate.
+ *      It applies everywhere. An approval unlocks 18+ videos and Dating and
+ *      nothing else. It never unlocks the account gate.
  *
  * Each check has its own row, its own moderator queue and its own approval, so
  * one decision can never carry the other feature set with it.
@@ -29,6 +30,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { syncAccountRegion } from "@/lib/accountRegion.functions";
 
 /** Private bucket. Never public: these are identity documents. */
 export const AGE_VERIFY_BUCKET = "age-verification";
@@ -67,7 +69,12 @@ export type AgeVerification = {
   isAdult: boolean;
   /** Admins and labeled bot accounts never need an ID check. */
   exempt: boolean;
-  /** Worldwide account lock; never grants adult access. */
+  /**
+   * Whether the 16+ account check applies to this account at all.
+   *
+   * The check is UK-only, so this is false for everybody outside the UK and
+   * true only for accounts confirmed in GB. It never affects adult access.
+   */
   idRequired?: boolean;
 };
 
@@ -135,7 +142,16 @@ export function clearAgeVerificationCache(): void {
 }
 
 async function loadAgeVerificationUncached(): Promise<AgeVerification> {
-  const idRequired = true;
+  // The 16+ account check is UK-only. Asking the server also records where the
+  // caller was seen, which is the only thing that decides whether the check
+  // applies. If the lookup fails we keep the check on (fail closed) rather than
+  // silently unlocking the app.
+  let idRequired = true;
+  try {
+    idRequired = (await syncAccountRegion()).idRequired;
+  } catch {
+    // An unavailable location must never be read as "outside the UK".
+  }
   // `my_account_access` answers for a signed-in caller with BOTH rows: the 16+
   // account check (`status`) and the 18+ adult check (`adult_status`). They are
   // separate columns on purpose, so one approval can never stand in for the
@@ -164,6 +180,7 @@ async function loadAgeVerificationUncached(): Promise<AgeVerification> {
         adult_submitted_at?: string | null;
         adult_reviewed_at?: string | null;
         adult_rejection_reason?: string | null;
+        id_required?: boolean | null;
       }
     | null
     | undefined;
@@ -181,7 +198,8 @@ async function loadAgeVerificationUncached(): Promise<AgeVerification> {
     adultRejectionReason: row.adult_rejection_reason ?? null,
     isAdult: row.is_adult === true,
     exempt: row.exempt === true,
-    idRequired,
+    // The database is authoritative; the location lookup is only a fallback.
+    idRequired: typeof row.id_required === "boolean" ? row.id_required : idRequired,
   };
 }
 
@@ -289,6 +307,11 @@ export function useAgeVerification(enabled = true) {
     approved: adultStatus === "approved" && verification.isAdult,
     /** Account access: the 16+ ACCOUNT check is approved. Never grants 18+. */
     idApproved: accountStatus === "approved",
+    /**
+     * Whether the 16+ account check applies to this account. UK-only: false
+     * everywhere else, and never affects 18+ videos or Dating.
+     */
+    idRequired: verification.idRequired !== false,
     exempt: verification.exempt,
     /** Account check states. */
     pending: accountStatus === "pending",

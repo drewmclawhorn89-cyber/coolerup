@@ -47,7 +47,28 @@ as $$
   select timestamptz '2026-12-10 00:00:00+00';
 $$;
 
--- 0c. Whether an account needs the 16+ check at all.
+-- 0c. Where the caller was seen. Only the hosting edge writes here, so a user
+--     cannot claim to be outside the UK to dodge the check.
+create table if not exists public.account_access_regions (
+  user_id uuid primary key,
+  country_code text not null check (country_code ~ '^[A-Z]{2}$'),
+  checked_at timestamptz not null default now()
+);
+
+grant select on public.account_access_regions to authenticated;
+grant all on public.account_access_regions to service_role;
+
+alter table public.account_access_regions enable row level security;
+
+drop policy if exists "Read own access region" on public.account_access_regions;
+create policy "Read own access region"
+  on public.account_access_regions
+  for select
+  to authenticated
+  using ((select auth.uid()) = user_id);
+
+-- 0d. Whether an account needs the 16+ check at all.
+--     UK ONLY: required exactly when the account has been seen in GB.
 create or replace function public.account_id_required(_uid uuid)
 returns boolean
 language sql
@@ -55,15 +76,20 @@ stable
 security definer
 set search_path = public
 as $$
-  select _uid is not null;
+  select exists (
+    select 1
+    from public.account_access_regions r
+    where r.user_id = _uid
+      and r.country_code = 'GB'
+  );
 $$;
 
--- 0d. Bot accounts are exempt from the account gate.
+-- 0e. Bot accounts are exempt from the account gate.
 create table if not exists public.bot_accounts (
   user_id uuid primary key references auth.users (id) on delete cascade
 );
 
--- 0e. Role lookup. Only created when the database has no has_role() at all,
+-- 0f. Role lookup. Only created when the database has no has_role() at all,
 --     so an existing (possibly enum-typed) version is left untouched.
 do $$
 begin

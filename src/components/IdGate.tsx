@@ -13,18 +13,22 @@ import {
 import { accountAccess, isIdGateOpenPath } from "@/lib/idGate";
 
 /**
- * App-wide 16+ ID lock.
+ * UK-only 16+ ID lock.
  *
- * Every account worldwide, new or existing, must send a government ID and a
- * selfie, and stays locked out of the whole app until an admin approves that
- * ACCOUNT check. The database refuses posts, comments, messages, likes and
- * follows from unapproved accounts as well; this screen is what the person
- * sees instead of a broken app. Signed-out visitors keep browsing and admins
- * are exempt.
+ * In the United Kingdom, every account — new or existing — must send a
+ * government ID and a selfie, and stays locked out of the whole app until an
+ * admin approves that ACCOUNT check. The database refuses posts, comments,
+ * messages, likes and follows from unapproved UK accounts as well; this screen
+ * is what the person sees instead of a broken app.
+ *
+ * Outside the UK the check does not apply: `idRequired` comes back false and
+ * this component renders the app straight through. Signed-out visitors keep
+ * browsing and admins are exempt.
  *
  * This lock reads the 16+ account check only. The 18+ adult verification is a
  * separate submission and a separate approval: passing this screen never
  * unlocks 18+ videos or Dating, and an adult approval never opens this gate.
+ * The adult check stays worldwide.
  *
  * Fails closed: nothing renders behind it until the answer has arrived for
  * the account that is signed in right now.
@@ -106,7 +110,7 @@ export function IdGate({ children }: { children: React.ReactNode }) {
                 ? "Thanks. Your ID is waiting for approval."
                 : access === "rejected"
                   ? "Your ID was not approved. Send a new one to try again."
-                  : `Verify that you are ${MIN_AGE} or older.`}
+                  : `UK accounts must confirm they are ${MIN_AGE} or older.`}
             </p>
           </div>
         </div>
@@ -114,7 +118,7 @@ export function IdGate({ children }: { children: React.ReactNode }) {
         <p className="text-sm leading-relaxed text-white/80">
           {access === "pending"
             ? "You can use Coolerup as soon as it is approved. This screen opens by itself when that happens."
-            : `Send a photo of your ID and a selfie holding it. You can't watch, post, comment or message until it has been approved. This check only opens the app — 18+ videos and Dating need a separate adult check.`}
+            : `Send a photo of your ID and a selfie holding it. You can't watch, post, comment or message until it has been approved. This check only opens the app — 18+ videos and Dating need a separate adult check, and that one applies everywhere.`}
         </p>
 
         <AgeVerificationPanel context="account" onSubmitted={() => void load()} />

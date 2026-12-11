@@ -140,6 +140,7 @@ function Settings() {
     adultStatus: ageStatus,
     loading: ageLoading,
     approved: ageAdult,
+    idRequired: accountIdRequired,
   } = useAgeVerification(Boolean(auth.user));
   // Playback quality is a device preference (localStorage `video_quality`).
   const { quality: videoQuality, setQuality: setVideoQuality } = useVideoQuality();
@@ -968,50 +969,54 @@ function Settings() {
               />
             </button>
           </div>
-          {/* The 16+ account check. This is a different approval from the 18+
-            adult check below: it only opens the app. */}
-          <div className="mt-3 rounded-xl border border-white/20 bg-white/10 px-4 py-3 text-white">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-white">Account ID check (16+)</p>
-                <p className="mt-0.5 text-xs text-white/60">
+          {/* The 16+ account check is UK-only. This is a different approval
+            from the 18+ adult check below: it only opens the app. Outside the
+            UK it is not required, so the card only appears for accounts that
+            need it or have already sent something. */}
+          {(accountIdRequired || accountStatus !== "none") && (
+            <div className="mt-3 rounded-xl border border-white/20 bg-white/10 px-4 py-3 text-white">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-white">Account ID check (16+)</p>
+                  <p className="mt-0.5 text-xs text-white/60">
+                    {ageLoading
+                      ? "Checking your account check…"
+                      : accountStatus === "approved"
+                        ? "Approved. This opens the app only — it does not unlock 18+ videos or Dating."
+                        : accountStatus === "pending"
+                          ? "Your ID is being reviewed. The app unlocks once it's approved."
+                          : accountStatus === "rejected"
+                            ? "Your last account ID check was rejected. Submit a new photo to try again."
+                            : "UK accounts must upload a government ID and a selfie to open the app."}
+                  </p>
+                </div>
+                <span
+                  className="shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold"
+                  style={{
+                    backgroundColor:
+                      accountStatus === "approved"
+                        ? "#22c55e"
+                        : accountStatus === "pending"
+                          ? "#FFC107"
+                          : accountStatus === "rejected"
+                            ? "#FE2C55"
+                            : "#333",
+                    color: accountStatus === "pending" ? "#000" : "#fff",
+                  }}
+                >
                   {ageLoading
-                    ? "Checking your account check…"
+                    ? "…"
                     : accountStatus === "approved"
-                      ? "Approved. This opens the app only — it does not unlock 18+ videos or Dating."
+                      ? "Approved"
                       : accountStatus === "pending"
-                        ? "Your ID is being reviewed. The app unlocks once it's approved."
+                        ? "In review"
                         : accountStatus === "rejected"
-                          ? "Your last account ID check was rejected. Submit a new photo to try again."
-                          : "Upload a government ID and a selfie to open the app."}
-                </p>
+                          ? "Rejected"
+                          : "Not verified"}
+                </span>
               </div>
-              <span
-                className="shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold"
-                style={{
-                  backgroundColor:
-                    accountStatus === "approved"
-                      ? "#22c55e"
-                      : accountStatus === "pending"
-                        ? "#FFC107"
-                        : accountStatus === "rejected"
-                          ? "#FE2C55"
-                          : "#333",
-                  color: accountStatus === "pending" ? "#000" : "#fff",
-                }}
-              >
-                {ageLoading
-                  ? "…"
-                  : accountStatus === "approved"
-                    ? "Approved"
-                    : accountStatus === "pending"
-                      ? "In review"
-                      : accountStatus === "rejected"
-                        ? "Rejected"
-                        : "Not verified"}
-              </span>
             </div>
-          </div>
+          )}
           {/* Real-ID verification for 18+ videos. A typed birthday is self-reported,
             so adult content stays locked until a moderator approves an ID. This
             approval is separate from the 16+ account check above. */}

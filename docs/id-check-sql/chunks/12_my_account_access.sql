@@ -29,7 +29,8 @@ returns table (
   adult_status text,
   adult_submitted_at timestamptz,
   adult_reviewed_at timestamptz,
-  adult_rejection_reason text
+  adult_rejection_reason text,
+  id_required boolean
 )
 language sql
 stable
@@ -62,7 +63,8 @@ as $$
     coalesce(d.status, 'none'),
     d.submitted_at,
     d.reviewed_at,
-    d.rejection_reason
+    d.rejection_reason,
+    public.account_id_required(u.uid)
   from (select auth.uid() as uid) u
   left join public.age_verifications a on a.user_id = u.uid
   left join public.adult_verifications d on d.user_id = u.uid

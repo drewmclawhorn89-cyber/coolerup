@@ -69,25 +69,34 @@ describe("age verification client wiring", () => {
     });
   });
 
-  it("requires account ID without needing a location lookup", async () => {
+  it("asks the server where the caller is before deciding if the check applies", async () => {
     clearAgeVerificationCache();
-    checks.region.mockRejectedValue(new Error("Unavailable"));
-    checks.rpc.mockImplementation((fn: string) => Promise.resolve({
-      data: fn === "account_id_required" ? true : null, error: null,
-    }));
+    checks.region.mockResolvedValue({ idRequired: true });
+    checks.rpc.mockResolvedValue({ data: null, error: null });
     expect(await fetchAgeVerification()).toMatchObject({
       status: "none", isAdult: false, idRequired: true,
     });
+    expect(checks.region).toHaveBeenCalled();
     expect(checks.rpc).toHaveBeenCalledWith("my_account_access");
   });
 
-  it("requires account ID for a non-UK pending account without granting adult access", async () => {
+  it("does not require the 16+ check outside the UK, and still locks 18+ content", async () => {
     clearAgeVerificationCache();
     checks.region.mockResolvedValue({ idRequired: false });
     checks.rpc.mockResolvedValue({ data: [{ status: "pending", is_adult: false }], error: null });
     expect(await fetchAgeVerification()).toMatchObject({
-      status: "pending", isAdult: false, idRequired: true,
+      status: "pending", isAdult: false, idRequired: false,
     });
+  });
+
+  it("trusts the database over the location fallback", async () => {
+    clearAgeVerificationCache();
+    checks.region.mockResolvedValue({ idRequired: true });
+    checks.rpc.mockResolvedValue({
+      data: [{ status: "none", is_adult: false, id_required: false }],
+      error: null,
+    });
+    expect(await fetchAgeVerification()).toMatchObject({ idRequired: false });
   });
 
   it("uploads into the caller's own folder", () => {

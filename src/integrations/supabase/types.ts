@@ -5185,6 +5185,7 @@ export type Database = {
           country: string
           document_type: string
           exempt: boolean
+          id_required: boolean
           is_adult: boolean
           rejection_reason: string
           reviewed_at: string

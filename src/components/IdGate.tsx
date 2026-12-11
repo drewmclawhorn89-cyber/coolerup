@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouterState } from "@tanstack/react-router";
-import { IdCard, Loader2, LogOut } from "lucide-react";
+import { IdCard, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AgeVerificationPanel } from "@/components/AgeVerificationDialog";
 import { useAuth } from "@/hooks/useAuth";
@@ -73,11 +73,9 @@ export function IdGate({ children }: { children: React.ReactNode }) {
   if (access === "checking") {
     return (
       <div
-        role="status"
-        className="fixed inset-0 z-[9998] flex items-center justify-center gap-2 bg-black text-sm text-white/60"
-      >
-        <Loader2 className="h-4 w-4 animate-spin" /> Checking your account…
-      </div>
+        aria-busy="true"
+        className="fixed inset-0 z-[9998] bg-black"
+      />
     );
   }
 

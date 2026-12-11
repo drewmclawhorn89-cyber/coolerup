@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth, refreshProfile } from "@/hooks/useAuth";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -6,9 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import { Camera, Loader2 } from "lucide-react";
+import { Camera, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { errorText } from "@/lib/uploadErrors";
+import { checkCustomizationTextSafety } from "@/lib/profileCustomization";
 
 export const LINK_FIELDS = [
   { key: "tiktok", label: "TikTok", placeholder: "https://tiktok.com/@you" },
@@ -51,6 +53,7 @@ export function EditProfileDialog({
   onOpenChange: (v: boolean) => void;
 }) {
   const auth = useAuth();
+  const navigate = useNavigate();
   const fileRef = useRef<HTMLInputElement>(null);
   const [displayName, setDisplayName] = useState("");
   const [bio, setBio] = useState("");
@@ -96,6 +99,11 @@ export function EditProfileDialog({
     }
     if (bio.length > 160) {
       toast.error("Bio must be 160 characters or less");
+      return;
+    }
+    const bioSafety = checkCustomizationTextSafety(bio, "bio");
+    if (!bioSafety.safe) {
+      toast.error(bioSafety.reason || "Bio contains blocked words");
       return;
     }
     const cleanLinks: Record<string, string> = {};
@@ -223,7 +231,20 @@ export function EditProfileDialog({
             <p className="text-xs text-muted-foreground">Username: @{auth.handle}</p>
           </div>
 
-          <Button onClick={save} disabled={saving} className="w-full">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              onOpenChange(false);
+              void navigate({ to: "/customize-profile" as never });
+            }}
+            className="min-h-[44px] w-full gap-2 border-white/25"
+          >
+            <Sparkles className="h-4 w-4 text-[#fe2c55]" />
+            Customize Profile
+          </Button>
+
+          <Button onClick={save} disabled={saving} className="min-h-[44px] w-full">
             {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Save
           </Button>

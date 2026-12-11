@@ -12,6 +12,7 @@ import {
   Loader2,
   Power,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   ShieldOff,
   Undo2,
@@ -58,6 +59,7 @@ import {
   setAppStatus,
   type AppStatus,
 } from "@/lib/maintenance";
+import { adminResetProfileCustomization } from "@/lib/profileCustomization";
 
 export const Route = createFileRoute("/admin")({
   staticData: { sitemap: false },
@@ -650,6 +652,27 @@ function AdminPage() {
                   >
                     <Ban className="h-3.5 w-3.5" /> Ban User
                   </Button>
+                  {(r.reported_username || r.reported_user_id) && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="gap-1.5 border-white/25 bg-black text-white hover:bg-white/10"
+                      disabled={busy === `reset-profile-${r.id}`}
+                      onClick={() =>
+                        void run(
+                          `reset-profile-${r.id}`,
+                          () =>
+                            adminResetProfileCustomization({
+                              userId: r.reported_user_id,
+                              username: r.reported_username,
+                            }),
+                          `@${r.reported_username || "profile"} reset to default black`,
+                        )
+                      }
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" /> Reset Profile to Default
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="ghost"

@@ -55,6 +55,22 @@ import { ProfileFullVideos } from "@/components/ProfileFullVideos";
 import { ProfileGifs } from "@/components/ProfileGifs";
 import { MemberPosts } from "@/components/MemberPosts";
 import { CreatorSubscribeButton } from "@/components/CreatorSubscribeButton";
+import { ProfileBackgroundLayer } from "@/components/ProfileBackgroundLayer";
+import { ProfileSongPlayer } from "@/components/ProfileSongPlayer";
+import { TopFriendsRow } from "@/components/TopFriendsRow";
+import {
+  bioFontClassName,
+  createDefaultCustomization,
+  fetchProfileCustomization,
+  fetchTopFriendProfiles,
+  getContrastTextForAccent,
+  getReadableProfileTextColor,
+  needsContrastOverlay,
+  normalizeHexColor,
+  PROFILE_CUSTOMIZATION_CHANGED_EVENT,
+  type ProfileCustomization,
+  type TopFriendProfile,
+} from "@/lib/profileCustomization";
 import { useProfileMediaCounts } from "@/lib/profileMediaCounts";
 import { canSeeProfileSection } from "@/lib/profileVisibility";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
@@ -419,8 +435,22 @@ function Profile() {
   const followersScrollRef = useRef<HTMLDivElement | null>(null);
   const followersSentinelRef = useRef<HTMLDivElement | null>(null);
 
+  const [followersSentinelRefCurrent] = useState(null);
+  void followersSentinelRefCurrent;
+  const [customization, setCustomization] = useState<ProfileCustomization>(() =>
+    createDefaultCustomization(""),
+  );
+  const [topFriendProfiles, setTopFriendProfiles] = useState<TopFriendProfile[]>([]);
+
   const equipped = useEquipped(username);
   const isOwn = !!auth.handle && auth.handle === username;
+  const activeCustomization = useMemo(
+    () =>
+      !isOwn && customization.is_public === false
+        ? createDefaultCustomization(profile?.id ?? "")
+        : customization,
+    [customization, isOwn, profile?.id],
+  );
   // The owner's plan is read from the account, so it follows them to a new
   // phone. Other viewers see nothing here.
   const mySubscription = useSubscription(isOwn ? auth.handle : null);
@@ -813,6 +843,71 @@ function Profile() {
     };
   }, [profile?.id]);
 
+  useEffect(() => {
+    const pid = profile?.id;
+    if (!pid) {
+      setCustomization(createDefaultCustomization(""));
+      return;
+    }
+    let alive = true;
+    const loadCustomization = () => {
+      void fetchProfileCustomization(pid).then((next) => {
+        if (alive) setCustomization(next);
+      });
+    };
+    loadCustomization();
+    const onCustomChange = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ userId?: string; data?: ProfileCustomization }>).detail;
+      if (detail?.userId === pid && detail.data) {
+        setCustomization(detail.data);
+      } else {
+        loadCustomization();
+      }
+    };
+    window.addEventListener(PROFILE_CUSTOMIZATION_CHANGED_EVENT, onCustomChange);
+    const ch =
+      typeof supabase.channel === "function"
+        ? supabase
+            .channel(`profile-customization:${pid}`)
+            .on(
+              "postgres_changes",
+              {
+                event: "*",
+                schema: "public",
+                table: "profile_customization",
+                filter: `user_id=eq.${pid}`,
+              },
+              () => {
+                loadCustomization();
+              },
+            )
+            .subscribe()
+        : null;
+    return () => {
+      alive = false;
+      window.removeEventListener(PROFILE_CUSTOMIZATION_CHANGED_EVENT, onCustomChange);
+      if (ch) void supabase.removeChannel(ch);
+    };
+  }, [profile?.id]);
+
+  useEffect(() => {
+    if (
+      isLockedPrivate ||
+      !activeCustomization.show_top_friends ||
+      activeCustomization.top_friends.length === 0
+    ) {
+      setTopFriendProfiles([]);
+      return;
+    }
+    let alive = true;
+    void fetchTopFriendProfiles(activeCustomization.top_friends).then((rows) => {
+      if (alive) setTopFriendProfiles(rows);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [isLockedPrivate, activeCustomization.show_top_friends, activeCustomization.top_friends]);
+
   // Exact totals for every profile number. `count: "exact"` ignores the 1000
   // row response cap that used to freeze counts at "1000".
   useEffect(() => {
@@ -1121,420 +1216,564 @@ function Profile() {
     );
   }
 
-  const effectiveCoverUrl =
-    profile?.cover_url ??
-    (isOwn
-      ? (auth.profile?.cover_url ??
-        (typeof auth.user?.user_metadata?.["cover_url"] === "string"
-          ? auth.user.user_metadata["cover_url"]
-          : null))
-      : null);
   const effectiveCoverHidden = Boolean(
     profile?.cover_hidden ??
     (isOwn ? (auth.profile?.cover_hidden ?? auth.user?.user_metadata?.["cover_hidden"]) : false),
   );
+  const effectiveCoverUrl = effectiveCoverHidden
+    ? null
+    : (activeCustomization.banner_image_url ??
+      profile?.cover_url ??
+      (isOwn
+        ? (auth.profile?.cover_url ??
+          (typeof auth.user?.user_metadata?.["cover_url"] === "string"
+            ? auth.user.user_metadata["cover_url"]
+            : null))
+        : null));
+
+  const hasCustomBackground = activeCustomization.background_type !== "default";
+  const hasCustomText = activeCustomization.text_color.toLowerCase() !== "#ffffff";
+  const hasCustomAccent =
+    activeCustomization.accent_color.toLowerCase() !== "#fe2c55" ||
+    Boolean(activeCustomization.updated_at && hasCustomBackground);
+  const readableTextColor =
+    hasCustomBackground || hasCustomText
+      ? getReadableProfileTextColor(activeCustomization)
+      : undefined;
+  const accentColor = normalizeHexColor(activeCustomization.accent_color, "#fe2c55");
+  const followAccentText = getContrastTextForAccent(accentColor);
+  const showReadabilityPanel = needsContrastOverlay(activeCustomization);
+  const isMySpaceLayout = activeCustomization.layout_style === "myspace" && !isLockedPrivate;
 
   return (
-    <div className="min-h-dvh w-full bg-background pb-[calc(2rem+env(safe-area-inset-bottom))] text-white">
-      <ProfileCover
-        userId={profile?.id ?? (isOwn ? auth.user?.id : null)}
-        username={username}
-        displayName={displayName}
-        coverUrl={effectiveCoverUrl}
-        coverHidden={effectiveCoverHidden}
-        isOwn={isOwn}
-        onCoverChanged={(nextRawUrl, nextHidden) =>
-          setProfile((prev) =>
-            prev ? { ...prev, cover_url: nextRawUrl, cover_hidden: nextHidden } : prev,
-          )
-        }
-      />
+    <div
+      className={`relative min-h-dvh w-full pb-[calc(2rem+env(safe-area-inset-bottom))] ${
+        hasCustomBackground ? "bg-transparent" : "bg-background"
+      } text-white`}
+      style={readableTextColor ? { color: readableTextColor } : undefined}
+    >
+      {hasCustomBackground && <ProfileBackgroundLayer customization={activeCustomization} />}
 
-      <div className="mx-auto max-w-4xl px-4">
-        <div className="flex flex-col items-start gap-3 pb-6 text-left">
-          <div className="relative z-10 -mt-[50px]">
-            <button
-              type="button"
-              disabled={stories.length === 0}
-              onClick={() => setStoryOpen(true)}
-              aria-label={stories.length ? "View story" : "Profile photo"}
-              className={`rounded-full border-[3px] border-white bg-background ${
-                christmas
-                  ? "christmas-ring p-0.5"
-                  : stories.length
-                    ? "bg-gradient-to-tr from-primary to-pink-500 p-0.5"
+      <div className="relative z-10">
+        <ProfileCover
+          userId={profile?.id ?? (isOwn ? auth.user?.id : null)}
+          username={username}
+          displayName={displayName}
+          coverUrl={effectiveCoverUrl}
+          coverHidden={effectiveCoverHidden}
+          isOwn={isOwn}
+          onCoverChanged={(nextRawUrl, nextHidden) =>
+            setProfile((prev) =>
+              prev ? { ...prev, cover_url: nextRawUrl, cover_hidden: nextHidden } : prev,
+            )
+          }
+        />
+
+        <div className={`mx-auto px-4 ${isMySpaceLayout ? "max-w-5xl" : "max-w-4xl"}`}>
+          {activeCustomization.show_top_friends &&
+            topFriendProfiles.length > 0 &&
+            !isLockedPrivate && (
+              <div className="pt-4">
+                <TopFriendsRow
+                  friends={topFriendProfiles}
+                  accentColor={accentColor}
+                  textColor={readableTextColor ?? "#ffffff"}
+                  needsDarkPanel={showReadabilityPanel}
+                />
+              </div>
+            )}
+
+          <div
+            className={
+              isMySpaceLayout
+                ? "mt-2 md:grid md:grid-cols-[320px_minmax(0,1fr)] md:items-start md:gap-6"
+                : ""
+            }
+          >
+            <div
+              className={`flex flex-col items-start gap-3 pb-6 text-left ${
+                isMySpaceLayout
+                  ? `rounded-2xl border p-4 md:sticky md:top-4 ${
+                      showReadabilityPanel ? "bg-black/65 backdrop-blur-sm" : "bg-black/35"
+                    }`
+                  : showReadabilityPanel
+                    ? "rounded-2xl bg-black/55 px-4 pb-6 backdrop-blur-sm"
                     : ""
               }`}
+              style={
+                isMySpaceLayout
+                  ? { borderColor: hasCustomAccent ? `${accentColor}55` : "rgba(255,255,255,0.15)" }
+                  : undefined
+              }
             >
-              <div
-                className={`flex h-[100px] w-[100px] items-center justify-center overflow-hidden rounded-full bg-primary ${findItem(equipped.top)?.className ?? ""} text-4xl uppercase text-primary-foreground`}
-              >
-                {shownAvatar ? (
-                  <img
-                    src={shownAvatar}
-                    alt={displayName}
-                    decoding="async"
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  username?.[0]
-                )}
-              </div>
-            </button>
-            <OnlineDot
-              visible={profilePresence.visible && profilePresence.isOnline}
-              size="lg"
-              className={isOwn ? "absolute bottom-1 left-1" : "absolute bottom-1 right-1"}
-            />
-            {isOwn && (
-              <>
+              <div className="relative z-10 -mt-[50px]">
                 <button
                   type="button"
-                  onClick={() => storyFile.current?.click()}
-                  disabled={storyUploading}
-                  aria-label="Add to your story"
-                  className="absolute bottom-0 right-0 flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-primary text-primary-foreground disabled:opacity-50"
+                  disabled={stories.length === 0}
+                  onClick={() => setStoryOpen(true)}
+                  aria-label={stories.length ? "View story" : "Profile photo"}
+                  className={`rounded-full border-[3px] border-white bg-background ${
+                    christmas
+                      ? "christmas-ring p-0.5"
+                      : stories.length
+                        ? "bg-gradient-to-tr from-primary to-pink-500 p-0.5"
+                        : ""
+                  }`}
                 >
-                  <Plus className="h-4 w-4" />
+                  <div
+                    className={`flex h-[100px] w-[100px] items-center justify-center overflow-hidden rounded-full bg-primary ${findItem(equipped.top)?.className ?? ""} text-4xl uppercase text-primary-foreground`}
+                  >
+                    {shownAvatar ? (
+                      <img
+                        src={shownAvatar}
+                        alt={displayName}
+                        decoding="async"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      username?.[0]
+                    )}
+                  </div>
                 </button>
-                <input
-                  ref={storyFile}
-                  type="file"
-                  accept="image/*,video/*"
-                  multiple
-                  className="hidden"
-                  onChange={(e) => void addStory(e.target.files)}
+                <OnlineDot
+                  visible={profilePresence.visible && profilePresence.isOnline}
+                  size="lg"
+                  className={isOwn ? "absolute bottom-1 left-1" : "absolute bottom-1 right-1"}
                 />
-              </>
-            )}
-          </div>
-          <div className="min-w-0 max-w-full">
-            <h1
-              className={`flex flex-wrap items-center gap-2 break-words text-2xl font-bold text-white ${findItem(equipped.name)?.className ?? ""}`}
-            >
-              {findItem(equipped.top)?.emoji} {displayName}
-            </h1>
-            <p className="flex flex-wrap items-center gap-1.5 text-sm text-white/75">
-              <span>@{username}</span>
-              <VerifiedBadge username={username} />
-            </p>
-            {isOwn &&
-              (mySubscription?.status === "active" || (myTrial.active && myTrial.planId)) && (
-                <p className="mt-1 flex justify-start">
-                  <span className="rounded-full border border-border bg-secondary/60 px-2 py-0.5 text-xs font-medium">
-                    {mySubscription?.status === "active"
-                      ? `${
-                          mySubscription.isLifetime
-                            ? "Lifetime"
-                            : (planById(mySubscription.planId)?.label ?? mySubscription.planId)
-                        } plan${mySubscription.source === "trial" ? " · Free trial" : ""}`
-                      : `${planById(myTrial.planId)?.label ?? myTrial.planId} plan · Free trial`}
-                  </span>
-                </p>
-              )}
-            {profilePresence.visible && !profilePresence.isOnline && (
-              <div className="mt-0.5 flex justify-start">
-                <OnlineStatusSubtitle status={profilePresence} />
-              </div>
-            )}
-          </div>
-          {shownBio && <p className="max-w-lg break-words text-sm text-white/80">{shownBio}</p>}
-          {profile?.links && Object.keys(profile.links).length > 0 && (
-            <div className="flex flex-wrap justify-start gap-2">
-              {LINK_FIELDS.filter(
-                (f) => profile.links?.[f.key] && normalizeLink(profile.links[f.key] as string),
-              ).map((f) => (
-                <a
-                  key={f.key}
-                  href={normalizeLink(profile.links![f.key] as string)!}
-                  target="_blank"
-                  rel="noopener noreferrer nofollow"
-                  className="rounded-full border border-border px-3 py-1 text-xs font-semibold text-white"
-                >
-                  {f.label}
-                </a>
-              ))}
-            </div>
-          )}
-          {!isOwn && auth.ready && (
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <Button
-                type="button"
-                onClick={() => void toggleProfileFollow()}
-                disabled={followBusy}
-                className="min-w-36 rounded-full bg-white font-bold text-black"
-                aria-pressed={followStatus !== "none"}
-              >
-                {followStatus === "following" ? (
+                {isOwn && (
                   <>
-                    <UserRoundCheck className="mr-2 h-4 w-4" /> {friends ? "Friends" : "Following"}
-                  </>
-                ) : followStatus === "requested" ? (
-                  <>
-                    <Clock className="mr-2 h-4 w-4" /> Requested
-                  </>
-                ) : (
-                  <>
-                    <UserRoundPlus className="mr-2 h-4 w-4" /> Follow
+                    <button
+                      type="button"
+                      onClick={() => storyFile.current?.click()}
+                      disabled={storyUploading}
+                      aria-label="Add to your story"
+                      className="absolute bottom-0 right-0 flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-primary text-primary-foreground disabled:opacity-50"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </button>
+                    <input
+                      ref={storyFile}
+                      type="file"
+                      accept="image/*,video/*"
+                      multiple
+                      className="hidden"
+                      onChange={(e) => void addStory(e.target.files)}
+                    />
                   </>
                 )}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() =>
-                  void navigate({ to: "/messages", search: { user: username } as never })
-                }
-                className="rounded-full border-white/25 bg-black/40 font-bold text-white"
-              >
-                <MessageCircle className="mr-2 h-4 w-4" /> Message
-              </Button>
-              <ReportButton
-                username={username}
-                target="profile"
-                targetUrl={typeof window !== "undefined" ? window.location.href : null}
-                targetText={profile?.bio?.trim() || profile?.display_name?.trim() || `@${username}`}
-                thumbnailUrl={avatar}
-                className="rounded-full border border-border p-2 text-white/80"
-                iconClassName="h-4 w-4"
-              />
-            </div>
-          )}
-          {isOwn && (
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setEditing(true)}
-                className="border-white/25 bg-transparent text-white"
-              >
-                <Pencil className="mr-2 h-3.5 w-3.5" /> Edit profile
-              </Button>
-              <Link
-                to="/settings"
-                className="inline-flex items-center rounded-md border border-white/25 bg-white px-3 py-1 text-sm font-medium text-black"
-              >
-                Settings
-              </Link>
-            </div>
-          )}
-          <ProfileStats
-            counts={statCounts}
-            username={username}
-            align="start"
-            onOpenFollowers={() => setFollowersOpen(true)}
-            onOpenFollowing={() => setFollowingOpen(true)}
-          />
-          {isOwn && <TikTokProfileCard username={username} />}
-          {profile?.id && (
-            <CreatorSubscribeButton creatorId={profile.id} username={username} isOwn={isOwn} />
-          )}
-        </div>
-
-        <div
-          role="tablist"
-          aria-label="Profile posts"
-          className={`mt-4 grid w-full border-b border-border ${
-            isOwn ? "grid-cols-8" : "grid-cols-6"
-          }`}
-        >
-          {TABS.filter((t) => (t.key !== "saved" && t.key !== "private") || isOwn).map((t) => {
-            const active = tab === t.key;
-            const Icon = t.icon;
-            // Exact totals — the very same variables the header uses, so the
-            // top stat and the tab can never disagree.
-            const n =
-              t.key === "videos"
-                ? videoCount
-                : t.key === "private"
-                  ? privateVideoCount
-                  : t.key === "reposts"
-                    ? repostsCount
-                    : t.key === "liked"
-                      ? likesGivenCount
-                      : t.key === "saved"
-                        ? savedCount
-                        : t.key === "full_videos"
-                          ? mediaCounts.full
-                          : t.key === "gifs"
-                            ? mediaCounts.gifs
-                            : null;
-            return (
-              <Button
-                variant="ghost"
-                key={t.key}
-                type="button"
-                onClick={() => setTab(t.key)}
-                aria-label={t.label}
-                aria-selected={active}
-                role="tab"
-                title={t.label}
-                className={`h-14 w-full min-w-0 flex-col gap-0.5 rounded-none border-b-2 px-0.5 py-1 text-foreground ${
-                  active ? "border-foreground font-bold" : "border-transparent"
-                }`}
-              >
-                <Icon
-                  className={`h-[18px] w-[18px] shrink-0 sm:h-5 sm:w-5 ${
-                    active && t.key === "liked" ? "fill-current" : ""
-                  }`}
-                />
-                <span className="max-w-full truncate text-[10px] font-bold leading-tight tracking-tight tabular-nums sm:text-xs sm:tracking-normal">
-                  {t.key === "members"
-                    ? "Members"
-                    : t.key === "private"
-                      ? "Private"
-                      : t.key === "full_videos" || t.key === "gifs"
-                        ? (n ?? "–")
-                        : counts === null
-                          ? "–"
-                          : n}
-                </span>
-              </Button>
-            );
-          })}
-        </div>
-
-        {isLockedPrivate ? (
-          <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
-            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
-              <Lock className="h-7 w-7 text-muted-foreground" />
-            </span>
-            <p className="text-base font-bold text-white">This account is private</p>
-            <p className="max-w-xs text-sm text-white/70">Follow to see their videos</p>
-          </div>
-        ) : (tab === "videos" && !canSeeShortVideos) ||
-          (tab === "reposts" && !canSeeReposts) ||
-          (tab === "full_videos" &&
-            !canSeeProfileSection(profile?.profile_visibility, "full_videos", isOwn)) ||
-          (tab === "gifs" && !canSeeProfileSection(profile?.profile_visibility, "gifs", isOwn)) ? (
-          <div className="flex flex-col items-center gap-2 px-6 py-12 text-center text-muted-foreground">
-            <Lock className="size-7" />
-            <p>These posts are private on this profile.</p>
-          </div>
-        ) : tab === "members" ? (
-          profile?.id && <MemberPosts creatorId={profile.id} isOwn={isOwn} />
-        ) : tab === "full_videos" ? (
-          profile?.id && (
-            <ProfileFullVideos
-              key={profile.id}
-              authorId={profile.id}
-              viewerId={auth.user?.id ?? null}
-            />
-          )
-        ) : tab === "gifs" ? (
-          profile?.id && <ProfileGifs key={`gifs-${profile.id}`} authorId={profile.id} />
-        ) : tab === "liked" && !canSeeLiked ? (
-          <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
-            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
-              <Lock className="h-7 w-7 text-muted-foreground" />
-            </span>
-            <p className="text-base font-bold">This user's liked videos are private</p>
-            <p className="max-w-xs text-sm text-muted-foreground">
-              Videos liked by @{username} are hidden by their privacy settings.
-            </p>
-          </div>
-        ) : tab === "liked" && likedLoading && likedVideos === null ? (
-          <VideoGridSkeleton count={6} />
-        ) : tab === "liked" && likesGivenCount === 0 ? (
-          <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
-            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
-              <Heart className="h-7 w-7 text-muted-foreground" />
-            </span>
-            <p className="text-base font-bold">
-              {isOwn ? "No liked videos yet" : "This user has no liked videos"}
-            </p>
-            <p className="max-w-xs text-sm text-muted-foreground">
-              {isOwn
-                ? "Videos you like will appear here."
-                : `Videos @${username} likes will appear here.`}
-            </p>
-          </div>
-        ) : tab === "private" && counts !== null && privateVideoCount === 0 ? (
-          <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
-            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
-              <EyeOff className="h-7 w-7 text-muted-foreground" />
-            </span>
-            <p className="text-base font-bold">No private videos</p>
-            <p className="max-w-xs text-sm text-muted-foreground">
-              Posts you mark Private live here. Only you can see them.
-            </p>
-          </div>
-        ) : tab === "saved" && savedCount === 0 ? (
-          <p className="py-10 text-center text-sm text-muted-foreground">No saved videos yet.</p>
-        ) : tab === "reposts" && repostsCount === 0 ? (
-          <p className="py-10 text-center text-sm text-muted-foreground">No reposts yet.</p>
-        ) : shownVideos === null ? (
-          <VideoGridSkeleton count={6} />
-        ) : (
-          <div className="grid grid-cols-3 gap-1">
-            {shownVideos.map((v, i) => (
-              <button
-                key={v.id}
-                type="button"
-                onClick={() => setOpen(i)}
-                className="group relative aspect-[3/4] overflow-hidden bg-secondary"
-                aria-label={`Open video by @${v.username}`}
-              >
-                <Thumb
-                  url={v.video_url}
-                  caption={parseCaption(v.caption || "").text}
-                  mature={Boolean(v.is_mature)}
-                />
-                <div
-                  data-testid={`profile-grid-views-${v.id}`}
-                  aria-label={`${formatCount(v.views_count ?? 0)} views`}
-                  className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/75 to-transparent px-1.5 pb-1.5 pt-5 text-[11px] font-bold text-white drop-shadow"
+              </div>
+              <div className="min-w-0 max-w-full">
+                <h1
+                  className={`flex flex-wrap items-center gap-2 break-words text-2xl font-bold text-white ${findItem(equipped.name)?.className ?? ""}`}
+                  style={readableTextColor ? { color: readableTextColor } : undefined}
                 >
-                  <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                  <span className="tabular-nums">{formatCount(v.views_count ?? 0)}</span>
+                  {findItem(equipped.top)?.emoji} {displayName}
+                </h1>
+                <p
+                  className={`flex flex-wrap items-center gap-1.5 text-sm ${
+                    readableTextColor ? "opacity-80" : "text-white/75"
+                  }`}
+                  style={readableTextColor ? { color: readableTextColor } : undefined}
+                >
+                  <span>@{username}</span>
+                  <VerifiedBadge username={username} />
+                </p>
+                {activeCustomization.profile_song_name && (
+                  <p
+                    data-testid="profile-song-title"
+                    className="mt-1 truncate text-xs font-semibold"
+                    style={{
+                      color: hasCustomAccent ? accentColor : (readableTextColor ?? "#ffffff"),
+                    }}
+                  >
+                    ♫ {activeCustomization.profile_song_name}
+                  </p>
+                )}
+                {activeCustomization.profile_song_url && (
+                  <div className="pt-2">
+                    <ProfileSongPlayer
+                      songUrl={activeCustomization.profile_song_url}
+                      songName={activeCustomization.profile_song_name || "Profile Song"}
+                      accentColor={accentColor}
+                      textColor={readableTextColor ?? "#ffffff"}
+                    />
+                  </div>
+                )}
+                {isOwn &&
+                  (mySubscription?.status === "active" || (myTrial.active && myTrial.planId)) && (
+                    <p className="mt-1 flex justify-start">
+                      <span className="rounded-full border border-border bg-secondary/60 px-2 py-0.5 text-xs font-medium">
+                        {mySubscription?.status === "active"
+                          ? `${
+                              mySubscription.isLifetime
+                                ? "Lifetime"
+                                : (planById(mySubscription.planId)?.label ?? mySubscription.planId)
+                            } plan${mySubscription.source === "trial" ? " · Free trial" : ""}`
+                          : `${planById(myTrial.planId)?.label ?? myTrial.planId} plan · Free trial`}
+                      </span>
+                    </p>
+                  )}
+                {profilePresence.visible && !profilePresence.isOnline && (
+                  <div className="mt-0.5 flex justify-start">
+                    <OnlineStatusSubtitle status={profilePresence} />
+                  </div>
+                )}
+              </div>
+              {shownBio && (
+                <p
+                  className={`max-w-lg break-words text-sm ${
+                    readableTextColor ? "" : "text-white/80"
+                  } ${bioFontClassName(activeCustomization.bio_font)}`}
+                  style={readableTextColor ? { color: readableTextColor } : undefined}
+                >
+                  {shownBio}
+                </p>
+              )}
+              {profile?.links && Object.keys(profile.links).length > 0 && (
+                <div className="flex flex-wrap justify-start gap-2">
+                  {LINK_FIELDS.filter(
+                    (f) => profile.links?.[f.key] && normalizeLink(profile.links[f.key] as string),
+                  ).map((f) => (
+                    <a
+                      key={f.key}
+                      href={normalizeLink(profile.links![f.key] as string)!}
+                      target="_blank"
+                      rel="noopener noreferrer nofollow"
+                      className="rounded-full border border-border px-3 py-1 text-xs font-semibold text-white"
+                      style={
+                        hasCustomAccent || readableTextColor
+                          ? {
+                              borderColor: hasCustomAccent ? accentColor : undefined,
+                              color: hasCustomAccent ? accentColor : readableTextColor,
+                            }
+                          : undefined
+                      }
+                    >
+                      {f.label}
+                    </a>
+                  ))}
                 </div>
-              </button>
-            ))}
-          </div>
-        )}
+              )}
+              {!isOwn && auth.ready && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <Button
+                    type="button"
+                    onClick={() => void toggleProfileFollow()}
+                    disabled={followBusy}
+                    className="min-w-36 rounded-full bg-white font-bold text-black"
+                    style={
+                      hasCustomAccent
+                        ? { backgroundColor: accentColor, color: followAccentText }
+                        : undefined
+                    }
+                    aria-pressed={followStatus !== "none"}
+                  >
+                    {followStatus === "following" ? (
+                      <>
+                        <UserRoundCheck className="mr-2 h-4 w-4" />{" "}
+                        {friends ? "Friends" : "Following"}
+                      </>
+                    ) : followStatus === "requested" ? (
+                      <>
+                        <Clock className="mr-2 h-4 w-4" /> Requested
+                      </>
+                    ) : (
+                      <>
+                        <UserRoundPlus className="mr-2 h-4 w-4" /> Follow
+                      </>
+                    )}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      void navigate({ to: "/messages", search: { user: username } as never })
+                    }
+                    className="rounded-full border-white/25 bg-black/40 font-bold text-white"
+                    style={
+                      hasCustomAccent || readableTextColor
+                        ? {
+                            borderColor: hasCustomAccent ? `${accentColor}99` : undefined,
+                            color: readableTextColor ?? "#ffffff",
+                          }
+                        : undefined
+                    }
+                  >
+                    <MessageCircle className="mr-2 h-4 w-4" /> Message
+                  </Button>
+                  <ReportButton
+                    username={username}
+                    target="profile"
+                    targetUrl={typeof window !== "undefined" ? window.location.href : null}
+                    targetText={
+                      profile?.bio?.trim() || profile?.display_name?.trim() || `@${username}`
+                    }
+                    thumbnailUrl={avatar}
+                    className="rounded-full border border-border p-2 text-white/80"
+                    iconClassName="h-4 w-4"
+                  />
+                </div>
+              )}
+              {isOwn && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setEditing(true)}
+                    className="border-white/25 bg-transparent text-white"
+                    style={
+                      hasCustomAccent || readableTextColor
+                        ? {
+                            borderColor: hasCustomAccent ? accentColor : undefined,
+                            color: readableTextColor ?? "#ffffff",
+                          }
+                        : undefined
+                    }
+                  >
+                    <Pencil className="mr-2 h-3.5 w-3.5" /> Edit profile
+                  </Button>
+                  <Link
+                    to="/settings"
+                    className="inline-flex items-center rounded-md border border-white/25 bg-white px-3 py-1 text-sm font-medium text-black"
+                  >
+                    Settings
+                  </Link>
+                </div>
+              )}
+              <ProfileStats
+                counts={statCounts}
+                username={username}
+                align="start"
+                textColor={readableTextColor}
+                onOpenFollowers={() => setFollowersOpen(true)}
+                onOpenFollowing={() => setFollowingOpen(true)}
+              />
+              {isOwn && <TikTokProfileCard username={username} />}
+              {profile?.id && (
+                <CreatorSubscribeButton creatorId={profile.id} username={username} isOwn={isOwn} />
+              )}
+            </div>
 
-        {tab === "liked" && isOwn && !showLiked && (
-          <p className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
-            <EyeOff className="h-3.5 w-3.5" /> Only you can see your liked videos
-          </p>
-        )}
-        {hasMore[tab] && <div ref={sentinel} className="h-10" />}
-        {loadingMore && shownVideos !== null && <FeedLoadingSpinner />}
+            <div className="min-w-0">
+              <div
+                role="tablist"
+                aria-label="Profile posts"
+                className={`mt-4 grid w-full border-b border-border ${
+                  isOwn ? "grid-cols-8" : "grid-cols-6"
+                }`}
+                style={hasCustomAccent ? { borderColor: `${accentColor}44` } : undefined}
+              >
+                {TABS.filter((t) => (t.key !== "saved" && t.key !== "private") || isOwn).map(
+                  (t) => {
+                    const active = tab === t.key;
+                    const Icon = t.icon;
+                    // Exact totals — the very same variables the header uses, so the
+                    // top stat and the tab can never disagree.
+                    const n =
+                      t.key === "videos"
+                        ? videoCount
+                        : t.key === "private"
+                          ? privateVideoCount
+                          : t.key === "reposts"
+                            ? repostsCount
+                            : t.key === "liked"
+                              ? likesGivenCount
+                              : t.key === "saved"
+                                ? savedCount
+                                : t.key === "full_videos"
+                                  ? mediaCounts.full
+                                  : t.key === "gifs"
+                                    ? mediaCounts.gifs
+                                    : null;
+                    return (
+                      <Button
+                        variant="ghost"
+                        key={t.key}
+                        type="button"
+                        onClick={() => setTab(t.key)}
+                        aria-label={t.label}
+                        aria-selected={active}
+                        role="tab"
+                        title={t.label}
+                        className={`h-14 w-full min-w-0 flex-col gap-0.5 rounded-none border-b-2 px-0.5 py-1 text-foreground ${
+                          active ? "border-foreground font-bold" : "border-transparent"
+                        }`}
+                        style={{
+                          ...(readableTextColor ? { color: readableTextColor } : {}),
+                          ...(active && hasCustomAccent
+                            ? { borderColor: accentColor, color: accentColor }
+                            : {}),
+                        }}
+                      >
+                        <Icon
+                          className={`h-[18px] w-[18px] shrink-0 sm:h-5 sm:w-5 ${
+                            active && t.key === "liked" ? "fill-current" : ""
+                          }`}
+                        />
+                        <span className="max-w-full truncate text-[10px] font-bold leading-tight tracking-tight tabular-nums sm:text-xs sm:tracking-normal">
+                          {t.key === "members"
+                            ? "Members"
+                            : t.key === "private"
+                              ? "Private"
+                              : t.key === "full_videos" || t.key === "gifs"
+                                ? (n ?? "–")
+                                : counts === null
+                                  ? "–"
+                                  : n}
+                        </span>
+                      </Button>
+                    );
+                  },
+                )}
+              </div>
 
-        {isOwn && (
-          <div className="mt-5 space-y-3 px-1">
-            <PaidShelf
-              title="My Paid Videos"
-              hint="You keep 80% of every unlock."
-              empty="No paid videos yet. Turn on “Make this video Paid” when you upload."
-              loading={myPaid.loading}
-              items={myPaid.videos.map((v) => ({
-                id: v.id,
-                kind: v.kind,
-                title: v.title,
-                thumbnailUrl: v.thumbnailUrl,
-                videoUrl: v.videoUrl,
-                priceCents: v.priceCents,
-              }))}
-              onOpen={setPaidPreview}
-            />
-            <PaidShelf
-              title="Purchased Videos"
-              empty="You haven't unlocked any paid videos yet."
-              loading={purchased.loading}
-              items={purchased.videos.map((v) => ({
-                id: v.videoId,
-                kind: v.kind,
-                title: v.caption || "Paid video",
-                thumbnailUrl: v.thumbnailUrl,
-                videoUrl: v.videoUrl,
-                priceCents: v.amountCents,
-                subtitle: v.username ? `@${v.username}` : undefined,
-              }))}
-              onOpen={setPaidPreview}
-            />
+              {isLockedPrivate ? (
+                <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
+                  <span className="flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
+                    <Lock className="h-7 w-7 text-muted-foreground" />
+                  </span>
+                  <p className="text-base font-bold text-white">This account is private</p>
+                  <p className="max-w-xs text-sm text-white/70">Follow to see their videos</p>
+                </div>
+              ) : (tab === "videos" && !canSeeShortVideos) ||
+                (tab === "reposts" && !canSeeReposts) ||
+                (tab === "full_videos" &&
+                  !canSeeProfileSection(profile?.profile_visibility, "full_videos", isOwn)) ||
+                (tab === "gifs" &&
+                  !canSeeProfileSection(profile?.profile_visibility, "gifs", isOwn)) ? (
+                <div className="flex flex-col items-center gap-2 px-6 py-12 text-center text-muted-foreground">
+                  <Lock className="size-7" />
+                  <p>These posts are private on this profile.</p>
+                </div>
+              ) : tab === "members" ? (
+                profile?.id && <MemberPosts creatorId={profile.id} isOwn={isOwn} />
+              ) : tab === "full_videos" ? (
+                profile?.id && (
+                  <ProfileFullVideos
+                    key={profile.id}
+                    authorId={profile.id}
+                    viewerId={auth.user?.id ?? null}
+                  />
+                )
+              ) : tab === "gifs" ? (
+                profile?.id && <ProfileGifs key={`gifs-${profile.id}`} authorId={profile.id} />
+              ) : tab === "liked" && !canSeeLiked ? (
+                <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
+                  <span className="flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
+                    <Lock className="h-7 w-7 text-muted-foreground" />
+                  </span>
+                  <p className="text-base font-bold">This user's liked videos are private</p>
+                  <p className="max-w-xs text-sm text-muted-foreground">
+                    Videos liked by @{username} are hidden by their privacy settings.
+                  </p>
+                </div>
+              ) : tab === "liked" && likedLoading && likedVideos === null ? (
+                <VideoGridSkeleton count={6} />
+              ) : tab === "liked" && likesGivenCount === 0 ? (
+                <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
+                  <span className="flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
+                    <Heart className="h-7 w-7 text-muted-foreground" />
+                  </span>
+                  <p className="text-base font-bold">
+                    {isOwn ? "No liked videos yet" : "This user has no liked videos"}
+                  </p>
+                  <p className="max-w-xs text-sm text-muted-foreground">
+                    {isOwn
+                      ? "Videos you like will appear here."
+                      : `Videos @${username} likes will appear here.`}
+                  </p>
+                </div>
+              ) : tab === "private" && counts !== null && privateVideoCount === 0 ? (
+                <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
+                  <span className="flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
+                    <EyeOff className="h-7 w-7 text-muted-foreground" />
+                  </span>
+                  <p className="text-base font-bold">No private videos</p>
+                  <p className="max-w-xs text-sm text-muted-foreground">
+                    Posts you mark Private live here. Only you can see them.
+                  </p>
+                </div>
+              ) : tab === "saved" && savedCount === 0 ? (
+                <p className="py-10 text-center text-sm text-muted-foreground">
+                  No saved videos yet.
+                </p>
+              ) : tab === "reposts" && repostsCount === 0 ? (
+                <p className="py-10 text-center text-sm text-muted-foreground">No reposts yet.</p>
+              ) : shownVideos === null ? (
+                <VideoGridSkeleton count={6} />
+              ) : (
+                <div className="grid grid-cols-3 gap-1">
+                  {shownVideos.map((v, i) => (
+                    <button
+                      key={v.id}
+                      type="button"
+                      onClick={() => setOpen(i)}
+                      className="group relative aspect-[3/4] overflow-hidden bg-secondary"
+                      aria-label={`Open video by @${v.username}`}
+                    >
+                      <Thumb
+                        url={v.video_url}
+                        caption={parseCaption(v.caption || "").text}
+                        mature={Boolean(v.is_mature)}
+                      />
+                      <div
+                        data-testid={`profile-grid-views-${v.id}`}
+                        aria-label={`${formatCount(v.views_count ?? 0)} views`}
+                        className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/75 to-transparent px-1.5 pb-1.5 pt-5 text-[11px] font-bold text-white drop-shadow"
+                      >
+                        <Eye className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                        <span className="tabular-nums">{formatCount(v.views_count ?? 0)}</span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {tab === "liked" && isOwn && !showLiked && (
+                <p className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
+                  <EyeOff className="h-3.5 w-3.5" /> Only you can see your liked videos
+                </p>
+              )}
+              {hasMore[tab] && <div ref={sentinel} className="h-10" />}
+              {loadingMore && shownVideos !== null && <FeedLoadingSpinner />}
+
+              {isOwn && (
+                <div className="mt-5 space-y-3 px-1">
+                  <PaidShelf
+                    title="My Paid Videos"
+                    hint="You keep 80% of every unlock."
+                    empty="No paid videos yet. Turn on “Make this video Paid” when you upload."
+                    loading={myPaid.loading}
+                    items={myPaid.videos.map((v) => ({
+                      id: v.id,
+                      kind: v.kind,
+                      title: v.title,
+                      thumbnailUrl: v.thumbnailUrl,
+                      videoUrl: v.videoUrl,
+                      priceCents: v.priceCents,
+                    }))}
+                    onOpen={setPaidPreview}
+                  />
+                  <PaidShelf
+                    title="Purchased Videos"
+                    empty="You haven't unlocked any paid videos yet."
+                    loading={purchased.loading}
+                    items={purchased.videos.map((v) => ({
+                      id: v.videoId,
+                      kind: v.kind,
+                      title: v.caption || "Paid video",
+                      thumbnailUrl: v.thumbnailUrl,
+                      videoUrl: v.videoUrl,
+                      priceCents: v.amountCents,
+                      subtitle: v.username ? `@${v.username}` : undefined,
+                    }))}
+                    onOpen={setPaidPreview}
+                  />
+                </div>
+              )}
+            </div>
           </div>
-        )}
+        </div>
       </div>
 
       <Dialog open={paidPreview !== null} onOpenChange={(o) => !o && setPaidPreview(null)}>

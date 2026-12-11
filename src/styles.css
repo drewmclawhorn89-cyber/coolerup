@@ -830,3 +830,38 @@
     transform: translate3d(0, 40vh, 0);
   }
 }
+
+/* ---------------------------------------------------------------------------
+   MySpace-style Profile Bio Fonts
+   --------------------------------------------------------------------------- */
+.bio-font-normal {
+  font-family: var(--font-sans);
+  font-weight: 400;
+}
+
+.bio-font-bold {
+  font-family: "Archivo Black", var(--font-sans);
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.bio-font-cool {
+  font-family: "Space Grotesk", "Trebuchet MS", var(--font-sans);
+  font-style: italic;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.bio-font-cute {
+  font-family: "Fredoka", "Quicksand", "Trebuchet MS", var(--font-sans);
+  font-weight: 500;
+  letter-spacing: 0.015em;
+}
+
+.bio-font-gamer {
+  font-family: "Orbitron", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+

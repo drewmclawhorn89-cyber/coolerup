@@ -1,0 +1,399 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+
+const {
+  rpcMock,
+  fromMock,
+  untypedFromMock,
+  navigateMock,
+  storageUploadMock,
+  storageGetPublicUrlMock,
+} = vi.hoisted(() => ({
+  rpcMock: vi.fn(),
+  fromMock: vi.fn(),
+  untypedFromMock: vi.fn(),
+  navigateMock: vi.fn(),
+  storageUploadMock: vi.fn(),
+  storageGetPublicUrlMock: vi.fn(),
+}));
+
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({
+    children,
+    className,
+    to,
+    params,
+  }: {
+    children: ReactNode;
+    className?: string;
+    to?: string;
+    params?: { username?: string };
+  }) => (
+    <a href={params?.username ? `/u/${params.username}` : to} className={className}>
+      {children}
+    </a>
+  ),
+  useNavigate: () => navigateMock,
+}));
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: { id: "user-1" },
+    profile: {
+      id: "user-1",
+      handle: "alice",
+      display_name: "Alice",
+      bio: "Hello world",
+      avatar_url: null,
+      links: {},
+      show_liked: true,
+    },
+    name: "Alice",
+  }),
+  refreshProfile: vi.fn(),
+}));
+
+vi.mock("@/integrations/supabase/client", () => ({
+  supabase: {
+    rpc: rpcMock,
+    from: fromMock,
+    storage: {
+      from: () => ({
+        upload: storageUploadMock,
+        getPublicUrl: storageGetPublicUrlMock,
+        createSignedUrl: vi.fn().mockResolvedValue({ data: { signedUrl: null } }),
+      }),
+    },
+  },
+}));
+
+vi.mock("@/lib/untypedDb", () => ({
+  untypedDb: {
+    from: untypedFromMock,
+  },
+}));
+
+vi.mock("@/lib/youtubeIframeLoader", () => ({
+  YT_PLAYING: 1,
+  YT_PAUSED: 2,
+  YT_ENDED: 0,
+  loadYouTubeIframeApi: vi.fn(() => new Promise(() => {})),
+}));
+
+import {
+  DEFAULT_PROFILE_CUSTOMIZATION,
+  MAX_TOP_FRIENDS,
+  adminResetProfileCustomization,
+  bioFontClassName,
+  checkCustomizationTextSafety,
+  createDefaultCustomization,
+  getContrastTextForAccent,
+  needsContrastOverlay,
+  normalizeHexColor,
+  normalizeTopFriendsList,
+  resetProfileCustomization,
+  sanitizeMediaUrl,
+  saveProfileCustomization,
+  validateYouTubeMusicUrl,
+} from "@/lib/profileCustomization";
+import { ProfileBackgroundLayer } from "@/components/ProfileBackgroundLayer";
+import { ProfileSongPlayer } from "@/components/ProfileSongPlayer";
+import { TopFriendsRow } from "@/components/TopFriendsRow";
+import { ProfilePreviewSurface } from "@/components/ProfilePreviewSurface";
+import { EditProfileDialog } from "@/components/EditProfileDialog";
+
+const read = (rel: string) => readFileSync(resolve(process.cwd(), rel), "utf8");
+
+describe("MySpace profile customization database migration", () => {
+  it("defines profile_customization with all required columns, profile_backgrounds RLS, and admin reset", () => {
+    const drizzleSql = read("drizzle/migrations/0053_profile_customization.sql");
+    const supabaseSql = read("supabase/migrations/20261340000000_profile_customization.sql");
+
+    for (const sql of [drizzleSql, supabaseSql]) {
+      for (const col of [
+        "user_id",
+        "background_type",
+        "background_value",
+        "background_color",
+        "text_color",
+        "accent_color",
+        "banner_image_url",
+        "profile_song_url",
+        "profile_song_name",
+        "layout_style",
+        "show_top_friends",
+        "top_friends",
+        "bio_font",
+        "is_public",
+      ]) {
+        expect(sql).toContain(col);
+      }
+      expect(sql.toLowerCase()).toContain("create table if not exists public.profile_backgrounds");
+      expect(sql).toContain("'profile-backgrounds'");
+      expect(sql).toContain("admin_reset_profile_customization");
+    }
+  });
+});
+
+describe("profileCustomization security, validation, and contrast helpers", () => {
+  it("sanitizes hex colors and rejects CSS injection", () => {
+    expect(normalizeHexColor("#AbC", "#000000")).toBe("#aabbcc");
+    expect(normalizeHexColor("#112233", "#000000")).toBe("#112233");
+    expect(normalizeHexColor("red; background:url(javascript:alert(1))", "#000000")).toBe(
+      "#000000",
+    );
+  });
+
+  it("blocks dangerous schemes, SVG payloads, and scripts in media URLs", () => {
+    expect(sanitizeMediaUrl("javascript:alert(1)")).toBeNull();
+    expect(sanitizeMediaUrl("vbscript:msgbox(1)")).toBeNull();
+    expect(sanitizeMediaUrl("data:text/html,<script>alert(1)</script>")).toBeNull();
+    expect(sanitizeMediaUrl("data:image/svg+xml,<svg/>")).toBeNull();
+    expect(sanitizeMediaUrl("https://cdn.example.com/bg.mp4")).toBe(
+      "https://cdn.example.com/bg.mp4",
+    );
+    expect(sanitizeMediaUrl("profile-backgrounds:u1/bg.jpg")).toBe("profile-backgrounds:u1/bg.jpg");
+  });
+
+  it("validates YouTube Music and YouTube song links only", () => {
+    const ytMusic = validateYouTubeMusicUrl("https://music.youtube.com/watch?v=dQw4w9WgXcQ&si=123");
+    expect(ytMusic.valid).toBe(true);
+    expect(ytMusic.videoId).toBe("dQw4w9WgXcQ");
+    expect(ytMusic.normalizedUrl).toBe("https://music.youtube.com/watch?v=dQw4w9WgXcQ");
+
+    const ytShort = validateYouTubeMusicUrl("https://youtu.be/dQw4w9WgXcQ");
+    expect(ytShort.valid).toBe(true);
+    expect(ytShort.videoId).toBe("dQw4w9WgXcQ");
+
+    const evil = validateYouTubeMusicUrl("https://evil.example.com/malware.mp3");
+    expect(evil.valid).toBe(false);
+    expect(evil.normalizedUrl).toBeNull();
+  });
+
+  it("blocks profanity and custom HTML/scripts in bios and song names", () => {
+    expect(checkCustomizationTextSafety("Skater vibes & late night beats", "bio").safe).toBe(true);
+    expect(checkCustomizationTextSafety("<script>alert(1)</script>", "bio").safe).toBe(false);
+    expect(checkCustomizationTextSafety("fuck this song", "song name").safe).toBe(false);
+    expect(checkCustomizationTextSafety("Midnight City - M83", "song name").safe).toBe(true);
+  });
+
+  it("applies automatic contrast overlay for image, video, and low-contrast colors", () => {
+    expect(
+      needsContrastOverlay({
+        background_type: "default",
+        background_color: "#000000",
+        text_color: "#ffffff",
+      }),
+    ).toBe(false);
+    expect(
+      needsContrastOverlay({
+        background_type: "image",
+        background_color: "#000000",
+        text_color: "#ffffff",
+      }),
+    ).toBe(true);
+    expect(
+      needsContrastOverlay({
+        background_type: "video",
+        background_color: "#000000",
+        text_color: "#ffffff",
+      }),
+    ).toBe(true);
+    expect(
+      needsContrastOverlay({
+        background_type: "color",
+        background_color: "#eeeeee",
+        text_color: "#ffffff",
+      }),
+    ).toBe(true);
+    expect(getContrastTextForAccent("#ffffff")).toBe("#000000");
+    expect(getContrastTextForAccent("#000000")).toBe("#ffffff");
+  });
+
+  it("caps Top Friends at 8 unique handles", () => {
+    const friends = normalizeTopFriendsList([
+      "@Alice",
+      "alice",
+      "bob",
+      "carol",
+      "dave",
+      "eve",
+      "frank",
+      "grace",
+      "heidi",
+      "ivan",
+    ]);
+    expect(friends).toHaveLength(MAX_TOP_FRIENDS);
+    expect(friends).toEqual(["alice", "bob", "carol", "dave", "eve", "frank", "grace", "heidi"]);
+  });
+
+  it("saves, resets, and supports one-tap admin reset", async () => {
+    const maybeSingleMock = vi.fn().mockResolvedValue({
+      data: {
+        user_id: "user-1",
+        ...DEFAULT_PROFILE_CUSTOMIZATION,
+        background_type: "color",
+        background_color: "#1e1b4b",
+        accent_color: "#22d3ee",
+        layout_style: "myspace",
+        top_friends: ["bob"],
+      },
+      error: null,
+    });
+    const selectMock = vi.fn().mockReturnValue({ maybeSingle: maybeSingleMock });
+    const upsertMock = vi.fn().mockReturnValue({ select: selectMock });
+    untypedFromMock.mockReturnValue({ upsert: upsertMock });
+
+    const saved = await saveProfileCustomization("user-1", {
+      background_type: "color",
+      background_color: "#1e1b4b",
+      accent_color: "#22d3ee",
+      layout_style: "myspace",
+      top_friends: ["bob"],
+      profile_song_url: "https://music.youtube.com/watch?v=dQw4w9WgXcQ",
+      profile_song_name: "Never Gonna Give You Up",
+    });
+    expect(saved.ok).toBe(true);
+    expect(saved.data?.layout_style).toBe("myspace");
+    expect(saved.data?.accent_color).toBe("#22d3ee");
+
+    const badSave = await saveProfileCustomization("user-1", {
+      profile_song_url: "https://notyoutube.example.org/track",
+    });
+    expect(badSave.ok).toBe(false);
+
+    const resetRes = await resetProfileCustomization("user-1");
+    expect(resetRes.ok).toBe(true);
+
+    rpcMock.mockResolvedValue({ data: { ok: true }, error: null });
+    const adminRes = await adminResetProfileCustomization({
+      userId: "user-2",
+      username: "troublemaker",
+    });
+    expect(adminRes.ok).toBe(true);
+    expect(rpcMock).toHaveBeenCalledWith("admin_reset_profile_customization", {
+      _target_user_id: "user-2",
+      _target_username: "troublemaker",
+    });
+  });
+});
+
+describe("MySpace profile UI components", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("never autoplays ProfileSongPlayer and keeps sound muted by default until user taps Play", () => {
+    render(
+      <ProfileSongPlayer
+        songUrl="https://music.youtube.com/watch?v=dQw4w9WgXcQ"
+        songName="Dreams"
+        accentColor="#22d3ee"
+      />,
+    );
+
+    expect(screen.getByText("Dreams")).toBeTruthy();
+    expect(screen.getByText("Tap Play to listen")).toBeTruthy();
+    expect(screen.getByLabelText("Unmute profile song")).toBeTruthy();
+    expect(screen.queryByTitle("Dreams")).toBeNull();
+
+    fireEvent.click(screen.getByLabelText("Play Dreams"));
+    expect(screen.getByLabelText("Pause Dreams")).toBeTruthy();
+    expect(screen.getByTitle("Dreams")).toBeTruthy();
+    expect(screen.getByLabelText("Mute profile song")).toBeTruthy();
+  });
+
+  it("renders TopFriendsRow with links to each friend's profile", () => {
+    render(
+      <TopFriendsRow
+        friends={[
+          { user_id: "2", handle: "bob", display_name: "Bob", avatar_url: null },
+          { user_id: "3", handle: "carol", display_name: "Carol", avatar_url: null },
+        ]}
+        accentColor="#38bdf8"
+      />,
+    );
+
+    const row = screen.getByTestId("top-friends-row");
+    expect(row.textContent).toContain("Top Friends");
+    expect(row.textContent).toContain("Bob");
+    expect(row.textContent).toContain("@carol");
+    const links = row.querySelectorAll("a");
+    expect(links[0]?.getAttribute("href")).toBe("/u/bob");
+    expect(links[1]?.getAttribute("href")).toBe("/u/carol");
+  });
+
+  it("renders ProfileBackgroundLayer with contrast overlay for photo/video backgrounds", () => {
+    render(
+      <ProfileBackgroundLayer
+        customization={{
+          background_type: "image",
+          background_value: "https://cdn.example.com/bg.jpg",
+          background_color: "#000000",
+          text_color: "#ffffff",
+        }}
+      />,
+    );
+    expect(screen.getByTestId("profile-background-layer")).toBeTruthy();
+    expect(screen.getByTestId("profile-contrast-overlay")).toBeTruthy();
+  });
+
+  it("renders ProfilePreviewSurface with bio font, song title, Top Friends, and MySpace layout", () => {
+    const custom = {
+      ...createDefaultCustomization("user-1"),
+      background_type: "color" as const,
+      background_color: "#0f172a",
+      text_color: "#f8fafc",
+      accent_color: "#a855f7",
+      profile_song_url: "https://music.youtube.com/watch?v=dQw4w9WgXcQ",
+      profile_song_name: "Starlight",
+      layout_style: "myspace" as const,
+      show_top_friends: true,
+      top_friends: ["bob"],
+      bio_font: "cute" as const,
+    };
+
+    render(
+      <ProfilePreviewSurface
+        customization={custom}
+        username="alice"
+        displayName="Alice"
+        bio="Retro MySpace vibes"
+        avatarUrl={null}
+        topFriends={[{ user_id: "2", handle: "bob", display_name: "Bob", avatar_url: null }]}
+      />,
+    );
+
+    const preview = screen.getByTestId("profile-preview-surface");
+    expect(preview.textContent).toContain("♫ Starlight");
+    expect(preview.textContent).toContain("Top Friends");
+    const bioEl = screen.getByText("Retro MySpace vibes");
+    expect(bioEl.className).toContain(bioFontClassName("cute"));
+  });
+
+  it("shows Customize Profile link in EditProfileDialog and navigates to /customize-profile", async () => {
+    render(<EditProfileDialog open onOpenChange={vi.fn()} />);
+
+    const btn = await waitFor(() => screen.getByRole("button", { name: /Customize Profile/i }));
+    expect(btn.textContent).toContain("Customize Profile");
+    fireEvent.click(btn);
+    expect(navigateMock).toHaveBeenCalledWith({ to: "/customize-profile" });
+  });
+
+  it("wires profile customization into u.$username.tsx and one-tap reset into admin.tsx", () => {
+    const profilePage = read("src/routes/u.$username.tsx");
+    expect(profilePage).toContain("ProfileBackgroundLayer");
+    expect(profilePage).toContain("ProfileSongPlayer");
+    expect(profilePage).toContain("TopFriendsRow");
+    expect(profilePage).toContain("bioFontClassName");
+    expect(profilePage).toContain("myspace");
+    expect(profilePage).toContain("profile_customization");
+
+    const adminPage = read("src/routes/admin.tsx");
+    expect(adminPage).toContain("adminResetProfileCustomization");
+    expect(adminPage).toContain("Reset Profile to Default");
+  });
+});

@@ -6,6 +6,7 @@ type Props = {
   onOpenFollowers?: () => void;
   onOpenFollowing?: () => void;
   align?: "center" | "start";
+  textColor?: string | undefined;
 };
 
 /**
@@ -29,6 +30,7 @@ export function ProfileStats({
   onOpenFollowers,
   onOpenFollowing,
   align = "center",
+  textColor,
 }: Props) {
   const ready = counts !== null;
   const videos = counts?.videos ?? 0;
@@ -36,44 +38,60 @@ export function ProfileStats({
   const likesReceived = counts?.likesReceived ?? 0;
   const followers = counts?.followers ?? 0;
   const following = counts?.following ?? 0;
+  const labelClass = textColor
+    ? "block text-[11px] leading-tight opacity-75"
+    : "block text-[11px] leading-tight text-white/60";
 
   return (
     <div
       className={`grid w-full max-w-md grid-cols-5 gap-1 text-center ${
         align === "start" ? "" : "mx-auto"
       }`}
+      style={textColor ? { color: textColor } : undefined}
     >
       <span className="flex min-w-0 flex-col items-center justify-start" title={`${videos} videos`}>
         <b className="block text-base tabular-nums">{ready ? formatProfileCount(videos) : "-"}</b>
-        <span className="block text-[11px] leading-tight text-white/60">videos</span>
+        <span className={labelClass}>videos</span>
       </span>
-      <span className="flex min-w-0 flex-col items-center justify-start" title={`${likes} likes given`}>
+      <span
+        className="flex min-w-0 flex-col items-center justify-start"
+        title={`${likes} likes given`}
+      >
         <b className="block text-base tabular-nums">{ready ? formatProfileCount(likes) : "-"}</b>
-        <span className="block text-[11px] leading-tight text-white/60">likes</span>
+        <span className={labelClass}>likes</span>
       </span>
-      <span className="flex min-w-0 flex-col items-center justify-start" title={`${likesReceived} likes received`}>
-        <b className="block text-base tabular-nums">{ready ? formatProfileCount(likesReceived) : "-"}</b>
-        <span className="block text-[11px] leading-tight text-white/60">likes received</span>
+      <span
+        className="flex min-w-0 flex-col items-center justify-start"
+        title={`${likesReceived} likes received`}
+      >
+        <b className="block text-base tabular-nums">
+          {ready ? formatProfileCount(likesReceived) : "-"}
+        </b>
+        <span className={labelClass}>likes received</span>
       </span>
       <button
         type="button"
         onClick={onOpenFollowers}
-        className="flex min-w-0 flex-col items-center justify-start rounded transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-w-0 flex-col items-center justify-start rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={`View accounts following @${username}`}
         title={`${followers} followers`}
       >
-        <b className="block text-base tabular-nums">{ready ? formatProfileCount(followers) : "-"}</b>
-        <span className="block text-[11px] leading-tight text-white/60">followers</span>
+        <b className="block text-base tabular-nums">
+          {ready ? formatProfileCount(followers) : "-"}
+        </b>
+        <span className={labelClass}>followers</span>
       </button>
       <button
         type="button"
         onClick={onOpenFollowing}
-        className="flex min-w-0 flex-col items-center justify-start rounded transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex min-w-0 flex-col items-center justify-start rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={`View accounts @${username} is following`}
         title={`${following} following`}
       >
-        <b className="block text-base tabular-nums">{ready ? formatProfileCount(following) : "-"}</b>
-        <span className="block text-[11px] leading-tight text-white/60">following</span>
+        <b className="block text-base tabular-nums">
+          {ready ? formatProfileCount(following) : "-"}
+        </b>
+        <span className={labelClass}>following</span>
       </button>
     </div>
   );

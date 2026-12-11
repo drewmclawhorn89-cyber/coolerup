@@ -372,6 +372,13 @@
       "when": 1796953500000,
       "tag": "0052_uk_only_16_plus_account_check",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796954100000,
+      "tag": "0053_profile_customization",
+      "breakpoints": true
     }
   ]
 }

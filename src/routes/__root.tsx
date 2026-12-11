@@ -235,7 +235,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         { rel: "preconnect", href: "https://api.audius.co" },
         {
           rel: "stylesheet",
-          href: "https://fonts.googleapis.com/css2?family=Archivo+Black&family=Manrope:wght@400;500;600;700;800&display=swap",
+          href: "https://fonts.googleapis.com/css2?family=Archivo+Black&family=Fredoka:wght@500;600&family=Manrope:wght@400;500;600;700;800&family=Orbitron:wght@600;700&family=Space+Grotesk:ital,wght@0,500;0,600;1,600&display=swap",
         },
       ],
     };

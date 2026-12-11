@@ -102,7 +102,7 @@ export type Database = {
           },
         ]
       }
-      age_verifications: {
+      adult_verifications: {
         Row: {
           country: string | null
           created_at: string
@@ -151,7 +151,7 @@ export type Database = {
         }
         Relationships: []
       }
-      adult_verifications: {
+      age_verifications: {
         Row: {
           country: string | null
           created_at: string
@@ -3061,6 +3061,89 @@ export type Database = {
         }
         Relationships: []
       }
+      profile_backgrounds: {
+        Row: {
+          created_at: string
+          id: string
+          media_type: string
+          media_url: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          media_type: string
+          media_url: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          media_type?: string
+          media_url?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      profile_customization: {
+        Row: {
+          accent_color: string
+          background_color: string
+          background_type: string
+          background_value: string | null
+          banner_image_url: string | null
+          bio_font: string
+          created_at: string
+          is_public: boolean
+          layout_style: string
+          profile_song_name: string | null
+          profile_song_url: string | null
+          show_top_friends: boolean
+          text_color: string
+          top_friends: NonNullable<Json>
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          accent_color?: string
+          background_color?: string
+          background_type?: string
+          background_value?: string | null
+          banner_image_url?: string | null
+          bio_font?: string
+          created_at?: string
+          is_public?: boolean
+          layout_style?: string
+          profile_song_name?: string | null
+          profile_song_url?: string | null
+          show_top_friends?: boolean
+          text_color?: string
+          top_friends?: NonNullable<Json>
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          accent_color?: string
+          background_color?: string
+          background_type?: string
+          background_value?: string | null
+          banner_image_url?: string | null
+          bio_font?: string
+          created_at?: string
+          is_public?: boolean
+          layout_style?: string
+          profile_song_name?: string | null
+          profile_song_url?: string | null
+          show_top_friends?: boolean
+          text_color?: string
+          top_friends?: NonNullable<Json>
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           allow_messages_from_everyone: boolean
@@ -4655,14 +4738,13 @@ export type Database = {
         Returns: Json
       }
       account_id_approved: { Args: { _uid: string }; Returns: boolean }
-      adult_id_approved: { Args: { _uid: string }; Returns: boolean }
       account_id_required: { Args: { _uid: string }; Returns: boolean }
       account_is_banned: { Args: { _uid: string }; Returns: boolean }
       add_live_mod: {
         Args: { p_live_id: string; p_user_id: string }
         Returns: number
       }
-      admin_age_verifications: {
+      admin_adult_verifications: {
         Args: { _status?: string }
         Returns: {
           country: string
@@ -4680,7 +4762,7 @@ export type Database = {
           username: string
         }[]
       }
-      admin_adult_verifications: {
+      admin_age_verifications: {
         Args: { _status?: string }
         Returns: {
           country: string
@@ -4904,6 +4986,10 @@ export type Database = {
           video_id: string
         }[]
       }
+      admin_reset_profile_customization: {
+        Args: { _target_user_id?: string; _target_username?: string }
+        Returns: Json
+      }
       admin_restore_all_auto_banned: {
         Args: Record<PropertyKey, never>
         Returns: Json
@@ -4912,11 +4998,11 @@ export type Database = {
         Args: { _content_id: string; _content_type: string }
         Returns: Json
       }
-      admin_review_age_verification: {
+      admin_review_adult_verification: {
         Args: { _approve: boolean; _reason?: string; _user_id: string }
         Returns: Json
       }
-      admin_review_adult_verification: {
+      admin_review_age_verification: {
         Args: { _approve: boolean; _reason?: string; _user_id: string }
         Returns: Json
       }
@@ -4966,6 +5052,7 @@ export type Database = {
           username: string
         }[]
       }
+      adult_id_approved: { Args: { _uid: string }; Returns: boolean }
       am_apply: {
         Args: { _ctype: string; _id: string; _row: Json }
         Returns: string
@@ -5126,6 +5213,7 @@ export type Database = {
       increment_sound_use: { Args: { _sound_id: string }; Returns: undefined }
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_admin_uid: { Args: { _uid: string }; Returns: boolean }
+      is_age_verified_adult: { Args: { _user_id?: string }; Returns: boolean }
       is_approved_follower: {
         Args: { _owner_handle: string; _owner_id: string; _viewer_id: string }
         Returns: boolean
@@ -5364,6 +5452,10 @@ export type Database = {
       pin_live_message: {
         Args: { p_live_id: string; p_message: Json }
         Returns: Json
+      }
+      profile_customization_is_admin: {
+        Args: { _uid?: string }
+        Returns: boolean
       }
       profile_plan_badge: { Args: { _handle: string }; Returns: string }
       profile_public_counts: { Args: { _username: string }; Returns: Json }
@@ -5688,7 +5780,7 @@ export type Database = {
         Args: { _category: string; _evidence_url: string; _explanation: string }
         Returns: undefined
       }
-      submit_age_verification: {
+      submit_adult_verification: {
         Args: {
           _country?: string
           _document_path: string
@@ -5698,7 +5790,7 @@ export type Database = {
         }
         Returns: string
       }
-      submit_adult_verification: {
+      submit_age_verification: {
         Args: {
           _country?: string
           _document_path: string

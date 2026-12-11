@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Check,
+  CircleFadingPlus,
   Download,
   Flag,
   Gauge,
@@ -17,10 +18,12 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import { deleteVideo, formatCount, resolveVideoUrl, type Video } from "@/lib/loop";
+import { validatePostForStory } from "@/lib/stories";
 import { formatBytes, getSaved, removeOffline, saveOffline } from "@/lib/offline";
 import { useOfflineUnlocked } from "@/lib/subscriptions";
 import { OfflinePaywallDialog } from "@/components/OfflinePaywallDialog";
 import { EditVideoDialog } from "@/components/EditVideoDialog";
+import { ShareToStoryDialog } from "@/components/ShareToStoryDialog";
 import { DownloadingOverlay } from "@/components/DownloadingOverlay";
 import {
   downloadExtension,
@@ -78,9 +81,11 @@ export function ShareMenu({
   const [paywallOpen, setPaywallOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [storyComposerOpen, setStoryComposerOpen] = useState(false);
   // Offline mode is a paid feature — no trial, no downloads without a plan.
   const offlineUnlocked = useOfflineUnlocked(auth.handle);
   const isOwner = !!auth.user && !!auth.handle && auth.handle === video.username;
+  const storyEligibility = validatePostForStory(video);
   const url = typeof window !== "undefined" ? `${window.location.origin}/v/${video.id}` : "";
 
   useEffect(() => {
@@ -195,6 +200,19 @@ export function ShareMenu({
     }
   };
 
+  const openStoryComposer = () => {
+    if (!storyEligibility.ok) {
+      toast.error(storyEligibility.reason);
+      return;
+    }
+    if (!auth.user) {
+      toast.error("Sign in to share to your story");
+      void auth.signIn();
+      return;
+    }
+    setStoryComposerOpen(true);
+  };
+
   const sheet = (
     <div
       className="fixed inset-0 z-[90] flex items-end justify-center bg-black/80 p-0 backdrop-blur-sm"
@@ -240,6 +258,20 @@ export function ShareMenu({
               <Share2 size={22} />
             </div>
             <span className="text-xs text-zinc-300">Share</span>
+          </button>
+
+          <button
+            type="button"
+            className={`flex flex-col items-center gap-2 ${
+              !storyEligibility.ok ? "opacity-50" : ""
+            }`}
+            aria-disabled={!storyEligibility.ok}
+            onClick={openStoryComposer}
+          >
+            <div className="w-14 h-14 rounded-full bg-zinc-800 flex items-center justify-center">
+              <CircleFadingPlus size={22} className="text-white" />
+            </div>
+            <span className="text-xs text-zinc-300 text-center leading-tight">Add to story</span>
           </button>
 
           {/* REPOST — the same action the ❤️ long-press sheet offers, now
@@ -394,6 +426,17 @@ export function ShareMenu({
       </div>
 
       <DownloadingOverlay open={downloading} />
+
+      <ShareToStoryDialog
+        open={storyComposerOpen}
+        post={video}
+        kind="short"
+        onClose={() => setStoryComposerOpen(false)}
+        onPosted={() => {
+          onShared();
+          onClose();
+        }}
+      />
     </div>
   );
 

@@ -60,16 +60,16 @@ describe("age verification constants", () => {
 describe("age verification client wiring", () => {
   const lib = readFileSync(resolve(process.cwd(), "src/lib/ageVerification.ts"), "utf8");
 
-  it("keeps adult access locked without imposing UK ID when location is unavailable", async () => {
+  it("keeps account and adult access locked when the lookup fails", async () => {
     clearAgeVerificationCache();
     checks.region.mockRejectedValue(new Error("Unavailable"));
     checks.rpc.mockResolvedValue({ data: null, error: new Error("Unavailable") });
     expect(await fetchAgeVerification()).toMatchObject({
-      status: "none", isAdult: false, idRequired: false,
+      status: "none", isAdult: false, idRequired: true,
     });
   });
 
-  it("retains a confirmed UK requirement if refreshing the location fails", async () => {
+  it("requires account ID without needing a location lookup", async () => {
     clearAgeVerificationCache();
     checks.region.mockRejectedValue(new Error("Unavailable"));
     checks.rpc.mockImplementation((fn: string) => Promise.resolve({
@@ -78,15 +78,15 @@ describe("age verification client wiring", () => {
     expect(await fetchAgeVerification()).toMatchObject({
       status: "none", isAdult: false, idRequired: true,
     });
-    expect(checks.rpc).toHaveBeenCalledWith("account_id_required", { _uid: "user-1" });
+    expect(checks.rpc).toHaveBeenCalledWith("my_account_access");
   });
 
-  it("does not lock a non-UK account with a pending ID or grant adult access", async () => {
+  it("requires account ID for a non-UK pending account without granting adult access", async () => {
     clearAgeVerificationCache();
     checks.region.mockResolvedValue({ idRequired: false });
     checks.rpc.mockResolvedValue({ data: [{ status: "pending", is_adult: false }], error: null });
     expect(await fetchAgeVerification()).toMatchObject({
-      status: "pending", isAdult: false, idRequired: false,
+      status: "pending", isAdult: false, idRequired: true,
     });
   });
 

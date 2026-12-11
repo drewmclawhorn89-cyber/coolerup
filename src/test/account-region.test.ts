@@ -1,19 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { requiresUkAccountId, trustedRequestCountry } from "@/lib/accountRegion";
+import { requiresAccountId, trustedRequestCountry } from "@/lib/accountRegion";
 
-describe("UK-only 16+ account ID requirement", () => {
+describe("worldwide 16+ account ID requirement", () => {
   it("requires ID in the UK", () => {
-    expect(requiresUkAccountId(trustedRequestCountry({ cf: { country: "GB" } }))).toBe(true);
+    expect(requiresAccountId(trustedRequestCountry({ cf: { country: "GB" } }))).toBe(true);
   });
-  it("does not require account ID in the US", () => {
-    expect(requiresUkAccountId(trustedRequestCountry({ cf: { country: "US" } }))).toBe(false);
+  it("requires account ID in the US", () => {
+    expect(requiresAccountId(trustedRequestCountry({ cf: { country: "US" } }))).toBe(true);
   });
-  it("does not require account ID in Ireland", () => {
-    expect(requiresUkAccountId(trustedRequestCountry({ cf: { country: "IE" } }))).toBe(false);
+  it("requires account ID in Ireland", () => {
+    expect(requiresAccountId(trustedRequestCountry({ cf: { country: "IE" } }))).toBe(true);
   });
-  it("does not mistake an unavailable location for the UK", () => {
-    expect(requiresUkAccountId(trustedRequestCountry({}))).toBe(false);
-    expect(requiresUkAccountId(trustedRequestCountry({ cf: { country: "XX" } }))).toBe(false);
+  it("requires account ID when location is unavailable", () => {
+    expect(requiresAccountId(trustedRequestCountry({}))).toBe(true);
+    expect(requiresAccountId(trustedRequestCountry({ cf: { country: "XX" } }))).toBe(true);
   });
   it("ignores a caller's country header", () => {
     const request = Object.assign(new Request("https://coolerloop.app", {

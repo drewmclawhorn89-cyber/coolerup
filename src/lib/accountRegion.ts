@@ -8,6 +8,7 @@ export function trustedRequestCountry(request: { cf?: unknown }): string | null 
   return /^[A-Z]{2}$/.test(country) && country !== "XX" ? country : null;
 }
 
-export function requiresUkAccountId(country: string | null): boolean {
-  return country === "GB";
+/** Location no longer exempts an account from the worldwide ID requirement. */
+export function requiresAccountId(_country: string | null): boolean {
+  return true;
 }

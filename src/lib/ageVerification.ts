@@ -15,7 +15,6 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { syncAccountRegion } from "@/lib/accountRegion.functions";
 
 /** Private bucket. Never public: these are identity documents. */
 export const AGE_VERIFY_BUCKET = "age-verification";
@@ -39,7 +38,7 @@ export type AgeVerification = {
   isAdult: boolean;
   /** Admins and labeled bot accounts never need an ID check. */
   exempt: boolean;
-  /** UK account lock only; never grants adult access. */
+  /** Worldwide account lock; never grants adult access. */
   idRequired?: boolean;
 };
 
@@ -75,7 +74,7 @@ const EMPTY: AgeVerification = {
   rejectionReason: null,
   isAdult: false,
   exempt: false,
-  idRequired: false,
+  idRequired: true,
 };
 
 function normaliseStatus(value: unknown): AgeVerificationStatus {
@@ -92,18 +91,7 @@ export function clearAgeVerificationCache(): void {
 }
 
 async function loadAgeVerificationUncached(): Promise<AgeVerification> {
-  let idRequired = false;
-  try {
-    idRequired = (await syncAccountRegion()).idRequired;
-  } catch {
-    // The hosting request may have no country (including preview). Preserve a
-    // previously confirmed UK requirement, but never turn an unknown into GB.
-    const { data: { user } } = await supabase.auth.getUser();
-    if (user) {
-      const { data } = await supabase.rpc("account_id_required", { _uid: user.id });
-      idRequired = data === true;
-    }
-  }
+  const idRequired = true;
   // `my_account_access` always answers for a signed-in caller: the ID check's
   // status, whether that ID shows an adult, and whether the account is exempt.
   const { data, error } = await (

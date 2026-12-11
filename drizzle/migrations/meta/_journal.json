@@ -344,6 +344,13 @@
       "when": 1796951139048,
       "tag": "0048_require_account_id_only_for_confirmed_uk",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1796951711040,
+      "tag": "0049_worldwide_account_id_check",
+      "breakpoints": true
     }
   ]
 }

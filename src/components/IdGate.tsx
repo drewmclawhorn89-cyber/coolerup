@@ -15,7 +15,7 @@ import { accountAccess, isIdGateOpenPath } from "@/lib/idGate";
 /**
  * App-wide ID lock.
  *
- * Every UK account, new or existing, must send a government ID and a selfie, and
+ * Every account worldwide, new or existing, must send a government ID and a selfie, and
  * stays locked out of the whole app until an admin approves it. The database
  * refuses posts, comments, messages, likes and follows from unapproved
  * accounts as well; this screen is what the person sees instead of a broken
@@ -101,7 +101,7 @@ export function IdGate({ children }: { children: React.ReactNode }) {
                 ? "Thanks. Your ID is waiting for approval."
                 : access === "rejected"
                   ? "Your ID was not approved. Send a new one to try again."
-                  : `In the UK, verify that you are ${MIN_AGE} or older.`}
+                  : `Verify that you are ${MIN_AGE} or older.`}
             </p>
           </div>
         </div>

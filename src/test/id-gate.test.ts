@@ -3,9 +3,9 @@ import { accountAccess, isIdGateOpenPath } from "@/lib/idGate";
 
 const account = { signedIn: true, checked: true, exempt: false } as const;
 
-describe("UK accounts need an approved ID before using the app", () => {
-  it("opens non-UK accounts without an ID approval", () => {
-    expect(accountAccess({ ...account, status: "none", idRequired: false })).toBe("open");
+describe("worldwide accounts need an approved ID before using the app", () => {
+  it("locks non-UK accounts even with a stale country exemption", () => {
+    expect(accountAccess({ ...account, status: "none", idRequired: false })).toBe("submit");
   });
   it("locks UK accounts without ID approval", () => {
     expect(accountAccess({ ...account, status: "none", idRequired: true })).toBe("submit");

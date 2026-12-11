@@ -17,6 +17,7 @@ beforeAll(async () => {
   `);
   await db.exec(readFileSync("drizzle/migrations/0047_uk_only_account_id_check.sql", "utf8"));
   await db.exec(readFileSync("drizzle/migrations/0048_require_account_id_only_for_confirmed_uk.sql", "utf8"));
+  await db.exec(readFileSync("drizzle/migrations/0049_worldwide_account_id_check.sql", "utf8"));
 }, 60_000);
 afterAll(async () => { await db.close(); });
 
@@ -28,15 +29,15 @@ async function access(country: string | null) {
   )).rows[0];
 }
 
-describe("database-enforced UK-only account ID check", () => {
+describe("database-enforced worldwide account ID check", () => {
   it("blocks an unapproved UK account", async () => {
     expect(await access("GB")).toEqual({ required: true, allowed: false });
   });
-  it("opens an unapproved US account", async () => {
-    expect(await access("US")).toEqual({ required: false, allowed: true });
+  it("blocks an unapproved US account", async () => {
+    expect(await access("US")).toEqual({ required: true, allowed: false });
   });
-  it("does not require UK ID when no UK location has been recorded", async () => {
-    expect(await access(null)).toEqual({ required: false, allowed: true });
+  it("blocks an unapproved account when no location is recorded", async () => {
+    expect(await access(null)).toEqual({ required: true, allowed: false });
   });
   it("does not allow authenticated callers to write a fake country", async () => {
     await db.exec("set role authenticated");

@@ -323,6 +323,13 @@
       "when": 1796948817289,
       "tag": "0045_id_approval_for_likes_follows_reposts",
       "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1796949960592,
+      "tag": "0046_old_18_approvals_need_new_id_check",
+      "breakpoints": true
     }
   ]
 }

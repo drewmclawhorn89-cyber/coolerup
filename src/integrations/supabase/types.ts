@@ -5022,6 +5022,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      id_check_started_at: { Args: Record<PropertyKey, never>; Returns: string }
       identity_hash: { Args: { _value: string }; Returns: string }
       increment_full_video_views: {
         Args: { video_id: string }

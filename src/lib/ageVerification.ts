@@ -1,17 +1,31 @@
 /**
  * Coolerup · Real ID verification (browser side)
  *
+ * There are TWO separate ID checks, and they are deliberately not the same
+ * thing:
+ *
+ *   1. ACCOUNT check ("account") — proves the person is 16 or older.
+ *      An approval unlocks the app itself and nothing else. It never unlocks
+ *      18+ videos or Coolerup Dating.
+ *
+ *   2. ADULT check ("adult") — proves the person is 18 or older.
+ *      An approval unlocks 18+ videos and Dating and nothing else. It never
+ *      unlocks the account gate.
+ *
+ * Each check has its own row, its own moderator queue and its own approval, so
+ * one decision can never carry the other feature set with it.
+ *
  * The Date of Birth on an account is typed in by the user, so it proves
- * nothing. 18+ videos therefore stay locked until a moderator has approved a
- * government ID photo and a matching selfie.
+ * nothing; both checks therefore require a moderator-approved government ID
+ * photo plus a matching selfie.
  *
  * This module is the only client entry point:
- *   - `useAgeVerification()` reads the caller's own status
+ *   - `useAgeVerification()` reads both of the caller's statuses
  *   - `submitAgeVerification()` uploads the two images and files the request
  *   - `signedAgeDocUrl()` lets the owner (or an admin) preview an upload
  *
- * The status column is never written from here. `submit_age_verification()`
- * forces `pending`, and only `admin_review_age_verification()` can approve.
+ * Status columns are never written from here. The submit RPCs force
+ * `pending`, and only the admin review RPCs can approve.
  */
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -25,16 +39,31 @@ export const AGE_DOC_MAX_BYTES = 12 * 1024 * 1024;
 /** Accepted image types for both uploads. */
 export const AGE_DOC_ACCEPT = "image/jpeg,image/png,image/webp,image/heic,image/heif";
 
+/** Minimum age the ACCOUNT check proves. */
+export const ACCOUNT_ID_MIN_AGE = 16;
+
+/** Minimum age the ADULT check proves. */
+export const ADULT_ID_MIN_AGE = 18;
+
 export type AgeVerificationStatus = "none" | "pending" | "approved" | "rejected";
 
+/** Which of the two independent checks a surface is talking about. */
+export type IdCheckKind = "account" | "adult";
+
 export type AgeVerification = {
+  /** 16+ ACCOUNT check: approval grants app access only. */
   status: AgeVerificationStatus;
   documentType: string | null;
   country: string | null;
   submittedAt: string | null;
   reviewedAt: string | null;
   rejectionReason: string | null;
-  /** The approved ID shows the person is 18 or older. */
+  /** 18+ ADULT check: approval grants 18+ videos and Dating only. */
+  adultStatus: AgeVerificationStatus;
+  adultSubmittedAt: string | null;
+  adultReviewedAt: string | null;
+  adultRejectionReason: string | null;
+  /** The approved ADULT ID shows the person is 18 or older. */
   isAdult: boolean;
   /** Admins and labeled bot accounts never need an ID check. */
   exempt: boolean;
@@ -54,16 +83,27 @@ export type IdType = (typeof ID_TYPES)[number]["value"];
 /** Copy shown wherever an 18+ video is locked. */
 export const AGE_VERIFY_REQUIRED_MESSAGE = "Verify your ID to watch 18+ videos";
 
-/** Copy shown when a check is already in the moderator queue. */
+/** Copy shown when the ADULT check is already in the moderator queue. */
 export const AGE_VERIFY_PENDING_MESSAGE =
   "Your ID is being reviewed. 18+ videos unlock once it's approved.";
 
-/** Copy shown after a rejection. */
+/** Copy shown after the ADULT check is rejected. */
 export const AGE_VERIFY_REJECTED_MESSAGE =
   "Your ID check was rejected. Submit a new photo to try again.";
 
 /** Copy shown when the account has no Date of Birth at all. */
 export const AGE_DOB_MISSING_MESSAGE = "Add your date of birth in Settings first";
+
+/** Copy shown on the account lock while the 16+ check is missing. */
+export const ACCOUNT_VERIFY_REQUIRED_MESSAGE = "Verify your ID to use Coolerup";
+
+/** Copy shown while the 16+ account check waits for a moderator. */
+export const ACCOUNT_VERIFY_PENDING_MESSAGE =
+  "Your ID is being reviewed. You can use Coolerup as soon as it's approved.";
+
+/** Copy shown after the 16+ account check is rejected. */
+export const ACCOUNT_VERIFY_REJECTED_MESSAGE =
+  "Your ID was not approved. Send a new one to try again.";
 
 const EMPTY: AgeVerification = {
   status: "none",
@@ -72,6 +112,10 @@ const EMPTY: AgeVerification = {
   submittedAt: null,
   reviewedAt: null,
   rejectionReason: null,
+  adultStatus: "none",
+  adultSubmittedAt: null,
+  adultReviewedAt: null,
+  adultRejectionReason: null,
   isAdult: false,
   exempt: false,
   idRequired: true,
@@ -92,16 +136,18 @@ export function clearAgeVerificationCache(): void {
 
 async function loadAgeVerificationUncached(): Promise<AgeVerification> {
   const idRequired = true;
-  // `my_account_access` always answers for a signed-in caller: the ID check's
-  // status, whether that ID shows an adult, and whether the account is exempt.
+  // `my_account_access` answers for a signed-in caller with BOTH rows: the 16+
+  // account check (`status`) and the 18+ adult check (`adult_status`). They are
+  // separate columns on purpose, so one approval can never stand in for the
+  // other.
   const { data, error } = await (
     supabase as unknown as {
       rpc: (fn: string) => PromiseLike<{ data: unknown; error: unknown }>;
     }
   ).rpc("my_account_access");
   if (error) {
-    // The migration may not be applied yet. Treat that as "not verified"
-    // rather than throwing: the gate must fail closed, not crash the feed.
+    // The migration may not be applied yet. Treat that as "nothing approved"
+    // rather than throwing: both gates must fail closed, not crash the feed.
     return { ...EMPTY, idRequired };
   }
   const row = (Array.isArray(data) ? data[0] : data) as
@@ -114,6 +160,10 @@ async function loadAgeVerificationUncached(): Promise<AgeVerification> {
         rejection_reason?: string | null;
         is_adult?: boolean | null;
         exempt?: boolean | null;
+        adult_status?: string | null;
+        adult_submitted_at?: string | null;
+        adult_reviewed_at?: string | null;
+        adult_rejection_reason?: string | null;
       }
     | null
     | undefined;
@@ -125,6 +175,10 @@ async function loadAgeVerificationUncached(): Promise<AgeVerification> {
     submittedAt: row.submitted_at ?? null,
     reviewedAt: row.reviewed_at ?? null,
     rejectionReason: row.rejection_reason ?? null,
+    adultStatus: normaliseStatus(row.adult_status),
+    adultSubmittedAt: row.adult_submitted_at ?? null,
+    adultReviewedAt: row.adult_reviewed_at ?? null,
+    adultRejectionReason: row.adult_rejection_reason ?? null,
     isAdult: row.is_adult === true,
     exempt: row.exempt === true,
     idRequired,
@@ -132,10 +186,11 @@ async function loadAgeVerificationUncached(): Promise<AgeVerification> {
 }
 
 /**
- * Reads the caller's own verification row.
+ * Reads the caller's own verification rows.
  *
- * `my_age_verification()` is SECURITY DEFINER and filtered to `auth.uid()`, so
- * this can never return somebody else's check. A signed-out caller gets `none`.
+ * `my_account_access()` is SECURITY DEFINER and filtered to `auth.uid()`, so
+ * this can never return somebody else's checks. A signed-out caller gets
+ * `none` for both.
  */
 export async function fetchAgeVerification(): Promise<AgeVerification> {
   if (cachedAgeVerification && Date.now() - cachedAgeVerification.at < AGE_VERIFICATION_TTL_MS) {
@@ -158,10 +213,12 @@ export async function fetchAgeVerification(): Promise<AgeVerification> {
 /**
  * Verification state for the current viewer.
  *
- * `approved` (an approved ID showing 18+) is the only state that unlocks 18+
- * content; `idApproved` is what lets an account use the app at all. `loading` stays true
- * until the first read settles so a card never flashes an unlocked video before
- * the answer arrives.
+ * The two approvals are exposed separately and never merged:
+ *   - `idApproved`  -> the 16+ account check. Lets the account use the app.
+ *   - `approved`    -> the 18+ adult check. Unlocks 18+ videos and Dating.
+ *
+ * `loading` stays true until the first read settles so a card never flashes an
+ * unlocked video before the answer arrives.
  */
 export function useAgeVerification(enabled = true) {
   const [verification, setVerification] = useState<AgeVerification>(() =>
@@ -215,16 +272,30 @@ export function useAgeVerification(enabled = true) {
     };
   }, [enabled]);
 
+  const accountStatus = verification.status;
+  const adultStatus = verification.adultStatus;
+
   return {
     verification,
-    status: verification.status,
-    /** Adult access (18+ videos, Dating): an approved ID that shows 18 or older. */
-    approved: verification.status === "approved" && verification.isAdult,
-    /** Account access: an admin approved the ID (16 or older). */
-    idApproved: verification.status === "approved",
+    /** 16+ ACCOUNT check status. Drives the app-wide ID lock only. */
+    status: accountStatus,
+    accountStatus,
+    /** 18+ ADULT check status. Drives 18+ videos and Dating only. */
+    adultStatus,
+    /**
+     * Adult access (18+ videos, Dating): the ADULT check is approved and that
+     * ID shows 18 or older. A 16+ account approval never sets this.
+     */
+    approved: adultStatus === "approved" && verification.isAdult,
+    /** Account access: the 16+ ACCOUNT check is approved. Never grants 18+. */
+    idApproved: accountStatus === "approved",
     exempt: verification.exempt,
-    pending: verification.status === "pending",
-    rejected: verification.status === "rejected",
+    /** Account check states. */
+    pending: accountStatus === "pending",
+    rejected: accountStatus === "rejected",
+    /** Adult check states. */
+    adultPending: adultStatus === "pending",
+    adultRejected: adultStatus === "rejected",
     loading,
     checked,
     refresh,
@@ -240,7 +311,12 @@ function extensionFor(file: File): string {
   return "jpg";
 }
 
-async function uploadOne(userId: string, kind: "id" | "selfie", file: File): Promise<string> {
+async function uploadOne(
+  userId: string,
+  kind: IdCheckKind,
+  which: "id" | "selfie",
+  file: File,
+): Promise<string> {
   if (!file.type.startsWith("image/")) {
     throw new Error("Upload a photo, not a document file.");
   }
@@ -250,7 +326,10 @@ async function uploadOne(userId: string, kind: "id" | "selfie", file: File): Pro
       `That photo is ${(file.size / (1024 * 1024)).toFixed(0)} MB. The limit is 12 MB.`,
     );
   }
-  const path = `${userId}/${kind}-${crypto.randomUUID()}.${extensionFor(file)}`;
+  // The two checks keep their uploads in separate folders so a 16+ document is
+  // never mistaken for an 18+ one during review.
+  const prefix = kind === "adult" ? "adult-" : "";
+  const path = `${userId}/${prefix}${which}-${crypto.randomUUID()}.${extensionFor(file)}`;
   const { error } = await supabase.storage
     .from(AGE_VERIFY_BUCKET)
     .upload(path, file, { contentType: file.type, upsert: true });
@@ -259,41 +338,51 @@ async function uploadOne(userId: string, kind: "id" | "selfie", file: File): Pro
 }
 
 /**
- * Uploads the ID photo and the selfie, then files the check.
+ * Uploads the ID photo and the selfie, then files the chosen check.
  *
- * Both objects land in the caller's own folder, and the RPC re-checks that
- * prefix server-side, so a submission can never point at someone else's file.
+ * `kind` decides which of the two independent flows is filed: "account" files
+ * the 16+ check, "adult" files the 18+ check. Both objects land in the caller's
+ * own folder, and the RPC re-checks that prefix server-side, so a submission
+ * can never point at someone else's file.
  */
 export async function submitAgeVerification(input: {
+  kind?: IdCheckKind;
   document: File;
   selfie: File;
   documentType: IdType;
   country?: string | null;
   idDateOfBirth?: string | null;
 }): Promise<void> {
+  const kind: IdCheckKind = input.kind === "adult" ? "adult" : "account";
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) throw new Error("Sign in to verify your ID");
   if (!input.idDateOfBirth) throw new Error("Add the date of birth shown on your ID.");
 
-  const documentPath = await uploadOne(user.id, "id", input.document);
+  const documentPath = await uploadOne(user.id, kind, "id", input.document);
   let selfiePath: string;
   try {
-    selfiePath = await uploadOne(user.id, "selfie", input.selfie);
+    selfiePath = await uploadOne(user.id, kind, "selfie", input.selfie);
   } catch (err) {
     // Don't leave an orphaned ID photo behind if the second upload fails.
     await supabase.storage.from(AGE_VERIFY_BUCKET).remove([documentPath]);
     throw err;
   }
 
-  const { error } = await supabase.rpc("submit_age_verification", {
+  const args = {
     _document_type: input.documentType,
     _document_path: documentPath,
     _selfie_path: selfiePath,
     ...(input.country != null ? { _country: input.country } : {}),
     ...(input.idDateOfBirth != null ? { _id_date_of_birth: input.idDateOfBirth } : {}),
-  });
+  };
+  // Two distinct RPCs: the 16+ account check and the 18+ adult check are filed
+  // into different tables and reviewed by different queues.
+  const { error } =
+    kind === "adult"
+      ? await supabase.rpc("submit_adult_verification", args)
+      : await supabase.rpc("submit_age_verification", args);
   if (error) {
     await supabase.storage.from(AGE_VERIFY_BUCKET).remove([documentPath, selfiePath]);
     throw error;

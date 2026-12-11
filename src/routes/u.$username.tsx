@@ -77,7 +77,7 @@ import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { TikTokProfileCard } from "@/components/TikTokProfileCard";
 import { VideoCard } from "@/components/VideoCard";
 import { StoryViewer } from "@/components/StoryViewer";
-import { fetchStories, postStory, STORIES_CHANGED_EVENT, type Story } from "@/lib/stories";
+import { fetchStories, postStory, type Story } from "@/lib/stories";
 import { useChristmasMode } from "@/lib/christmas";
 import { toast } from "sonner";
 import { followUser, unfollowUser } from "@/lib/follow";
@@ -128,11 +128,6 @@ const FOLLOW_PAGE_SIZE = 10;
 
 export const Route = createFileRoute("/u/$username")({
   staticData: { sitemap: true },
-  validateSearch: (search: Record<string, unknown>): { video?: string } => ({
-    ...(typeof search["video"] === "string" && search["video"].trim()
-      ? { video: search["video"].trim() }
-      : {}),
-  }),
   loader: ({ params, context }) =>
     context.queryClient.ensureQueryData(publicProfileOptions(params.username)),
   head: ({ params, loaderData }) => profileSearchHead(params.username, loaderData ?? null),
@@ -373,10 +368,8 @@ function PaidShelf({
 
 function Profile() {
   const { username } = Route.useParams();
-  const { video: requestedVideoId } = Route.useSearch();
   const { data: publicSummary } = useSuspenseQuery(publicProfileOptions(username));
   const navigate = useNavigate();
-  const openedVideoParamRef = useRef<string | null>(null);
   // A banned account keeps no public profile: no grid, no counts, no videos.
   const banned = useIsBanned(username);
   const auth = useAuth();
@@ -965,20 +958,9 @@ function Profile() {
 
   useEffect(() => {
     if (!username) return;
-    const load = () => {
-      fetchStories(username)
-        .then(setStories)
-        .catch(() => setStories([]));
-    };
-    load();
-    const onStoriesChanged = (event: Event) => {
-      const target = (event as CustomEvent<{ username?: string | null }>).detail?.username;
-      if (!target || target.toLowerCase() === username.toLowerCase()) {
-        load();
-      }
-    };
-    window.addEventListener(STORIES_CHANGED_EVENT, onStoriesChanged);
-    return () => window.removeEventListener(STORIES_CHANGED_EVENT, onStoriesChanged);
+    fetchStories(username)
+      .then(setStories)
+      .catch(() => setStories([]));
   }, [username]);
 
   async function addStory(picked: FileList | File[] | null) {
@@ -1146,16 +1128,6 @@ function Profile() {
       }
     };
   }, [open]);
-
-  useEffect(() => {
-    if (!requestedVideoId || !videos || tab !== "videos") return;
-    if (openedVideoParamRef.current === requestedVideoId) return;
-    const idx = videos.findIndex((v) => v.id === requestedVideoId);
-    if (idx !== -1) {
-      openedVideoParamRef.current = requestedVideoId;
-      setOpen(idx);
-    }
-  }, [requestedVideoId, videos, tab]);
 
   // Single source of truth. The header stats and the tab labels both read these
   // exact count-query values — never `array.length`, which is only one page and
@@ -1909,17 +1881,6 @@ function Profile() {
           onLikeChange={(id, _liked, count) =>
             setStories((p) => p.map((s) => (s.id === id ? { ...s, likes_count: count } : s)))
           }
-          onOpenPost={(meta) => {
-            if (meta.kind === "full") {
-              void navigate({ to: "/watch/$id", params: { id: meta.postId } });
-            } else {
-              void navigate({
-                to: "/u/$username",
-                params: { username: meta.author },
-                search: { video: meta.postId },
-              });
-            }
-          }}
         />
       )}
 

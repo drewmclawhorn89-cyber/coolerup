@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ExternalLink, Heart, Loader2, Send, Trash2, X } from "lucide-react";
+import { Heart, Loader2, Send, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import {
   deleteStory,
@@ -8,11 +8,6 @@ import {
   setStoryLiked,
   type Story,
 } from "@/lib/stories";
-import {
-  parseStoryPostMeta,
-  storyOriginalPostHref,
-  type SharedPostStoryMeta,
-} from "@/lib/storyPostMeta";
 import { formatCount } from "@/lib/loop";
 import { haptic } from "@/lib/prefs";
 import { useAuth } from "@/hooks/useAuth";
@@ -28,7 +23,6 @@ export function StoryViewer({
   onClose,
   onDeleted,
   onLikeChange,
-  onOpenPost,
 }: {
   stories: Story[];
   isOwn: boolean;
@@ -36,8 +30,6 @@ export function StoryViewer({
   onDeleted: (id: string) => void;
   /** Lets the parent keep its story list in sync with the new like count. */
   onLikeChange?: (storyId: string, liked: boolean, count: number) => void;
-  /** Optional router navigation handler when a viewer taps the shared post card. */
-  onOpenPost?: (meta: SharedPostStoryMeta) => void;
 }) {
   const [index, setIndex] = useState(0);
   const auth = useAuth();
@@ -262,8 +254,6 @@ export function StoryViewer({
 
   if (!story) return null;
 
-  const { postMeta } = parseStoryPostMeta(story.media_url);
-  const postHref = postMeta ? storyOriginalPostHref(postMeta) : null;
   const liked = likedIds.has(story.id);
   const count = counts[story.id] ?? story.likes_count ?? 0;
 
@@ -312,107 +302,7 @@ export function StoryViewer({
         </button>
       )}
       {src &&
-        (postMeta ? (
-          <div className="relative flex h-full w-full flex-col items-center justify-center px-6 py-16">
-            {/* Ambient backdrop matching TikTok's video-to-story frame */}
-            <div className="pointer-events-none absolute inset-0 overflow-hidden bg-black">
-              {postMeta.bg === "gradient" ? (
-                <div className="h-full w-full bg-gradient-to-b from-zinc-800 via-zinc-950 to-black" />
-              ) : postMeta.bg === "black" ? (
-                <div className="h-full w-full bg-black" />
-              ) : story.media_type === "video" ? (
-                <video
-                  src={src}
-                  muted
-                  autoPlay
-                  loop
-                  playsInline
-                  aria-hidden="true"
-                  className="h-full w-full scale-125 object-cover opacity-55 blur-2xl brightness-50"
-                />
-              ) : (
-                <img
-                  src={src}
-                  alt=""
-                  aria-hidden="true"
-                  className="h-full w-full scale-125 object-cover opacity-55 blur-2xl brightness-50"
-                />
-              )}
-            </div>
-
-            <div className="relative z-10 aspect-[9/15] max-h-[66dvh] w-full max-w-[300px] overflow-hidden rounded-2xl border border-white/15 bg-zinc-900 shadow-2xl">
-              {story.media_type === "video" ? (
-                <video
-                  ref={videoRef}
-                  key={story.id}
-                  src={src}
-                  autoPlay
-                  playsInline
-                  onEnded={() => {
-                    if (!paused) next();
-                  }}
-                  onTimeUpdate={(event) => {
-                    const video = event.currentTarget;
-                    if (!video.duration || !Number.isFinite(video.duration)) return;
-                    const ratio = Math.min(1, video.currentTime / video.duration);
-                    progressRef.current = ratio;
-                    setProgress(ratio);
-                  }}
-                  onDoubleClick={() => void toggleLike(story)}
-                  className="h-full w-full object-cover"
-                />
-              ) : (
-                <img
-                  key={story.id}
-                  src={src}
-                  alt="Story"
-                  onDoubleClick={() => void toggleLike(story)}
-                  className="h-full w-full object-cover"
-                />
-              )}
-
-              <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/70 to-transparent px-3.5 pt-3 pb-6">
-                <p className="truncate text-xs font-semibold text-white drop-shadow">
-                  @{postMeta.author}
-                </p>
-              </div>
-
-              {postMeta.caption && (
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3.5 pt-8 pb-3.5">
-                  <p className="line-clamp-2 text-xs leading-snug text-white/95 drop-shadow">
-                    {postMeta.caption}
-                  </p>
-                </div>
-              )}
-            </div>
-
-            {postMeta.note && (
-              <p className="relative z-10 mt-3 max-w-[300px] rounded-xl bg-black/65 px-3.5 py-2 text-center text-sm font-semibold text-white shadow-lg backdrop-blur-sm">
-                {postMeta.note}
-              </p>
-            )}
-
-            {postHref && (
-              <a
-                href={postHref}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  if (onOpenPost) {
-                    event.preventDefault();
-                    onClose();
-                    onOpenPost(postMeta);
-                  } else {
-                    onClose();
-                  }
-                }}
-                className="relative z-30 mt-3 inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-white/15 px-4 py-2 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-white/25 active:scale-95"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                <span>Watch @{postMeta.author}&apos;s post</span>
-              </a>
-            )}
-          </div>
-        ) : story.media_type === "video" ? (
+        (story.media_type === "video" ? (
           <video
             ref={videoRef}
             key={story.id}
@@ -494,11 +384,7 @@ export function StoryViewer({
                 aria-label="Send story reply"
                 disabled={sending || !reply.trim()}
               >
-                {sending ? (
-                  <Loader2 className="size-5 animate-spin" />
-                ) : (
-                  <Send className="size-5" />
-                )}
+                {sending ? <Loader2 className="size-5 animate-spin" /> : <Send className="size-5" />}
               </Button>
             </>
           ) : (

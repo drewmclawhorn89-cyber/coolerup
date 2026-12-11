@@ -7,9 +7,11 @@ import { Loader2 } from "lucide-react";
 export function FeedLoadingSpinner({
   label = "Loading more videos",
   className = "",
+  spinnerClassName = "h-4 w-4",
 }: {
   label?: string;
   className?: string;
+  spinnerClassName?: string;
 }) {
   return (
     <div
@@ -18,7 +20,7 @@ export function FeedLoadingSpinner({
       aria-label={label}
       className={`flex items-center justify-center gap-2 py-4 text-xs text-white/60 ${className}`}
     >
-      <Loader2 className="h-4 w-4 animate-spin text-white/80" aria-hidden="true" />
+      <Loader2 className={`animate-spin text-white/80 ${spinnerClassName}`} aria-hidden="true" />
       <span className="sr-only">{label}</span>
     </div>
   );

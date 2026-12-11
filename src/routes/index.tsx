@@ -94,22 +94,19 @@ import {
   fetchRepostsByHandles,
   fetchVideoCounts,
   fetchVideos,
+  isVideoInFeedOrder,
   parseCaption,
+  prewarmVideoUrls,
   resetFeedOrder,
   type Video,
 } from "@/lib/loop";
 import { listSaved, onOfflineChange } from "@/lib/offline";
-import { readFeedCache, writeFeedCache } from "@/lib/feed-cache";
+import { readFeedCache, shuffleCachedFeed, writeFeedCache } from "@/lib/feed-cache";
 import { feedPageSize, isLiteMode, useLowDataMode, useNetwork } from "@/lib/network";
 import { preloadModeFor } from "@/lib/feedPaging";
 import { FeedLoadingSpinner } from "@/components/FeedLoadingSpinner";
 import { useCompressedThumbnail } from "@/lib/thumbnailCache";
-import {
-  FeedSkeleton,
-  InboxSkeleton,
-  ListRowSkeleton,
-  PanelSkeleton,
-} from "@/components/Skeletons";
+import { InboxSkeleton, ListRowSkeleton, PanelSkeleton } from "@/components/Skeletons";
 import { isBannedAuthor, useBannedHandles, useBlocked } from "@/lib/safety";
 import { fetchRepostAttribution, REPOST_EVENT } from "@/lib/reposts";
 import { useAuth } from "@/hooks/useAuth";
@@ -687,8 +684,9 @@ function Index() {
   // first page was still in flight, which left the previous session's cached
   // order on screen instead of the fresh shuffle.
   const loadingRef = useRef(false);
+  const seededFromCacheRef = useRef(false);
 
-  const load = useCallback((pageNum = 0, append = false) => {
+  const load = useCallback((pageNum = 0, append = false, preserveCachedHead = false) => {
     if (loadingRef.current) return;
     loadingRef.current = true;
     setLoadingMore(true);
@@ -709,7 +707,10 @@ function Index() {
       .then((v: Video[]) => {
         if (!v || v.length === 0) {
           setHasMore(false);
-          if (!append) setVideos([]);
+          if (!append) {
+            seededFromCacheRef.current = false;
+            setVideos([]);
+          }
         } else {
           if (append) {
             setVideos((prev) => {
@@ -718,8 +719,19 @@ function Index() {
               return [...cur, ...v.filter((item) => !seen.has(item.id))];
             });
           } else {
-            setVideos(v);
             writeFeedCache(v);
+            setVideos((prev) => {
+              if (preserveCachedHead && seededFromCacheRef.current && prev && prev.length > 0) {
+                const keepCount = Math.max(1, activeVideoIndexRef.current + 1);
+                const kept = prev.slice(0, keepCount).filter((item) => isVideoInFeedOrder(item.id));
+                if (kept.length > 0) {
+                  const keptIds = new Set(kept.map((item) => item.id));
+                  return [...kept, ...v.filter((item) => !keptIds.has(item.id))];
+                }
+              }
+              return v;
+            });
+            seededFromCacheRef.current = false;
           }
           setPage(pageNum + 1);
         }
@@ -757,19 +769,21 @@ function Index() {
   useEffect(() => {
     // Every visit gets a fresh mix: drop the previous shuffle before loading.
     resetFeedOrder();
-    // Show the last feed instantly only when the network is slow or we're
-    // offline. On a normal connection the cache would put the *same* videos
-    // first on every launch, which is exactly what made the feed feel static.
-    const cached = !navigator.onLine || lite ? readFeedCache() : null;
-    if (cached) {
-      const mixed = [...cached];
-      for (let i = mixed.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [mixed[i], mixed[j]] = [mixed[j]!, mixed[i]!];
-      }
+    // Seed immediately from the local cache with a freshly shuffled opening
+    // video so playback starts right away instead of stalling on a placeholder.
+    const cached = readFeedCache();
+    if (cached && cached.length > 0) {
+      const mixed = shuffleCachedFeed(cached);
+      void prewarmVideoUrls(
+        mixed
+          .filter((v) => !(v.is_tiktok && v.tiktok_id))
+          .map((v) => v.video_url)
+          .slice(0, 5),
+      );
+      seededFromCacheRef.current = true;
       setVideos((cur) => cur ?? mixed);
     }
-    load(0, false);
+    load(0, false, true);
 
     const refresh = () =>
       listSaved()
@@ -2089,7 +2103,13 @@ function Index() {
                 {error && !offlineMode && !(videos && videos.length > 0) && (
                   <Empty text="Couldn't load videos. Refresh to try again." />
                 )}
-                {!error && videos === null && activeTab !== "saved" && <FeedSkeleton />}
+                {!error && videos === null && activeTab !== "saved" && (
+                  <FeedLoadingSpinner
+                    label="Loading videos"
+                    className="h-full bg-black"
+                    spinnerClassName="h-7 w-7"
+                  />
+                )}
                 {(!error || offlineMode) &&
                   (videos || activeTab === "saved") &&
                   shown.length === 0 && (

@@ -29,11 +29,15 @@ export function readFeedCache(maxAge = DEFAULT_MAX_AGE): Video[] | null {
     const parsed = JSON.parse(raw) as CacheShape;
     if (!parsed || !Array.isArray(parsed.videos) || parsed.videos.length === 0) return null;
     if (typeof parsed.at !== "number" || Date.now() - parsed.at > maxAge) return null;
-    // Defence in depth: never serve a row that was hidden after it was cached.
+    // Defence in depth: never serve a row that was hidden or made private after it was cached.
     const visible = parsed.videos.filter((v) => {
       if (!v) return false;
-      const row = v as { hidden?: boolean | null; hidden_at?: string | null };
-      return row.hidden !== true && !row.hidden_at;
+      const row = v as {
+        hidden?: boolean | null;
+        hidden_at?: string | null;
+        is_private?: boolean | null;
+      };
+      return row.hidden !== true && !row.hidden_at && row.is_private !== true;
     });
     if (visible.length === 0) return null;
     return visible;
@@ -42,11 +46,54 @@ export function readFeedCache(maxAge = DEFAULT_MAX_AGE): Video[] | null {
   }
 }
 
+const LAST_FIRST_KEY = "feed-cache:last-first-id";
+
+/**
+ * Shuffle cached videos so returning users get immediate playback without
+ * repeating the exact same opening video twice in a row.
+ */
+export function shuffleCachedFeed(videos: Video[]): Video[] {
+  const mixed = [...videos];
+  for (let i = mixed.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [mixed[i], mixed[j]] = [mixed[j]!, mixed[i]!];
+  }
+  if (mixed.length > 1 && typeof localStorage !== "undefined") {
+    try {
+      const lastFirstId = localStorage.getItem(LAST_FIRST_KEY);
+      if (lastFirstId && mixed[0]?.id === lastFirstId) {
+        const swapIdx = 1 + Math.floor(Math.random() * (mixed.length - 1));
+        [mixed[0], mixed[swapIdx]] = [mixed[swapIdx]!, mixed[0]!];
+      }
+      if (mixed[0]?.id) {
+        localStorage.setItem(LAST_FIRST_KEY, mixed[0].id);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return mixed;
+}
+
 export function writeFeedCache(videos: Video[]) {
   if (typeof localStorage === "undefined") return;
   try {
-    const trimmed = videos.slice(0, MAX_ITEMS);
-    localStorage.setItem(KEY, JSON.stringify({ at: Date.now(), videos: trimmed }));
+    const existing = readFeedCache() ?? [];
+    const seen = new Set<string>();
+    const merged: Video[] = [];
+    for (const item of [...videos, ...existing]) {
+      if (!item || !item.id || seen.has(item.id)) continue;
+      const row = item as {
+        hidden?: boolean | null;
+        hidden_at?: string | null;
+        is_private?: boolean | null;
+      };
+      if (row.hidden === true || row.hidden_at || row.is_private === true) continue;
+      seen.add(item.id);
+      merged.push(item);
+      if (merged.length >= MAX_ITEMS) break;
+    }
+    localStorage.setItem(KEY, JSON.stringify({ at: Date.now(), videos: merged }));
   } catch {
     /* quota or private mode — caching is best-effort */
   }
@@ -55,6 +102,7 @@ export function writeFeedCache(videos: Video[]) {
 export function clearFeedCache() {
   try {
     localStorage.removeItem(KEY);
+    localStorage.removeItem(LAST_FIRST_KEY);
   } catch {
     /* ignore */
   }

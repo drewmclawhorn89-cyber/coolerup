@@ -374,6 +374,11 @@ export function resetFeedOrder() {
   feedOrderPromise = null;
 }
 
+/** True when `id` is present in the latest live non-hidden public feed order. */
+export function isVideoInFeedOrder(id: string): boolean {
+  return Array.isArray(feedOrder) && feedOrder.includes(id);
+}
+
 export async function fetchVideos(page = 0, pageSize = 20) {
   const PAGE_SIZE = Math.max(1, Math.min(50, pageSize));
   const order = await getFeedOrder();

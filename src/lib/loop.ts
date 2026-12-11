@@ -326,29 +326,54 @@ let feedOrderPromise: Promise<string[]> | null = null;
 
 const ID_PAGE_SIZE = 1000;
 
+/**
+ * How many id pages are fetched at the same time.
+ *
+ * The library can hold thousands of videos, and PostgREST caps a single
+ * response at ~1000 rows, so the id list is always several pages. Fetching
+ * those pages one after another made the very first video wait on a chain of
+ * sequential round trips (5-10 requests, several seconds on a phone). Running
+ * a small batch of pages concurrently turns that chain into two rounds while
+ * still letting a short final page end the loop.
+ */
+const ID_PAGE_CONCURRENCY = 5;
+
 async function loadVideoIds(): Promise<string[]> {
-  const ids: string[] = [];
   const viewerId = await currentViewerId();
   // Private posts are not part of anyone else's feed, so they are left out of
-  // the shuffle entirely. If the privacy migration hasn't run yet the column
-  // is missing; the filter is then dropped and every row stays public.
-  let applyPrivacy = true;
-  for (let from = 0; ; from += ID_PAGE_SIZE) {
+  // the shuffle entirely. If the privacy filter is unsupported by the schema we
+  // fall back to the unfiltered query for the rest of the run.
+  let privacySupported = true;
+
+  const fetchPage = async (offset: number): Promise<string[]> => {
     const build = (withPrivacy: boolean) => {
-      // Only feed videos that are not hidden (banned authors' rows are hidden).
+      // Only include videos that are not hidden (banned creators' rows are hidden).
       let query = supabase.from("videos").select("id").eq("hidden", false).is("hidden_at", null);
       if (withPrivacy) query = applyPrivacyFilter(query, viewerId);
-      return query.order("id", { ascending: true }).range(from, from + ID_PAGE_SIZE - 1);
+      return query.order("id", { ascending: true }).range(offset, offset + ID_PAGE_SIZE - 1);
     };
-    let { data, error } = await build(applyPrivacy);
-    if (error && applyPrivacy && missingPrivateColumn(error)) {
-      applyPrivacy = false;
+    let { data, error } = await build(privacySupported);
+    if (error && privacySupported && missingPrivateColumn(error)) {
+      privacySupported = false;
       ({ data, error } = await build(false));
     }
     if (error) throw error;
-    const batch = (data ?? []).map((row) => row.id as string);
-    ids.push(...batch);
-    if (batch.length < ID_PAGE_SIZE) break;
+    return (data ?? []).map((row) => row.id as string);
+  };
+
+  const ids: string[] = [];
+  for (let base = 0; ; base += ID_PAGE_CONCURRENCY * ID_PAGE_SIZE) {
+    const offsets = Array.from({ length: ID_PAGE_CONCURRENCY }, (_, i) => base + i * ID_PAGE_SIZE);
+    const pages = await Promise.all(offsets.map((offset) => fetchPage(offset)));
+    let reachedEnd = false;
+    for (const batch of pages) {
+      ids.push(...batch);
+      if (batch.length < ID_PAGE_SIZE) {
+        reachedEnd = true;
+        break;
+      }
+    }
+    if (reachedEnd) break;
   }
   return shuffle(ids);
 }
@@ -378,6 +403,36 @@ export function resetFeedOrder() {
 export function isVideoInFeedOrder(id: string): boolean {
   return Array.isArray(feedOrder) && feedOrder.includes(id);
 }
+
+/**
+ * The `videos` select string that last worked against this database.
+ *
+ * Schemas drift (a migration may not have run yet), and a select that names a
+ * missing column fails with a 400. Rather than pay that failed round trip on
+ * every feed page, the first successful column set is cached in memory and in
+ * localStorage so later loads start from a query that is known to work.
+ */
+const FEED_SELECT_STORAGE_KEY = "coolerup:feed-select:v1";
+
+function readPreferredFeedSelect(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(FEED_SELECT_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function persistPreferredFeedSelect(value: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(FEED_SELECT_STORAGE_KEY, value);
+  } catch {
+    /* storage disabled — the in-memory cache still helps this session */
+  }
+}
+
+let preferredFeedSelect: string | null = readPreferredFeedSelect();
 
 export async function fetchVideos(page = 0, pageSize = 20) {
   const PAGE_SIZE = Math.max(1, Math.min(50, pageSize));
@@ -419,9 +474,29 @@ export async function fetchVideos(page = 0, pageSize = 20) {
     sounds?: SoundSummary | SoundSummary[] | null;
   };
 
-  const first = await untypedDb.from("videos").select(withSound).in("id", ids);
-  let rows = (first.data ?? []) as unknown as FetchedVideoRow[];
-  let error = first.error;
+  let rows: FetchedVideoRow[] = [];
+  let error: { message?: string; details?: string } | null = null;
+  let usedSelect: string | null = null;
+
+  // A database that is missing one of the newer columns (e.g. `sound_name`)
+  // rejects the full select with a 400 on every request, and the fallback
+  // cascade then re-discovers the same working column set each time. Remember
+  // the set that worked and try it first, so the wasted round trip happens at
+  // most once per browser instead of on every feed page.
+  if (preferredFeedSelect) {
+    const cached = await untypedDb.from("videos").select(preferredFeedSelect).in("id", ids);
+    if (!cached.error) {
+      rows = (cached.data ?? []) as unknown as FetchedVideoRow[];
+      usedSelect = preferredFeedSelect;
+    }
+  }
+
+  if (!usedSelect) {
+    const first = await untypedDb.from("videos").select(withSound).in("id", ids);
+    rows = (first.data ?? []) as unknown as FetchedVideoRow[];
+    error = first.error;
+    if (!error) usedSelect = withSound;
+  }
 
   // Graceful fallback if sound_name / source_provider / source watermark columns aren't migrated yet,
   // while keeping the `sounds` embed intact.
@@ -440,6 +515,7 @@ export async function fetchVideos(page = 0, pageSize = 20) {
     const compat = await untypedDb.from("videos").select(withSoundCompat).in("id", ids);
     rows = (compat.data ?? []) as unknown as FetchedVideoRow[];
     error = compat.error;
+    if (!error) usedSelect = withSoundCompat;
   }
 
   // A broken/ambiguous embed must never blank the feed. Retry with the plain
@@ -454,6 +530,7 @@ export async function fetchVideos(page = 0, pageSize = 20) {
     const retry = await untypedDb.from("videos").select(retryCols).in("id", ids);
     rows = (retry.data ?? []) as unknown as FetchedVideoRow[];
     error = retry.error;
+    if (!error) usedSelect = retryCols;
   }
 
   // Graceful fallback if the per-video privacy column is not present yet.
@@ -461,6 +538,7 @@ export async function fetchVideos(page = 0, pageSize = 20) {
     const noPrivate = await untypedDb.from("videos").select(withoutPrivate).in("id", ids);
     rows = (noPrivate.data ?? []) as unknown as FetchedVideoRow[];
     error = noPrivate.error;
+    if (!error) usedSelect = withoutPrivate;
   }
 
   // Graceful fallback if views_count column is not present yet.
@@ -471,6 +549,8 @@ export async function fetchVideos(page = 0, pageSize = 20) {
       .in("id", ids);
     rows = (noViews.data ?? []) as unknown as FetchedVideoRow[];
     error = noViews.error;
+    if (!error)
+      usedSelect = withoutViews.replace(", sound_name", "").replace(", source_provider", "");
   }
 
   // Last resort: the TikTok migration has not been applied yet, so the
@@ -483,6 +563,7 @@ export async function fetchVideos(page = 0, pageSize = 20) {
     const legacy = await untypedDb.from("videos").select(LEGACY_COLUMNS).in("id", ids);
     rows = (legacy.data ?? []) as unknown as FetchedVideoRow[];
     error = legacy.error;
+    if (!error) usedSelect = LEGACY_COLUMNS;
   }
 
   // If `is_mature` itself is missing, no row can be 18+, so the ancient column
@@ -491,9 +572,15 @@ export async function fetchVideos(page = 0, pageSize = 20) {
     const ancient = await untypedDb.from("videos").select(ANCIENT_COLUMNS).in("id", ids);
     rows = (ancient.data ?? []) as unknown as FetchedVideoRow[];
     error = ancient.error;
+    if (!error) usedSelect = ANCIENT_COLUMNS;
   }
 
   if (error) throw error;
+
+  if (usedSelect && usedSelect !== preferredFeedSelect) {
+    preferredFeedSelect = usedSelect;
+    persistPreferredFeedSelect(usedSelect);
+  }
 
   // `.in()` does not preserve order, so re-apply the shuffled queue order.
   // Skip rows with empty/null video_url (unless they are TikTok embeds) so a

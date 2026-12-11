@@ -7,8 +7,48 @@
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 import { loadEnv } from "vite";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { liveVoiceDev } from "./live-vite-plugin";
 import { workflowsPlugin } from "@lovable.dev/workflows-sdk/vite";
+
+/**
+ * `@react-email/render` imports `entities/lib/decode.js` and
+ * `entities/lib/encode.js`, which are v4-era paths. Newer `entities` releases
+ * (v5+) moved those files and only expose them through package subpaths, so the
+ * bare import fails to resolve and the whole production build dies with
+ * "Could not load node_modules/entities/lib/decode.js".
+ *
+ * Resolve whichever layout is actually installed instead of hard-coding one
+ * version's file path, so the build keeps working whether the lockfile pins
+ * entities 4, 5 or 6.
+ */
+const requireFromHere = createRequire(import.meta.url);
+
+function resolveEntitiesFile(name: "decode" | "encode"): string | undefined {
+  const candidates = [
+    `entities/lib/${name}.js`,
+    `entities/${name}`,
+    `entities/dist/esm/${name}.js`,
+    `entities/dist/commonjs/${name}.js`,
+  ];
+  for (const candidate of candidates) {
+    try {
+      return requireFromHere.resolve(candidate);
+    } catch {
+      /* try the next known layout */
+    }
+  }
+  return undefined;
+}
+
+function entitiesAliases() {
+  const decode = resolveEntitiesFile("decode");
+  const encode = resolveEntitiesFile("encode");
+  const aliases: { find: string | RegExp; replacement: string }[] = [];
+  if (decode) aliases.push({ find: "entities/lib/decode.js", replacement: decode });
+  if (encode) aliases.push({ find: "entities/lib/encode.js", replacement: encode });
+  return aliases;
+}
 
 /**
  * A production build with no Supabase publishable key silently ships the
@@ -76,8 +116,7 @@ export default defineConfig({
     plugins: [loadServerEnv(), warnOnMissingSupabaseEnv(), liveVoiceDev(), workflowsPlugin()],
     resolve: {
       alias: [
-        { find: "entities/lib/decode.js", replacement: path.resolve("node_modules/entities/lib/decode.js") },
-        { find: "entities/lib/encode.js", replacement: path.resolve("node_modules/entities/lib/encode.js") },
+        ...entitiesAliases(),
         { find: /^entities$/, replacement: path.resolve("node_modules/entities") },
       ],
     },

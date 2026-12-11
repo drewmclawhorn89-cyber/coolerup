@@ -106,7 +106,16 @@ export function EditProfileDialog({
       toast.error(bioSafety.reason || "Bio contains blocked words");
       return;
     }
-    const cleanLinks: Record<string, string> = {};
+    const cleanLinks: Record<string, unknown> = {};
+    const existingRawLinks = auth.profile?.links as Record<string, unknown> | null | undefined;
+    if (existingRawLinks && typeof existingRawLinks === "object") {
+      if (existingRawLinks["_customization"] !== undefined) {
+        cleanLinks["_customization"] = existingRawLinks["_customization"];
+      }
+      if (existingRawLinks["_backgrounds"] !== undefined) {
+        cleanLinks["_backgrounds"] = existingRawLinks["_backgrounds"];
+      }
+    }
     for (const f of LINK_FIELDS) {
       const raw = (links[f.key] ?? "").trim();
       if (!raw) continue;
@@ -135,7 +144,7 @@ export function EditProfileDialog({
           display_name: name || null,
           bio: bio.trim() || null,
           avatar_url: avatarUrl,
-          links: cleanLinks,
+          links: cleanLinks as never,
           show_liked: showLiked,
         })
         .eq("id", auth.user.id);

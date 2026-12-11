@@ -413,10 +413,62 @@ function inferMediaMeta(
   return { mediaType: "image", ext, contentType };
 }
 
+const CUSTOMIZATION_FALLBACK_KEY = "_customization";
+const BACKGROUNDS_FALLBACK_KEY = "_backgrounds";
+
+function isMissingCustomizationTableError(
+  err: { code?: string; message?: string } | null | undefined,
+): boolean {
+  if (!err) return false;
+  const code = String(err.code ?? "");
+  const msg = String(err.message ?? "").toLowerCase();
+  return (
+    code === "PGRST205" ||
+    code === "42P01" ||
+    msg.includes("schema cache") ||
+    msg.includes("could not find the table") ||
+    msg.includes("does not exist")
+  );
+}
+
+async function readProfileLinksFallback(userId: string): Promise<Record<string, unknown>> {
+  try {
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("links")
+      .eq("id", userId)
+      .maybeSingle();
+    if (error || !data?.links || typeof data.links !== "object" || Array.isArray(data.links)) {
+      return {};
+    }
+    return data.links as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+async function writeProfileLinksFallback(
+  userId: string,
+  patch: Record<string, unknown>,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const existing = await readProfileLinksFallback(userId);
+    const nextLinks = { ...existing, ...patch };
+    const { error } = await supabase
+      .from("profiles")
+      .update({ links: nextLinks as never })
+      .eq("id", userId);
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Fallback save failed" };
+  }
+}
+
 /**
  * Upload an image or video background using `profile-backgrounds` (with clean
  * fallback to `profile-covers` / `avatars` / `videos`), and save a record in
- * `public.profile_backgrounds`.
+ * `public.profile_backgrounds` (or fallback profile links when un-migrated).
  */
 export async function uploadProfileBackground(
   userId: string,
@@ -463,14 +515,32 @@ export async function uploadProfileBackground(
     }
   }
 
+  let savedToTable = false;
   try {
-    await untypedDb.from("profile_backgrounds").insert({
+    const res = await untypedDb.from("profile_backgrounds").insert({
       user_id: userId,
       media_type: mediaType,
       media_url: storedUrl,
     });
+    if (!res.error) savedToTable = true;
   } catch {
-    /* Non-fatal if profile_backgrounds table isn't migrated yet */
+    savedToTable = false;
+  }
+
+  if (!savedToTable) {
+    const links = await readProfileLinksFallback(userId);
+    const prevList = Array.isArray(links[BACKGROUNDS_FALLBACK_KEY])
+      ? (links[BACKGROUNDS_FALLBACK_KEY] as SavedProfileBackground[])
+      : [];
+    const nextItem: SavedProfileBackground = {
+      id: `bg-${Date.now()}`,
+      media_type: mediaType,
+      media_url: storedUrl,
+      created_at: new Date().toISOString(),
+    };
+    await writeProfileLinksFallback(userId, {
+      [BACKGROUNDS_FALLBACK_KEY]: [nextItem, ...prevList].slice(0, 12),
+    });
   }
 
   return storedUrl;
@@ -504,13 +574,23 @@ export async function fetchMyProfileBackgrounds(userId: string): Promise<SavedPr
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
       .limit(24);
-    if (error || !Array.isArray(data)) return [];
-    return (data as SavedProfileBackground[]).filter(
-      (row) => row.media_type === "image" || row.media_type === "video",
-    );
+    if (!error && Array.isArray(data)) {
+      return (data as SavedProfileBackground[]).filter(
+        (row) => row.media_type === "image" || row.media_type === "video",
+      );
+    }
   } catch {
-    return [];
+    /* fallback below */
   }
+  const links = await readProfileLinksFallback(userId);
+  const rawList = links[BACKGROUNDS_FALLBACK_KEY];
+  if (!Array.isArray(rawList)) return [];
+  return (rawList as SavedProfileBackground[]).filter(
+    (row) =>
+      row &&
+      typeof row.media_url === "string" &&
+      (row.media_type === "image" || row.media_type === "video"),
+  );
 }
 
 export async function fetchProfileCustomization(userId: string): Promise<ProfileCustomization> {
@@ -521,11 +601,31 @@ export async function fetchProfileCustomization(userId: string): Promise<Profile
       .select("*")
       .eq("user_id", userId)
       .maybeSingle();
-    if (error || !data) return createDefaultCustomization(userId);
-    return normalizeProfileCustomization(data as Record<string, unknown>, userId);
+    if (!error && data) {
+      return normalizeProfileCustomization(data as Record<string, unknown>, userId);
+    }
   } catch {
-    return createDefaultCustomization(userId);
+    /* fallback below */
   }
+
+  const links = await readProfileLinksFallback(userId);
+  const fromLinks = links[CUSTOMIZATION_FALLBACK_KEY];
+  if (fromLinks && typeof fromLinks === "object" && !Array.isArray(fromLinks)) {
+    return normalizeProfileCustomization(fromLinks as Record<string, unknown>, userId);
+  }
+
+  try {
+    const { data } = await supabase.auth.getUser();
+    const meta =
+      data.user?.id === userId ? data.user.user_metadata?.["profile_customization"] : undefined;
+    if (meta && typeof meta === "object" && !Array.isArray(meta)) {
+      return normalizeProfileCustomization(meta as Record<string, unknown>, userId);
+    }
+  } catch {
+    /* ignore */
+  }
+
+  return createDefaultCustomization(userId);
 }
 
 export async function saveProfileCustomization(
@@ -579,6 +679,9 @@ export async function saveProfileCustomization(
     updated_at: new Date().toISOString(),
   };
 
+  let saved: ProfileCustomization | null = null;
+  let tableError: { message?: string; code?: string } | null = null;
+
   try {
     const { data, error } = await untypedDb
       .from("profile_customization")
@@ -586,26 +689,55 @@ export async function saveProfileCustomization(
       .select("*")
       .maybeSingle();
 
-    if (error) {
-      return { ok: false, error: error.message || "Couldn't save profile customization" };
+    if (!error) {
+      saved = normalizeProfileCustomization(
+        (data as Record<string, unknown> | null) ?? row,
+        userId,
+      );
+    } else {
+      tableError = error;
+    }
+  } catch (e) {
+    tableError = { message: e instanceof Error ? e.message : "Database error" };
+  }
+
+  if (!saved && isMissingCustomizationTableError(tableError)) {
+    const fallbackRes = await writeProfileLinksFallback(userId, {
+      [CUSTOMIZATION_FALLBACK_KEY]: row,
+    });
+    let authSaved = false;
+    try {
+      const authRes = await supabase.auth.updateUser({
+        data: { profile_customization: row },
+      });
+      if (!authRes.error) authSaved = true;
+    } catch {
+      authSaved = false;
     }
 
-    const saved = normalizeProfileCustomization(
-      (data as Record<string, unknown> | null) ?? row,
-      userId,
-    );
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(
-        new CustomEvent(PROFILE_CUSTOMIZATION_CHANGED_EVENT, { detail: { userId, data: saved } }),
-      );
+    if (fallbackRes.ok || authSaved) {
+      saved = normalizeProfileCustomization(row, userId);
+    } else {
+      return {
+        ok: false,
+        error: fallbackRes.error || tableError?.message || "Couldn't save profile customization",
+      };
     }
-    return { ok: true, data: saved };
-  } catch (e) {
+  }
+
+  if (!saved) {
     return {
       ok: false,
-      error: e instanceof Error ? e.message : "Couldn't save profile customization",
+      error: tableError?.message || "Couldn't save profile customization",
     };
   }
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent(PROFILE_CUSTOMIZATION_CHANGED_EVENT, { detail: { userId, data: saved } }),
+    );
+  }
+  return { ok: true, data: saved };
 }
 
 export async function resetProfileCustomization(

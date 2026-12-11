@@ -11,6 +11,8 @@ const {
   navigateMock,
   storageUploadMock,
   storageGetPublicUrlMock,
+  updateUserMock,
+  getUserMock,
 } = vi.hoisted(() => ({
   rpcMock: vi.fn(),
   fromMock: vi.fn(),
@@ -18,6 +20,8 @@ const {
   navigateMock: vi.fn(),
   storageUploadMock: vi.fn(),
   storageGetPublicUrlMock: vi.fn(),
+  updateUserMock: vi.fn(),
+  getUserMock: vi.fn(),
 }));
 
 vi.mock("@tanstack/react-router", () => ({
@@ -60,6 +64,10 @@ vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     rpc: rpcMock,
     from: fromMock,
+    auth: {
+      updateUser: updateUserMock,
+      getUser: getUserMock,
+    },
     storage: {
       from: () => ({
         upload: storageUploadMock,
@@ -90,6 +98,7 @@ import {
   bioFontClassName,
   checkCustomizationTextSafety,
   createDefaultCustomization,
+  fetchProfileCustomization,
   getContrastTextForAccent,
   needsContrastOverlay,
   normalizeHexColor,
@@ -278,6 +287,72 @@ describe("profileCustomization security, validation, and contrast helpers", () =
       _target_user_id: "user-2",
       _target_username: "troublemaker",
     });
+  });
+
+  it("falls back seamlessly to profiles.links when public.profile_customization is not in schema cache", async () => {
+    let savedLinks: Record<string, unknown> = { tiktok: "https://tiktok.com/@alice" };
+    untypedFromMock.mockReturnValue({
+      select: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnValue({
+          maybeSingle: vi.fn().mockResolvedValue({
+            data: null,
+            error: {
+              code: "PGRST205",
+              message:
+                "Could not find the table 'public.profile_customization' in the schema cache",
+            },
+          }),
+        }),
+      }),
+      upsert: vi.fn().mockReturnValue({
+        select: vi.fn().mockReturnValue({
+          maybeSingle: vi.fn().mockResolvedValue({
+            data: null,
+            error: {
+              code: "PGRST205",
+              message:
+                "Could not find the table 'public.profile_customization' in the schema cache",
+            },
+          }),
+        }),
+      }),
+    });
+
+    fromMock.mockImplementation(() => ({
+      select: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnValue({
+          maybeSingle: vi.fn().mockResolvedValue({
+            data: { links: savedLinks },
+            error: null,
+          }),
+        }),
+      }),
+      update: vi.fn().mockImplementation((patch: { links: Record<string, unknown> }) => {
+        savedLinks = patch.links;
+        return {
+          eq: vi.fn().mockResolvedValue({ error: null }),
+        };
+      }),
+    }));
+    updateUserMock.mockResolvedValue({ error: null });
+    getUserMock.mockResolvedValue({ data: { user: null } });
+
+    const res = await saveProfileCustomization("user-1", {
+      background_type: "color",
+      background_color: "#3b0764",
+      accent_color: "#38bdf8",
+      layout_style: "myspace",
+      bio_font: "gamer",
+    });
+    expect(res.ok).toBe(true);
+    expect(res.data?.background_color).toBe("#3b0764");
+    expect(savedLinks["tiktok"]).toBe("https://tiktok.com/@alice");
+
+    const loaded = await fetchProfileCustomization("user-1");
+    expect(loaded.background_type).toBe("color");
+    expect(loaded.background_color).toBe("#3b0764");
+    expect(loaded.layout_style).toBe("myspace");
+    expect(loaded.bio_font).toBe("gamer");
   });
 });
 

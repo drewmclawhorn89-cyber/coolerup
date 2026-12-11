@@ -358,6 +358,13 @@
       "when": 1796952300000,
       "tag": "0050_split_16_and_18_id_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1796952900000,
+      "tag": "0051_self_contained_split_id_checks",
+      "breakpoints": true
     }
   ]
 }

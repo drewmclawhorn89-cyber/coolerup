@@ -156,13 +156,14 @@ function playAt(i: number) {
   // element is silenced first so the two backends never overlap.
   if (isYouTubeTrack(track)) {
     silenceAudio();
+    installYouTubeBridge();
     set({ index: i, time: 0, duration: 0, error: "", loading: true, active: true });
     const videoId = trackYouTubeId(track);
     if (!videoId) {
       set({ error: "This YouTube song can't be played here. Try another.", loading: false });
       return;
     }
-    setYouTubeVolume(state.volume * 100);
+    setYouTubeVolume(state.muted ? 0 : state.volume * 100);
     void loadYouTubeAudio(videoId, true).catch(() =>
       set({ error: "Couldn't load the YouTube player. Check your connection.", loading: false }),
     );
@@ -185,11 +186,8 @@ function playAt(i: number) {
  * Kept at module scope so it is wired the first time a song is played, whether
  * that happens from the Music tab or from the mini player.
  */
-let youtubeBridgeInstalled = false;
-
 function installYouTubeBridge() {
-  if (youtubeBridgeInstalled || typeof window === "undefined") return;
-  youtubeBridgeInstalled = true;
+  if (typeof window === "undefined") return;
   setYouTubeAudioListeners({
     onProgress: (time, duration) => set({ time, duration }),
     onPlayingChange: (playing) => set({ playing, loading: false }),

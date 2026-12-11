@@ -45,8 +45,10 @@ export type YouTubeAudioEvents = {
 let listeners: YouTubeAudioEvents = {};
 
 /** Swap in the callbacks for whoever is driving playback (the song player). */
-export function setYouTubeAudioListeners(next: YouTubeAudioEvents) {
+export function setYouTubeAudioListeners(next: YouTubeAudioEvents): YouTubeAudioEvents {
+  const prev = listeners;
   listeners = next;
+  return prev;
 }
 
 let host: HTMLDivElement | null = null;
@@ -163,6 +165,11 @@ function createPlayer(YT: YTNamespace, videoId: string) {
         const effectiveVolume = pendingVolume ?? volume;
         pendingVolume = null;
         try {
+          if (effectiveVolume === 0) {
+            player?.mute?.();
+          } else {
+            player?.unMute?.();
+          }
           player?.setVolume(effectiveVolume);
         } catch {
           /* player gone between ready and here */
@@ -257,11 +264,23 @@ export async function loadYouTubeAudio(
     }
     if (pendingVolume !== null) {
       try {
+        if (pendingVolume === 0) player.mute?.();
+        else player.unMute?.();
         player.setVolume(pendingVolume);
       } catch {
         /* ignore */
       }
       pendingVolume = null;
+    } else {
+      try {
+        if (volume === 0) player.mute?.();
+        else {
+          player.unMute?.();
+          player.setVolume(volume);
+        }
+      } catch {
+        /* ignore */
+      }
     }
     startPolling();
     return;
@@ -307,11 +326,23 @@ export async function loadYouTubeAudio(
     }
     if (pendingVolume !== null) {
       try {
+        if (pendingVolume === 0) player.mute?.();
+        else player.unMute?.();
         player.setVolume(pendingVolume);
       } catch {
         /* ignore */
       }
       pendingVolume = null;
+    } else {
+      try {
+        if (volume === 0) player.mute?.();
+        else {
+          player.unMute?.();
+          player.setVolume(volume);
+        }
+      } catch {
+        /* ignore */
+      }
     }
     startPolling();
     return;
@@ -334,6 +365,12 @@ export function playYouTubeAudio() {
     return;
   }
   try {
+    if (volume === 0) {
+      player.mute?.();
+    } else {
+      player.unMute?.();
+      player.setVolume(volume);
+    }
     player.playVideo();
   } catch {
     /* ignore */
@@ -341,6 +378,7 @@ export function playYouTubeAudio() {
 }
 
 export function pauseYouTubeAudio() {
+  pendingAutoplay = false;
   try {
     player?.pauseVideo();
   } catch {
@@ -364,6 +402,11 @@ export function seekYouTubeAudio(seconds: number) {
 export function setYouTubeVolume(percent: number) {
   volume = Math.max(0, Math.min(100, Math.round(percent)));
   try {
+    if (volume === 0) {
+      player?.mute?.();
+    } else {
+      player?.unMute?.();
+    }
     player?.setVolume(volume);
   } catch {
     /* ignore */

@@ -13,6 +13,14 @@ const {
   storageGetPublicUrlMock,
   updateUserMock,
   getUserMock,
+  loadYouTubeAudioMock,
+  playYouTubeAudioMock,
+  pauseYouTubeAudioMock,
+  stopYouTubeAudioMock,
+  setYouTubeVolumeMock,
+  getYouTubeVolumeMock,
+  setYouTubeAudioListenersMock,
+  currentYouTubeVideoIdMock,
 } = vi.hoisted(() => ({
   rpcMock: vi.fn(),
   fromMock: vi.fn(),
@@ -22,6 +30,14 @@ const {
   storageGetPublicUrlMock: vi.fn(),
   updateUserMock: vi.fn(),
   getUserMock: vi.fn(),
+  loadYouTubeAudioMock: vi.fn().mockResolvedValue(undefined),
+  playYouTubeAudioMock: vi.fn(),
+  pauseYouTubeAudioMock: vi.fn(),
+  stopYouTubeAudioMock: vi.fn(),
+  setYouTubeVolumeMock: vi.fn(),
+  getYouTubeVolumeMock: vi.fn(() => 90),
+  setYouTubeAudioListenersMock: vi.fn(() => ({})),
+  currentYouTubeVideoIdMock: vi.fn(() => ""),
 }));
 
 vi.mock("@tanstack/react-router", () => ({
@@ -88,7 +104,18 @@ vi.mock("@/lib/youtubeIframeLoader", () => ({
   YT_PLAYING: 1,
   YT_PAUSED: 2,
   YT_ENDED: 0,
-  loadYouTubeIframeApi: vi.fn(() => new Promise(() => {})),
+  loadYouTubeIframeApi: vi.fn().mockResolvedValue({}),
+}));
+
+vi.mock("@/lib/youtubeAudio", () => ({
+  loadYouTubeAudio: loadYouTubeAudioMock,
+  playYouTubeAudio: playYouTubeAudioMock,
+  pauseYouTubeAudio: pauseYouTubeAudioMock,
+  stopYouTubeAudio: stopYouTubeAudioMock,
+  setYouTubeVolume: setYouTubeVolumeMock,
+  getYouTubeVolume: getYouTubeVolumeMock,
+  setYouTubeAudioListeners: setYouTubeAudioListenersMock,
+  currentYouTubeVideoId: currentYouTubeVideoIdMock,
 }));
 
 import {
@@ -361,8 +388,14 @@ describe("MySpace profile UI components", () => {
     vi.clearAllMocks();
   });
 
-  it("never autoplays ProfileSongPlayer and keeps sound muted by default until user taps Play", () => {
-    render(
+  it("never autoplays ProfileSongPlayer and plays audible audio via youtubeAudio when Play is tapped", () => {
+    let activeVideoId = "";
+    loadYouTubeAudioMock.mockImplementation(async (id: string) => {
+      activeVideoId = id;
+    });
+    currentYouTubeVideoIdMock.mockImplementation(() => activeVideoId);
+
+    const { unmount } = render(
       <ProfileSongPlayer
         songUrl="https://music.youtube.com/watch?v=dQw4w9WgXcQ"
         songName="Dreams"
@@ -373,12 +406,30 @@ describe("MySpace profile UI components", () => {
     expect(screen.getByText("Dreams")).toBeTruthy();
     expect(screen.getByText("Tap Play to listen")).toBeTruthy();
     expect(screen.getByLabelText("Unmute profile song")).toBeTruthy();
-    expect(screen.queryByTitle("Dreams")).toBeNull();
+    expect(loadYouTubeAudioMock).not.toHaveBeenCalled();
 
+    // Tap Play -> loads & unmutes via youtubeAudio
     fireEvent.click(screen.getByLabelText("Play Dreams"));
+    expect(loadYouTubeAudioMock).toHaveBeenCalledWith("dQw4w9WgXcQ", true, { volume: 90 });
     expect(screen.getByLabelText("Pause Dreams")).toBeTruthy();
-    expect(screen.getByTitle("Dreams")).toBeTruthy();
     expect(screen.getByLabelText("Mute profile song")).toBeTruthy();
+
+    // Mute while playing -> sets volume to 0
+    fireEvent.click(screen.getByLabelText("Mute profile song"));
+    expect(setYouTubeVolumeMock).toHaveBeenCalledWith(0);
+    expect(screen.getByLabelText("Unmute profile song")).toBeTruthy();
+
+    // Pause -> calls pauseYouTubeAudio
+    fireEvent.click(screen.getByLabelText("Pause Dreams"));
+    expect(pauseYouTubeAudioMock).toHaveBeenCalledTimes(1);
+
+    // Resume -> unmutes and calls playYouTubeAudio
+    fireEvent.click(screen.getByLabelText("Play Dreams"));
+    expect(setYouTubeVolumeMock).toHaveBeenLastCalledWith(90);
+    expect(playYouTubeAudioMock).toHaveBeenCalledTimes(1);
+
+    unmount();
+    expect(stopYouTubeAudioMock).toHaveBeenCalledTimes(1);
   });
 
   it("renders TopFriendsRow with links to each friend's profile", () => {

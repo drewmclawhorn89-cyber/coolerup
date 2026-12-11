@@ -1,15 +1,22 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Music, Pause, Play, Volume2, VolumeX } from "lucide-react";
-import { extractYouTubeId } from "@/lib/youtube";
-import { youtubeEmbedUrl } from "@/lib/youtubeSongs";
+import { extractYouTubeId, youtubeWatchUrl } from "@/lib/youtube";
+import { loadYouTubeIframeApi } from "@/lib/youtubeIframeLoader";
 import {
-  loadYouTubeIframeApi,
-  YT_ENDED,
-  YT_PAUSED,
-  YT_PLAYING,
-  type YTPlayer,
-} from "@/lib/youtubeIframeLoader";
+  currentYouTubeVideoId,
+  getYouTubeVolume,
+  loadYouTubeAudio,
+  pauseYouTubeAudio,
+  playYouTubeAudio,
+  setYouTubeAudioListeners,
+  setYouTubeVolume,
+  stopYouTubeAudio,
+  type YouTubeAudioEvents,
+} from "@/lib/youtubeAudio";
+import { songPlayer } from "@/lib/songPlayer";
 import { getContrastTextForAccent, normalizeHexColor } from "@/lib/profileCustomization";
+
+const PROFILE_SONG_VOLUME = 90;
 
 type ProfileSongPlayerProps = {
   songUrl: string;
@@ -23,8 +30,11 @@ type ProfileSongPlayerProps = {
  *
  * Rules:
  * - NEVER autoplays for visitors or profile owners.
- * - Sound stays OFF/muted by default until the user taps Play (and only unmutes when toggled or played intentionally).
- * - Only renders for valid YouTube / YouTube Music URLs (extractYouTubeId).
+ * - Sound stays OFF/muted by default until the user taps Play.
+ * - Routes playback through `@/lib/youtubeAudio` (the app-wide visible 200x200
+ *   `#coolerup-youtube-audio` player mounted on `<body>`) so iOS Safari, Android,
+ *   and desktop browsers allow audible playback instead of silencing hidden 1x1 iframes.
+ * - Only renders for valid YouTube / YouTube Music URLs (`extractYouTubeId`).
  */
 export function ProfileSongPlayer({
   songUrl,
@@ -34,147 +44,139 @@ export function ProfileSongPlayer({
 }: ProfileSongPlayerProps) {
   const videoId = extractYouTubeId(songUrl);
   const [playing, setPlaying] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [muted, setMuted] = useState(true);
   const [activated, setActivated] = useState(false);
   const [failed, setFailed] = useState(false);
-  const containerId = useId().replace(/:/g, "-");
-  const playerRef = useRef<YTPlayer | null>(null);
-  const mountNodeRef = useRef<HTMLDivElement>(null);
+
+  const startedRef = useRef(false);
+  const prevListenersRef = useRef<YouTubeAudioEvents | null>(null);
+  const prevVolumeRef = useRef<number | null>(null);
 
   const safeAccent = normalizeHexColor(accentColor, "#fe2c55");
   const buttonText = getContrastTextForAccent(safeAccent);
 
-  // Reset player state when profile song changes
+  // Preload YouTube IFrame API script (without creating or starting any player)
+  // so tapping Play launches playback inside the user's tap gesture on mobile.
+  useEffect(() => {
+    if (!videoId) return;
+    void loadYouTubeIframeApi().catch(() => {});
+  }, [videoId]);
+
+  const restoreAudioBackend = useCallback((expectedVideoId: string | null) => {
+    if (!startedRef.current) return;
+    startedRef.current = false;
+    if (expectedVideoId && currentYouTubeVideoId() === expectedVideoId) {
+      stopYouTubeAudio();
+    }
+    if (prevVolumeRef.current !== null) {
+      setYouTubeVolume(prevVolumeRef.current);
+      prevVolumeRef.current = null;
+    }
+    if (prevListenersRef.current) {
+      setYouTubeAudioListeners(prevListenersRef.current);
+      prevListenersRef.current = null;
+    }
+  }, []);
+
+  // Reset player state when profile song changes or player unmounts
   useEffect(() => {
     setPlaying(false);
+    setLoading(false);
     setMuted(true);
     setActivated(false);
     setFailed(false);
-    try {
-      playerRef.current?.destroy();
-    } catch {
-      /* ignore cleanup */
-    }
-    playerRef.current = null;
-  }, [videoId]);
-
-  useEffect(() => {
-    if (!activated || !videoId) return;
-    let alive = true;
-
-    void loadYouTubeIframeApi()
-      .then((YT) => {
-        if (!alive || !mountNodeRef.current) return;
-        const player = new YT.Player(mountNodeRef.current, {
-          videoId,
-          playerVars: {
-            autoplay: 1,
-            controls: 0,
-            playsinline: 1,
-            rel: 0,
-            modestbranding: 1,
-            enablejsapi: 1,
-          },
-          events: {
-            onReady: () => {
-              if (!alive) return;
-              try {
-                // Visitor tapped Play -> start playback with sound enabled when unmuted on explicit tap
-                if (muted) {
-                  player.mute();
-                } else {
-                  player.unMute();
-                  player.setVolume(80);
-                }
-                player.playVideo();
-                setPlaying(true);
-              } catch {
-                /* ignore in non-browser tests */
-              }
-            },
-            onStateChange: (ev) => {
-              if (!alive) return;
-              if (ev.data === YT_PLAYING) setPlaying(true);
-              else if (ev.data === YT_PAUSED || ev.data === YT_ENDED) setPlaying(false);
-            },
-            onError: () => {
-              if (!alive) return;
-              setPlaying(false);
-              setFailed(true);
-            },
-          },
-        });
-        playerRef.current = player;
-      })
-      .catch(() => {
-        if (alive) setFailed(false);
-      });
 
     return () => {
-      alive = false;
-      try {
-        playerRef.current?.destroy();
-      } catch {
-        /* ignore */
-      }
-      playerRef.current = null;
+      restoreAudioBackend(videoId);
     };
-  }, [activated, videoId]);
+  }, [videoId, restoreAudioBackend]);
 
   if (!videoId) return null;
 
+  const attachListeners = () => {
+    const previous = setYouTubeAudioListeners({
+      onPlayingChange: (isPlaying) => {
+        setPlaying(isPlaying);
+        if (isPlaying) {
+          setLoading(false);
+          setFailed(false);
+        }
+      },
+      onLoadingChange: (isLoading) => {
+        setLoading(isLoading);
+      },
+      onEnded: () => {
+        setPlaying(false);
+        setLoading(false);
+      },
+      onError: () => {
+        setPlaying(false);
+        setLoading(false);
+        setFailed(true);
+      },
+    });
+    if (!prevListenersRef.current) {
+      prevListenersRef.current = previous;
+    }
+    if (prevVolumeRef.current === null) {
+      prevVolumeRef.current = getYouTubeVolume();
+    }
+  };
+
   const handleTogglePlay = () => {
-    if (!activated) {
-      setMuted(false);
-      setActivated(true);
-      setPlaying(true);
+    if (playing) {
+      pauseYouTubeAudio();
+      setPlaying(false);
+      setLoading(false);
       return;
     }
-    const player = playerRef.current;
-    if (playing) {
-      try {
-        player?.pauseVideo();
-      } catch {
-        /* ignore */
-      }
-      setPlaying(false);
-    } else {
-      try {
-        if (muted) {
-          player?.unMute();
-          player?.setVolume(80);
-          setMuted(false);
-        }
-        player?.playVideo();
-      } catch {
-        /* ignore */
-      }
-      setPlaying(true);
+
+    // Pause any active Music-tab track so profile audio never overlaps
+    if (songPlayer.getState().playing) {
+      songPlayer.toggle();
     }
+
+    attachListeners();
+    startedRef.current = true;
+    setFailed(false);
+    setLoading(true);
+    setPlaying(true);
+
+    // Tapping Play always turns sound on (never left silently muted)
+    setMuted(false);
+
+    if (!activated || currentYouTubeVideoId() !== videoId) {
+      setActivated(true);
+      void loadYouTubeAudio(videoId, true, { volume: PROFILE_SONG_VOLUME }).catch(() => {
+        setFailed(true);
+        setPlaying(false);
+        setLoading(false);
+      });
+      return;
+    }
+
+    setYouTubeVolume(PROFILE_SONG_VOLUME);
+    playYouTubeAudio();
   };
 
   const handleToggleMute = () => {
     const nextMuted = !muted;
     setMuted(nextMuted);
-    const player = playerRef.current;
-    if (!player) return;
-    try {
-      if (nextMuted) player.mute();
-      else {
-        player.unMute();
-        player.setVolume(80);
-      }
-    } catch {
-      /* ignore */
+    if (activated && startedRef.current && currentYouTubeVideoId() === videoId) {
+      setYouTubeVolume(nextMuted ? 0 : PROFILE_SONG_VOLUME);
     }
   };
 
-  const fallbackEmbedSrc = youtubeEmbedUrl(videoId, {
-    autoplay: activated && playing,
-    mute: muted,
-    loop: true,
-    origin: typeof window !== "undefined" ? window.location.origin : undefined,
-  });
+  const statusText = failed
+    ? "Playback unavailable"
+    : playing
+      ? muted
+        ? "Playing (muted)"
+        : loading
+          ? "Loading song..."
+          : "Playing profile song"
+      : "Tap Play to listen";
 
   return (
     <div
@@ -200,14 +202,23 @@ export function ProfileSongPlayer({
           <Music className="h-3.5 w-3.5 shrink-0" style={{ color: safeAccent }} aria-hidden />
           <span className="truncate">{songName}</span>
         </p>
-        <p className="text-[10px] opacity-75">
-          {failed
-            ? "Playback unavailable"
-            : playing
-              ? muted
-                ? "Playing (muted)"
-                : "Playing profile song"
-              : "Tap Play to listen"}
+        <p data-testid="profile-song-status" className="text-[10px] opacity-75">
+          {failed ? (
+            <>
+              {statusText} ·{" "}
+              <a
+                href={youtubeWatchUrl(videoId)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline"
+                style={{ color: safeAccent }}
+              >
+                Open on YouTube
+              </a>
+            </>
+          ) : (
+            statusText
+          )}
         </p>
       </div>
 
@@ -219,23 +230,6 @@ export function ProfileSongPlayer({
       >
         {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
       </button>
-
-      {/* Hidden player container mounted ONLY after user taps Play (never autoplays on load) */}
-      {activated && (
-        <div
-          id={containerId}
-          ref={mountNodeRef}
-          className="pointer-events-none fixed -left-[9999px] h-1 w-1 opacity-0"
-          aria-hidden="true"
-        >
-          <iframe
-            title={songName}
-            src={fallbackEmbedSrc}
-            allow="autoplay; encrypted-media"
-            className="h-1 w-1"
-          />
-        </div>
-      )}
     </div>
   );
 }

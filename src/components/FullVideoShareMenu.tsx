@@ -1,12 +1,24 @@
 import { publicUrl } from "@/lib/siteIdentity";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, Copy, Download, Loader2, Lock, Share2, Trash2, WifiOff, X } from "lucide-react";
+import {
+  Check,
+  CircleFadingPlus,
+  Copy,
+  Download,
+  Loader2,
+  Lock,
+  Share2,
+  Trash2,
+  WifiOff,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { formatBytes } from "@/lib/offline";
 import { useFullVideoOffline } from "@/lib/useFullVideoOffline";
 import { resolveFullVideoUrl, type FullVideo } from "@/lib/fullVideos";
+import { sharePostToStory, validatePostForStory } from "@/lib/stories";
 import { OfflinePaywallDialog } from "@/components/OfflinePaywallDialog";
 import { DownloadingOverlay } from "@/components/DownloadingOverlay";
 import { closeBottomSheetOverlay, openBottomSheetOverlay } from "@/lib/commentsOverlay";
@@ -37,6 +49,8 @@ export function FullVideoShareMenu({
     useFullVideoOffline(video);
   const auth = useAuth();
   const [downloading, setDownloading] = useState(false);
+  const [addingToStory, setAddingToStory] = useState(false);
+  const storyEligibility = validatePostForStory(video);
 
   const url = publicUrl(`/watch/${encodeURIComponent(video.id)}`);
 
@@ -132,6 +146,30 @@ export function FullVideoShareMenu({
     }
   };
 
+  const addToStory = async () => {
+    if (addingToStory) return;
+    if (!storyEligibility.ok) {
+      toast.error(storyEligibility.reason);
+      return;
+    }
+    if (!auth.user) {
+      toast.error("Sign in to share to your story");
+      void auth.signIn();
+      return;
+    }
+    setAddingToStory(true);
+    try {
+      await sharePostToStory(video, auth.handle ?? auth.profile?.handle);
+      toast.success("Added to your story");
+      onShared?.();
+      onClose();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't share to your story");
+    } finally {
+      setAddingToStory(false);
+    }
+  };
+
   const offlineLabel =
     progress !== null
       ? `Saving ${progress}%`
@@ -180,6 +218,27 @@ export function FullVideoShareMenu({
             </div>
             <span className="w-full truncate whitespace-nowrap text-center text-[11px] font-medium leading-none text-white">
               Share
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className={`flex w-full flex-col items-center gap-2 text-center ${
+              !storyEligibility.ok ? "opacity-50" : ""
+            }`}
+            onClick={() => void addToStory()}
+            disabled={addingToStory}
+            aria-disabled={!storyEligibility.ok}
+          >
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white">
+              {addingToStory ? (
+                <Loader2 className="h-6 w-6 animate-spin" />
+              ) : (
+                <CircleFadingPlus className="h-6 w-6" />
+              )}
+            </div>
+            <span className="w-full truncate whitespace-nowrap text-center text-[11px] font-medium leading-none text-white">
+              {addingToStory ? "Adding..." : "Add to story"}
             </span>
           </button>
 

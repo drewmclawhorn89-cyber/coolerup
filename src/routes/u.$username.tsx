@@ -77,7 +77,7 @@ import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { TikTokProfileCard } from "@/components/TikTokProfileCard";
 import { VideoCard } from "@/components/VideoCard";
 import { StoryViewer } from "@/components/StoryViewer";
-import { fetchStories, postStory, type Story } from "@/lib/stories";
+import { fetchStories, postStory, STORIES_CHANGED_EVENT, type Story } from "@/lib/stories";
 import { useChristmasMode } from "@/lib/christmas";
 import { toast } from "sonner";
 import { followUser, unfollowUser } from "@/lib/follow";
@@ -958,9 +958,20 @@ function Profile() {
 
   useEffect(() => {
     if (!username) return;
-    fetchStories(username)
-      .then(setStories)
-      .catch(() => setStories([]));
+    const load = () => {
+      fetchStories(username)
+        .then(setStories)
+        .catch(() => setStories([]));
+    };
+    load();
+    const onStoriesChanged = (event: Event) => {
+      const target = (event as CustomEvent<{ username?: string | null }>).detail?.username;
+      if (!target || target.toLowerCase() === username.toLowerCase()) {
+        load();
+      }
+    };
+    window.addEventListener(STORIES_CHANGED_EVENT, onStoriesChanged);
+    return () => window.removeEventListener(STORIES_CHANGED_EVENT, onStoriesChanged);
   }, [username]);
 
   async function addStory(picked: FileList | File[] | null) {

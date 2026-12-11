@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { notifyUser } from "@/lib/notify";
-import { resolveVideoUrl } from "@/lib/loop";
+import { isImageUrl, resolveVideoUrl } from "@/lib/loop";
 import { untypedDb } from "@/lib/untypedDb";
 
 export type Story = {
@@ -13,8 +13,70 @@ export type Story = {
   likes_count?: number | null;
 };
 
+export type ShareablePostToStory = {
+  video_url: string;
+  is_private?: boolean | null;
+  is_paid?: boolean | null;
+  is_mature?: boolean | null;
+  is_youtube?: boolean | null;
+  is_tiktok?: boolean | null;
+  tiktok_id?: string | null;
+  is_live?: boolean | null;
+  status?: string | null;
+};
+
+export const STORIES_CHANGED_EVENT = "coolerup:stories-changed";
+
 const STORY_PREFIX = "storage:";
 const db = untypedDb;
+
+export function notifyStoriesChanged(username?: string | null) {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(STORIES_CHANGED_EVENT, { detail: { username } }));
+}
+
+export function validatePostForStory(
+  post: ShareablePostToStory,
+): { ok: true; mediaUrl: string; mediaType: "image" | "video" } | { ok: false; reason: string } {
+  if (post.is_private) {
+    return { ok: false, reason: "Private posts can't be shared to your story" };
+  }
+  if (post.is_paid) {
+    return { ok: false, reason: "Paid posts can't be shared to your story" };
+  }
+  if (post.is_mature) {
+    return { ok: false, reason: "18+ posts can't be shared to your story" };
+  }
+  if (post.is_youtube) {
+    return { ok: false, reason: "YouTube videos can't be shared to your story" };
+  }
+  if (post.is_live) {
+    return { ok: false, reason: "Live streams can't be shared to your story" };
+  }
+  if (post.status && post.status !== "ready") {
+    return { ok: false, reason: "Wait until this video finishes processing" };
+  }
+
+  const mediaUrl = typeof post.video_url === "string" ? post.video_url.trim() : "";
+  if (!mediaUrl) {
+    return { ok: false, reason: "This post has no media to share to your story" };
+  }
+
+  if (
+    post.is_tiktok &&
+    post.tiktok_id &&
+    !mediaUrl.startsWith(STORY_PREFIX) &&
+    /(?:^|\.)tiktok\.com\//i.test(mediaUrl)
+  ) {
+    return { ok: false, reason: "TikTok embeds can't be shared to your story" };
+  }
+
+  return {
+    ok: true,
+    mediaUrl,
+    mediaType: isImageUrl(mediaUrl) ? "image" : "video",
+  };
+}
 
 export async function fetchStories(username: string): Promise<Story[]> {
   const { data, error } = await db
@@ -46,11 +108,52 @@ export async function postStory(file: File, username: string) {
     media_url: STORY_PREFIX + path,
   });
   if (error) throw error;
+  notifyStoriesChanged(username);
+}
+
+export async function sharePostToStory(
+  post: ShareablePostToStory,
+  username?: string | null,
+): Promise<void> {
+  const check = validatePostForStory(post);
+  if (!check.ok) throw new Error(check.reason);
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) throw new Error("Sign in to share to your story");
+
+  let handle = username?.trim() || "";
+  if (!handle) {
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("handle")
+      .eq("id", user.id)
+      .maybeSingle();
+    handle = profile?.handle?.trim() || "";
+  }
+  if (!handle) throw new Error("Finish setting up your profile to share to your story");
+
+  const { error } = await db.from("stories").insert({
+    user_id: user.id,
+    username: handle,
+    media_type: check.mediaType,
+    media_url: check.mediaUrl,
+  });
+  if (error) {
+    const msg = error.message ?? "";
+    if (/row-level security/i.test(msg)) {
+      throw new Error("Complete ID verification to post a story");
+    }
+    throw error;
+  }
+  notifyStoriesChanged(handle);
 }
 
 export async function deleteStory(id: string) {
   const { error } = await db.from("stories").delete().eq("id", id);
   if (error) throw error;
+  notifyStoriesChanged();
 }
 
 /** Story ids the signed-in user has already hearted. */

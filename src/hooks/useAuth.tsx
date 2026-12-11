@@ -9,6 +9,7 @@ import {
 } from "@/lib/accountSubscriptions";
 import { refreshLifetime } from "@/lib/subscription";
 import { syncTrialsFromAccount } from "@/lib/trial";
+import { clearAgeVerificationCache, fetchAgeVerification } from "@/lib/ageVerification";
 import { toast } from "sonner";
 
 export type Profile = {
@@ -178,11 +179,15 @@ function useAuthState(): AuthValue {
   // Load (or create on first sign-in) this account's profile. Edited values are never overwritten.
   useEffect(() => {
     if (!user) {
+      clearAgeVerificationCache();
       setProfile(null);
       setIsAdmin(false);
       setResolvedAvatar(null);
       setProfileLoaded(false);
       return;
+    }
+    if (supabaseUser?.id) {
+      void fetchAgeVerification();
     }
     let alive = true;
     setProfileLoaded(false);
@@ -306,6 +311,7 @@ function useAuthState(): AuthValue {
     // Clear the on-screen subscription immediately: the next account must not
     // inherit the plan shown for this one.
     clearAccountSubscriptionCache();
+    clearAgeVerificationCache();
     await Promise.all([supabase.auth.signOut(), signOutFirebasePhone()]);
   };
 

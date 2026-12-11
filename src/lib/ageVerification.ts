@@ -194,12 +194,8 @@ async function loadAgeVerificationUncached(): Promise<AgeVerification> {
     }
   })();
 
-  const [idRequired, { data, error }] = await Promise.all([regionPromise, accessPromise]);
-  if (error) {
-    // The migration may not be applied yet. Treat that as "nothing approved"
-    // rather than throwing: both gates must fail closed, not crash the feed.
-    return { ...EMPTY, idRequired };
-  }
+  const access = await accessPromise;
+  const { data, error } = access;
   const row = (Array.isArray(data) ? data[0] : data) as
     | {
         status?: string | null;
@@ -218,7 +214,39 @@ async function loadAgeVerificationUncached(): Promise<AgeVerification> {
       }
     | null
     | undefined;
-  if (!row) return { ...EMPTY, idRequired };
+
+  if (!error && row) {
+    const status = normaliseStatus(row.status);
+    const exempt = row.exempt === true;
+    const hasDbRequirement = typeof row.id_required === "boolean";
+    // When the database already gave an authoritative status/requirement, keep
+    // region sync running in the background instead of stalling app launch.
+    if (exempt || status === "approved" || hasDbRequirement) {
+      void regionPromise;
+      return {
+        status,
+        documentType: row.document_type ?? null,
+        country: row.country ?? null,
+        submittedAt: row.submitted_at ?? null,
+        reviewedAt: row.reviewed_at ?? null,
+        rejectionReason: row.rejection_reason ?? null,
+        adultStatus: normaliseStatus(row.adult_status),
+        adultSubmittedAt: row.adult_submitted_at ?? null,
+        adultReviewedAt: row.adult_reviewed_at ?? null,
+        adultRejectionReason: row.adult_rejection_reason ?? null,
+        isAdult: row.is_adult === true,
+        exempt,
+        idRequired: hasDbRequirement ? Boolean(row.id_required) : false,
+      };
+    }
+  }
+
+  const idRequired = await regionPromise;
+  if (error || !row) {
+    // The migration may not be applied yet. Treat that as "nothing approved"
+    // rather than throwing: both gates must fail closed, not crash the feed.
+    return { ...EMPTY, idRequired };
+  }
   return {
     status: normaliseStatus(row.status),
     documentType: row.document_type ?? null,

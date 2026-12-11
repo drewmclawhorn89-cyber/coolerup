@@ -49,11 +49,58 @@ const FALLBACK_DENIED: AgeVerification = {
  * Fails closed: nothing renders behind it until the answer has arrived for
  * the account that is signed in right now.
  */
+const ID_GATE_CACHE_PREFIX = "coolerup:id-gate-open:";
+const ID_GATE_APPROVED_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const ID_GATE_REGION_TTL_MS = 12 * 60 * 60 * 1000;
+
+function readCachedOpenVerification(userId: string): AgeVerification | null {
+  if (import.meta.env.MODE === "test" || typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(`${ID_GATE_CACHE_PREFIX}${userId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { at?: number; value?: AgeVerification } | null;
+    if (!parsed || typeof parsed.at !== "number" || !parsed.value) return null;
+    const v = parsed.value;
+    const age = Date.now() - parsed.at;
+    if (v.status === "approved" || v.exempt === true) {
+      return age <= ID_GATE_APPROVED_TTL_MS ? v : null;
+    }
+    if (v.idRequired === false) {
+      return age <= ID_GATE_REGION_TTL_MS ? v : null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedOpenVerification(userId: string, value: AgeVerification): void {
+  if (import.meta.env.MODE === "test" || typeof window === "undefined") return;
+  try {
+    const isOpen =
+      value.status === "approved" || value.exempt === true || value.idRequired === false;
+    if (!isOpen) {
+      window.localStorage.removeItem(`${ID_GATE_CACHE_PREFIX}${userId}`);
+      return;
+    }
+    window.localStorage.setItem(
+      `${ID_GATE_CACHE_PREFIX}${userId}`,
+      JSON.stringify({ at: Date.now(), value }),
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
 export function IdGate({ children }: { children: React.ReactNode }) {
   const auth = useAuth();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const userId = auth.ready ? (auth.user?.id ?? null) : null;
-  const [answer, setAnswer] = useState<{ userId: string; value: AgeVerification } | null>(null);
+  const [answer, setAnswer] = useState<{ userId: string; value: AgeVerification } | null>(() => {
+    if (!userId) return null;
+    const cached = readCachedOpenVerification(userId);
+    return cached ? { userId, value: cached } : null;
+  });
 
   const load = useCallback(
     async (forceRefresh = false) => {
@@ -61,6 +108,7 @@ export function IdGate({ children }: { children: React.ReactNode }) {
       if (forceRefresh) clearAgeVerificationCache();
       try {
         const value = await fetchAgeVerification();
+        writeCachedOpenVerification(userId, value);
         setAnswer({ userId, value });
       } catch {
         setAnswer({ userId, value: FALLBACK_DENIED });
@@ -74,13 +122,17 @@ export function IdGate({ children }: { children: React.ReactNode }) {
       setAnswer(null);
       return;
     }
+    const cached = readCachedOpenVerification(userId);
+    if (cached) {
+      setAnswer((prev) => (prev && prev.userId === userId ? prev : { userId, value: cached }));
+    }
     void load(false);
   }, [userId, load]);
 
   const mine = answer && answer.userId === userId ? answer.value : null;
   const access = accountAccess({
     signedIn: Boolean(userId),
-    checked: mine !== null,
+    checked: mine !== null || auth.isAdmin,
     exempt: auth.isAdmin || mine?.exempt === true,
     status: mine?.status ?? "none",
     idRequired: mine?.idRequired !== false,

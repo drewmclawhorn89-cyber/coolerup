@@ -15,7 +15,7 @@ const KEY = "feed-cache:v2";
 const LEGACY_KEYS = ["feed-cache:v1"];
 // Short enough that a takedown cannot linger in the cache for long, long enough
 // that it still helps the first paint on a slow connection.
-const DEFAULT_MAX_AGE = 1000 * 60 * 30; // 30 minutes
+const DEFAULT_MAX_AGE = 1000 * 60 * 60 * 12; // 12 hours
 const MAX_ITEMS = 60;
 
 type CacheShape = { at: number; videos: Video[] };

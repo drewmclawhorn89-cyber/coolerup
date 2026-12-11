@@ -70,34 +70,36 @@ export function isAdultBirthday(
  * Whether the viewer may watch a mature video.
  *
  * Both checks must pass: the birthday must be 18+ *and* a moderator must have
- * approved an ID. Returns the exact reason so the UI can show the right
- * message — and the right next step — instead of a generic lock.
+ * approved the ADULT (18+) ID check. The 16+ account check is deliberately not
+ * consulted here — it grants app access only. Returns the exact reason so the
+ * UI can show the right message — and the right next step — instead of a
+ * generic lock.
  */
 export function matureWatchState(
   birthday: string | null | undefined,
   today: Date = new Date(),
-  verification: AgeVerificationStatus = "none",
+  adultStatus: AgeVerificationStatus = "none",
 ): { allowed: boolean; reason: MatureBlockReason } {
   if (!birthday) return { allowed: false, reason: "no-dob" };
   if (!isAdultBirthday(birthday, today)) return { allowed: false, reason: "underage" };
-  if (verification === "approved") return { allowed: true, reason: "ok" };
-  if (verification === "pending") return { allowed: false, reason: "pending" };
-  if (verification === "rejected") return { allowed: false, reason: "rejected" };
+  if (adultStatus === "approved") return { allowed: true, reason: "ok" };
+  if (adultStatus === "pending") return { allowed: false, reason: "pending" };
+  if (adultStatus === "rejected") return { allowed: false, reason: "rejected" };
   return { allowed: false, reason: "unverified" };
 }
 
 /**
- * Same rule, aware that an approved ID now also covers 16-17 year olds who are
- * only allowed to use the app: 18+ content needs an approved ID that itself
- * shows an adult, whatever birthday was typed on the account.
+ * Same rule, aware that the 16+ account approval is a different decision: 18+
+ * content needs an approved ADULT check whose ID itself shows an adult,
+ * whatever birthday was typed on the account. A 16+ approval never qualifies.
  */
 export function matureWatchStateForId(
   birthday: string | null | undefined,
   today: Date,
-  verification: AgeVerificationStatus,
+  adultStatus: AgeVerificationStatus,
   idShowsAdult: boolean,
 ): { allowed: boolean; reason: MatureBlockReason } {
-  const state = matureWatchState(birthday, today, verification);
+  const state = matureWatchState(birthday, today, adultStatus);
   if (state.allowed && !idShowsAdult) return { allowed: false, reason: "underage" };
   return state;
 }
@@ -149,22 +151,23 @@ export function datingBlockMessage(reason: MatureBlockReason): string | null {
 
 /**
  * Viewer-side gate for the Dating tab. Enforces the exact same rule as 18+
- * videos: BOTH an 18+ birthday AND a moderator-approved government ID.
+ * videos: BOTH an 18+ birthday AND an approved ADULT (18+) ID check. The 16+
+ * account approval is ignored here — it only opens the app.
  * Fails closed while loading or on error.
  */
 export function useDatingAgeGate() {
   const auth = useAuth();
   const birthday = auth.onboarding?.birthday ?? null;
-  const { status, loading, refresh, verification } = useAgeVerification(Boolean(auth.user));
+  const { adultStatus, loading, refresh, verification } = useAgeVerification(Boolean(auth.user));
   const idShowsAdult = verification.isAdult;
   return useMemo(() => {
-    const state = matureWatchStateForId(birthday, new Date(), status, idShowsAdult);
+    const state = matureWatchStateForId(birthday, new Date(), adultStatus, idShowsAdult);
     const allowed = !loading && state.allowed;
     return {
       birthday,
       allowed,
       loading,
-      verificationStatus: status,
+      verificationStatus: adultStatus,
       reason: state.reason,
       blockedMessage: datingBlockMessage(state.reason),
       needsVerification: state.reason === "unverified" || state.reason === "rejected",
@@ -173,7 +176,7 @@ export function useDatingAgeGate() {
       needsBirthday: state.reason === "no-dob",
       refreshVerification: refresh,
     };
-  }, [birthday, status, loading, refresh, idShowsAdult]);
+  }, [birthday, adultStatus, loading, refresh, idShowsAdult]);
 }
 
 /**
@@ -188,10 +191,12 @@ export function useMatureGate(video: { is_mature?: boolean | null } | null | und
   const auth = useAuth();
   const birthday = auth.onboarding.birthday ?? null;
   const mature = isMatureVideo(video);
-  const { status, loading, verification } = useAgeVerification(Boolean(auth.user) && mature);
+  // Only the ADULT (18+) check can unlock a mature video. The 16+ account
+  // approval is a different decision and is never read here.
+  const { adultStatus, loading, verification } = useAgeVerification(Boolean(auth.user) && mature);
   const idShowsAdult = verification.isAdult;
   return useMemo(() => {
-    const state = matureWatchStateForId(birthday, new Date(), status, idShowsAdult);
+    const state = matureWatchStateForId(birthday, new Date(), adultStatus, idShowsAdult);
     // Fail closed: an unresolved status is not an approval.
     const allowed = !mature || (!loading && state.allowed);
     return {
@@ -199,7 +204,7 @@ export function useMatureGate(video: { is_mature?: boolean | null } | null | und
       birthday,
       allowed,
       loading,
-      verificationStatus: status,
+      verificationStatus: adultStatus,
       reason: state.reason,
       blockedMessage: matureBlockMessage(state.reason),
       /** True when the viewer should be offered the "Verify my ID" button. */
@@ -209,5 +214,5 @@ export function useMatureGate(video: { is_mature?: boolean | null } | null | und
       /** True when the account has no birthday on file yet. */
       needsBirthday: state.reason === "no-dob",
     };
-  }, [mature, birthday, status, loading]);
+  }, [mature, birthday, adultStatus, loading]);
 }

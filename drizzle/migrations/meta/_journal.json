@@ -351,6 +351,13 @@
       "when": 1796951711040,
       "tag": "0049_worldwide_account_id_check",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796952300000,
+      "tag": "0050_split_16_and_18_id_checks",
+      "breakpoints": true
     }
   ]
 }

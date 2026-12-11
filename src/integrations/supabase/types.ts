@@ -151,6 +151,55 @@ export type Database = {
         }
         Relationships: []
       }
+      adult_verifications: {
+        Row: {
+          country: string | null
+          created_at: string
+          document_path: string | null
+          document_type: string | null
+          id_date_of_birth: string | null
+          rejection_reason: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          selfie_path: string | null
+          status: string
+          submitted_at: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          country?: string | null
+          created_at?: string
+          document_path?: string | null
+          document_type?: string | null
+          id_date_of_birth?: string | null
+          rejection_reason?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          selfie_path?: string | null
+          status?: string
+          submitted_at?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          country?: string | null
+          created_at?: string
+          document_path?: string | null
+          document_type?: string | null
+          id_date_of_birth?: string | null
+          rejection_reason?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          selfie_path?: string | null
+          status?: string
+          submitted_at?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       ai_messages: {
         Row: {
           content: string
@@ -4606,6 +4655,7 @@ export type Database = {
         Returns: Json
       }
       account_id_approved: { Args: { _uid: string }; Returns: boolean }
+      adult_id_approved: { Args: { _uid: string }; Returns: boolean }
       account_id_required: { Args: { _uid: string }; Returns: boolean }
       account_is_banned: { Args: { _uid: string }; Returns: boolean }
       add_live_mod: {
@@ -4613,6 +4663,24 @@ export type Database = {
         Returns: number
       }
       admin_age_verifications: {
+        Args: { _status?: string }
+        Returns: {
+          country: string
+          display_name: string
+          document_path: string
+          document_type: string
+          id_date_of_birth: string
+          profile_birthday: string
+          rejection_reason: string
+          reviewed_at: string
+          selfie_path: string
+          status: string
+          submitted_at: string
+          user_id: string
+          username: string
+        }[]
+      }
+      admin_adult_verifications: {
         Args: { _status?: string }
         Returns: {
           country: string
@@ -4845,6 +4913,10 @@ export type Database = {
         Returns: Json
       }
       admin_review_age_verification: {
+        Args: { _approve: boolean; _reason?: string; _user_id: string }
+        Returns: Json
+      }
+      admin_review_adult_verification: {
         Args: { _approve: boolean; _reason?: string; _user_id: string }
         Returns: Json
       }
@@ -5105,10 +5177,26 @@ export type Database = {
       my_account_access: {
         Args: Record<PropertyKey, never>
         Returns: {
+          account_approved: boolean
+          adult_rejection_reason: string
+          adult_reviewed_at: string
+          adult_status: string
+          adult_submitted_at: string
           country: string
           document_type: string
           exempt: boolean
           is_adult: boolean
+          rejection_reason: string
+          reviewed_at: string
+          status: string
+          submitted_at: string
+        }[]
+      }
+      my_adult_verification: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          country: string
+          document_type: string
           rejection_reason: string
           reviewed_at: string
           status: string
@@ -5600,6 +5688,16 @@ export type Database = {
         Returns: undefined
       }
       submit_age_verification: {
+        Args: {
+          _country?: string
+          _document_path: string
+          _document_type: string
+          _id_date_of_birth?: string
+          _selfie_path: string
+        }
+        Returns: string
+      }
+      submit_adult_verification: {
         Args: {
           _country?: string
           _document_path: string

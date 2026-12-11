@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { ID_TYPES, signedAgeDocUrl } from "@/lib/ageVerification";
 
-/** One row from `admin_age_verifications`. */
+/** One row from `admin_age_verifications` or `admin_adult_verifications`. */
 type PendingVerification = {
   user_id: string;
   username: string | null;
@@ -19,6 +19,28 @@ type PendingVerification = {
   id_date_of_birth: string | null;
   submitted_at: string | null;
 };
+
+/**
+ * The two checks are reviewed in two separate queues. A decision in one queue
+ * never writes the other table, so a 16+ approval cannot unlock 18+ content and
+ * an 18+ approval cannot unlock the account.
+ */
+type QueueScope = "account" | "adult";
+
+const SCOPES: { id: QueueScope; label: string; blurb: string }[] = [
+  {
+    id: "account",
+    label: "16+ account",
+    blurb:
+      "Approving here opens the app for the account (posting, comments, messages). It never unlocks 18+ videos or Dating.",
+  },
+  {
+    id: "adult",
+    label: "18+ adult",
+    blurb:
+      "Approving here unlocks 18+ videos and Coolerup Dating only. It never opens the account gate.",
+  },
+];
 
 const FILTERS = [
   ["pending", "Pending"],
@@ -40,10 +62,11 @@ const when = (iso: string | null) =>
     : "—";
 
 /**
- * Admin queue for the 18+ real-ID check. Documents live in a private bucket, so
+ * Admin queues for the real-ID checks. Documents live in a private bucket, so
  * they are only ever opened through a short-lived signed URL.
  */
 export function AgeVerificationAdminPanel() {
+  const [scope, setScope] = useState<QueueScope>("account");
   const [filter, setFilter] = useState<(typeof FILTERS)[number][0]>("pending");
   const [rows, setRows] = useState<PendingVerification[]>([]);
   const [loading, setLoading] = useState(true);
@@ -51,7 +74,11 @@ export function AgeVerificationAdminPanel() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const { data, error } = await supabase.rpc("admin_age_verifications", { _status: filter });
+    // Two distinct RPCs so a queue can never mix the two approvals.
+    const { data, error } =
+      scope === "adult"
+        ? await supabase.rpc("admin_adult_verifications", { _status: filter })
+        : await supabase.rpc("admin_age_verifications", { _status: filter });
     if (error) {
       toast.error(error.message);
       setRows([]);
@@ -59,7 +86,7 @@ export function AgeVerificationAdminPanel() {
       setRows((data ?? []) as PendingVerification[]);
     }
     setLoading(false);
-  }, [filter]);
+  }, [filter, scope]);
 
   useEffect(() => {
     void load();
@@ -82,11 +109,15 @@ export function AgeVerificationAdminPanel() {
       if (!reason.trim()) return;
     }
     setBusy(row.user_id);
-    const { data, error } = await supabase.rpc("admin_review_age_verification", {
+    const args = {
       _user_id: row.user_id,
       _approve: approve,
       ...(reason ? { _reason: reason.trim() } : {}),
-    });
+    };
+    const { data, error } =
+      scope === "adult"
+        ? await supabase.rpc("admin_review_adult_verification", args)
+        : await supabase.rpc("admin_review_age_verification", args);
     setBusy(null);
     if (error) {
       toast.error(error.message);
@@ -97,15 +128,38 @@ export function AgeVerificationAdminPanel() {
       toast.error(result.error ?? "Could not save that review");
       return;
     }
-    toast.success(approve ? "ID approved" : "ID rejected");
+    toast.success(
+      approve
+        ? scope === "adult"
+          ? "Adult ID approved — 18+ videos and Dating unlocked"
+          : "ID approved — account unlocked"
+        : "ID rejected",
+    );
     void load();
   };
 
+  const activeScope = SCOPES.find((s) => s.id === scope) ?? SCOPES[0]!;
+
   return (
     <section className="space-y-3">
+      <div className="flex gap-1 rounded-lg bg-muted p-1">
+        {SCOPES.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            onClick={() => setScope(s.id)}
+            className={`flex-1 rounded-md px-2 py-1.5 text-xs font-semibold transition ${
+              scope === s.id ? "bg-background shadow-sm" : "text-muted-foreground"
+            }`}
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
+
       <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
-        A typed-in birthday is self-reported, so 18+ videos stay locked until an ID is approved
-        here. Documents are private: opening one creates a link that expires in five minutes.
+        {activeScope.blurb} A typed-in birthday is self-reported, so nothing unlocks without an
+        approved ID. Documents are private: opening one creates a link that expires in five minutes.
       </p>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -137,7 +191,7 @@ export function AgeVerificationAdminPanel() {
       )}
       {!loading && rows.length === 0 && (
         <p className="rounded-xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
-          No {filter} ID checks.
+          No {filter} {activeScope.label} ID checks.
         </p>
       )}
 

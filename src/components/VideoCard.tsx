@@ -656,8 +656,18 @@ function VideoCardImpl({
 
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
+  const hasAnyBorrowedSoundRef = useRef(hasAnyBorrowedSound);
+  hasAnyBorrowedSoundRef.current = hasAnyBorrowedSound;
   const onToggleMuteRef = useRef(onToggleMute);
   onToggleMuteRef.current = onToggleMute;
+
+  const setVideoRef = useCallback((el: HTMLVideoElement | null) => {
+    ref.current = el;
+    if (!el) return;
+    const targetMuted = mutedRef.current || hasAnyBorrowedSoundRef.current;
+    el.defaultMuted = targetMuted;
+    syncVideoAudioElement(el, mutedRef.current, hasAnyBorrowedSoundRef.current);
+  }, []);
 
   // Keep the overlay audio in step with the video (or play standalone on photos).
   // Uses refs for `muted` and `onToggleMute` so inline parent callbacks or mute
@@ -1107,9 +1117,14 @@ function VideoCardImpl({
     if (!near && preloadMode !== "active") setManualLoad(false);
   }, [near, preloadMode]);
 
+  const resolvedKeyRef = useRef("");
+  const resolvedSrcRef = useRef("");
+
   useEffect(() => {
     if (isTikTok) return;
     if (!shouldLoad) {
+      resolvedKeyRef.current = "";
+      resolvedSrcRef.current = "";
       tearingDownRef.current = true;
       const v = ref.current;
       if (v) {
@@ -1134,11 +1149,24 @@ function VideoCardImpl({
 
     const rawCandidate = typeof qualitySource.url === "string" ? qualitySource.url.trim() : "";
     if (!rawCandidate) {
+      resolvedKeyRef.current = "";
+      resolvedSrcRef.current = "";
       setSrc("");
       setLoadState("error");
       reportBrokenVideo();
       return;
     }
+
+    const mediaKey = `${video.id}|${rawCandidate}|${retry}`;
+    const alreadyReadyForKey =
+      resolvedKeyRef.current === mediaKey &&
+      Boolean(resolvedSrcRef.current) &&
+      Boolean(ref.current && (ref.current.readyState >= 2 || !ref.current.paused));
+
+    if (alreadyReadyForKey) {
+      return;
+    }
+    resolvedKeyRef.current = mediaKey;
 
     let blobUrl = "";
     let alive = true;
@@ -1147,16 +1175,27 @@ function VideoCardImpl({
       (typeof navigator === "undefined" || navigator.onLine !== false) &&
       (isSavedProp === false || hasKnownSavedOffline(video.id) === false);
 
+    const applyResolvedSrc = (nextSrc: string) => {
+      resolvedSrcRef.current = nextSrc;
+      setSrc(nextSrc);
+      const el = ref.current;
+      if (el && el.getAttribute("src") === nextSrc && (el.readyState >= 2 || !el.paused)) {
+        setLoadState("ready");
+        setShowRetryPrompt(false);
+      }
+    };
+
     const resolveOnline = async () => {
       const u = await resolveVideoUrl(rawCandidate);
       if (!alive) return;
       if (!u) {
+        resolvedSrcRef.current = "";
         setSrc("");
         setLoadState("error");
         reportBrokenVideo();
         return;
       }
-      setSrc(u);
+      applyResolvedSrc(u);
     };
 
     if (onlineAndKnownUnsaved) {
@@ -1172,7 +1211,7 @@ function VideoCardImpl({
           if (!alive) return;
           if (saved) {
             blobUrl = URL.createObjectURL(saved.blob);
-            setSrc(blobUrl);
+            applyResolvedSrc(blobUrl);
             return;
           }
           await resolveOnline();
@@ -1189,13 +1228,15 @@ function VideoCardImpl({
     };
   }, [video.id, qualitySource.url, shouldLoad, retry, isTikTok, isSavedProp, reportBrokenVideo]);
 
-  // 3-second watchdog for active videos: if not ready within 3s, show
-  // "Tap to retry" and retry automatically once so nothing hangs forever.
+  // 3-second watchdog for active videos: if not ready within 3s and not
+  // actively buffering, show "Tap to retry" and retry automatically once so
+  // nothing hangs forever — without aborting an in-flight stream mid-buffer.
   useEffect(() => {
     if (isImage || isTikTok || !isCardActive || matureLocked || loadState !== "loading") return;
-    const timer = window.setTimeout(() => {
+    let slowTimer: number | undefined;
+    const triggerRetryOrError = () => {
       const el = ref.current;
-      if (el && el.readyState >= 2) {
+      if (el && (el.readyState >= 2 || !el.paused)) {
         setLoadState("ready");
         setShowRetryPrompt(false);
         if (autoplay && el.paused) playVideoSafely(el);
@@ -1209,8 +1250,31 @@ function VideoCardImpl({
       } else {
         setLoadState("error");
       }
+    };
+    const timer = window.setTimeout(() => {
+      const el = ref.current;
+      if (el && (el.readyState >= 2 || !el.paused)) {
+        setLoadState("ready");
+        setShowRetryPrompt(false);
+        if (autoplay && el.paused) playVideoSafely(el);
+        return;
+      }
+      if (
+        src &&
+        el &&
+        !el.error &&
+        (el.readyState >= 1 || el.networkState === HTMLMediaElement.NETWORK_LOADING)
+      ) {
+        if (autoplay && el.paused) playVideoSafely(el);
+        slowTimer = window.setTimeout(triggerRetryOrError, 9000);
+        return;
+      }
+      triggerRetryOrError();
     }, 3000);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      if (slowTimer !== undefined) window.clearTimeout(slowTimer);
+    };
   }, [
     autoplay,
     isCardActive,
@@ -1221,6 +1285,7 @@ function VideoCardImpl({
     playVideoSafely,
     qualitySource.url,
     retry,
+    src,
   ]);
 
   // If the user tapped "play" on a card that wasn't auto-loading, start it once
@@ -1233,6 +1298,10 @@ function VideoCardImpl({
   useEffect(() => {
     const el = ref.current;
     if (!el || isImage) return;
+    if (el.readyState >= 2 || !el.paused) {
+      setLoadState("ready");
+      setShowRetryPrompt(false);
+    }
     if (preloadMode) {
       if (preloadMode !== "active") {
         el.pause();
@@ -1661,7 +1730,7 @@ function VideoCardImpl({
                     title={captionText ? captionText.slice(0, 90) : `TikTok by @${video.username}`}
                     allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
                     allowFullScreen
-                    loading="lazy"
+                    loading={isCardActive ? "eager" : "lazy"}
                     onLoad={() => {
                       const iframe = tiktokIframeRef.current;
                       if (!iframe) return;
@@ -1704,7 +1773,7 @@ function VideoCardImpl({
             {src && !isImage && !isTikTok && (
               <div className="absolute inset-0 h-full w-full bg-black">
                 <video
-                  ref={ref}
+                  ref={setVideoRef}
                   src={src}
                   poster={posterSrc || undefined}
                   autoPlay={isCardActive && autoplay && !matureLocked}
@@ -1716,6 +1785,16 @@ function VideoCardImpl({
                   disableRemotePlayback
                   onClick={togglePlay}
                   onDoubleClick={() => !liked && toggleLike()}
+                  onLoadedMetadata={(e) => {
+                    const v = e.currentTarget;
+                    if (v.readyState >= 2) {
+                      setLoadState("ready");
+                      setShowRetryPrompt(false);
+                    }
+                    if (isCardActive && autoplay && !matureLocked && v.paused) {
+                      playVideoSafely(v);
+                    }
+                  }}
                   onLoadedData={(e) => {
                     const v = e.currentTarget;
                     setLoadState("ready");

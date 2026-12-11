@@ -141,26 +141,60 @@ export function clearAgeVerificationCache(): void {
   inflightAgeVerification = null;
 }
 
+async function withTimeout<T>(
+  work: PromiseLike<T> | Promise<T>,
+  ms: number,
+  fallback: T,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      Promise.resolve(work),
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(fallback), ms);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 async function loadAgeVerificationUncached(): Promise<AgeVerification> {
   // The 16+ account check is UK-only. Asking the server also records where the
   // caller was seen, which is the only thing that decides whether the check
-  // applies. If the lookup fails we keep the check on (fail closed) rather than
-  // silently unlocking the app.
-  let idRequired = true;
-  try {
-    idRequired = (await syncAccountRegion()).idRequired;
-  } catch {
-    // An unavailable location must never be read as "outside the UK".
-  }
+  // applies. Run the location sync and the account access RPC in parallel with
+  // timeouts so a slow/stalled endpoint never traps the app on a black screen.
+  const regionPromise = (async () => {
+    try {
+      const res = await withTimeout(syncAccountRegion(), 2500, { idRequired: true });
+      return typeof res?.idRequired === "boolean" ? res.idRequired : true;
+    } catch {
+      // An unavailable location must never be read as "outside the UK".
+      return true;
+    }
+  })();
+
   // `my_account_access` answers for a signed-in caller with BOTH rows: the 16+
   // account check (`status`) and the 18+ adult check (`adult_status`). They are
   // separate columns on purpose, so one approval can never stand in for the
   // other.
-  const { data, error } = await (
-    supabase as unknown as {
-      rpc: (fn: string) => PromiseLike<{ data: unknown; error: unknown }>;
+  const accessPromise = (async (): Promise<{ data: unknown; error: unknown }> => {
+    try {
+      return await withTimeout(
+        (
+          supabase as unknown as {
+            rpc: (fn: string) => PromiseLike<{ data: unknown; error: unknown }>;
+          }
+        ).rpc("my_account_access"),
+        5000,
+        { data: null, error: new Error("Account access check timed out") },
+      );
+    } catch (err) {
+      return { data: null, error: err };
     }
-  ).rpc("my_account_access");
+  })();
+
+  const [idRequired, { data, error }] = await Promise.all([regionPromise, accessPromise]);
   if (error) {
     // The migration may not be applied yet. Treat that as "nothing approved"
     // rather than throwing: both gates must fail closed, not crash the feed.

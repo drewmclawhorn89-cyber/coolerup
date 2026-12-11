@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouterState } from "@tanstack/react-router";
-import { IdCard, LogOut } from "lucide-react";
+import { IdCard, Loader2, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AgeVerificationPanel } from "@/components/AgeVerificationDialog";
 import { useAuth } from "@/hooks/useAuth";
@@ -11,6 +11,22 @@ import {
   type AgeVerification,
 } from "@/lib/ageVerification";
 import { accountAccess, isIdGateOpenPath } from "@/lib/idGate";
+
+const FALLBACK_DENIED: AgeVerification = {
+  status: "none",
+  documentType: null,
+  country: null,
+  submittedAt: null,
+  reviewedAt: null,
+  rejectionReason: null,
+  adultStatus: "none",
+  adultSubmittedAt: null,
+  adultReviewedAt: null,
+  adultRejectionReason: null,
+  isAdult: false,
+  exempt: false,
+  idRequired: true,
+};
 
 /**
  * UK-only 16+ ID lock.
@@ -39,19 +55,26 @@ export function IdGate({ children }: { children: React.ReactNode }) {
   const userId = auth.ready ? (auth.user?.id ?? null) : null;
   const [answer, setAnswer] = useState<{ userId: string; value: AgeVerification } | null>(null);
 
-  const load = useCallback(async () => {
-    if (!userId) return;
-    clearAgeVerificationCache();
-    const value = await fetchAgeVerification();
-    setAnswer({ userId, value });
-  }, [userId]);
+  const load = useCallback(
+    async (forceRefresh = false) => {
+      if (!userId) return;
+      if (forceRefresh) clearAgeVerificationCache();
+      try {
+        const value = await fetchAgeVerification();
+        setAnswer({ userId, value });
+      } catch {
+        setAnswer({ userId, value: FALLBACK_DENIED });
+      }
+    },
+    [userId],
+  );
 
   useEffect(() => {
     if (!userId) {
       setAnswer(null);
       return;
     }
-    void load();
+    void load(false);
   }, [userId, load]);
 
   const mine = answer && answer.userId === userId ? answer.value : null;
@@ -67,7 +90,7 @@ export function IdGate({ children }: { children: React.ReactNode }) {
   // An approval given while the lock is showing opens the app without a reload.
   useEffect(() => {
     if (!userId || access === "checking") return;
-    const recheck = () => void load();
+    const recheck = () => void load(true);
     const id = window.setInterval(recheck, 30_000);
     window.addEventListener("focus", recheck);
     return () => {
@@ -83,8 +106,10 @@ export function IdGate({ children }: { children: React.ReactNode }) {
     return (
       <div
         aria-busy="true"
-        className="fixed inset-0 z-[9998] bg-black"
-      />
+        className="fixed inset-0 z-[9998] flex items-center justify-center bg-black"
+      >
+        <Loader2 className="h-8 w-8 animate-spin text-white/70" aria-label="Loading" />
+      </div>
     );
   }
 
@@ -121,7 +146,7 @@ export function IdGate({ children }: { children: React.ReactNode }) {
             : `Send a photo of your ID and a selfie holding it. You can't watch, post, comment or message until it has been approved. This check only opens the app — 18+ videos and Dating need a separate adult check, and that one applies everywhere.`}
         </p>
 
-        <AgeVerificationPanel context="account" onSubmitted={() => void load()} />
+        <AgeVerificationPanel context="account" onSubmitted={() => void load(true)} />
 
         <Button
           variant="secondary"

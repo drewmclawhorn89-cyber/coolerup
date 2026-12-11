@@ -59,7 +59,9 @@ export function privacyOrFilter(viewerId?: string | null): string {
  * which means the privacy migration has not been run. Callers can retry
  * without the filter instead of breaking the page.
  */
-export function missingPrivateColumn(error: { message?: string; details?: string } | null): boolean {
+export function missingPrivateColumn(
+  error: { message?: string; details?: string } | null,
+): boolean {
   if (!error) return false;
   const text = `${error.message ?? ""} ${error.details ?? ""}`.toLowerCase();
   return text.includes(PRIVATE_COLUMN);
@@ -84,13 +86,27 @@ export function currentViewerId(): Promise<string | null> {
   if (!viewerPromise) {
     // Tests and pre-auth renders can hand us a client without an auth helper,
     // so treat "no session" as "anonymous viewer" instead of throwing.
-    const auth = supabase?.auth;
-    viewerPromise = auth?.getUser
-      ? auth
-          .getUser()
-          .then(({ data }) => data?.user?.id ?? null)
-          .catch(() => null)
-      : Promise.resolve(null);
+    const auth = supabase?.auth as
+      | {
+          getSession?: () => Promise<{
+            data?: { session?: { user?: { id?: string } | null } | null };
+          }>;
+          getUser?: () => Promise<{ data?: { user?: { id?: string } | null } }>;
+        }
+      | undefined;
+    if (typeof auth?.getSession === "function") {
+      viewerPromise = auth
+        .getSession()
+        .then(({ data }) => data?.session?.user?.id ?? null)
+        .catch(() => null);
+    } else if (typeof auth?.getUser === "function") {
+      viewerPromise = auth
+        .getUser()
+        .then(({ data }) => data?.user?.id ?? null)
+        .catch(() => null);
+    } else {
+      viewerPromise = Promise.resolve(null);
+    }
   }
   return viewerPromise;
 }

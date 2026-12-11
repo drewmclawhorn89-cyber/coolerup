@@ -5,11 +5,7 @@ import { createQualityVersions, qualityColumns } from "./videoQuality";
 import { requestOfflineSync } from "./offlineEvents";
 import { paidColumns } from "./paidVideos";
 import { filterVideosForPrivacy } from "./privateAccount";
-import {
-  detectUploadVideoSource,
-  videoSourceColumns,
-  type VideoSourceChoice,
-} from "./videoSource";
+import { detectUploadVideoSource, videoSourceColumns, type VideoSourceChoice } from "./videoSource";
 import {
   currentViewerId,
   filterPrivateVideos,
@@ -266,31 +262,39 @@ export async function prewarmVideoUrls(urls: string[]): Promise<void> {
 
   if (pending.length === 0) return;
 
-  try {
-    const { data, error } = await bucket.createSignedUrls(
+  const batchPromise = bucket
+    .createSignedUrls(
       pending.map((p) => p.storagePath),
       SIGNED_TTL,
-    );
-    if (error || !Array.isArray(data)) return;
+    )
+    .catch(() => ({ data: null, error: true as unknown }));
 
-    const byPath = new Map<string, string>();
-    for (const item of data) {
-      if (item?.path && item?.signedUrl) {
-        byPath.set(item.path, item.signedUrl);
+  const nowAtCall = Date.now();
+  for (let i = 0; i < pending.length; i += 1) {
+    const entry = pending[i]!;
+    const itemPromise = batchPromise.then(({ data, error }) => {
+      if (error || !Array.isArray(data)) {
+        signedUrlCache.delete(entry.rawUrl);
+        return resolveVideoUrl(entry.rawUrl);
       }
-    }
+      const match =
+        data.find((item) => item?.path === entry.storagePath && item?.signedUrl)?.signedUrl ??
+        data[i]?.signedUrl ??
+        "";
+      if (!match) {
+        signedUrlCache.delete(entry.rawUrl);
+        return resolveVideoUrl(entry.rawUrl);
+      }
+      return match;
+    });
+    signedUrlCache.set(entry.rawUrl, {
+      promise: itemPromise,
+      at: nowAtCall,
+    });
+  }
 
-    const signedAt = Date.now();
-    for (let i = 0; i < pending.length; i += 1) {
-      const entry = pending[i]!;
-      const signed = byPath.get(entry.storagePath) ?? data[i]?.signedUrl ?? "";
-      if (signed) {
-        signedUrlCache.set(entry.rawUrl, {
-          promise: Promise.resolve(signed),
-          at: signedAt,
-        });
-      }
-    }
+  try {
+    await batchPromise;
   } catch {
     /* non-fatal — VideoCard falls back to single createSignedUrl */
   }
@@ -503,14 +507,16 @@ export async function fetchVideos(page = 0, pageSize = 20) {
       sound: Array.isArray(v.sounds) ? (v.sounds[0] ?? null) : (v.sounds ?? null),
     })) as Video[];
   // Private posts belong to their owner alone: drop everyone else's before the
-  // feed ever renders a card.
-  const visible = await filterVideosForPrivacy(await filterPrivateVideos(mapped));
+  // feed ever renders a card. Start prewarming storage URLs concurrently so the
+  // first video is already signed as soon as the feed mounts.
+  const nonPrivate = await filterPrivateVideos(mapped);
   void prewarmVideoUrls(
-    visible
+    nonPrivate
       .filter((v) => !(v.is_tiktok && v.tiktok_id))
       .map((v) => v.video_url)
       .slice(0, 10),
   );
+  const visible = await filterVideosForPrivacy(nonPrivate);
   return visible;
 }
 
@@ -759,7 +765,7 @@ export async function uploadVideo(
   if (file.size === 0) {
     throw new Error("That file is empty. Pick another one.");
   }
-  const detectedSource = isVideo ? source ?? await detectUploadVideoSource(file) : "coolerup";
+  const detectedSource = isVideo ? (source ?? (await detectUploadVideoSource(file))) : "coolerup";
   const sourceColumns = detectedSource
     ? videoSourceColumns(detectedSource)
     : { has_external_watermark: null, original_source: null };

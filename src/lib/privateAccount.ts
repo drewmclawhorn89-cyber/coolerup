@@ -658,8 +658,16 @@ export async function filterVideosForPrivacy<
 
     if (privateHandles.size === 0) return videos;
 
-    const { data: authData } = await supabase.auth.getUser();
-    const viewerId = authData?.user?.id ?? null;
+    const authObj = supabase.auth as unknown as {
+      getSession?: () => Promise<{ data?: { session?: { user?: { id?: string } | null } | null } }>;
+      getUser?: () => Promise<{ data?: { user?: { id?: string } | null } }>;
+    };
+    const viewerId =
+      typeof authObj?.getSession === "function"
+        ? ((await authObj.getSession())?.data?.session?.user?.id ?? null)
+        : typeof authObj?.getUser === "function"
+          ? ((await authObj.getUser())?.data?.user?.id ?? null)
+          : null;
 
     if (!viewerId) {
       return videos.filter((v) => !privateHandles.has(cleanHandle(v.username)));

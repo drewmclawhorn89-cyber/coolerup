@@ -134,7 +134,11 @@ export const Route = createFileRoute("/settings")({
 function Settings() {
   const auth = useAuth();
   // Live ID-check status for the 18+ verification row.
-  const { status: ageStatus, loading: ageLoading } = useAgeVerification(Boolean(auth.user));
+  const {
+    status: ageStatus,
+    loading: ageLoading,
+    approved: ageAdult,
+  } = useAgeVerification(Boolean(auth.user));
   // Playback quality is a device preference (localStorage `video_quality`).
   const { quality: videoQuality, setQuality: setVideoQuality } = useVideoQuality();
   // Low Data Mode: lower quality video first, no auto-play, smaller images.
@@ -972,7 +976,9 @@ function Settings() {
                   {ageLoading
                     ? "Checking your verification status…"
                     : ageStatus === "approved"
-                      ? "Verified. You can watch 18+ videos."
+                      ? ageAdult
+                        ? "Verified. You can watch 18+ videos."
+                        : "Verified. 18+ videos stay locked until your ID shows you're 18."
                       : ageStatus === "pending"
                         ? "Your ID is being reviewed. 18+ videos unlock once it's approved."
                         : ageStatus === "rejected"

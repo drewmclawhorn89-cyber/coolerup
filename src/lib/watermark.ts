@@ -25,6 +25,7 @@
 
 import { loadFfmpeg, type FfmpegLike } from "./videoCompression";
 import { detectExistingVideoWatermark } from "./existingWatermark";
+import { readBlobHeaderAndTailBytes, scanMediaHeaderSignatures } from "./smartWatermark";
 
 /** Opacity of the burned-in mark. Semi-transparent, but always legible. */
 export const WATERMARK_ALPHA = 0.62;
@@ -923,7 +924,7 @@ export function resolveSavedExternalWatermark(source: {
  * 2. video_url/source_url contains tiktok/youtube/youtu.be/instagram/facebook/snapchat -> untouched
  * 3. has_external_watermark enabled -> untouched
  * 4. downloader_user_id === video_owner_user_id -> untouched
- * 5. Unknown older post -> inspects container/pixels for existing mark; otherwise burns ONE Coolerup mark
+ * 5. Everything else -> inspects the picture for a visible mark; otherwise burns ONE Coolerup mark
  */
 export async function prepareWatermarkedFile(options: {
   blob: Blob;
@@ -1016,13 +1017,23 @@ export async function prepareWatermarkedFile(options: {
     // A saved false/"coolerup" is not proof that the pixels are clean. Older
     // uploads may have been mislabeled, and a re-upload can already carry our
     // moving mark. Inspect every remaining video so neither gets a second mark.
+    // Only a mark visible in the picture counts. A file that merely passed
+    // through another app (its container says TikTok, CapCut...) but has a
+    // clean picture still gets the Coolerup mark.
+    let alreadyMarked: boolean;
     try {
-      if (await detectExistingVideoWatermark(blob, onProgress)) {
-        return passthrough();
-      }
+      alreadyMarked = await detectExistingVideoWatermark(blob, onProgress);
     } catch (cause) {
+      // This browser cannot decode the picture, so it cannot burn a mark onto
+      // it either. The container is the only evidence left: another app's
+      // signature keeps the original bytes, anything else is a failed export.
+      const header = scanMediaHeaderSignatures(
+        await readBlobHeaderAndTailBytes(blob).catch(() => new Uint8Array(0)),
+      );
+      if (header.detected) return passthrough();
       throw new WatermarkError("Could not check the video's existing watermark", { cause });
     }
+    if (alreadyMarked) return passthrough();
   }
   const watermarked = await watermarkMediaBlob(blob, username, { filename, onProgress });
 

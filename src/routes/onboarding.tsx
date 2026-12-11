@@ -39,7 +39,7 @@ export const Route = createFileRoute("/onboarding")({
 const STEPS = ["Username", "Birthday", "Profile"] as const;
 const AVATAR_PREFIX = "avatars:";
 
-/** Latest date that still makes someone at least 13 today. */
+/** Latest date that still makes someone at least MIN_AGE today. */
 function maxBirthday(): string {
   const d = new Date();
   d.setFullYear(d.getFullYear() - MIN_AGE);

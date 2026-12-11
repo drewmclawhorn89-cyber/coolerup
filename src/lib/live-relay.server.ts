@@ -12,12 +12,16 @@ import {
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { aiCallPlan, planIncludesAiCall } from "@/lib/plans";
 import { callerPlanId } from "@/lib/appEntitlements.server";
+import { isIdApproved } from "@/lib/idApproval.server";
 
 /** Only signed-in Coolerup accounts with a VIP plan can call the AI. */
 async function verifyCaller(token: unknown): Promise<string | null> {
   if (typeof token !== "string" || !token) return null;
   const { data, error } = await supabaseAdmin.auth.getUser(token);
-  return error ? null : (data?.user?.id ?? null);
+  const userId = error ? null : (data?.user?.id ?? null);
+  if (!userId) return null;
+  // No approved ID, no call: the account is locked out of the whole app.
+  return (await isIdApproved(userId)) ? userId : null;
 }
 
 /** Copy shown when someone without VIP tries to call Coolerup AI. */

@@ -1,0 +1,129 @@
+import { useCallback, useEffect, useState } from "react";
+import { useRouterState } from "@tanstack/react-router";
+import { IdCard, Loader2, LogOut } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { AgeVerificationPanel } from "@/components/AgeVerificationDialog";
+import { useAuth } from "@/hooks/useAuth";
+import { MIN_AGE } from "@/lib/auth";
+import {
+  clearAgeVerificationCache,
+  fetchAgeVerification,
+  type AgeVerification,
+} from "@/lib/ageVerification";
+import { accountAccess, isIdGateOpenPath } from "@/lib/idGate";
+
+/**
+ * App-wide ID lock.
+ *
+ * Every account, new or existing, must send a government ID and a selfie, and
+ * stays locked out of the whole app until an admin approves it. The database
+ * refuses posts, comments, messages, likes and follows from unapproved
+ * accounts as well; this screen is what the person sees instead of a broken
+ * app. Signed-out visitors keep browsing and admins are exempt.
+ *
+ * Fails closed: nothing renders behind it until the answer has arrived for
+ * the account that is signed in right now.
+ */
+export function IdGate({ children }: { children: React.ReactNode }) {
+  const auth = useAuth();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const userId = auth.ready ? (auth.user?.id ?? null) : null;
+  const [answer, setAnswer] = useState<{ userId: string; value: AgeVerification } | null>(null);
+
+  const load = useCallback(async () => {
+    if (!userId) return;
+    clearAgeVerificationCache();
+    const value = await fetchAgeVerification();
+    setAnswer({ userId, value });
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId) {
+      setAnswer(null);
+      return;
+    }
+    void load();
+  }, [userId, load]);
+
+  const mine = answer && answer.userId === userId ? answer.value : null;
+  const access = accountAccess({
+    signedIn: Boolean(userId),
+    checked: mine !== null,
+    exempt: auth.isAdmin || mine?.exempt === true,
+    status: mine?.status ?? "none",
+  });
+  const locked = access !== "open" && !isIdGateOpenPath(pathname);
+
+  // An approval given while the lock is showing opens the app without a reload.
+  useEffect(() => {
+    if (!locked || access === "checking") return;
+    const recheck = () => void load();
+    const id = window.setInterval(recheck, 30_000);
+    window.addEventListener("focus", recheck);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("focus", recheck);
+    };
+  }, [locked, access, load]);
+
+  if (!auth.ready) return <>{children}</>;
+  if (!locked) return <>{children}</>;
+
+  if (access === "checking") {
+    return (
+      <div
+        role="status"
+        className="fixed inset-0 z-[9998] flex items-center justify-center gap-2 bg-black text-sm text-white/60"
+      >
+        <Loader2 className="h-4 w-4 animate-spin" /> Checking your account…
+      </div>
+    );
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Verify your ID to use Coolerup"
+      className="fixed inset-0 z-[9998] overflow-y-auto bg-black text-white"
+    >
+      <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col gap-4 px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-[calc(1.5rem+env(safe-area-inset-top))]">
+        <div className="flex items-center gap-3">
+          <div
+            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full"
+            style={{ backgroundColor: "rgba(254,44,85,0.16)" }}
+          >
+            <IdCard className="h-6 w-6" style={{ color: "#FE2C55" }} />
+          </div>
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold tracking-tight">Verify your ID to use Coolerup</h1>
+            <p className="text-sm text-white/60">
+              {access === "pending"
+                ? "Thanks. Your ID is waiting for approval."
+                : access === "rejected"
+                  ? "Your ID was not approved. Send a new one to try again."
+                  : `Everyone on Coolerup must be ${MIN_AGE} or older.`}
+            </p>
+          </div>
+        </div>
+
+        <p className="text-sm leading-relaxed text-white/80">
+          {access === "pending"
+            ? "You can use Coolerup as soon as it is approved. This screen opens by itself when that happens."
+            : `Send a photo of your ID and a selfie holding it. You can't watch, post, comment or message until it has been approved.`}
+        </p>
+
+        <AgeVerificationPanel context="account" onSubmitted={() => void load()} />
+
+        <Button
+          variant="secondary"
+          className="mt-auto gap-2 self-center"
+          onClick={() => void auth.signOut()}
+        >
+          <LogOut className="h-4 w-4" />
+          Sign out
+        </Button>
+      </div>
+    </div>
+  );
+}

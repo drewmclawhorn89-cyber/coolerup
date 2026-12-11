@@ -27,6 +27,7 @@ import { OnlineStatusWatcher } from "../lib/onlineStatus";
 import { PushRegistrar } from "../components/PushRegistrar";
 import { OfflineAutoDownloadWatcher } from "../components/OfflineAutoDownloadWatcher";
 import { BanGate } from "../components/BanGate";
+import { IdGate } from "../components/IdGate";
 import { UpdateGate } from "../components/UpdateGate";
 import { applyPrefs } from "../lib/prefs";
 import { AuthProvider, useAuth } from "../hooks/useAuth";
@@ -320,9 +321,11 @@ function AppShellWithKidsLock() {
       <>
         <UpdateGate>
           <BanGate>
-            <Suspense fallback={null}>
-              <KidsModeHome />
-            </Suspense>
+            <IdGate>
+              <Suspense fallback={null}>
+                <KidsModeHome />
+              </Suspense>
+            </IdGate>
           </BanGate>
         </UpdateGate>
         <Toaster theme="light" position="top-center" />
@@ -340,7 +343,9 @@ function AppShellWithKidsLock() {
             build has shipped, it unmounts the entire app — BanGate included. */}
         <UpdateGate>
           <BanGate>
-            <Outlet />
+            <IdGate>
+              <Outlet />
+            </IdGate>
           </BanGate>
         </UpdateGate>
         <Suspense fallback={null}>

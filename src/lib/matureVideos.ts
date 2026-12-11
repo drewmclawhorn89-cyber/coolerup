@@ -86,6 +86,22 @@ export function matureWatchState(
   return { allowed: false, reason: "unverified" };
 }
 
+/**
+ * Same rule, aware that an approved ID now also covers 16-17 year olds who are
+ * only allowed to use the app: 18+ content needs an approved ID that itself
+ * shows an adult, whatever birthday was typed on the account.
+ */
+export function matureWatchStateForId(
+  birthday: string | null | undefined,
+  today: Date,
+  verification: AgeVerificationStatus,
+  idShowsAdult: boolean,
+): { allowed: boolean; reason: MatureBlockReason } {
+  const state = matureWatchState(birthday, today, verification);
+  if (state.allowed && !idShowsAdult) return { allowed: false, reason: "underage" };
+  return state;
+}
+
 /** The one-line explanation that matches a block reason. */
 export function matureBlockMessage(reason: MatureBlockReason): string | null {
   switch (reason) {
@@ -139,9 +155,10 @@ export function datingBlockMessage(reason: MatureBlockReason): string | null {
 export function useDatingAgeGate() {
   const auth = useAuth();
   const birthday = auth.onboarding?.birthday ?? null;
-  const { status, loading, refresh } = useAgeVerification(Boolean(auth.user));
+  const { status, loading, refresh, verification } = useAgeVerification(Boolean(auth.user));
+  const idShowsAdult = verification.isAdult;
   return useMemo(() => {
-    const state = matureWatchState(birthday, new Date(), status);
+    const state = matureWatchStateForId(birthday, new Date(), status, idShowsAdult);
     const allowed = !loading && state.allowed;
     return {
       birthday,
@@ -156,7 +173,7 @@ export function useDatingAgeGate() {
       needsBirthday: state.reason === "no-dob",
       refreshVerification: refresh,
     };
-  }, [birthday, status, loading, refresh]);
+  }, [birthday, status, loading, refresh, idShowsAdult]);
 }
 
 /**
@@ -171,9 +188,10 @@ export function useMatureGate(video: { is_mature?: boolean | null } | null | und
   const auth = useAuth();
   const birthday = auth.onboarding.birthday ?? null;
   const mature = isMatureVideo(video);
-  const { status, loading } = useAgeVerification(Boolean(auth.user) && mature);
+  const { status, loading, verification } = useAgeVerification(Boolean(auth.user) && mature);
+  const idShowsAdult = verification.isAdult;
   return useMemo(() => {
-    const state = matureWatchState(birthday, new Date(), status);
+    const state = matureWatchStateForId(birthday, new Date(), status, idShowsAdult);
     // Fail closed: an unresolved status is not an approval.
     const allowed = !mature || (!loading && state.allowed);
     return {

@@ -309,6 +309,20 @@
       "when": 1796943782174,
       "tag": "0043_video_original_source",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796948658773,
+      "tag": "0044_require_id_approval_and_age_16",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796948817289,
+      "tag": "0045_id_approval_for_likes_follows_reposts",
+      "breakpoints": true
     }
   ]
 }

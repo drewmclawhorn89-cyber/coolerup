@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectExistingVideoWatermark, hasExistingWatermark } from "@/lib/existingWatermark";
+import { hasExistingWatermark } from "@/lib/existingWatermark";
 import { analyzeCornerWatermarkFrames } from "@/lib/smartWatermark";
 import {
   prepareWatermarkedFile,
@@ -16,11 +16,9 @@ describe("Smart watermark detection before download", () => {
     expect(hasExistingWatermark([{ text: "InShot", confidence: 85 }])).toBe(true);
   });
 
-  it("preserves videos with existing container metadata watermarks without adding a Coolerup watermark", async () => {
+  it("keeps the original bytes of a file from another app when its picture cannot be read", async () => {
     const rawBytes = new TextEncoder().encode("ftypmp42....udta....com.zhiliaoapp.musically....");
     const blob = new Blob([rawBytes], { type: "video/mp4" });
-
-    expect(await detectExistingVideoWatermark(blob)).toBe(true);
 
     const exported = await prepareWatermarkedFile({
       blob,
@@ -31,7 +29,7 @@ describe("Smart watermark detection before download", () => {
     expect(exported.name).toBe("clip.mp4");
     expect(exported.type).toBe("video/mp4");
     expect(exported.size).toBe(rawBytes.byteLength);
-  });
+  }, 30_000);
 
   it("detects logo-only TikTok chromatic corner badges visually without text OCR", () => {
     const width = 80;

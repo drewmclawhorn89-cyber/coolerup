@@ -4586,6 +4586,7 @@ export type Database = {
         }
         Returns: Json
       }
+      account_id_approved: { Args: { _uid: string }; Returns: boolean }
       account_is_banned: { Args: { _uid: string }; Returns: boolean }
       add_live_mod: {
         Args: { p_live_id: string; p_user_id: string }
@@ -5079,6 +5080,19 @@ export type Database = {
       mute_live_user: {
         Args: { p_live_id: string; p_minutes?: number; p_user_id: string }
         Returns: string
+      }
+      my_account_access: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          country: string
+          document_type: string
+          exempt: boolean
+          is_adult: boolean
+          rejection_reason: string
+          reviewed_at: string
+          status: string
+          submitted_at: string
+        }[]
       }
       my_age_verification: {
         Args: Record<PropertyKey, never>

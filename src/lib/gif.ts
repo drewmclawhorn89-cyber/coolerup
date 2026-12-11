@@ -91,18 +91,41 @@ async function attachHandles(rows: GifRow[]): Promise<GifRow[]> {
   return rows.map((r) => ({ ...r, username: r.user_id ? (handles.get(r.user_id) ?? null) : null }));
 }
 
-/** Public GIFs, newest first — the "Trending" tab. */
+/** Most GIFs mixed into one shuffled browse list. */
+const GIF_SHUFFLE_POOL = 500;
+
+/** Fisher-Yates shuffle into a new array; `random` is injectable for tests. */
+export function shuffleGifs<T>(rows: readonly T[], random: () => number = Math.random): T[] {
+  const out = [...rows];
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    const a = out[i] as T;
+    out[i] = out[j] as T;
+    out[j] = a;
+  }
+  return out;
+}
+
+let shuffledGifs: GifRow[] | null = null;
+
+/**
+ * Public Coolerup-made GIFs in a mixed, random order. Each time the list is
+ * opened (offset 0) it is reshuffled; later pages continue through that same
+ * shuffle so nothing repeats or goes missing while scrolling.
+ */
 export async function listTrendingGifs(limit = GIF_PAGE_SIZE, offset = 0): Promise<GifRow[]> {
   const from = Math.max(0, offset);
-  const to = from + Math.max(1, limit) - 1;
-  const { data, error } = await supabase
-    .from("gifs")
-    .select(GIF_COLS)
-    .eq("is_public", true)
-    .order("created_at", { ascending: false })
-    .range(from, to);
-  if (error) throw error;
-  return attachHandles((data ?? []) as GifRow[]);
+  if (from === 0 || !shuffledGifs) {
+    const { data, error } = await supabase
+      .from("gifs")
+      .select(GIF_COLS)
+      .eq("is_public", true)
+      .order("created_at", { ascending: false })
+      .range(0, GIF_SHUFFLE_POOL - 1);
+    if (error) throw error;
+    shuffledGifs = shuffleGifs((data ?? []) as GifRow[]);
+  }
+  return attachHandles(shuffledGifs.slice(from, from + Math.max(1, limit)));
 }
 
 /** Count of the signed-in user's GIFs for the My GIFs (N) tab badge. */
@@ -134,21 +157,28 @@ export async function listMyGifs(
   return attachHandles((data ?? []) as GifRow[]);
 }
 
-/** Title search across public GIFs (used by the picker's search box). */
+let shuffledSearch: { term: string; rows: GifRow[] } | null = null;
+
+/**
+ * Title search across public GIFs (the picker's search box). Matches are mixed
+ * in a random order too, reshuffled per new search and stable while scrolling.
+ */
 export async function searchGifs(q: string, limit = GIF_PAGE_SIZE, offset = 0): Promise<GifRow[]> {
   const term = q.trim();
   if (!term) return listTrendingGifs(limit, offset);
   const from = Math.max(0, offset);
-  const to = from + Math.max(1, limit) - 1;
-  const { data, error } = await supabase
-    .from("gifs")
-    .select(GIF_COLS)
-    .eq("is_public", true)
-    .ilike("title", `%${term.replace(/[%_]/g, "")}%`)
-    .order("created_at", { ascending: false })
-    .range(from, to);
-  if (error) throw error;
-  return attachHandles((data ?? []) as GifRow[]);
+  if (from === 0 || shuffledSearch?.term !== term) {
+    const { data, error } = await supabase
+      .from("gifs")
+      .select(GIF_COLS)
+      .eq("is_public", true)
+      .ilike("title", `%${term.replace(/[%_]/g, "")}%`)
+      .order("created_at", { ascending: false })
+      .range(0, GIF_SHUFFLE_POOL - 1);
+    if (error) throw error;
+    shuffledSearch = { term, rows: shuffleGifs((data ?? []) as GifRow[]) };
+  }
+  return attachHandles(shuffledSearch.rows.slice(from, from + Math.max(1, limit)));
 }
 
 /** Fire-and-forget: feed the "Trending" ordering. */

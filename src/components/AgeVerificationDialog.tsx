@@ -109,18 +109,22 @@ function FilePicker({
  * private bucket that only the owner and an admin can read; nothing here is
  * ever shown on a profile or in the feed.
  */
-export function AgeVerificationDialog({
-  open,
-  onOpenChange,
+export type IdCheckContext = "mature" | "dating" | "account";
+
+/**
+ * The ID check itself: current status plus the upload form. Used inside the
+ * dialog and on the full-screen lock every account sees until it is approved.
+ */
+export function AgeVerificationPanel({
+  enabled = true,
   onSubmitted,
   context = "mature",
 }: {
-  open: boolean;
-  onOpenChange: (next: boolean) => void;
+  enabled?: boolean;
   onSubmitted?: () => void;
-  context?: "mature" | "dating";
+  context?: IdCheckContext;
 }) {
-  const { verification, status, loading, refresh } = useAgeVerification(open);
+  const { verification, status, loading, refresh } = useAgeVerification(enabled);
   const [documentType, setDocumentType] = useState<IdType>("drivers_license");
   const [idDob, setIdDob] = useState("");
   const [document, setDocument] = useState<File | null>(null);
@@ -129,11 +133,15 @@ export function AgeVerificationDialog({
   const docRef = useRef<HTMLInputElement | null>(null);
   const selfieRef = useRef<HTMLInputElement | null>(null);
 
-  const canSubmit = Boolean(document && selfie) && !busy;
+  const canSubmit = Boolean(document && selfie && idDob) && !busy;
 
   const submit = async () => {
     if (!document || !selfie) {
       toast.error("Add both an ID photo and a selfie.");
+      return;
+    }
+    if (!idDob) {
+      toast.error("Add the date of birth shown on your ID.");
       return;
     }
     setBusy(true);
@@ -160,23 +168,7 @@ export function AgeVerificationDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="max-h-[90dvh] overflow-y-auto border sm:max-w-md"
-        style={{ backgroundColor: "#000", color: "#fff", borderColor: "rgba(255,255,255,0.16)" }}
-      >
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2" style={{ color: "#fff" }}>
-            <IdCard className="h-5 w-5" style={{ color: MATURE_RED }} />
-            Verify your ID
-          </DialogTitle>
-          <DialogDescription style={MUTED}>
-            {context === "dating"
-              ? "Coolerup Dating is locked until a moderator confirms you're an adult. This takes one government ID and one selfie."
-              : "18+ videos are locked until a moderator confirms you're an adult. This takes one government ID and one selfie."}
-          </DialogDescription>
-        </DialogHeader>
-
+    <>
         {loading ? (
           <div className="flex items-center justify-center gap-2 py-8 text-sm" style={MUTED}>
             <Loader2 className="h-4 w-4 animate-spin" /> Checking your status…
@@ -194,7 +186,9 @@ export function AgeVerificationDialog({
                     ID verified
                   </p>
                   <p className="text-xs" style={MUTED}>
-                    Your 18+ videos and Dating are unlocked.
+                    {verification.isAdult
+                      ? "Your 18+ videos and Dating are unlocked."
+                      : "Your account is approved. 18+ videos and Dating stay locked until your ID shows you're 18."}
                   </p>
                 </div>
               </div>
@@ -211,9 +205,11 @@ export function AgeVerificationDialog({
                     In review
                   </p>
                   <p className="text-xs" style={MUTED}>
-                    {context === "dating"
-                      ? "Your ID is being reviewed. Dating unlocks once it's approved."
-                      : AGE_VERIFY_PENDING_MESSAGE}
+                    {context === "account"
+                      ? "Your ID is being reviewed. You can use Coolerup as soon as it's approved."
+                      : context === "dating"
+                        ? "Your ID is being reviewed. Dating unlocks once it's approved."
+                        : AGE_VERIFY_PENDING_MESSAGE}
                   </p>
                 </div>
               </div>
@@ -236,7 +232,7 @@ export function AgeVerificationDialog({
               </div>
             )}
 
-            {status !== "approved" && (
+            {status !== "approved" && !(context === "account" && status === "pending") && (
               <>
                 <div className="rounded-xl border p-3" style={SHELL}>
                   <label
@@ -269,6 +265,7 @@ export function AgeVerificationDialog({
                   <input
                     id="age-id-dob"
                     type="date"
+                    required
                     value={idDob}
                     onChange={(e) => setIdDob(e.target.value)}
                     className="mt-2 w-full rounded-lg border bg-black px-3 py-2 text-sm"
@@ -318,6 +315,44 @@ export function AgeVerificationDialog({
             </p>
           </div>
         )}
+    </>
+  );
+}
+
+export function AgeVerificationDialog({
+  open,
+  onOpenChange,
+  onSubmitted,
+  context = "mature",
+}: {
+  open: boolean;
+  onOpenChange: (next: boolean) => void;
+  onSubmitted?: () => void;
+  context?: "mature" | "dating";
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
+        className="max-h-[90dvh] overflow-y-auto border sm:max-w-md"
+        style={{ backgroundColor: "#000", color: "#fff", borderColor: "rgba(255,255,255,0.16)" }}
+      >
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2" style={{ color: "#fff" }}>
+            <IdCard className="h-5 w-5" style={{ color: MATURE_RED }} />
+            Verify your ID
+          </DialogTitle>
+          <DialogDescription style={MUTED}>
+            {context === "dating"
+              ? "Coolerup Dating is locked until a moderator confirms you're an adult. This takes one government ID and one selfie."
+              : "18+ videos are locked until a moderator confirms you're an adult. This takes one government ID and one selfie."}
+          </DialogDescription>
+        </DialogHeader>
+
+        <AgeVerificationPanel
+          enabled={open}
+          context={context}
+          {...(onSubmitted ? { onSubmitted } : {})}
+        />
       </DialogContent>
     </Dialog>
   );

@@ -4,7 +4,6 @@ import { untypedDb } from "./untypedDb";
 import { createQualityVersions, qualityColumns } from "./videoQuality";
 import { requestOfflineSync } from "./offlineEvents";
 import { paidColumns } from "./paidVideos";
-import { detectExternalWatermark, normalizeOriginalSource } from "./smartWatermark";
 import { filterVideosForPrivacy } from "./privateAccount";
 import {
   detectUploadVideoSource,
@@ -1337,14 +1336,10 @@ export async function replaceVideoFile(
   if (patch.username !== undefined) base.username = patch.username;
   if (patch.sound_id !== undefined) base.sound_id = patch.sound_id;
 
-  const externalWatermark = await detectExternalWatermark({
-    blob: file,
-    filename: file.name,
-  }).catch(() => ({ detected: false, platform: null, reason: null }));
-  const originalSource = normalizeOriginalSource(
-    externalWatermark.detected ? externalWatermark.platform : "coolerup",
-    externalWatermark.detected,
-  );
+  // Only a mark visible in the replacement's picture changes the saved source;
+  // container metadata alone must not switch off the Coolerup mark.
+  const replacementSource = await detectUploadVideoSource(file);
+  const replacementIsExternal = replacementSource !== null && replacementSource !== "coolerup";
 
   // A replaced file needs a fresh fingerprint so the known-bad check applies.
   const replacementFingerprint = await fileFingerprint(file);
@@ -1356,8 +1351,8 @@ export async function replaceVideoFile(
     ...(patch.sound_name !== undefined ? { sound_name: patch.sound_name } : {}),
     // Keep the creator's saved source unless the new file clearly carries
     // another app's mark; a clean scan must never undo a TikTok/YouTube choice.
-    ...(externalWatermark.detected
-      ? { has_external_watermark: true, original_source: originalSource }
+    ...(replacementIsExternal
+      ? { has_external_watermark: true, original_source: replacementSource }
       : {}),
     ...(replacementFingerprint ? { content_hash: replacementFingerprint } : {}),
   };

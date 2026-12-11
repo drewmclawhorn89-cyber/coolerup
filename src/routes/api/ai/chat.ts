@@ -17,6 +17,12 @@ export const Route = createFileRoute("/api/ai/chat")({
         const caller = await callerFromRequest(request);
         if (!caller) return jsonError("Sign in to chat with Coolerup AI.", 401);
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const { isIdApproved, ID_APPROVAL_REQUIRED_MESSAGE } = await import(
+          "@/lib/idApproval.server"
+        );
+        if (!(await isIdApproved(caller.userId))) {
+          return jsonError(ID_APPROVAL_REQUIRED_MESSAGE, 403);
+        }
 
         let body: { threadId?: unknown; text?: unknown };
         try {

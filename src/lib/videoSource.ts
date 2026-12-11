@@ -28,12 +28,17 @@ export function videoSourceColumns(choice: VideoSourceChoice): {
   return { has_external_watermark: choice !== "coolerup", original_source: choice };
 }
 
-/** Inspect the actual file, never its name. Unreadable files stay unknown. */
+/**
+ * Inspect the actual file, never its name. Only a mark visible in the picture
+ * makes a file "from another app": container metadata just names which app,
+ * because clean files that passed through TikTok or CapCut still need the
+ * Coolerup mark on download. Unreadable files stay unknown.
+ */
 export async function detectUploadVideoSource(blob: Blob): Promise<VideoSourceChoice | null> {
   try {
+    if (!(await detectExistingVideoWatermark(blob))) return "coolerup";
     const header = scanMediaHeaderSignatures(await readBlobHeaderAndTailBytes(blob));
-    if (header.detected) return normalizeOriginalSource(header.platform, true);
-    return await detectExistingVideoWatermark(blob) ? "other" : "coolerup";
+    return header.detected ? normalizeOriginalSource(header.platform, true) : "other";
   } catch {
     return null;
   }

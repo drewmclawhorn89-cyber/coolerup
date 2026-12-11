@@ -62,7 +62,7 @@ describe("age verification client wiring", () => {
   });
 
   it("calls the two RPCs by name", () => {
-    expect(lib).toContain('"my_age_verification"');
+    expect(lib).toContain('"my_account_access"');
     expect(lib).toContain('"submit_age_verification"');
   });
 });

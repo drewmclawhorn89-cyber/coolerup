@@ -5,9 +5,13 @@ import { detectUploadVideoSource } from "@/lib/videoSource";
 
 describe("automatic upload provenance", () => {
   beforeEach(() => vi.resetAllMocks());
-  it("recognizes TikTok metadata in file bytes without a picker", async () => {
+  it("keeps the app name when a visibly marked file carries TikTok metadata", async () => {
+    vi.mocked(detectExistingVideoWatermark).mockResolvedValue(true);
     expect(await detectUploadVideoSource(new Blob(["ftypmp42 com.zhiliaoapp.musically"], { type: "video/mp4" }))).toBe("tiktok");
-    expect(detectExistingVideoWatermark).not.toHaveBeenCalled();
+  });
+  it("treats a clean picture as a Coolerup video even when the file passed through TikTok", async () => {
+    vi.mocked(detectExistingVideoWatermark).mockResolvedValue(false);
+    expect(await detectUploadVideoSource(new Blob(["ftypmp42 com.zhiliaoapp.musically aigc_info"], { type: "video/mp4" }))).toBe("coolerup");
   });
   it("preserves an existing visual mark on a generic uploaded file", async () => {
     vi.mocked(detectExistingVideoWatermark).mockResolvedValue(true);

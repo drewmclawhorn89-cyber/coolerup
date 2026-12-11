@@ -34,6 +34,10 @@ export type AgeVerification = {
   submittedAt: string | null;
   reviewedAt: string | null;
   rejectionReason: string | null;
+  /** The approved ID shows the person is 18 or older. */
+  isAdult: boolean;
+  /** Admins and labeled bot accounts never need an ID check. */
+  exempt: boolean;
 };
 
 export const ID_TYPES = [
@@ -66,6 +70,8 @@ const EMPTY: AgeVerification = {
   submittedAt: null,
   reviewedAt: null,
   rejectionReason: null,
+  isAdult: false,
+  exempt: false,
 };
 
 function normaliseStatus(value: unknown): AgeVerificationStatus {
@@ -82,7 +88,13 @@ export function clearAgeVerificationCache(): void {
 }
 
 async function loadAgeVerificationUncached(): Promise<AgeVerification> {
-  const { data, error } = await supabase.rpc("my_age_verification");
+  // `my_account_access` always answers for a signed-in caller: the ID check's
+  // status, whether that ID shows an adult, and whether the account is exempt.
+  const { data, error } = await (
+    supabase as unknown as {
+      rpc: (fn: string) => PromiseLike<{ data: unknown; error: unknown }>;
+    }
+  ).rpc("my_account_access");
   if (error) {
     // The migration may not be applied yet. Treat that as "not verified"
     // rather than throwing: the gate must fail closed, not crash the feed.
@@ -96,6 +108,8 @@ async function loadAgeVerificationUncached(): Promise<AgeVerification> {
         submitted_at?: string | null;
         reviewed_at?: string | null;
         rejection_reason?: string | null;
+        is_adult?: boolean | null;
+        exempt?: boolean | null;
       }
     | null
     | undefined;
@@ -107,6 +121,8 @@ async function loadAgeVerificationUncached(): Promise<AgeVerification> {
     submittedAt: row.submitted_at ?? null,
     reviewedAt: row.reviewed_at ?? null,
     rejectionReason: row.rejection_reason ?? null,
+    isAdult: row.is_adult === true,
+    exempt: row.exempt === true,
   };
 }
 
@@ -137,7 +153,8 @@ export async function fetchAgeVerification(): Promise<AgeVerification> {
 /**
  * Verification state for the current viewer.
  *
- * `approved` is the only status that unlocks 18+ content. `loading` stays true
+ * `approved` (an approved ID showing 18+) is the only state that unlocks 18+
+ * content; `idApproved` is what lets an account use the app at all. `loading` stays true
  * until the first read settles so a card never flashes an unlocked video before
  * the answer arrives.
  */
@@ -196,7 +213,11 @@ export function useAgeVerification(enabled = true) {
   return {
     verification,
     status: verification.status,
-    approved: verification.status === "approved",
+    /** Adult access (18+ videos, Dating): an approved ID that shows 18 or older. */
+    approved: verification.status === "approved" && verification.isAdult,
+    /** Account access: an admin approved the ID (16 or older). */
+    idApproved: verification.status === "approved",
+    exempt: verification.exempt,
     pending: verification.status === "pending",
     rejected: verification.status === "rejected",
     loading,
@@ -249,6 +270,7 @@ export async function submitAgeVerification(input: {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) throw new Error("Sign in to verify your ID");
+  if (!input.idDateOfBirth) throw new Error("Add the date of birth shown on your ID.");
 
   const documentPath = await uploadOne(user.id, "id", input.document);
   let selfiePath: string;

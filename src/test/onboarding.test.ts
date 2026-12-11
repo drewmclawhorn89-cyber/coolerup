@@ -76,15 +76,21 @@ describe("validateBirthday", () => {
     expect(validateBirthday("", today)).toBeTruthy();
   });
 
-  it("rejects under-13", () => {
-    expect(validateBirthday("2015-01-01", today)).toMatch(/at least 13/);
+  it("rejects anyone under 16", () => {
+    expect(validateBirthday("2015-01-01", today)).toMatch(/at least 16/);
+    // 15 years old, one day short of 16.
+    expect(validateBirthday("2010-11-06", today)).toMatch(/at least 16/);
+  });
+
+  it("accepts someone who turns 16 today", () => {
+    expect(validateBirthday("2010-11-05", today)).toBeNull();
   });
 
   it("rejects future dates", () => {
     expect(validateBirthday("2027-01-01", today)).toMatch(/future/);
   });
 
-  it("accepts 13+", () => {
+  it("accepts adults", () => {
     expect(validateBirthday("2000-01-01", today)).toBeNull();
   });
 });

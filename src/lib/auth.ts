@@ -14,7 +14,7 @@ import { supabase } from "@/integrations/supabase/client";
  *   from it but never overwrite an existing handle that has videos attached.
  */
 
-export const MIN_AGE = 13;
+export const MIN_AGE = 16;
 export const USERNAME_MIN = 3;
 export const USERNAME_MAX = 30;
 

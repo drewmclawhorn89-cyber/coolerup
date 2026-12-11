@@ -21,7 +21,7 @@
 - Bind moderation owner permissions to the verified account UUID plus an admin role, never an editable handle; renaming must not transfer ownership.
 - Enforce text safety and mute restrictions with database triggers, serialize strikes per account and deduplicate by content ID; browser checks alone are bypassable.
 - Keep pending TikTok schema typings in a migration-matched extension of the generated client; this preserves typed queries without modifying generated files or changing authentication.
-- Route all video download/share exports through Smart Watermark detection on the source bytes; preserve detected existing watermarks unchanged, otherwise require the moving Coolerup mark, so filenames and captions cannot bypass the rule.
+- Route every video download/share export through prepareWatermarkedFile; only a mark visible in the picture keeps the original bytes, since file metadata does not prove a mark (details: src/lib/AGENTS.md).
 - Installed iPhone app uses an opaque black status bar (apple-mobile-web-app-status-bar-style "black"); translucent pushed page headers under the notch on pages without safe-area padding.
 - Home-screen installation uses existing manifest metadata and a Settings guide available signed out; do not add offline caching or alter messaging workers for install-only requests.
 - Published phone and desktop experiences must share the same account and content backend; avoid separate user databases so accounts, videos, and messages remain consistent.
@@ -44,9 +44,7 @@
 - Account-level settings (notification types, who-comment, allow-download, suggest-account) mirror into public.user_settings via src/lib/accountSettings.ts; push, comments trigger, downloads and suggestions read them there so choices hold across devices and for other viewers.
 - Bot accounts are listed in public.bot_accounts (server-written, public read) and the hourly bot-activity App Workflow creates them and has them follow/comment/repost; VerifiedBadge shows the Bot badge from that table so bots are never mistaken for people.
 - Account verification and creator subscriptions require 10,000 followers (admin exempt); enforced by DB triggers via public.follower_count, mirrored in src/lib/followerRequirement.ts.
-- Coolerup AI text quotas use src/lib/aiMessageLimits.ts for period boundaries and limits; /api/ai/chat counts server-saved user messages across all threads in that period, so paid and trial quotas survive reloads and cannot reset by switching threads.
 - The AI video-call face is two stills of the same portrait (mouth closed / mouth open) cross-faded by src/components/AiFace.tsx, driven by src/lib/aiSpeaking.ts reading the playback audio element; the live model has no video input, so never claim the AI sees the caller's camera.
-- New account trials and local trial helpers share TRIAL_MS in src/lib/trial.ts; preserve stored expiry dates so duration changes never restart canceled or used grants.
 - Creator video ads use full_videos.ad_video_url with database-checked creator-owned storage refs; play them only for Videos-tab visits and never for viewers with ad-free access.
 - Video and YouTube posting forms use CreatorAdPicker and finish any selected ad upload before inserting the post, so its initial row already contains the ad ref.
 - YouTube watch pages use the official IFrame API through YouTubeEmbed to count first playback and track watch history; iframe loads, pauses and pre-rolls must not count as watching.
@@ -58,6 +56,5 @@
 - Manual Venmo orders reuse pending_purchases with server-resolved prices; protected approval updates trigger atomic fulfillment with a fulfillment marker, so proof alone never unlocks purchases and later edits never restore canceled grants.
 - Keep browser frame targets separate from visited-address history so in-frame navigation supports Back/Forward without reloading each reported address; Netflix uses an external browser/app for DRM and never a shared proxied login.
 - The Browser tab launches validated websites externally via Android Chrome intents, iOS Chrome schemes, or normal desktop links; retain an explicit regular-browser fallback because websites and DRM may reject embedded browsing.
-- Offline video saves use the account's server-returned allowance shared across short/full stores and serialize downloads to prevent concurrent saves exceeding the cap; existing downloads are never silently deleted after a downgrade.
-- Offline music downloads and user-file imports use the server-returned music allowance and a separate serialized music lock; music never consumes video slots, and replacing a saved song is allowed at the cap.
-- Resolve app purchase price and duration through subscriptionBilling.ts on the server; carry billing in verified payment metadata and default historical purchases to monthly, so a yearly checkout cannot receive only monthly access.
+- Account access requires public.account_id_approved (admin-approved ID; admins and bots exempt), enforced by IdGate, the "id approved accounts only" insert policies and isIdApproved in paid server routes; a browser-only lock is bypassable.
+- An approved ID grants 16+ access only; adult gates use useAgeVerification().approved / matureWatchStateForId, never the raw status.

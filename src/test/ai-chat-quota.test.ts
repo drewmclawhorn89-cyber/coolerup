@@ -2,12 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   caller: vi.fn(), plan: vi.fn(), stream: vi.fn(), from: vi.fn(),
-  since: vi.fn(), insert: vi.fn(), used: 0, countError: null as null | { message: string },
+  since: vi.fn(), insert: vi.fn(), used: 0, countError: null as null | { message: string }, idApproved: vi.fn(),
 }));
 vi.mock("@tanstack/react-router", () => ({ createFileRoute: () => (options: unknown) => options }));
 vi.mock("@/lib/tiktokLinkAuth.server", () => ({
   callerFromRequest: mocks.caller,
   jsonError: (error: string, status = 400) => Response.json({ error }, { status }),
+}));
+vi.mock("@/lib/idApproval.server", () => ({
+  isIdApproved: mocks.idApproved,
+  ID_APPROVAL_REQUIRED_MESSAGE: "Your ID must be approved before you can use Coolerup.",
 }));
 vi.mock("@/lib/appEntitlements.server", () => ({ callerPlanId: mocks.plan }));
 vi.mock("@lovable.dev/ai-gateway", () => ({ GatewayError: class extends Error {}, streamResponse: mocks.stream }));
@@ -30,6 +34,7 @@ describe("AI chat server quota enforcement", () => {
     mocks.used = 0;
     mocks.countError = null;
     mocks.caller.mockResolvedValue({ userId: "test-account" });
+    mocks.idApproved.mockResolvedValue(true);
     mocks.stream.mockImplementation(async () => (async function* () {
       yield { type: "response.output_text.delta", delta: "Hello back" };
     })());
@@ -76,6 +81,14 @@ describe("AI chat server quota enforcement", () => {
     mocks.plan.mockResolvedValue("plus");
     mocks.countError = { message: "Unavailable" };
     expect((await send()).status).toBe(503);
+    expect(mocks.insert).not.toHaveBeenCalled();
+  });
+
+  it("refuses an account whose ID has not been approved, before any AI call", async () => {
+    mocks.idApproved.mockResolvedValue(false);
+    const response = await send();
+    expect(response.status).toBe(403);
+    expect(mocks.stream).not.toHaveBeenCalled();
     expect(mocks.insert).not.toHaveBeenCalled();
   });
 });

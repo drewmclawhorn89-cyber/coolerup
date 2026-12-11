@@ -1,5 +1,9 @@
 # Roadmap
 
+- [x] Clean videos whose file only passed through TikTok/CapCut now get the Coolerup mark; only a mark visible in the picture keeps a download unchanged (whole-frame text read incl. faint white marks). Measured on 40 real videos; clean file encoded with mark and sound, TikTok- and Snapchat-marked files byte-identical. Creators' own downloads stay clean. HEVC files could not be decoded in the test browser.
+- [x] Show GIFs made on Coolerup mixed in a random order (browse and search in every GIF picker); shuffle tested for no repeats or losses. Not seen in the running app: the test account is behind the update screen.
+- [x] Require age 16+ and an owner-approved ID for every account: lock screen for new and existing accounts, database refuses posts, comments, messages, likes, follows, reposts and saves from unapproved accounts, AI chat and calls refuse them, 18+ needs an ID showing 18+. Lock screen and rules tested; 28 accounts are now locked, owner and bots exempt. Not seen in the running app (update screen blocks the test account); phone-number-only sessions unchecked. Takes effect for everyone after publishing.
+
 - [x] Fix watermark exports for new and old videos: real posted TikTok file downloads byte-for-byte unchanged; clean sample exports carry one moving Coolerup mark and sound, verified at 1/4/7 seconds.
 - [x] Include existing watermarks on older or mislabeled uploads: inspect before encoding even for Coolerup/false rows; real re-uploaded Coolerup-marked sample remains byte-for-byte unchanged. Already-burned marks are not removed from source files.
 - [x] Fix video profile backgrounds: cover storage now accepts video up to 50 MB; fallback uses account-first folders; signed-in upload, reload, and visitor playback verified. Removed only the test post and test background.

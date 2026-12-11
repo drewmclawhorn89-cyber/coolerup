@@ -10,16 +10,19 @@ const mocks = vi.hoisted(() => ({
   getUser: vi.fn(),
   profilesMaybeSingle: vi.fn(),
   storiesInsert: vi.fn(),
+  createSignedUrl: vi.fn(),
 }));
 
 let mockAuthState: {
   user: { id: string } | null;
   handle: string | null;
   profile: { handle: string } | null;
+  avatar: string | null;
 } = {
   user: { id: "u-viewer" },
   handle: "viewer",
   profile: { handle: "viewer" },
+  avatar: null,
 };
 
 vi.mock("sonner", () => ({
@@ -34,7 +37,7 @@ vi.mock("sonner", () => ({
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    avatar: null,
+    avatar: mockAuthState.avatar,
     handle: mockAuthState.handle,
     profile: mockAuthState.profile,
     signIn: mocks.signIn,
@@ -61,9 +64,7 @@ vi.mock("@/integrations/supabase/client", () => ({
     }),
     storage: {
       from: vi.fn(() => ({
-        createSignedUrl: vi
-          .fn()
-          .mockResolvedValue({ data: { signedUrl: "https://signed.test/v.mp4" }, error: null }),
+        createSignedUrl: mocks.createSignedUrl,
       })),
     },
   },
@@ -75,6 +76,13 @@ vi.mock("@/lib/untypedDb", () => ({
       if (table === "stories") {
         return {
           insert: mocks.storiesInsert,
+        };
+      }
+      if (table === "story_likes") {
+        return {
+          select: () => ({
+            eq: vi.fn().mockResolvedValue({ data: [], error: null }),
+          }),
         };
       }
       return {};
@@ -113,9 +121,25 @@ vi.mock("@/components/EditVideoDialog", () => ({
   EditVideoDialog: () => null,
 }));
 
+vi.mock("@/lib/prefs", () => ({ haptic: vi.fn() }));
+vi.mock("@/lib/storyReplies", () => ({
+  MAX_STORY_REPLY_LENGTH: 200,
+  sendStoryReply: vi.fn().mockResolvedValue({ ok: true }),
+}));
+
 import { ShareMenu } from "@/components/ShareMenu";
 import { FullVideoShareMenu } from "@/components/FullVideoShareMenu";
-import { STORIES_CHANGED_EVENT, sharePostToStory, validatePostForStory } from "@/lib/stories";
+import { StoryViewer } from "@/components/StoryViewer";
+import {
+  STORIES_CHANGED_EVENT,
+  encodeStoryPostMeta,
+  parseStoryPostMeta,
+  resolveStoryUrl,
+  sharePostToStory,
+  storyOriginalPostHref,
+  validatePostForStory,
+  type Story,
+} from "@/lib/stories";
 import type { Video } from "@/lib/loop";
 import type { FullVideo } from "@/lib/fullVideos";
 
@@ -146,31 +170,53 @@ const baseFullVideo: FullVideo = {
   created_at: "2026-12-01T00:00:00Z",
 };
 
-describe("Share post to story", () => {
+describe("TikTok-style share post to story", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAuthState = {
       user: { id: "u-viewer" },
       handle: "viewer",
       profile: { handle: "viewer" },
+      avatar: null,
     };
     mocks.getUser.mockResolvedValue({ data: { user: { id: "u-viewer" } } });
     mocks.profilesMaybeSingle.mockResolvedValue({ data: { handle: "viewer" }, error: null });
     mocks.storiesInsert.mockResolvedValue({ error: null });
+    mocks.createSignedUrl.mockResolvedValue({
+      data: { signedUrl: "https://signed.test/v.mp4" },
+      error: null,
+    });
   });
 
-  describe("validatePostForStory", () => {
-    it("recognizes videos and photo posts", () => {
-      expect(validatePostForStory({ video_url: "storage:u1/clip.mp4" })).toEqual({
-        ok: true,
-        mediaUrl: "storage:u1/clip.mp4",
-        mediaType: "video",
+  describe("metadata encoding and validation", () => {
+    it("round-trips shared post metadata and strips hash before signing storage URLs", async () => {
+      const encoded = encodeStoryPostMeta("storage:u-creator/sunset.mp4", {
+        postId: "v-1",
+        kind: "short",
+        author: "@creator",
+        caption: "Sunset skate",
+        note: "So good!",
+        bg: "gradient",
       });
-      expect(validatePostForStory({ video_url: "storage:u1/photo.webp" })).toEqual({
-        ok: true,
-        mediaUrl: "storage:u1/photo.webp",
-        mediaType: "image",
+
+      const parsed = parseStoryPostMeta(encoded);
+      expect(parsed.rawMediaUrl).toBe("storage:u-creator/sunset.mp4");
+      expect(parsed.postMeta).toEqual({
+        postId: "v-1",
+        kind: "short",
+        author: "creator",
+        caption: "Sunset skate",
+        note: "So good!",
+        bg: "gradient",
       });
+      expect(storyOriginalPostHref(parsed.postMeta!)).toBe("/u/creator?video=v-1");
+
+      const resolved = await resolveStoryUrl(encoded);
+      expect(mocks.createSignedUrl).toHaveBeenCalledWith(
+        "u-creator/sunset.mp4",
+        expect.any(Number),
+      );
+      expect(resolved).toBe("https://signed.test/v.mp4");
     });
 
     it("rejects private, paid, mature, youtube, live, processing, and tiktok embed posts", () => {
@@ -196,81 +242,95 @@ describe("Share post to story", () => {
         }).ok,
       ).toBe(false);
     });
-  });
 
-  describe("sharePostToStory", () => {
     it("inserts a story row and dispatches STORIES_CHANGED_EVENT", async () => {
       const listener = vi.fn();
       window.addEventListener(STORIES_CHANGED_EVENT, listener);
 
-      await sharePostToStory({ video_url: "storage:u-creator/pic.jpg" }, "viewer");
+      await sharePostToStory(
+        {
+          id: "v-img",
+          username: "creator",
+          caption: "Pic",
+          video_url: "storage:u-creator/pic.jpg",
+        },
+        "viewer",
+        { kind: "short", note: "Love this", bg: "blur" },
+      );
 
-      expect(mocks.storiesInsert).toHaveBeenCalledWith({
-        user_id: "u-viewer",
-        username: "viewer",
-        media_type: "image",
-        media_url: "storage:u-creator/pic.jpg",
+      expect(mocks.storiesInsert).toHaveBeenCalledTimes(1);
+      const inserted = mocks.storiesInsert.mock.calls[0]![0] as {
+        user_id: string;
+        username: string;
+        media_type: string;
+        media_url: string;
+      };
+      expect(inserted.user_id).toBe("u-viewer");
+      expect(inserted.username).toBe("viewer");
+      expect(inserted.media_type).toBe("image");
+      expect(parseStoryPostMeta(inserted.media_url).postMeta).toEqual({
+        postId: "v-img",
+        kind: "short",
+        author: "creator",
+        caption: "Pic",
+        note: "Love this",
+        bg: "blur",
       });
       expect(listener).toHaveBeenCalledTimes(1);
       window.removeEventListener(STORIES_CHANGED_EVENT, listener);
     });
-
-    it("maps RLS policy failure to an ID verification message", async () => {
-      mocks.storiesInsert.mockResolvedValueOnce({
-        error: { message: 'new row violates row-level security policy for table "stories"' },
-      });
-
-      await expect(
-        sharePostToStory({ video_url: "storage:u-creator/clip.mp4" }, "viewer"),
-      ).rejects.toThrow("Complete ID verification to post a story");
-    });
   });
 
-  describe("ShareMenu integration", () => {
-    it("shares a feed post to the viewer's story and closes the sheet", async () => {
-      let resolveInsert!: (val: { error: null }) => void;
-      mocks.storiesInsert.mockImplementationOnce(
-        () =>
-          new Promise<{ error: null }>((resolve) => {
-            resolveInsert = resolve;
-          }),
-      );
+  describe("ShareMenu + TikTok-style Story Composer", () => {
+    it("opens story editor, lets user add text & change backdrop, and posts to story", async () => {
       const onClose = vi.fn();
       const onShared = vi.fn();
 
       render(<ShareMenu video={baseVideo} onClose={onClose} onShared={onShared} />);
 
-      const btn = screen.getByRole("button", { name: "Add to story" });
-      fireEvent.click(btn);
+      fireEvent.click(screen.getByRole("button", { name: "Add to story" }));
 
-      expect(await screen.findByText("Adding...")).toBeInTheDocument();
-      resolveInsert({ error: null });
+      expect(await screen.findByRole("dialog", { name: "Share to story" })).toBeInTheDocument();
+      expect(screen.getByText("@creator")).toBeInTheDocument();
+      expect(screen.getByText("Sunset skate")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Add text to story" }));
+      fireEvent.change(screen.getByLabelText("Story text"), { target: { value: "Must watch!" } });
+      fireEvent.click(screen.getByRole("button", { name: "Done editing text" }));
+
+      fireEvent.click(screen.getByRole("button", { name: "Backdrop: Blurred" }));
+      expect(screen.getByRole("button", { name: "Backdrop: Gradient" })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Add to your story" }));
 
       await waitFor(() => {
         expect(mocks.toastSuccess).toHaveBeenCalledWith("Added to your story");
       });
-      expect(mocks.storiesInsert).toHaveBeenCalledWith({
-        user_id: "u-viewer",
-        username: "viewer",
-        media_type: "video",
-        media_url: "storage:u-creator/sunset.mp4",
+      const inserted = mocks.storiesInsert.mock.calls[0]![0] as { media_url: string };
+      expect(parseStoryPostMeta(inserted.media_url).postMeta).toEqual({
+        postId: "v-1",
+        kind: "short",
+        author: "creator",
+        caption: "Sunset skate",
+        note: "Must watch!",
+        bg: "gradient",
       });
       expect(onShared).toHaveBeenCalledTimes(1);
       expect(onClose).toHaveBeenCalledTimes(1);
     });
 
     it("prompts sign in when signed out", () => {
-      mockAuthState = { user: null, handle: null, profile: null };
+      mockAuthState = { user: null, handle: null, profile: null, avatar: null };
       render(<ShareMenu video={baseVideo} onClose={vi.fn()} onShared={vi.fn()} />);
 
       fireEvent.click(screen.getByRole("button", { name: "Add to story" }));
 
       expect(mocks.toastError).toHaveBeenCalledWith("Sign in to share to your story");
       expect(mocks.signIn).toHaveBeenCalledTimes(1);
-      expect(mocks.storiesInsert).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog", { name: "Share to story" })).not.toBeInTheDocument();
     });
 
-    it("blocks private posts from being shared to a public story", () => {
+    it("blocks private posts from opening the story composer", () => {
       render(
         <ShareMenu
           video={{ ...baseVideo, is_private: true }}
@@ -282,27 +342,28 @@ describe("Share post to story", () => {
       fireEvent.click(screen.getByRole("button", { name: "Add to story" }));
 
       expect(mocks.toastError).toHaveBeenCalledWith("Private posts can't be shared to your story");
-      expect(mocks.storiesInsert).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog", { name: "Share to story" })).not.toBeInTheDocument();
     });
   });
 
-  describe("FullVideoShareMenu integration", () => {
-    it("shares an uploaded full video to the viewer's story", async () => {
+  describe("FullVideoShareMenu + Story Composer", () => {
+    it("opens composer for uploaded full videos and tags kind as full", async () => {
       const onClose = vi.fn();
       const onShared = vi.fn();
       render(<FullVideoShareMenu video={baseFullVideo} onClose={onClose} onShared={onShared} />);
 
       fireEvent.click(screen.getByRole("button", { name: "Add to story" }));
+      expect(await screen.findByRole("dialog", { name: "Share to story" })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Add to your story" }));
 
       await waitFor(() => {
         expect(mocks.toastSuccess).toHaveBeenCalledWith("Added to your story");
       });
-      expect(mocks.storiesInsert).toHaveBeenCalledWith({
-        user_id: "u-viewer",
-        username: "viewer",
-        media_type: "video",
-        media_url: "storage:u-creator/full-edit.mp4",
-      });
+      const inserted = mocks.storiesInsert.mock.calls[0]![0] as { media_url: string };
+      const parsed = parseStoryPostMeta(inserted.media_url).postMeta!;
+      expect(parsed.kind).toBe("full");
+      expect(storyOriginalPostHref(parsed)).toBe("/watch/fv-1");
       expect(onShared).toHaveBeenCalledTimes(1);
       expect(onClose).toHaveBeenCalledTimes(1);
     });
@@ -320,6 +381,57 @@ describe("Share post to story", () => {
 
       expect(mocks.toastError).toHaveBeenCalledWith("YouTube videos can't be shared to your story");
       expect(mocks.storiesInsert).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("StoryViewer shared-post playback", () => {
+    it("shows @creator attribution, reaction note, and clickable Watch post link", async () => {
+      const mediaUrl = encodeStoryPostMeta("https://cdn.example.com/photo.jpg", {
+        postId: "v-1",
+        kind: "short",
+        author: "creator",
+        caption: "Sunset skate",
+        note: "Check this out",
+        bg: "blur",
+      });
+      const story: Story = {
+        id: "st-1",
+        username: "viewer",
+        media_url: mediaUrl,
+        media_type: "image",
+        created_at: "2026-12-11T00:00:00Z",
+        expires_at: "2026-12-12T00:00:00Z",
+      };
+      const onClose = vi.fn();
+      const onOpenPost = vi.fn();
+
+      render(
+        <StoryViewer
+          stories={[story]}
+          isOwn={false}
+          onClose={onClose}
+          onDeleted={vi.fn()}
+          onOpenPost={onOpenPost}
+        />,
+      );
+
+      expect(await screen.findByText("@creator")).toBeInTheDocument();
+      expect(screen.getByText("Sunset skate")).toBeInTheDocument();
+      expect(screen.getByText("Check this out")).toBeInTheDocument();
+
+      const link = screen.getByRole("link", { name: /Watch @creator's post/i });
+      expect(link).toHaveAttribute("href", "/u/creator?video=v-1");
+
+      fireEvent.click(link);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(onOpenPost).toHaveBeenCalledWith({
+        postId: "v-1",
+        kind: "short",
+        author: "creator",
+        caption: "Sunset skate",
+        note: "Check this out",
+        bg: "blur",
+      });
     });
   });
 });

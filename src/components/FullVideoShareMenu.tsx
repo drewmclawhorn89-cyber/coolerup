@@ -18,8 +18,9 @@ import { useAuth } from "@/hooks/useAuth";
 import { formatBytes } from "@/lib/offline";
 import { useFullVideoOffline } from "@/lib/useFullVideoOffline";
 import { resolveFullVideoUrl, type FullVideo } from "@/lib/fullVideos";
-import { sharePostToStory, validatePostForStory } from "@/lib/stories";
+import { validatePostForStory } from "@/lib/stories";
 import { OfflinePaywallDialog } from "@/components/OfflinePaywallDialog";
+import { ShareToStoryDialog } from "@/components/ShareToStoryDialog";
 import { DownloadingOverlay } from "@/components/DownloadingOverlay";
 import { closeBottomSheetOverlay, openBottomSheetOverlay } from "@/lib/commentsOverlay";
 import {
@@ -49,7 +50,7 @@ export function FullVideoShareMenu({
     useFullVideoOffline(video);
   const auth = useAuth();
   const [downloading, setDownloading] = useState(false);
-  const [addingToStory, setAddingToStory] = useState(false);
+  const [storyComposerOpen, setStoryComposerOpen] = useState(false);
   const storyEligibility = validatePostForStory(video);
 
   const url = publicUrl(`/watch/${encodeURIComponent(video.id)}`);
@@ -146,8 +147,7 @@ export function FullVideoShareMenu({
     }
   };
 
-  const addToStory = async () => {
-    if (addingToStory) return;
+  const openStoryComposer = () => {
     if (!storyEligibility.ok) {
       toast.error(storyEligibility.reason);
       return;
@@ -157,17 +157,7 @@ export function FullVideoShareMenu({
       void auth.signIn();
       return;
     }
-    setAddingToStory(true);
-    try {
-      await sharePostToStory(video, auth.handle ?? auth.profile?.handle);
-      toast.success("Added to your story");
-      onShared?.();
-      onClose();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't share to your story");
-    } finally {
-      setAddingToStory(false);
-    }
+    setStoryComposerOpen(true);
   };
 
   const offlineLabel =
@@ -226,19 +216,14 @@ export function FullVideoShareMenu({
             className={`flex w-full flex-col items-center gap-2 text-center ${
               !storyEligibility.ok ? "opacity-50" : ""
             }`}
-            onClick={() => void addToStory()}
-            disabled={addingToStory}
+            onClick={openStoryComposer}
             aria-disabled={!storyEligibility.ok}
           >
             <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white">
-              {addingToStory ? (
-                <Loader2 className="h-6 w-6 animate-spin" />
-              ) : (
-                <CircleFadingPlus className="h-6 w-6" />
-              )}
+              <CircleFadingPlus className="h-6 w-6" />
             </div>
             <span className="w-full truncate whitespace-nowrap text-center text-[11px] font-medium leading-none text-white">
-              {addingToStory ? "Adding..." : "Add to story"}
+              Add to story
             </span>
           </button>
 
@@ -317,6 +302,16 @@ export function FullVideoShareMenu({
 
       <OfflinePaywallDialog open={paywallOpen} onClose={closePaywall} />
       <DownloadingOverlay open={downloading} />
+      <ShareToStoryDialog
+        open={storyComposerOpen}
+        post={video}
+        kind="full"
+        onClose={() => setStoryComposerOpen(false)}
+        onPosted={() => {
+          onShared?.();
+          onClose();
+        }}
+      />
     </div>
   );
 

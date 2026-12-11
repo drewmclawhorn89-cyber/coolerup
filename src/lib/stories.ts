@@ -3,6 +3,24 @@ import { notifyUser } from "@/lib/notify";
 import { isImageUrl, resolveVideoUrl } from "@/lib/loop";
 import { untypedDb } from "@/lib/untypedDb";
 
+import {
+  encodeStoryPostMeta,
+  parseStoryPostMeta,
+  sanitizeStoryText,
+  storyOriginalPostHref,
+  type SharedPostStoryMeta,
+  type StoryBackdropStyle,
+} from "@/lib/storyPostMeta";
+
+export {
+  encodeStoryPostMeta,
+  parseStoryPostMeta,
+  sanitizeStoryText,
+  storyOriginalPostHref,
+  type SharedPostStoryMeta,
+  type StoryBackdropStyle,
+};
+
 export type Story = {
   id: string;
   username: string;
@@ -14,6 +32,11 @@ export type Story = {
 };
 
 export type ShareablePostToStory = {
+  id?: string;
+  username?: string | null;
+  poster_username?: string | null;
+  caption?: string | null;
+  title?: string | null;
   video_url: string;
   is_private?: boolean | null;
   is_paid?: boolean | null;
@@ -23,6 +46,12 @@ export type ShareablePostToStory = {
   tiktok_id?: string | null;
   is_live?: boolean | null;
   status?: string | null;
+};
+
+export type SharePostToStoryOptions = {
+  kind?: "short" | "full";
+  note?: string | null;
+  bg?: StoryBackdropStyle;
 };
 
 export const STORIES_CHANGED_EVENT = "coolerup:stories-changed";
@@ -57,7 +86,8 @@ export function validatePostForStory(
     return { ok: false, reason: "Wait until this video finishes processing" };
   }
 
-  const mediaUrl = typeof post.video_url === "string" ? post.video_url.trim() : "";
+  const rawInput = typeof post.video_url === "string" ? post.video_url.trim() : "";
+  const { rawMediaUrl: mediaUrl } = parseStoryPostMeta(rawInput);
   if (!mediaUrl) {
     return { ok: false, reason: "This post has no media to share to your story" };
   }
@@ -114,6 +144,7 @@ export async function postStory(file: File, username: string) {
 export async function sharePostToStory(
   post: ShareablePostToStory,
   username?: string | null,
+  options?: SharePostToStoryOptions,
 ): Promise<void> {
   const check = validatePostForStory(post);
   if (!check.ok) throw new Error(check.reason);
@@ -134,11 +165,27 @@ export async function sharePostToStory(
   }
   if (!handle) throw new Error("Finish setting up your profile to share to your story");
 
+  const author = (post.poster_username || post.username || "").replace(/^@+/, "").trim();
+  const caption = sanitizeStoryText(post.title || post.caption, 120);
+  const note = sanitizeStoryText(options?.note, 120);
+
+  const storedMediaUrl =
+    post.id && author
+      ? encodeStoryPostMeta(check.mediaUrl, {
+          postId: post.id,
+          kind: options?.kind === "full" ? "full" : "short",
+          author,
+          ...(caption ? { caption } : {}),
+          ...(note ? { note } : {}),
+          ...(options?.bg ? { bg: options.bg } : {}),
+        })
+      : check.mediaUrl;
+
   const { error } = await db.from("stories").insert({
     user_id: user.id,
     username: handle,
     media_type: check.mediaType,
-    media_url: check.mediaUrl,
+    media_url: storedMediaUrl,
   });
   if (error) {
     const msg = error.message ?? "";
@@ -213,4 +260,7 @@ export async function setStoryLiked(story: Story, liked: boolean): Promise<boole
   return liked;
 }
 
-export const resolveStoryUrl = resolveVideoUrl;
+export function resolveStoryUrl(url: string): Promise<string> {
+  const { rawMediaUrl } = parseStoryPostMeta(url);
+  return resolveVideoUrl(rawMediaUrl);
+}

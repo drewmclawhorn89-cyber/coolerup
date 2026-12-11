@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Film, Grid3x3, Heart, MessageCircle, Repeat2, UserRoundPlus } from "lucide-react";
 import { ProfileSongPlayer } from "@/components/ProfileSongPlayer";
 import { TopFriendsRow } from "@/components/TopFriendsRow";
@@ -9,6 +9,7 @@ import {
   needsContrastOverlay,
   normalizeHexColor,
   resolveBackgroundMediaUrl,
+  sanitizeMediaUrl,
   type ProfileCustomization,
   type TopFriendProfile,
 } from "@/lib/profileCustomization";
@@ -21,12 +22,23 @@ type Props = {
   bio: string | null;
   avatarUrl: string | null;
   topFriends: TopFriendProfile[];
+  /** Compact mode renders single-column inside narrow sidebar preview panels. */
+  compact?: boolean;
 };
 
+function directMediaUrl(raw: string | null | undefined): string | null {
+  const clean = sanitizeMediaUrl(raw);
+  if (!clean) return null;
+  if (clean.includes("/object/public/videos/")) return null;
+  if (/^(https?:|blob:|data:)/i.test(clean)) return clean;
+  return null;
+}
+
 /**
- * Interactive profile preview rendered inside `[Customize Profile] > [Preview]`
- * so users see their banner, background, contrast scrim, bio font, song player,
- * Top Friends row, accent buttons, and Classic vs MySpace layout before saving.
+ * Interactive profile preview rendered inside `[Customize Profile]` live panel
+ * and `[Preview]` modal so users see their banner, background, contrast scrim,
+ * bio font, song player, Top Friends row, accent buttons, and Classic vs MySpace
+ * layout cleanly on every screen size.
  */
 export function ProfilePreviewSurface({
   customization,
@@ -35,40 +47,80 @@ export function ProfilePreviewSurface({
   bio,
   avatarUrl,
   topFriends,
+  compact = false,
 }: Props) {
-  const [bgMediaUrl, setBgMediaUrl] = useState<string | null>(null);
-  const [bannerUrl, setBannerUrl] = useState<string | null>(null);
+  const directBg = directMediaUrl(customization.background_value);
+  const directBanner = directMediaUrl(customization.banner_image_url);
+
+  const [bgMediaUrl, setBgMediaUrl] = useState<string | null>(directBg);
+  const [bannerUrl, setBannerUrl] = useState<string | null>(directBanner);
+  const [bgFailed, setBgFailed] = useState(false);
+  const [bannerFailed, setBannerFailed] = useState(false);
+  const [avatarFailed, setAvatarFailed] = useState(false);
+
+  const bgVideoRef = useRef<HTMLVideoElement>(null);
+  const bannerVideoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
     let alive = true;
+    setBgFailed(false);
     if (
       (customization.background_type === "image" || customization.background_type === "video") &&
       customization.background_value
     ) {
-      void resolveBackgroundMediaUrl(customization.background_value).then((u) => {
-        if (alive) setBgMediaUrl(u);
-      });
+      if (directBg) {
+        setBgMediaUrl(directBg);
+        return;
+      }
+      void resolveBackgroundMediaUrl(customization.background_value)
+        .then((u) => {
+          if (alive) setBgMediaUrl(u);
+        })
+        .catch(() => {
+          if (alive) setBgMediaUrl(null);
+        });
     } else {
       setBgMediaUrl(null);
     }
     return () => {
       alive = false;
     };
-  }, [customization.background_type, customization.background_value]);
+  }, [customization.background_type, customization.background_value, directBg]);
 
   useEffect(() => {
     let alive = true;
+    setBannerFailed(false);
     if (!customization.banner_image_url) {
       setBannerUrl(null);
       return;
     }
-    void resolveProfileCoverUrl(customization.banner_image_url).then((u) => {
-      if (alive) setBannerUrl(u ?? customization.banner_image_url);
-    });
+    if (directBanner) {
+      setBannerUrl(directBanner);
+      return;
+    }
+    void resolveProfileCoverUrl(customization.banner_image_url)
+      .then((u) => {
+        if (alive) setBannerUrl(u ?? customization.banner_image_url);
+      })
+      .catch(() => {
+        if (alive) setBannerUrl(null);
+      });
     return () => {
       alive = false;
     };
-  }, [customization.banner_image_url]);
+  }, [customization.banner_image_url, directBanner]);
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [avatarUrl]);
+
+  useEffect(() => {
+    if (customization.background_type !== "video" || !bgMediaUrl || bgFailed) return;
+    const el = bgVideoRef.current;
+    if (!el) return;
+    el.muted = true;
+    void el.play().catch(() => {});
+  }, [customization.background_type, bgMediaUrl, bgFailed]);
 
   const bgColor =
     customization.background_type === "color"
@@ -79,31 +131,39 @@ export function ProfilePreviewSurface({
   const followTextColor = getContrastTextForAccent(accentColor);
   const showScrim = needsContrastOverlay(customization);
   const isMySpace = customization.layout_style === "myspace";
-  const bannerIsVideo = Boolean(bannerUrl && isVideoCoverUrl(bannerUrl));
+  const activeBgUrl = bgFailed ? null : (bgMediaUrl ?? directBg);
+  const activeBannerUrl = bannerFailed ? null : (bannerUrl ?? directBanner);
+  const bannerIsVideo = Boolean(activeBannerUrl && isVideoCoverUrl(activeBannerUrl));
 
   const headerAndBio = (
     <div
-      className={`space-y-3 ${
+      className={`min-w-0 space-y-3 ${
         isMySpace
-          ? `rounded-2xl border border-white/15 p-4 ${showScrim ? "bg-black/65" : "bg-black/35"}`
+          ? `rounded-2xl border border-white/15 p-3 sm:p-4 ${showScrim ? "bg-black/65" : "bg-black/35"}`
           : showScrim
-            ? "rounded-2xl bg-black/55 p-4"
+            ? "rounded-2xl bg-black/55 p-3 sm:p-4"
             : ""
       }`}
     >
-      <div className="flex items-center gap-3">
+      <div className="flex min-w-0 items-center gap-3">
         <div
-          className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 bg-zinc-900 text-xl font-bold uppercase text-white"
+          className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 bg-zinc-900 text-lg font-bold uppercase text-white sm:h-16 sm:w-16 sm:text-xl"
           style={{ borderColor: accentColor }}
         >
-          {avatarUrl ? (
-            <img src={avatarUrl} alt={displayName} className="h-full w-full object-cover" />
+          {avatarUrl && !avatarFailed ? (
+            <img
+              src={avatarUrl}
+              alt={displayName}
+              referrerPolicy="no-referrer"
+              onError={() => setAvatarFailed(true)}
+              className="h-full w-full object-cover"
+            />
           ) : (
             (displayName || username || "?").charAt(0)
           )}
         </div>
-        <div className="min-w-0">
-          <h3 className="truncate text-lg font-bold" style={{ color: textColor }}>
+        <div className="min-w-0 flex-1">
+          <h3 className="truncate text-base font-bold sm:text-lg" style={{ color: textColor }}>
             {displayName || `@${username}`}
           </h3>
           <p className="truncate text-xs opacity-80" style={{ color: textColor }}>
@@ -153,25 +213,29 @@ export function ProfilePreviewSurface({
   );
 
   const sampleGrid = (
-    <div className="space-y-3">
+    <div className="min-w-0 space-y-3">
       <div
         className="grid grid-cols-4 border-b text-xs font-semibold"
         style={{ borderColor: `${accentColor}44`, color: textColor }}
       >
         <div
-          className="flex items-center justify-center gap-1 border-b-2 py-2"
+          className="flex items-center justify-center gap-1 truncate border-b-2 py-2"
           style={{ borderColor: accentColor }}
         >
-          <Grid3x3 className="h-3.5 w-3.5" /> Videos
+          <Grid3x3 className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">Videos</span>
         </div>
-        <div className="flex items-center justify-center gap-1 py-2 opacity-70">
-          <Film className="h-3.5 w-3.5" /> Full
+        <div className="flex items-center justify-center gap-1 truncate py-2 opacity-70">
+          <Film className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">Full</span>
         </div>
-        <div className="flex items-center justify-center gap-1 py-2 opacity-70">
-          <Repeat2 className="h-3.5 w-3.5" /> Reposts
+        <div className="flex items-center justify-center gap-1 truncate py-2 opacity-70">
+          <Repeat2 className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">Reposts</span>
         </div>
-        <div className="flex items-center justify-center gap-1 py-2 opacity-70">
-          <Heart className="h-3.5 w-3.5" /> Liked
+        <div className="flex items-center justify-center gap-1 truncate py-2 opacity-70">
+          <Heart className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">Liked</span>
         </div>
       </div>
       <div className="grid grid-cols-3 gap-1.5">
@@ -193,20 +257,34 @@ export function ProfilePreviewSurface({
       className="relative overflow-hidden rounded-2xl border border-white/15"
       style={{ backgroundColor: bgColor, color: textColor }}
     >
-      {customization.background_type === "image" && bgMediaUrl && (
+      {customization.background_type === "image" && activeBgUrl && (
         <img
-          src={bgMediaUrl}
+          src={activeBgUrl}
           alt=""
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => setBgFailed(true)}
           className="pointer-events-none absolute inset-0 h-full w-full object-cover"
         />
       )}
-      {customization.background_type === "video" && bgMediaUrl && (
+      {customization.background_type === "video" && activeBgUrl && (
         <video
-          src={bgMediaUrl}
+          ref={bgVideoRef}
+          src={activeBgUrl}
           autoPlay
           loop
           muted
           playsInline
+          disablePictureInPicture
+          preload="auto"
+          onLoadedData={() => {
+            const el = bgVideoRef.current;
+            if (el) {
+              el.muted = true;
+              void el.play().catch(() => {});
+            }
+          }}
+          onError={() => setBgFailed(true)}
           className="pointer-events-none absolute inset-0 h-full w-full object-cover"
         />
       )}
@@ -216,19 +294,37 @@ export function ProfilePreviewSurface({
 
       <div className="relative z-10">
         {/* Top Banner */}
-        <div className="relative h-32 w-full overflow-hidden bg-zinc-900">
-          {bannerUrl ? (
+        <div className="relative h-24 w-full overflow-hidden bg-zinc-900 sm:h-32">
+          {activeBannerUrl ? (
             bannerIsVideo ? (
               <video
-                src={bannerUrl}
+                ref={bannerVideoRef}
+                src={activeBannerUrl}
                 autoPlay
                 loop
                 muted
                 playsInline
+                disablePictureInPicture
+                preload="auto"
+                onLoadedData={() => {
+                  const el = bannerVideoRef.current;
+                  if (el) {
+                    el.muted = true;
+                    void el.play().catch(() => {});
+                  }
+                }}
+                onError={() => setBannerFailed(true)}
                 className="h-full w-full object-cover"
               />
             ) : (
-              <img src={bannerUrl} alt="Banner preview" className="h-full w-full object-cover" />
+              <img
+                src={activeBannerUrl}
+                alt="Banner preview"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                onError={() => setBannerFailed(true)}
+                className="h-full w-full object-cover"
+              />
             )
           ) : (
             <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-zinc-800 to-black text-xs text-white/50">
@@ -237,7 +333,7 @@ export function ProfilePreviewSurface({
           )}
         </div>
 
-        <div className="space-y-4 p-4">
+        <div className="space-y-4 p-3 sm:p-4">
           {customization.show_top_friends && topFriends.length > 0 && (
             <TopFriendsRow
               friends={topFriends}
@@ -245,10 +341,11 @@ export function ProfilePreviewSurface({
               textColor={textColor}
               needsDarkPanel={showScrim}
               previewOnly
+              compact={compact}
             />
           )}
 
-          {isMySpace ? (
+          {isMySpace && !compact ? (
             <div className="grid gap-4 md:grid-cols-[280px_minmax(0,1fr)] md:items-start">
               {headerAndBio}
               {sampleGrid}

@@ -14,8 +14,11 @@ function FriendAvatar({
   displayName: string | null;
 }) {
   const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
   useEffect(() => {
     let alive = true;
+    setFailed(false);
     void resolveAvatarUrl(avatarUrl)
       .then((u) => {
         if (alive) setSrc(u);
@@ -28,8 +31,18 @@ function FriendAvatar({
     };
   }, [avatarUrl]);
 
-  if (src) {
-    return <img src={src} alt={displayName || handle} className="h-full w-full object-cover" />;
+  if (src && !failed) {
+    return (
+      <img
+        src={src}
+        alt={displayName || handle}
+        loading="lazy"
+        decoding="async"
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className="h-full w-full object-cover"
+      />
+    );
   }
   return (
     <span className="flex h-full w-full items-center justify-center text-sm font-bold uppercase text-white">
@@ -44,6 +57,7 @@ type Props = {
   textColor?: string;
   needsDarkPanel?: boolean;
   previewOnly?: boolean;
+  compact?: boolean;
 };
 
 /**
@@ -55,6 +69,7 @@ export function TopFriendsRow({
   textColor = "#ffffff",
   needsDarkPanel = false,
   previewOnly = false,
+  compact = false,
 }: Props) {
   if (friends.length === 0) return null;
   const safeAccent = normalizeHexColor(accentColor, "#fe2c55");
@@ -63,7 +78,7 @@ export function TopFriendsRow({
     <section
       data-testid="top-friends-row"
       aria-label="Top Friends"
-      className={`rounded-2xl border p-3.5 ${
+      className={`rounded-2xl border p-3 sm:p-3.5 ${
         needsDarkPanel ? "bg-black/65 backdrop-blur-sm" : "bg-black/35"
       }`}
       style={{ borderColor: `${safeAccent}55`, color: textColor }}
@@ -74,19 +89,19 @@ export function TopFriendsRow({
           <span>Top Friends</span>
         </h2>
         <span
-          className="rounded-full px-2 py-0.5 text-[11px] font-semibold"
-          style={{ backgroundColor: `${safeAccent}26`, color: textColor }}
+          className="text-xs font-semibold tabular-nums opacity-80"
+          style={{ color: textColor }}
         >
-          {friends.length}
+          {friends.length} / 8
         </span>
       </div>
 
-      <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
+      <div className={compact ? "grid grid-cols-4 gap-2" : "grid grid-cols-4 gap-2 sm:grid-cols-8"}>
         {friends.slice(0, 8).map((friend) => {
           const cardContent = (
             <>
               <div
-                className="h-14 w-14 overflow-hidden rounded-xl border-2 bg-zinc-900 sm:h-16 sm:w-16"
+                className="aspect-square w-12 overflow-hidden rounded-xl border-2 bg-zinc-900 sm:w-14"
                 style={{ borderColor: safeAccent }}
               >
                 <FriendAvatar
@@ -111,7 +126,7 @@ export function TopFriendsRow({
             return (
               <div
                 key={friend.handle}
-                className="flex min-w-0 flex-col items-center rounded-lg p-1"
+                className="flex min-h-[44px] min-w-0 flex-col items-center rounded-lg p-1"
               >
                 {cardContent}
               </div>
@@ -123,7 +138,7 @@ export function TopFriendsRow({
               key={friend.handle}
               to="/u/$username"
               params={{ username: friend.handle }}
-              className="flex min-w-0 flex-col items-center rounded-lg p-1"
+              className="flex min-h-[44px] min-w-0 flex-col items-center rounded-lg p-1"
             >
               {cardContent}
             </Link>

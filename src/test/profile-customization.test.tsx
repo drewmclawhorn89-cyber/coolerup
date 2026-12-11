@@ -125,8 +125,10 @@ import {
   bioFontClassName,
   checkCustomizationTextSafety,
   createDefaultCustomization,
+  fetchMyProfileBackgrounds,
   fetchProfileCustomization,
   getContrastTextForAccent,
+  isImageMediaFile,
   needsContrastOverlay,
   normalizeHexColor,
   normalizeTopFriendsList,
@@ -521,5 +523,46 @@ describe("MySpace profile UI components", () => {
     const adminPage = read("src/routes/admin.tsx");
     expect(adminPage).toContain("adminResetProfileCustomization");
     expect(adminPage).toContain("Reset Profile to Default");
+
+    const customizePage = read("src/routes/customize-profile.tsx");
+    expect(customizePage).toContain("resolved_url");
+    expect(customizePage).toContain("Promise.allSettled");
+    expect(customizePage).toContain("overflow-x-hidden");
+    expect(customizePage).toContain("Live Preview");
+  });
+
+  it("resolves saved background URLs and detects mobile images with empty MIME types", async () => {
+    expect(isImageMediaFile({ type: "image/jpeg", name: "photo.jpg" })).toBe(true);
+    expect(isImageMediaFile({ type: "", name: "IMG_001.HEIC" })).toBe(true);
+    expect(isImageMediaFile({ type: "video/mp4", name: "clip.mp4" })).toBe(false);
+
+    storageGetPublicUrlMock.mockReturnValue({
+      data: { publicUrl: "https://cdn.example.com/profile-backgrounds/user-1/bg-1.jpg" },
+    });
+    untypedFromMock.mockReturnValue({
+      select: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnValue({
+          order: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue({
+              data: [
+                {
+                  id: "bg-1",
+                  media_type: "image",
+                  media_url: "profile-backgrounds:user-1/bg-1.jpg",
+                  created_at: "2026-01-01T00:00:00Z",
+                },
+              ],
+              error: null,
+            }),
+          }),
+        }),
+      }),
+    });
+
+    const bgs = await fetchMyProfileBackgrounds("user-1");
+    expect(bgs).toHaveLength(1);
+    expect(bgs[0]?.resolved_url).toBe(
+      "https://cdn.example.com/profile-backgrounds/user-1/bg-1.jpg",
+    );
   });
 });

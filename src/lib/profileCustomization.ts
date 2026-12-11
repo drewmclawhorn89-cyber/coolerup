@@ -46,6 +46,7 @@ export type SavedProfileBackground = {
   id: string;
   media_type: "image" | "video";
   media_url: string;
+  resolved_url?: string | null;
   created_at: string;
 };
 
@@ -367,6 +368,12 @@ export function getReadableProfileTextColor(
 // ---------------------------------------------------------------------------
 // Storage & DB operations
 // ---------------------------------------------------------------------------
+export function isImageMediaFile(file: { type?: string | null; name?: string | null }): boolean {
+  const mime = (file.type ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+  if (mime.startsWith("image/")) return true;
+  return /\.(jpe?g|png|gif|webp|heic|heif|avif|bmp)$/i.test(file.name ?? "");
+}
+
 function inferMediaMeta(
   file: Blob,
   options?: { fileName?: string; contentType?: string },
@@ -556,7 +563,16 @@ export async function resolveBackgroundMediaUrl(
   if (clean.startsWith(BACKGROUND_PREFIX)) {
     const path = clean.slice(BACKGROUND_PREFIX.length);
     const { data } = supabase.storage.from(BACKGROUND_BUCKET).getPublicUrl(path);
-    return data?.publicUrl ?? null;
+    if (data?.publicUrl) return data.publicUrl;
+    try {
+      const signed = await supabase.storage
+        .from(BACKGROUND_BUCKET)
+        .createSignedUrl(path, 60 * 60 * 6);
+      if (signed.data?.signedUrl) return signed.data.signedUrl;
+    } catch {
+      /* ignore */
+    }
+    return null;
   }
 
   if (clean.startsWith("storage:")) {
@@ -567,6 +583,9 @@ export async function resolveBackgroundMediaUrl(
 }
 
 export async function fetchMyProfileBackgrounds(userId: string): Promise<SavedProfileBackground[]> {
+  let rows: SavedProfileBackground[] = [];
+  let loadedFromTable = false;
+
   try {
     const { data, error } = await untypedDb
       .from("profile_backgrounds")
@@ -575,21 +594,39 @@ export async function fetchMyProfileBackgrounds(userId: string): Promise<SavedPr
       .order("created_at", { ascending: false })
       .limit(24);
     if (!error && Array.isArray(data)) {
-      return (data as SavedProfileBackground[]).filter(
-        (row) => row.media_type === "image" || row.media_type === "video",
+      loadedFromTable = true;
+      rows = (data as SavedProfileBackground[]).filter(
+        (row) =>
+          row &&
+          typeof row.media_url === "string" &&
+          (row.media_type === "image" || row.media_type === "video"),
       );
     }
   } catch {
     /* fallback below */
   }
-  const links = await readProfileLinksFallback(userId);
-  const rawList = links[BACKGROUNDS_FALLBACK_KEY];
-  if (!Array.isArray(rawList)) return [];
-  return (rawList as SavedProfileBackground[]).filter(
-    (row) =>
-      row &&
-      typeof row.media_url === "string" &&
-      (row.media_type === "image" || row.media_type === "video"),
+
+  if (!loadedFromTable) {
+    const links = await readProfileLinksFallback(userId);
+    const rawList = links[BACKGROUNDS_FALLBACK_KEY];
+    if (Array.isArray(rawList)) {
+      rows = (rawList as SavedProfileBackground[]).filter(
+        (row) =>
+          row &&
+          typeof row.media_url === "string" &&
+          (row.media_type === "image" || row.media_type === "video"),
+      );
+    }
+  }
+
+  return Promise.all(
+    rows.map(async (row) => {
+      const resolved = await resolveBackgroundMediaUrl(row.media_url).catch(() => null);
+      return {
+        ...row,
+        resolved_url: resolved ?? (sanitizeMediaUrl(row.media_url) || row.media_url),
+      };
+    }),
   );
 }
 

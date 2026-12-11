@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   needsContrastOverlay,
   normalizeHexColor,
   resolveBackgroundMediaUrl,
+  sanitizeMediaUrl,
   type ProfileCustomization,
 } from "@/lib/profileCustomization";
 
@@ -14,6 +15,14 @@ type Props = {
   className?: string;
 };
 
+function directPlayableUrl(raw: string | null | undefined): string | null {
+  const clean = sanitizeMediaUrl(raw);
+  if (!clean) return null;
+  if (clean.includes("/object/public/videos/")) return null;
+  if (/^(https?:|blob:|data:)/i.test(clean)) return clean;
+  return null;
+}
+
 /**
  * Renders the profile page's own background layer (`default`, `color`, `image`,
  * or `video`) strictly scoped inside the profile container. Automatically adds
@@ -22,14 +31,20 @@ type Props = {
 export function ProfileBackgroundLayer({ customization, className = "" }: Props) {
   const bgType = customization.background_type;
   const rawVal = customization.background_value;
-  const [resolvedUrl, setResolvedUrl] = useState<string | null>(null);
+  const direct = directPlayableUrl(rawVal);
+  const [resolvedUrl, setResolvedUrl] = useState<string | null>(direct);
   const [mediaFailed, setMediaFailed] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
     let alive = true;
     setMediaFailed(false);
     if ((bgType !== "image" && bgType !== "video") || !rawVal) {
       setResolvedUrl(null);
+      return;
+    }
+    if (direct) {
+      setResolvedUrl(direct);
       return;
     }
     void resolveBackgroundMediaUrl(rawVal)
@@ -42,8 +57,17 @@ export function ProfileBackgroundLayer({ customization, className = "" }: Props)
     return () => {
       alive = false;
     };
-  }, [bgType, rawVal]);
+  }, [bgType, rawVal, direct]);
 
+  useEffect(() => {
+    if (bgType !== "video" || !resolvedUrl || mediaFailed) return;
+    const el = videoRef.current;
+    if (!el) return;
+    el.muted = true;
+    void el.play().catch(() => {});
+  }, [bgType, resolvedUrl, mediaFailed]);
+
+  const activeMediaUrl = mediaFailed ? null : (resolvedUrl ?? direct);
   const bgColor =
     bgType === "color" ? normalizeHexColor(customization.background_color, "#000000") : "#000000";
   const showScrim = needsContrastOverlay(customization);
@@ -52,27 +76,37 @@ export function ProfileBackgroundLayer({ customization, className = "" }: Props)
     <div
       data-testid="profile-background-layer"
       aria-hidden="true"
-      className={`pointer-events-none fixed inset-0 z-0 overflow-hidden ${className}`}
+      className={`pointer-events-none fixed inset-0 z-0 h-dvh w-full overflow-hidden ${className}`}
       style={{ backgroundColor: bgColor }}
     >
-      {bgType === "image" && resolvedUrl && !mediaFailed && (
+      {bgType === "image" && activeMediaUrl && (
         <img
-          src={resolvedUrl}
+          src={activeMediaUrl}
           alt=""
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setMediaFailed(true)}
           className="h-full w-full object-cover"
         />
       )}
 
-      {bgType === "video" && resolvedUrl && !mediaFailed && (
+      {bgType === "video" && activeMediaUrl && (
         <video
-          src={resolvedUrl}
+          ref={videoRef}
+          src={activeMediaUrl}
           autoPlay
           loop
           muted
           playsInline
-          preload="metadata"
+          disablePictureInPicture
+          preload="auto"
+          onLoadedData={() => {
+            const el = videoRef.current;
+            if (el) {
+              el.muted = true;
+              void el.play().catch(() => {});
+            }
+          }}
           onError={() => setMediaFailed(true)}
           className="h-full w-full object-cover"
         />

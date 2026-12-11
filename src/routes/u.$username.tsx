@@ -1247,7 +1247,7 @@ function Profile() {
 
   return (
     <div
-      className={`relative min-h-dvh w-full pb-[calc(2rem+env(safe-area-inset-bottom))] ${
+      className={`relative min-h-dvh w-full overflow-x-hidden pb-[calc(2rem+env(safe-area-inset-bottom))] ${
         hasCustomBackground ? "bg-transparent" : "bg-background"
       } text-white`}
       style={readableTextColor ? { color: readableTextColor } : undefined}
@@ -1286,14 +1286,14 @@ function Profile() {
           <div
             className={
               isMySpaceLayout
-                ? "mt-2 md:grid md:grid-cols-[320px_minmax(0,1fr)] md:items-start md:gap-6"
+                ? "mt-2 lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start lg:gap-6"
                 : ""
             }
           >
             <div
               className={`flex flex-col items-start gap-3 pb-6 text-left ${
                 isMySpaceLayout
-                  ? `rounded-2xl border p-4 md:sticky md:top-4 ${
+                  ? `rounded-2xl border p-4 lg:sticky lg:top-4 ${
                       showReadabilityPanel ? "bg-black/65 backdrop-blur-sm" : "bg-black/35"
                     }`
                   : showReadabilityPanel

@@ -7,3 +7,4 @@
 - Offline video saves use the account's server-returned allowance shared across short/full stores and serialize downloads to prevent concurrent saves exceeding the cap; existing downloads are never silently deleted after a downgrade.
 - Offline music downloads and user-file imports use the server-returned music allowance and a separate serialized music lock; music never consumes video slots, and replacing a saved song is allowed at the cap.
 - Resolve app purchase price and duration through subscriptionBilling.ts on the server; carry billing in verified payment metadata and default historical purchases to monthly, so a yearly checkout cannot receive only monthly access.
+- The download mark is two lines (logo + app name, @username beneath, shrunk to fit) placed via watermarkInsets in both encoders, because phones crop the sides of a video that fills the screen and edge-hugging or one-line marks got cut off.

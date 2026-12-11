@@ -101,3 +101,4 @@
 - [x] Make the AI show its face during FaceTime calls (VIP-only AI video call screen).
 - [x] Stop showing a person's plan badge (Plus/Pro/VIP) on videos.
 - [x] Repost button inside the share sheet.
+- [x] Coolerup mark on downloads is cut off — show the whole logo and @username

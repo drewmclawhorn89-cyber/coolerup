@@ -9,6 +9,7 @@ import {
   WATERMARK_MOVE_INTERVAL_SECONDS,
   buildMovingWatermarkFilterGraph,
   watermarkCornerAtTime,
+  watermarkInsets,
   watermarkOpacityAtTime,
   watermarkPlacementAtTime,
 } from "@/lib/watermark";
@@ -85,8 +86,8 @@ describe("moving watermark smooth fade", () => {
 
 describe("moving watermark corner bounds (never covers middle)", () => {
   const frames = [
-    { name: "portrait 720x1280", frameWidth: 720, frameHeight: 1280, markWidth: 180, markHeight: 54, margin: 25 },
-    { name: "landscape 1920x1080", frameWidth: 1920, frameHeight: 1080, markWidth: 240, markHeight: 72, margin: 38 },
+    { name: "portrait 720x1280", frameWidth: 720, frameHeight: 1280, markWidth: 180, markHeight: 54, insets: { x: 79, y: 102 } },
+    { name: "landscape 1920x1080", frameWidth: 1920, frameHeight: 1080, markWidth: 240, markHeight: 72, insets: { x: 96, y: 86 } },
   ];
 
   for (const frame of frames) {
@@ -101,7 +102,7 @@ describe("moving watermark corner bounds (never covers middle)", () => {
           frameHeight: frame.frameHeight,
           markWidth: frame.markWidth,
           markHeight: frame.markHeight,
-          margin: frame.margin,
+          insets: frame.insets,
         });
 
         expect(p.x).toBeGreaterThanOrEqual(0);
@@ -126,14 +127,14 @@ describe("moving watermark corner bounds (never covers middle)", () => {
       expect(br.corner).toBe("bottom-right");
       expect(bl.corner).toBe("bottom-left");
 
-      expect(tl.x).toBe(frame.margin);
-      expect(tl.y).toBe(frame.margin);
-      expect(tr.x).toBe(frame.frameWidth - frame.markWidth - frame.margin);
-      expect(tr.y).toBe(frame.margin);
-      expect(br.x).toBe(frame.frameWidth - frame.markWidth - frame.margin);
-      expect(br.y).toBe(frame.frameHeight - frame.markHeight - frame.margin);
-      expect(bl.x).toBe(frame.margin);
-      expect(bl.y).toBe(frame.frameHeight - frame.markHeight - frame.margin);
+      expect(tl.x).toBe(frame.insets.x);
+      expect(tl.y).toBe(frame.insets.y);
+      expect(tr.x).toBe(frame.frameWidth - frame.markWidth - frame.insets.x);
+      expect(tr.y).toBe(frame.insets.y);
+      expect(br.x).toBe(frame.frameWidth - frame.markWidth - frame.insets.x);
+      expect(br.y).toBe(frame.frameHeight - frame.markHeight - frame.insets.y);
+      expect(bl.x).toBe(frame.insets.x);
+      expect(bl.y).toBe(frame.frameHeight - frame.markHeight - frame.insets.y);
     });
   }
 });
@@ -142,7 +143,9 @@ describe("ffmpeg and recorder encoders both use the moving watermark", () => {
   const source = read("src/lib/watermark.ts");
 
   it("builds a moving + fading ffmpeg filtergraph bounded by shortest=1", () => {
-    const graph = buildMovingWatermarkFilterGraph(25);
+    const graph = buildMovingWatermarkFilterGraph({ x: 79, y: 102 });
+    expect(graph).toContain("min(79,main_w-overlay_w)");
+    expect(graph).toContain("main_h-overlay_h-102");
     expect(graph).toContain("format=rgba");
     expect(graph).toContain("geq=");
     expect(graph).toContain("overlay=x=");
@@ -152,8 +155,37 @@ describe("ffmpeg and recorder encoders both use the moving watermark", () => {
 
   it("wires both watermarkVideoWithFfmpeg and watermarkVideoWithRecorder to the moving placement", () => {
     expect(source).toContain('"-loop",\n      "1"');
-    expect(source).toContain("buildMovingWatermarkFilterGraph(margin)");
+    expect(source).toContain("buildMovingWatermarkFilterGraph(insets)");
     expect(source).toContain("watermarkPlacementAtTime({");
     expect(source).toContain("ctx.globalAlpha = opacity");
+  });
+});
+
+describe("the whole mark stays visible when a phone fills its screen with the video", () => {
+  // A 9:16 video filling a 9:19.5 phone screen loses the outer strips left and right.
+  const frameWidth = 576;
+  const frameHeight = 1024;
+  const visibleWidth = frameHeight * (9 / 19.5);
+  const croppedEachSide = (frameWidth - visibleWidth) / 2;
+  // Widest mark the artwork is allowed to be: half the frame.
+  const markWidth = frameWidth / 2;
+  const markHeight = 45;
+
+  it("keeps every corner position inside the part of the picture the phone shows", () => {
+    const insets = watermarkInsets(frameWidth, frameHeight);
+    for (const timeSeconds of [1, 4, 7, 10]) {
+      const p = watermarkPlacementAtTime({
+        timeSeconds,
+        frameWidth,
+        frameHeight,
+        markWidth,
+        markHeight,
+        insets,
+      });
+      expect(p.x).toBeGreaterThanOrEqual(croppedEachSide);
+      expect(p.x + markWidth).toBeLessThanOrEqual(frameWidth - croppedEachSide);
+      expect(p.y).toBeGreaterThanOrEqual(insets.y);
+      expect(p.y + markHeight).toBeLessThanOrEqual(frameHeight - insets.y);
+    }
   });
 });

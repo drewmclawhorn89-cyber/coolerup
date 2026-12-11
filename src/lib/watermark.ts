@@ -30,8 +30,28 @@ import { readBlobHeaderAndTailBytes, scanMediaHeaderSignatures } from "./smartWa
 /** Opacity of the burned-in mark. Semi-transparent, but always legible. */
 export const WATERMARK_ALPHA = 0.62;
 
-/** Margin from the frame edges, as a fraction of the video's short side. */
-export const WATERMARK_MARGIN_RATIO = 0.035;
+/**
+ * How far the mark sits in from the frame edges. Phones show a 9:16 video
+ * filling a taller screen, which crops about 9% off each side, and players
+ * cover the top and bottom strips with their own controls, so a mark hugging
+ * the edge gets cut off. These insets keep the whole mark in the part of the
+ * picture every player shows.
+ */
+export const WATERMARK_INSET_X_RATIO_PORTRAIT = 0.11;
+export const WATERMARK_INSET_X_RATIO_LANDSCAPE = 0.05;
+export const WATERMARK_INSET_Y_RATIO = 0.08;
+
+export type WatermarkInsets = { x: number; y: number };
+
+/** Distance in pixels from the left/right and top/bottom edges to the mark. */
+export function watermarkInsets(frameWidth: number, frameHeight: number): WatermarkInsets {
+  const xRatio =
+    frameHeight > frameWidth ? WATERMARK_INSET_X_RATIO_PORTRAIT : WATERMARK_INSET_X_RATIO_LANDSCAPE;
+  return {
+    x: Math.max(8, Math.round(frameWidth * xRatio)),
+    y: Math.max(8, Math.round(frameHeight * WATERMARK_INSET_Y_RATIO)),
+  };
+}
 
 /** Seconds the watermark stays in each corner before moving. */
 export const WATERMARK_MOVE_INTERVAL_SECONDS = 3;
@@ -144,16 +164,16 @@ export function watermarkPlacementAtTime(params: {
   frameHeight: number;
   markWidth: number;
   markHeight: number;
-  margin: number;
+  insets: WatermarkInsets;
 }): WatermarkPlacement {
-  const { timeSeconds, frameWidth, frameHeight, markWidth, markHeight, margin } = params;
+  const { timeSeconds, frameWidth, frameHeight, markWidth, markHeight, insets } = params;
   const corner = watermarkCornerAtTime(timeSeconds);
   const opacity = watermarkOpacityAtTime(timeSeconds);
 
-  const leftX = Math.max(0, Math.min(margin, frameWidth - markWidth));
-  const rightX = Math.max(0, frameWidth - markWidth - margin);
-  const topY = Math.max(0, Math.min(margin, frameHeight - markHeight));
-  const bottomY = Math.max(0, frameHeight - markHeight - margin);
+  const leftX = Math.max(0, Math.min(insets.x, frameWidth - markWidth));
+  const rightX = Math.max(0, frameWidth - markWidth - insets.x);
+  const topY = Math.max(0, Math.min(insets.y, frameHeight - markHeight));
+  const bottomY = Math.max(0, frameHeight - markHeight - insets.y);
 
   switch (corner) {
     case "top-left":
@@ -168,8 +188,9 @@ export function watermarkPlacementAtTime(params: {
 }
 
 /** FFmpeg `-filter_complex` graph matching `watermarkPlacementAtTime` for video exports. */
-export function buildMovingWatermarkFilterGraph(margin: number): string {
-  const m = Math.max(0, Math.round(margin));
+export function buildMovingWatermarkFilterGraph(insets: WatermarkInsets): string {
+  const mx = Math.max(0, Math.round(insets.x));
+  const my = Math.max(0, Math.round(insets.y));
   const interval = WATERMARK_MOVE_INTERVAL_SECONDS;
   const fade = WATERMARK_FADE_SECONDS;
   const holdZero = WATERMARK_CORNER_HOLD_ZERO_SECONDS;
@@ -178,8 +199,8 @@ export function buildMovingWatermarkFilterGraph(margin: number): string {
   const fadeOutEnd = Number((interval - holdZero).toFixed(4));
 
   const alphaExpr = `alpha(X,Y)*(if(lt(T,${fadeInEnd}),1,if(lt(mod(T,${interval}),${holdZero}),0,if(lt(mod(T,${interval}),${fadeInEnd}),(mod(T,${interval})-${holdZero})/${fade},if(lt(mod(T,${interval}),${fadeOutStart}),1,if(lt(mod(T,${interval}),${fadeOutEnd}),(${fadeOutEnd}-mod(T,${interval}))/${fade},0))))))`;
-  const xExpr = `if(eq(mod(floor(t/${interval}),4),0)+eq(mod(floor(t/${interval}),4),3),max(0,min(${m},main_w-overlay_w)),max(0,main_w-overlay_w-${m}))`;
-  const yExpr = `if(lt(mod(floor(t/${interval}),4),2),max(0,min(${m},main_h-overlay_h)),max(0,main_h-overlay_h-${m}))`;
+  const xExpr = `if(eq(mod(floor(t/${interval}),4),0)+eq(mod(floor(t/${interval}),4),3),max(0,min(${mx},main_w-overlay_w)),max(0,main_w-overlay_w-${mx}))`;
+  const yExpr = `if(lt(mod(floor(t/${interval}),4),2),max(0,min(${my},main_h-overlay_h)),max(0,main_h-overlay_h-${my}))`;
 
   return `[1:v]format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='${alphaExpr}'[wm];[0:v][wm]overlay=x='${xExpr}':y='${yExpr}':format=auto:shortest=1[wmout]`;
 }
@@ -234,11 +255,13 @@ export async function buildWatermarkPng(
   // clip get the same visual weight, while guaranteeing the mark stays small
   // inside a corner and never reaches the middle of the frame.
   const shortSide = Math.min(width, height);
-  const margin = Math.max(6, Math.round(shortSide * WATERMARK_MARGIN_RATIO));
+  const insets = watermarkInsets(width, height);
   const markSize = Math.max(14, Math.round(shortSide * 0.065));
   const gap = Math.max(3, Math.round(markSize * 0.22));
-  let fontSize = Math.max(10, Math.round(markSize * 0.56));
-  let label = `Coolerup ${watermarkHandle(username)}`;
+  const brandSize = Math.max(10, Math.round(markSize * 0.56));
+  let handleSize = Math.max(9, Math.round(markSize * 0.46));
+  const brand = "Coolerup";
+  let handle = watermarkHandle(username);
 
   const fontFor = (size: number) =>
     `700 ${size}px ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif`;
@@ -249,27 +272,35 @@ export async function buildWatermarkPng(
   const measureCtx = scratch.getContext("2d");
   if (!measureCtx) throw new WatermarkError("Canvas 2D is unavailable");
 
-  const pad = Math.max(2, Math.round(markSize * 0.12));
-  const maxArtWidth = Math.max(64, Math.floor(width * 0.46) - margin);
+  // Room for the text outline on every side so no stroke is clipped.
+  const pad = Math.max(3, Math.round(markSize * 0.14));
+  // Inset plus mark never passes the middle of the frame's far half.
+  const maxArtWidth = Math.max(64, Math.min(Math.floor(width * 0.5), width - insets.x * 2));
+  const maxTextWidth = maxArtWidth - pad * 2;
 
-  measureCtx.font = fontFor(fontSize);
-  let textWidth = Math.ceil(measureCtx.measureText(label).width);
+  measureCtx.font = fontFor(brandSize);
+  const brandWidth = Math.ceil(measureCtx.measureText(brand).width);
 
-  const fixedWidth = pad * 2 + markSize + gap;
-  if (fixedWidth + textWidth > maxArtWidth && textWidth > 0) {
-    const availableText = Math.max(24, maxArtWidth - fixedWidth);
-    fontSize = Math.max(9, Math.floor(fontSize * (availableText / textWidth)));
-    measureCtx.font = fontFor(fontSize);
-    textWidth = Math.ceil(measureCtx.measureText(label).width);
-    while (textWidth > availableText && label.length > 10) {
-      label = `${label.slice(0, -2)}…`;
-      textWidth = Math.ceil(measureCtx.measureText(label).width);
+  // Two lines, like TikTok: logo + app name, then the @username beneath. The
+  // username gets the full mark width and shrinks to fit, so it is shown whole;
+  // only a name too long for the smallest readable size is shortened.
+  const minHandleSize = Math.max(7, Math.round(markSize * 0.3));
+  measureCtx.font = fontFor(handleSize);
+  let handleWidth = Math.ceil(measureCtx.measureText(handle).width);
+  if (handleWidth > maxTextWidth) {
+    handleSize = Math.max(minHandleSize, Math.floor(handleSize * (maxTextWidth / handleWidth)));
+    measureCtx.font = fontFor(handleSize);
+    handleWidth = Math.ceil(measureCtx.measureText(handle).width);
+    while (handleWidth > maxTextWidth && handle.length > 4) {
+      handle = `${handle.replace(/…$/, "").slice(0, -1)}…`;
+      handleWidth = Math.ceil(measureCtx.measureText(handle).width);
     }
   }
 
-  const font = fontFor(fontSize);
-  const artWidth = fixedWidth + textWidth;
-  const artHeight = pad * 2 + markSize;
+  const rowGap = Math.max(2, Math.round(markSize * 0.1));
+  const handleLine = Math.ceil(handleSize * 1.25);
+  const artWidth = pad * 2 + Math.max(markSize + gap + brandWidth, handleWidth);
+  const artHeight = pad * 2 + markSize + rowGap + handleLine;
 
   const canvas = document.createElement("canvas");
   canvas.width = artWidth;
@@ -299,18 +330,20 @@ export async function buildWatermarkPng(
     ctx.fillText("C", logoX + markSize / 2, logoY + markSize / 2 + markSize * 0.02);
   }
 
-  const textX = logoX + markSize + gap;
-  const textY = logoY + markSize / 2 + fontSize * 0.03;
-  ctx.font = font;
-  ctx.textAlign = "left";
-  ctx.textBaseline = "middle";
-  ctx.lineJoin = "round";
-  ctx.miterLimit = 2;
-  ctx.lineWidth = Math.max(2, Math.round(fontSize * 0.22));
-  ctx.strokeStyle = "#000000";
-  ctx.strokeText(label, textX, textY);
-  ctx.fillStyle = "#ffffff";
-  ctx.fillText(label, textX, textY);
+  const drawText = (text: string, size: number, x: number, y: number) => {
+    ctx.font = fontFor(size);
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    ctx.miterLimit = 2;
+    ctx.lineWidth = Math.max(2, Math.round(size * 0.22));
+    ctx.strokeStyle = "#000000";
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(text, x, y);
+  };
+  drawText(brand, brandSize, logoX + markSize + gap, logoY + markSize / 2 + brandSize * 0.03);
+  drawText(handle, handleSize, pad, logoY + markSize + rowGap + handleLine / 2);
 
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
   if (!blob) throw new WatermarkError("Could not render the watermark");
@@ -384,7 +417,7 @@ async function watermarkVideoWithFfmpeg(
   onProgress?.({ percent: 5, stage: "Building watermark" });
   const png = await buildWatermarkPng(width, height, username);
 
-  const margin = Math.max(8, Math.round(Math.min(width, height) * WATERMARK_MARGIN_RATIO));
+  const insets = watermarkInsets(width, height);
 
   let ffmpeg: FfmpegLike | null = null;
   const stamp = Date.now();
@@ -419,7 +452,7 @@ async function watermarkVideoWithFfmpeg(
       "-i",
       pngName,
       "-filter_complex",
-      buildMovingWatermarkFilterGraph(margin),
+      buildMovingWatermarkFilterGraph(insets),
       "-map",
       "[wmout]",
       "-map",
@@ -615,7 +648,7 @@ async function watermarkVideoWithRecorder(
       recorder.onerror = () => reject(new WatermarkError("Recording the video failed"));
     });
 
-    const margin = Math.max(6, Math.round(Math.min(outWidth, outHeight) * WATERMARK_MARGIN_RATIO));
+    const insets = watermarkInsets(outWidth, outHeight);
     const draw = () => {
       if (video.ended || video.paused) return;
       ctx.drawImage(video, 0, 0, outWidth, outHeight);
@@ -625,7 +658,7 @@ async function watermarkVideoWithRecorder(
         frameHeight: outHeight,
         markWidth: mark.width,
         markHeight: mark.height,
-        margin,
+        insets,
       });
       if (opacity > 0) {
         ctx.save();
@@ -770,8 +803,8 @@ export async function watermarkImageBlob(
       await mark.decode().catch(() => {
         throw new WatermarkError("Could not render the watermark");
       });
-      const margin = Math.max(6, Math.round(Math.min(width, height) * WATERMARK_MARGIN_RATIO));
-      ctx.drawImage(mark, width - mark.width - margin, height - mark.height - margin);
+      const insets = watermarkInsets(width, height);
+      ctx.drawImage(mark, width - mark.width - insets.x, height - mark.height - insets.y);
     } finally {
       URL.revokeObjectURL(markUrl);
     }

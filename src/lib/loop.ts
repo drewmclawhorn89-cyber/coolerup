@@ -161,8 +161,19 @@ export function getDeviceId() {
   return id;
 }
 
+/**
+ * Photo file extensions the feed must render as an <img> instead of a <video>.
+ *
+ * iPhones upload HEIC/HEIF by default, so those formats are common in the
+ * library. Missing them here made the card mount a <video> around a still
+ * image, which no browser can decode: the poster never appeared, the element
+ * errored, and the card sat blank instead of showing the photo.
+ */
+const IMAGE_EXTENSION = /\.(jpe?g|jfif|png|apng|webp|gif|avif|heic|heif|bmp|tiff?)(\?|#|$)/i;
+
+/** True when a stored media URL points at a still image rather than a video. */
 export function isImageUrl(url: string) {
-  return /\.(jpe?g|png|webp|gif|avif)(\?|#|$)/i.test(url);
+  return IMAGE_EXTENSION.test(url);
 }
 
 const PUBLIC_VIDEOS_MARKER = "/object/public/videos/";
@@ -192,6 +203,37 @@ function extractVideosBucketPath(url: string): string | null {
   return null;
 }
 
+/**
+ * Photo formats that browsers other than Safari cannot decode.
+ *
+ * iPhone cameras default to HEIC, so a meaningful slice of the photo library is
+ * HEIC/HEIF. Chrome, Firefox and every Android browser refuse to render those,
+ * so serving the raw object gives a broken image on most devices. Supabase's
+ * image pipeline transcodes them to JPEG on the fly, so those formats are
+ * rewritten onto the render endpoint while ordinary web formats keep the plain
+ * object URL (no needless re-encoding).
+ */
+const TRANSCODE_IMAGE_EXTENSION = /\.(heic|heif|tiff?|bmp)$/i;
+
+/** True when the stored file must be transcoded before a browser can show it. */
+function needsImageTranscode(storagePath: string): boolean {
+  return TRANSCODE_IMAGE_EXTENSION.test(storagePath);
+}
+
+/**
+ * Point a Supabase Storage URL at the image-rendering endpoint, which returns a
+ * browser-safe JPEG for formats like HEIC. Both the signed and the public URL
+ * shapes are handled; anything unrecognised is returned untouched.
+ */
+export function toRenderableImageUrl(url: string, storagePath: string): string {
+  if (!url || !needsImageTranscode(storagePath)) return url;
+  if (url.includes("/object/sign/")) return url.replace("/object/sign/", "/render/image/sign/");
+  if (url.includes("/object/public/")) {
+    return url.replace("/object/public/", "/render/image/public/");
+  }
+  return url;
+}
+
 export function invalidateResolvedVideoUrl(url: string): void {
   if (!url) return;
   signedUrlCache.delete(url);
@@ -216,7 +258,7 @@ export function resolveVideoUrl(url: string): Promise<string> {
         signedUrlCache.delete(trimmed);
         return "";
       }
-      return out;
+      return toRenderableImageUrl(out, storagePath);
     })
     .catch(() => {
       signedUrlCache.delete(trimmed);
@@ -285,7 +327,7 @@ export async function prewarmVideoUrls(urls: string[]): Promise<void> {
         signedUrlCache.delete(entry.rawUrl);
         return resolveVideoUrl(entry.rawUrl);
       }
-      return match;
+      return toRenderableImageUrl(match, entry.storagePath);
     });
     signedUrlCache.set(entry.rawUrl, {
       promise: itemPromise,

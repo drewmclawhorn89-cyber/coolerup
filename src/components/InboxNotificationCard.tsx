@@ -11,7 +11,7 @@ function VideoThumbnail({ video }: { video: Video }) {
   const [failed, setFailed] = useState(false);
 
   const isImage =
-    isImageUrl(video.video_url) || /\.(jpe?g|png|webp|gif|avif)$/i.test(video.video_url);
+    isImageUrl(video.video_url);
 
   const src = useCompressedThumbnail(video.video_url, {
     isVideo: !isImage,

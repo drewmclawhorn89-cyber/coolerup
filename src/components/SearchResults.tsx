@@ -78,7 +78,7 @@ function Thumb({ video }: { video: Video }) {
 
   const caption = parseCaption(video.caption).text;
   const image =
-    isImageUrl(video.video_url) || /\.(jpe?g|png|webp|gif|avif)$/i.test(video.video_url);
+    isImageUrl(video.video_url);
   const compressed = useCompressedThumbnail(image && src ? src : null, { maxDim: 240 });
 
   return (

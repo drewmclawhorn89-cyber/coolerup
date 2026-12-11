@@ -16,6 +16,7 @@ beforeAll(async () => {
     create table public.age_verifications(user_id uuid, status text, id_date_of_birth date, submitted_at timestamptz);
   `);
   await db.exec(readFileSync("drizzle/migrations/0047_uk_only_account_id_check.sql", "utf8"));
+  await db.exec(readFileSync("drizzle/migrations/0048_require_account_id_only_for_confirmed_uk.sql", "utf8"));
 }, 60_000);
 afterAll(async () => { await db.close(); });
 
@@ -34,8 +35,8 @@ describe("database-enforced UK-only account ID check", () => {
   it("opens an unapproved US account", async () => {
     expect(await access("US")).toEqual({ required: false, allowed: true });
   });
-  it("blocks unknown country rather than trusting an editable profile", async () => {
-    expect(await access(null)).toEqual({ required: true, allowed: false });
+  it("does not require UK ID when no UK location has been recorded", async () => {
+    expect(await access(null)).toEqual({ required: false, allowed: true });
   });
   it("does not allow authenticated callers to write a fake country", async () => {
     await db.exec("set role authenticated");

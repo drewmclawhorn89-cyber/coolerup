@@ -11,9 +11,9 @@ describe("UK-only 16+ account ID requirement", () => {
   it("does not require account ID in Ireland", () => {
     expect(requiresUkAccountId(trustedRequestCountry({ cf: { country: "IE" } }))).toBe(false);
   });
-  it("does not accept missing location as proof of non-UK access", () => {
-    expect(requiresUkAccountId(trustedRequestCountry({}))).toBe(true);
-    expect(requiresUkAccountId(trustedRequestCountry({ cf: { country: "XX" } }))).toBe(true);
+  it("does not mistake an unavailable location for the UK", () => {
+    expect(requiresUkAccountId(trustedRequestCountry({}))).toBe(false);
+    expect(requiresUkAccountId(trustedRequestCountry({ cf: { country: "XX" } }))).toBe(false);
   });
   it("ignores a caller's country header", () => {
     const request = Object.assign(new Request("https://coolerloop.app", {

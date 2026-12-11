@@ -75,7 +75,7 @@ const EMPTY: AgeVerification = {
   rejectionReason: null,
   isAdult: false,
   exempt: false,
-  idRequired: true,
+  idRequired: false,
 };
 
 function normaliseStatus(value: unknown): AgeVerificationStatus {
@@ -92,11 +92,17 @@ export function clearAgeVerificationCache(): void {
 }
 
 async function loadAgeVerificationUncached(): Promise<AgeVerification> {
-  let idRequired = true;
+  let idRequired = false;
   try {
     idRequired = (await syncAccountRegion()).idRequired;
   } catch {
-    // An unavailable location must never be treated as proof of being outside the UK.
+    // The hosting request may have no country (including preview). Preserve a
+    // previously confirmed UK requirement, but never turn an unknown into GB.
+    const { data: { user } } = await supabase.auth.getUser();
+    if (user) {
+      const { data } = await supabase.rpc("account_id_required", { _uid: user.id });
+      idRequired = data === true;
+    }
   }
   // `my_account_access` always answers for a signed-in caller: the ID check's
   // status, whether that ID shows an adult, and whether the account is exempt.

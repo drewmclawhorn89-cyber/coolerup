@@ -9,5 +9,5 @@ export function trustedRequestCountry(request: { cf?: unknown }): string | null 
 }
 
 export function requiresUkAccountId(country: string | null): boolean {
-  return country === null || country === "GB";
+  return country === "GB";
 }

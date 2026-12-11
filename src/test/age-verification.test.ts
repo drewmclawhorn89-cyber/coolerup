@@ -15,7 +15,10 @@ import {
 } from "@/lib/ageVerification";
 
 const checks = vi.hoisted(() => ({ rpc: vi.fn(), region: vi.fn() }));
-vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: checks.rpc } }));
+vi.mock("@/integrations/supabase/client", () => ({ supabase: {
+  rpc: checks.rpc,
+  auth: { getUser: async () => ({ data: { user: { id: "user-1" } } }) },
+} }));
 vi.mock("@/lib/accountRegion.functions", () => ({ syncAccountRegion: checks.region }));
 
 /**
@@ -57,12 +60,33 @@ describe("age verification constants", () => {
 describe("age verification client wiring", () => {
   const lib = readFileSync(resolve(process.cwd(), "src/lib/ageVerification.ts"), "utf8");
 
-  it("fails closed when the status and location lookups error", async () => {
+  it("keeps adult access locked without imposing UK ID when location is unavailable", async () => {
     clearAgeVerificationCache();
     checks.region.mockRejectedValue(new Error("Unavailable"));
     checks.rpc.mockResolvedValue({ data: null, error: new Error("Unavailable") });
     expect(await fetchAgeVerification()).toMatchObject({
+      status: "none", isAdult: false, idRequired: false,
+    });
+  });
+
+  it("retains a confirmed UK requirement if refreshing the location fails", async () => {
+    clearAgeVerificationCache();
+    checks.region.mockRejectedValue(new Error("Unavailable"));
+    checks.rpc.mockImplementation((fn: string) => Promise.resolve({
+      data: fn === "account_id_required" ? true : null, error: null,
+    }));
+    expect(await fetchAgeVerification()).toMatchObject({
       status: "none", isAdult: false, idRequired: true,
+    });
+    expect(checks.rpc).toHaveBeenCalledWith("account_id_required", { _uid: "user-1" });
+  });
+
+  it("does not lock a non-UK account with a pending ID or grant adult access", async () => {
+    clearAgeVerificationCache();
+    checks.region.mockResolvedValue({ idRequired: false });
+    checks.rpc.mockResolvedValue({ data: [{ status: "pending", is_adult: false }], error: null });
+    expect(await fetchAgeVerification()).toMatchObject({
+      status: "pending", isAdult: false, idRequired: false,
     });
   });
 

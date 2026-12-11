@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { trustedRequestCountry } from "./accountRegion";
+import { requiresUkAccountId, trustedRequestCountry } from "./accountRegion";
 
 /** No country argument: only the hosting edge may establish the caller's region. */
 export const syncAccountRegion = createServerFn({ method: "POST" })
@@ -21,5 +21,5 @@ export const syncAccountRegion = createServerFn({ method: "POST" })
     const { data, error } = await context.supabase.rpc("account_id_required", {
       _uid: context.userId,
     });
-    return { idRequired: error ? true : data !== false };
+    return { idRequired: error ? requiresUkAccountId(country) : data === true };
   });

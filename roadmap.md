@@ -1,6 +1,8 @@
 # Roadmap
 
-- [x] Scope account ID popup to UK using server-recorded edge country, with unknown location failing closed; adult gates unchanged. 51 tests pass including UK/non-UK database permissions; signed-in unknown-location popup verified. Actual UK/non-UK edge location requires publishing and cannot be simulated by browser headers.
+- [x] Fix non-UK accounts incorrectly receiving the UK ID pop-up: only confirmed GB locations require account ID, missing locations no longer count as UK. 44 tests pass; signed-in Home, Settings and Messages open without the pop-up; adult gates unchanged. Real UK edge detection remains unverified.
+
+- [x] Scope account ID popup to UK using server-recorded edge country; adult gates unchanged. Superseded unknown-location lock above: only confirmed GB now requires account ID. Actual UK/non-UK edge location requires publishing and cannot be simulated by browser headers.
 
 - [x] Clean videos whose file only passed through TikTok/CapCut now get the Coolerup mark; only a mark visible in the picture keeps a download unchanged (whole-frame text read incl. faint white marks). Measured on 40 real videos; clean file encoded with mark and sound, TikTok- and Snapchat-marked files byte-identical. Creators' own downloads stay clean. HEVC files could not be decoded in the test browser.
 - [x] Show GIFs made on Coolerup mixed in a random order (browse and search in every GIF picker); shuffle tested for no repeats or losses. Not seen in the running app: the test account is behind the update screen.

@@ -14,6 +14,25 @@ export type Database = {
   }
   public: {
     Tables: {
+      account_access_regions: {
+        Row: {
+          checked_at: string
+          country_code: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          checked_at?: string
+          country_code: string
+          user_id: string
+        }
+        Update: {
+          checked_at?: string
+          country_code?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       account_verification_badges: {
         Row: {
           user_id: string
@@ -4587,6 +4606,7 @@ export type Database = {
         Returns: Json
       }
       account_id_approved: { Args: { _uid: string }; Returns: boolean }
+      account_id_required: { Args: { _uid: string }; Returns: boolean }
       account_is_banned: { Args: { _uid: string }; Returns: boolean }
       add_live_mod: {
         Args: { p_live_id: string; p_user_id: string }

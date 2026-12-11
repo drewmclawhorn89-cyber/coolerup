@@ -1,8 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import {
+  clearAgeVerificationCache,
+  fetchAgeVerification,
   AGE_DOC_ACCEPT,
   AGE_DOC_MAX_BYTES,
   AGE_VERIFY_BUCKET,
@@ -11,6 +13,10 @@ import {
   AGE_VERIFY_REQUIRED_MESSAGE,
   ID_TYPES,
 } from "@/lib/ageVerification";
+
+const checks = vi.hoisted(() => ({ rpc: vi.fn(), region: vi.fn() }));
+vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: checks.rpc } }));
+vi.mock("@/lib/accountRegion.functions", () => ({ syncAccountRegion: checks.region }));
 
 /**
  * Real-ID verification: a typed birthday is self-reported, so adult content
@@ -51,10 +57,13 @@ describe("age verification constants", () => {
 describe("age verification client wiring", () => {
   const lib = readFileSync(resolve(process.cwd(), "src/lib/ageVerification.ts"), "utf8");
 
-  it("fails closed when the status lookup errors", () => {
-    // fetchAgeVerification returns EMPTY on error, never 'approved'.
-    expect(lib).toContain("EMPTY");
-    expect(lib).toMatch(/if \(error\)[\s\S]{0,400}return EMPTY/);
+  it("fails closed when the status and location lookups error", async () => {
+    clearAgeVerificationCache();
+    checks.region.mockRejectedValue(new Error("Unavailable"));
+    checks.rpc.mockResolvedValue({ data: null, error: new Error("Unavailable") });
+    expect(await fetchAgeVerification()).toMatchObject({
+      status: "none", isAdult: false, idRequired: true,
+    });
   });
 
   it("uploads into the caller's own folder", () => {

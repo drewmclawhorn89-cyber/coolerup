@@ -15,7 +15,7 @@ import { accountAccess, isIdGateOpenPath } from "@/lib/idGate";
 /**
  * App-wide ID lock.
  *
- * Every account, new or existing, must send a government ID and a selfie, and
+ * Every UK account, new or existing, must send a government ID and a selfie, and
  * stays locked out of the whole app until an admin approves it. The database
  * refuses posts, comments, messages, likes and follows from unapproved
  * accounts as well; this screen is what the person sees instead of a broken
@@ -51,12 +51,13 @@ export function IdGate({ children }: { children: React.ReactNode }) {
     checked: mine !== null,
     exempt: auth.isAdmin || mine?.exempt === true,
     status: mine?.status ?? "none",
+    idRequired: mine?.idRequired !== false,
   });
   const locked = access !== "open" && !isIdGateOpenPath(pathname);
 
   // An approval given while the lock is showing opens the app without a reload.
   useEffect(() => {
-    if (!locked || access === "checking") return;
+    if (!userId || access === "checking") return;
     const recheck = () => void load();
     const id = window.setInterval(recheck, 30_000);
     window.addEventListener("focus", recheck);
@@ -64,7 +65,7 @@ export function IdGate({ children }: { children: React.ReactNode }) {
       window.clearInterval(id);
       window.removeEventListener("focus", recheck);
     };
-  }, [locked, access, load]);
+  }, [userId, access, load]);
 
   if (!auth.ready) return <>{children}</>;
   if (!locked) return <>{children}</>;
@@ -102,7 +103,7 @@ export function IdGate({ children }: { children: React.ReactNode }) {
                 ? "Thanks. Your ID is waiting for approval."
                 : access === "rejected"
                   ? "Your ID was not approved. Send a new one to try again."
-                  : `Everyone on Coolerup must be ${MIN_AGE} or older.`}
+                  : `In the UK, verify that you are ${MIN_AGE} or older.`}
             </p>
           </div>
         </div>

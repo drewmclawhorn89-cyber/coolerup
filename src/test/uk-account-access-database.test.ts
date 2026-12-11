@@ -1,0 +1,46 @@
+import { PGlite } from "@electric-sql/pglite";
+import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const db = new PGlite();
+const uid = "11111111-1111-4111-8111-111111111111";
+
+beforeAll(async () => {
+  await db.exec(`
+    create role anon; create role authenticated; create role service_role;
+    create schema auth;
+    create function auth.uid() returns uuid language sql as $$ select '${uid}'::uuid $$;
+    create function public.has_role(uuid, text) returns boolean language sql as $$ select false $$;
+    create function public.id_check_started_at() returns timestamptz language sql as $$ select '2026-12-10'::timestamptz $$;
+    create table public.bot_accounts(user_id uuid);
+    create table public.age_verifications(user_id uuid, status text, id_date_of_birth date, submitted_at timestamptz);
+  `);
+  await db.exec(readFileSync("drizzle/migrations/0047_uk_only_account_id_check.sql", "utf8"));
+}, 60_000);
+afterAll(async () => { await db.close(); });
+
+async function access(country: string | null) {
+  await db.query("delete from public.account_access_regions where user_id = $1", [uid]);
+  if (country) await db.query("insert into public.account_access_regions(user_id,country_code) values($1,$2)", [uid, country]);
+  return (await db.query<{ required: boolean; allowed: boolean }>(
+    "select public.account_id_required($1) as required, public.account_id_approved($1) as allowed", [uid],
+  )).rows[0];
+}
+
+describe("database-enforced UK-only account ID check", () => {
+  it("blocks an unapproved UK account", async () => {
+    expect(await access("GB")).toEqual({ required: true, allowed: false });
+  });
+  it("opens an unapproved US account", async () => {
+    expect(await access("US")).toEqual({ required: false, allowed: true });
+  });
+  it("blocks unknown country rather than trusting an editable profile", async () => {
+    expect(await access(null)).toEqual({ required: true, allowed: false });
+  });
+  it("does not allow authenticated callers to write a fake country", async () => {
+    await db.exec("set role authenticated");
+    try {
+      await expect(db.query("insert into public.account_access_regions(user_id,country_code) values($1,'US')", [uid])).rejects.toThrow(/permission denied/);
+    } finally { await db.exec("reset role"); }
+  });
+});

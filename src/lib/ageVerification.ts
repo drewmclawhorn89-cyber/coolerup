@@ -15,6 +15,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { syncAccountRegion } from "@/lib/accountRegion.functions";
 
 /** Private bucket. Never public: these are identity documents. */
 export const AGE_VERIFY_BUCKET = "age-verification";
@@ -38,6 +39,8 @@ export type AgeVerification = {
   isAdult: boolean;
   /** Admins and labeled bot accounts never need an ID check. */
   exempt: boolean;
+  /** UK account lock only; never grants adult access. */
+  idRequired?: boolean;
 };
 
 export const ID_TYPES = [
@@ -72,6 +75,7 @@ const EMPTY: AgeVerification = {
   rejectionReason: null,
   isAdult: false,
   exempt: false,
+  idRequired: true,
 };
 
 function normaliseStatus(value: unknown): AgeVerificationStatus {
@@ -88,6 +92,12 @@ export function clearAgeVerificationCache(): void {
 }
 
 async function loadAgeVerificationUncached(): Promise<AgeVerification> {
+  let idRequired = true;
+  try {
+    idRequired = (await syncAccountRegion()).idRequired;
+  } catch {
+    // An unavailable location must never be treated as proof of being outside the UK.
+  }
   // `my_account_access` always answers for a signed-in caller: the ID check's
   // status, whether that ID shows an adult, and whether the account is exempt.
   const { data, error } = await (
@@ -98,7 +108,7 @@ async function loadAgeVerificationUncached(): Promise<AgeVerification> {
   if (error) {
     // The migration may not be applied yet. Treat that as "not verified"
     // rather than throwing: the gate must fail closed, not crash the feed.
-    return EMPTY;
+    return { ...EMPTY, idRequired };
   }
   const row = (Array.isArray(data) ? data[0] : data) as
     | {
@@ -113,7 +123,7 @@ async function loadAgeVerificationUncached(): Promise<AgeVerification> {
       }
     | null
     | undefined;
-  if (!row) return EMPTY;
+  if (!row) return { ...EMPTY, idRequired };
   return {
     status: normaliseStatus(row.status),
     documentType: row.document_type ?? null,
@@ -123,6 +133,7 @@ async function loadAgeVerificationUncached(): Promise<AgeVerification> {
     rejectionReason: row.rejection_reason ?? null,
     isAdult: row.is_adult === true,
     exempt: row.exempt === true,
+    idRequired,
   };
 }
 

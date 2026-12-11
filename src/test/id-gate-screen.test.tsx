@@ -67,6 +67,13 @@ describe("ID lock screen", () => {
     await waitFor(() => expect(screen.getByText("the app")).toBeTruthy());
   });
 
+  it("opens an existing non-UK account without an ID", async () => {
+    fetchAgeVerification.mockResolvedValue({ ...check("none"), idRequired: false });
+    render(<IdGate><div>the app</div></IdGate>);
+    await waitFor(() => expect(screen.getByText("the app")).toBeTruthy());
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("never locks the owner out", async () => {
     auth.value = { ...auth.value, isAdmin: true };
     fetchAgeVerification.mockResolvedValue(check("none"));

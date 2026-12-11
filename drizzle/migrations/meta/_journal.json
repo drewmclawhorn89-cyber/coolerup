@@ -330,6 +330,13 @@
       "when": 1796949960592,
       "tag": "0046_old_18_approvals_need_new_id_check",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796950693349,
+      "tag": "0047_uk_only_account_id_check",
+      "breakpoints": true
     }
   ]
 }

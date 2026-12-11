@@ -64,7 +64,7 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const isImage =
-    isImageUrl(video.video_url) || /\.(jpe?g|png|webp|gif|avif)$/i.test(video.video_url);
+    isImageUrl(video.video_url);
   const isTikTok = Boolean(video.is_tiktok && video.tiktok_id);
   const canTrim = !isImage && !isTikTok;
 

@@ -145,7 +145,7 @@ function Thumb({ url, caption, mature }: { url: string; caption: string; mature?
   const [src, setSrc] = useState("");
   const boxRef = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
-  const isImage = isImageUrl(url) || /\.(jpe?g|png|webp|gif|avif)$/i.test(url);
+  const isImage = isImageUrl(url);
   const compressed = useCompressedThumbnail(isImage && src ? src : null, { maxDim: 240 });
 
   useEffect(() => {

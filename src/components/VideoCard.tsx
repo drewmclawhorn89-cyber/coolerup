@@ -369,9 +369,7 @@ function VideoCardImpl({
 
   // The row as the card should render it: server data plus any in-session edit.
   const currentVideo = { ...video, ...edits };
-  const isImage =
-    isImageUrl(currentVideo.video_url) ||
-    /\.(jpe?g|png|webp|gif|avif)$/i.test(currentVideo.video_url);
+  const isImage = isImageUrl(currentVideo.video_url);
 
   // The feed paints from a cached snapshot first, then swaps in fresh rows. The
   // card instance survives that swap (same React key), so `useState` keeps the
@@ -529,9 +527,7 @@ function VideoCardImpl({
     try {
       const origin = typeof window !== "undefined" ? window.location.origin : "";
       const captionSummary = parseCaption(currentVideo.caption).text.trim() || null;
-      const isPhotoPost =
-        isImageUrl(currentVideo.video_url) ||
-        /\.(jpe?g|png|webp|gif|avif)$/i.test(currentVideo.video_url);
+      const isPhotoPost = isImageUrl(currentVideo.video_url);
       const screenshotDataUrl = !isPhotoPost ? captureVideoScreenshot(ref.current) : null;
       const thumbUrl = isPhotoPost
         ? (resolveSafeHttpUrl(src) ?? resolveSafeHttpUrl(currentVideo.video_url))
@@ -826,6 +822,8 @@ function VideoCardImpl({
   const cardRef = useRef<HTMLDivElement>(null);
   const [retry, setRetry] = useState(0);
   const [loadState, setLoadState] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const loadStateRef = useRef(loadState);
+  loadStateRef.current = loadState;
 
   const [followRequested, setFollowRequested] = useState(false);
 
@@ -941,6 +939,22 @@ function VideoCardImpl({
             : near;
 
   const isCardActive = preloadMode ? preloadMode === "active" : active;
+
+  // A card can fail to resolve its media while it is still off-screen (a
+  // transient signing error, a dropped request). By the time the viewer scrolls
+  // onto it the single auto-retry had already been spent, so the card stayed on
+  // "Tap to retry" and looked broken. Give every activation one fresh automatic
+  // attempt so arriving at a card always tries to play it.
+  const wasActiveRef = useRef(false);
+  useEffect(() => {
+    if (isCardActive === wasActiveRef.current) return;
+    wasActiveRef.current = isCardActive;
+    if (!isCardActive) return;
+    autoRetriedRef.current = false;
+    setShowRetryPrompt(false);
+    setLoadState((prev) => (prev === "error" ? "loading" : prev));
+    setRetry((r) => (loadStateRef.current === "error" ? r + 1 : r));
+  }, [isCardActive]);
 
   useEffect(() => {
     if (!isCardActive || matureLocked || (isPaid && !paidOwned)) {
@@ -1755,6 +1769,12 @@ function VideoCardImpl({
                 loading="lazy"
                 decoding="async"
                 alt={captionText || `Photo by @${video.username}`}
+                ref={(el) => {
+                  // A photo served from cache can finish decoding before React
+                  // attaches `onLoad`, which would leave the spinner covering a
+                  // perfectly good image. Trust the element's own state too.
+                  if (el?.complete && el.naturalWidth > 0) setLoadState("ready");
+                }}
                 onClick={() => {
                   // A locked 18+ photo must not swap to full resolution on tap.
                   if (!fullImageLoaded && !matureLocked) setFullImageLoaded(true);
@@ -1769,6 +1789,36 @@ function VideoCardImpl({
             )}
             {song && isImage && (
               <audio ref={songRef} src={songStreamUrl(song.id)} loop muted={muted} preload="none" />
+            )}
+            {/*
+              A photo whose signed URL fails (or is still being signed) used to
+              leave nothing on screen at all: the <img> only renders once a src
+              exists, so a failure looked like an empty black card. Give photos
+              the same spinner/retry affordance videos already have.
+            */}
+            {isImage && !isTikTok && loadState !== "ready" && (
+              <div className="absolute inset-0 z-[6] flex flex-col items-center justify-center bg-black">
+                {loadState === "error" ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      autoRetriedRef.current = false;
+                      setLoadState("loading");
+                      invalidateResolvedVideoUrl(qualitySource.url);
+                      setRetry((r) => r + 1);
+                    }}
+                    className="relative z-10 rounded-full bg-black/65 px-5 py-2.5 text-sm font-bold text-white backdrop-blur-sm"
+                  >
+                    Tap to retry
+                  </button>
+                ) : (
+                  <Loader2
+                    className="h-8 w-8 animate-spin text-white/80"
+                    aria-label="Loading photo"
+                  />
+                )}
+              </div>
             )}
             {src && !isImage && !isTikTok && (
               <div className="absolute inset-0 h-full w-full bg-black">

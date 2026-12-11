@@ -2129,6 +2129,7 @@ function Index() {
                   <div
                     key={`${activeTab}-${v.id}`}
                     data-feed-slot="true"
+                    data-video-id={v.id}
                     className="h-full w-full shrink-0 snap-start snap-always"
                   >
                     {Math.abs(idx - activeVideoIndex) <= 3 ? (

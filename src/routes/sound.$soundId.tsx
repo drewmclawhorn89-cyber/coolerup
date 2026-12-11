@@ -73,7 +73,7 @@ function Thumb({ url, caption }: { url: string; caption: string }) {
   }, [url, near]);
 
   if (!src) return <div ref={boxRef} className="h-full w-full" />;
-  const isImage = isImageUrl(url) || /\.(jpe?g|png|webp|gif|avif)$/i.test(url);
+  const isImage = isImageUrl(url);
   return isImage ? (
     <img src={src} alt={caption} loading="lazy" className="h-full w-full object-cover" />
   ) : (

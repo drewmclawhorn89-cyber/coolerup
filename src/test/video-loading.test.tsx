@@ -180,7 +180,7 @@ describe("full-screen video playback, loading UI & pagination guardrails", () =>
     expect(src).toContain("Tap to retry");
     expect(src).toContain("3000");
     expect(src).toContain("autoPlay={isCardActive && autoplay && !matureLocked}");
-    expect(src).toContain("muted={muted || hasBorrowedSound}");
+    expect(src).toContain("muted={muted || hasAnyBorrowedSound}");
     expect(src).toContain("playsInline");
     expect(src).toContain('preload={shouldLoad && (!lowData || manualLoad) ? "auto" : "none"}');
     expect(src).toContain("object-cover");

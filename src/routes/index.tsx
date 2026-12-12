@@ -110,6 +110,7 @@ import { InboxSkeleton, ListRowSkeleton, PanelSkeleton } from "@/components/Skel
 import { isBannedAuthor, useBannedHandles, useBlocked } from "@/lib/safety";
 import { fetchRepostAttribution, REPOST_EVENT } from "@/lib/reposts";
 import { useAuth } from "@/hooks/useAuth";
+import { useViewerIsUk } from "@/lib/countryTestMode";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { InboxNotificationCard } from "@/components/InboxNotificationCard";
@@ -411,6 +412,8 @@ function Index() {
   // The "Codes" tab is seasonal: on Nov 15 - Jan 1, off the rest of the year.
   // It re-appears by itself every Christmas with no deploy and no flag.
   const codesSeason = useChristmasCodesSeason();
+  // Facebook tab is UK-only (including @drewmclawhorn3 UK test mode).
+  const { ready: ukRegionReady, isUk } = useViewerIsUk();
   // Pre-launch banner: only until Nov 15 2026, then it hides itself for good.
   // `!christmas` makes the wrapper disappear the moment the update goes live,
   // even if this component hasn't re-rendered for another reason.
@@ -1323,10 +1326,19 @@ function Index() {
     }
   }, [codesSeason, feedTab]);
 
+  // Facebook tab is UK-only: if viewed outside the UK (or switched to US/Everywhere
+  // in Test Mode), fall back cleanly to For You.
+  useEffect(() => {
+    if (ukRegionReady && !isUk && feedTab === "facebook") {
+      setFeedTab("foryou");
+      setTab("foryou");
+    }
+  }, [ukRegionReady, isUk, feedTab]);
+
   // One shared top tab bar (Home | Following | For You | Videos | Music | Browser | Marketplace | Groups | LIVE | Codes | Explore).
   // It renders on every screen and at every breakpoint, scrolls smoothly with touch/wheel,
   // and steps left/right with the always-visible arrows so no tab is ever unreachable.
-  // Browser, Shop, eBay, Facebook, Marketplace, Groups, Dating, LIVE, Codes and Explore sit inside one "More" menu.
+  // Browser, Shop, eBay, Facebook (UK-only), Marketplace, Groups, Dating, LIVE, Codes and Explore sit inside one "More" menu.
   const moreTabItems: TopTabItem[] = [
     {
       key: "shop",
@@ -1342,13 +1354,17 @@ function Index() {
       onClick: () => void navigate({ to: "/browser", search: { url: "https://www.ebay.com" } }),
       active: false,
     },
-    {
-      key: "facebook",
-      label: "Facebook",
-      icon: <Facebook className="size-3.5" />,
-      onClick: () => pickFeedTab("facebook"),
-      active: topTab === "facebook",
-    },
+    ...(isUk
+      ? [
+          {
+            key: "facebook",
+            label: "Facebook",
+            icon: <Facebook className="size-3.5" />,
+            onClick: () => pickFeedTab("facebook"),
+            active: topTab === "facebook",
+          },
+        ]
+      : []),
     {
       key: "marketplace",
       label: "Marketplace",
@@ -1470,7 +1486,7 @@ function Index() {
       (feedTab === "marketplace" ||
         feedTab === "groups" ||
         feedTab === "dating" ||
-        feedTab === "facebook")
+        (isUk && feedTab === "facebook"))
     ) &&
     activeTab !== "subscriptions" &&
     activeTab !== "shop" &&
@@ -1842,7 +1858,7 @@ function Index() {
               </Suspense>
             </div>
           </div>
-        ) : activeTab === "foryou" && feedTab === "facebook" && !offlineMode ? (
+        ) : activeTab === "foryou" && isUk && feedTab === "facebook" && !offlineMode ? (
           <div className="relative flex min-h-0 flex-1 flex-col bg-black">
             <TopTabs className={topTabsClass} ctx={topTabsCtx} />
             <Suspense fallback={<PanelSkeleton />}>

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import { clearAgeVerificationCache } from "@/lib/ageVerification";
+import { clearAgeVerificationCache, useAgeVerification } from "@/lib/ageVerification";
+import { getRequestCountry } from "@/lib/accountRegion.functions";
 
 export type CountryTestMode = "off" | "us" | "uk" | "everywhere";
 
@@ -176,4 +177,52 @@ export function useCountryTestMode() {
   }, [allowed, auth.user?.id]);
 
   return { allowed, mode, loading };
+}
+
+/**
+ * Single source of truth for whether the current viewer is in the United Kingdom (GB).
+ * Respects @drewmclawhorn3's Country Test Mode (uk -> true, us/everywhere -> false),
+ * otherwise uses the DB region for signed-in users or the trusted edge IP country
+ * for signed-out visitors. Never flashes `true` while loading.
+ */
+export function useViewerIsUk(): { ready: boolean; isUk: boolean } {
+  const auth = useAuth();
+  const countryTest = useCountryTestMode();
+  const age = useAgeVerification(Boolean(auth.user));
+  const [signedOutState, setSignedOutState] = useState<{ ready: boolean; isUk: boolean }>({
+    ready: false,
+    isUk: false,
+  });
+
+  useEffect(() => {
+    if (!auth.ready || auth.user) return;
+    let alive = true;
+    void getRequestCountry()
+      .then((res) => {
+        if (alive) setSignedOutState({ ready: true, isUk: res?.isUk === true });
+      })
+      .catch(() => {
+        if (alive) setSignedOutState({ ready: true, isUk: false });
+      });
+    return () => {
+      alive = false;
+    };
+  }, [auth.ready, auth.user]);
+
+  if (!auth.ready) return { ready: false, isUk: false };
+
+  if (countryTest.allowed) {
+    if (countryTest.loading) return { ready: false, isUk: false };
+    if (countryTest.mode === "uk") return { ready: true, isUk: true };
+    if (countryTest.mode === "us" || countryTest.mode === "everywhere") {
+      return { ready: true, isUk: false };
+    }
+  }
+
+  if (auth.user) {
+    if (!age.checked || age.loading) return { ready: false, isUk: false };
+    return { ready: true, isUk: age.idRequired };
+  }
+
+  return signedOutState;
 }

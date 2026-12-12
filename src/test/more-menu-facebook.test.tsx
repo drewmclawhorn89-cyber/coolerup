@@ -30,4 +30,13 @@ describe("More menu Facebook tab", () => {
   it("supports the ?feed=facebook deep link", () => {
     expect(source()).toContain('wantedFeed === "facebook"');
   });
+
+  it("gates the Facebook tab and panel to UK viewers only and falls back outside the UK", () => {
+    const src = source();
+    expect(src).toContain("const { ready: ukRegionReady, isUk } = useViewerIsUk();");
+    expect(src).toContain('if (ukRegionReady && !isUk && feedTab === "facebook")');
+    expect(src).toContain("...(isUk");
+    expect(src).toContain('activeTab === "foryou" && isUk && feedTab === "facebook"');
+    expect(src).toContain('(isUk && feedTab === "facebook")');
+  });
 });

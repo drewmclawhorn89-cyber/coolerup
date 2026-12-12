@@ -10,6 +10,7 @@ import {
   countryTestBannerText,
   effectiveCountryCodeForTestMode,
   isCountryTestOwner,
+  useViewerIsUk,
 } from "@/lib/countryTestMode";
 import { CountryTestBanner } from "@/components/CountryTestBanner";
 
@@ -27,6 +28,12 @@ const state = vi.hoisted(() => ({
   pathname: "/",
   rpc: vi.fn(),
   fetchAgeVerification: vi.fn(),
+  ageVerification: {
+    loading: false,
+    checked: true,
+    idRequired: false,
+  },
+  getRequestCountry: vi.fn(),
 }));
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -40,6 +47,11 @@ vi.mock("@/integrations/supabase/client", () => ({
 vi.mock("@/lib/ageVerification", () => ({
   clearAgeVerificationCache: vi.fn(),
   fetchAgeVerification: state.fetchAgeVerification,
+  useAgeVerification: () => state.ageVerification,
+}));
+
+vi.mock("@/lib/accountRegion.functions", () => ({
+  getRequestCountry: state.getRequestCountry,
 }));
 
 vi.mock("@/components/AgeVerificationDialog", () => ({
@@ -57,6 +69,13 @@ beforeEach(() => {
   clearCountryTestModeCache();
   state.rpc.mockReset();
   state.fetchAgeVerification.mockReset();
+  state.getRequestCountry.mockReset();
+  state.getRequestCountry.mockResolvedValue({ country: "US", isUk: false });
+  state.ageVerification = {
+    loading: false,
+    checked: true,
+    idRequired: false,
+  };
   state.pathname = "/";
   state.auth = {
     ready: true,
@@ -202,5 +221,82 @@ describe("Admin > Features wiring", () => {
     expect(admin).toContain('["features", "Features"]');
     expect(admin).toContain("Test As Country");
     expect(admin).toContain("COUNTRY_TEST_OPTIONS");
+  });
+});
+
+function ViewerIsUkProbe() {
+  const { ready, isUk } = useViewerIsUk();
+  return <div data-testid="uk-probe">{`${ready}:${isUk}`}</div>;
+}
+
+describe("useViewerIsUk", () => {
+  it("treats @drewmclawhorn3 in UK test mode as UK even if real IP is US", async () => {
+    state.rpc.mockResolvedValue({ data: "uk", error: null });
+    state.ageVerification = { loading: false, checked: true, idRequired: false };
+    render(<ViewerIsUkProbe />);
+    await waitFor(() => expect(screen.getByTestId("uk-probe").textContent).toBe("true:true"));
+  });
+
+  it("treats @drewmclawhorn3 in US or Everywhere test mode as non-UK even if DB idRequired is true", async () => {
+    state.rpc.mockResolvedValue({ data: "us", error: null });
+    state.ageVerification = { loading: false, checked: true, idRequired: true };
+    render(<ViewerIsUkProbe />);
+    await waitFor(() => expect(screen.getByTestId("uk-probe").textContent).toBe("true:false"));
+
+    cleanup();
+    clearCountryTestModeCache();
+    state.rpc.mockResolvedValue({ data: "everywhere", error: null });
+    render(<ViewerIsUkProbe />);
+    await waitFor(() => expect(screen.getByTestId("uk-probe").textContent).toBe("true:false"));
+  });
+
+  it("never flashes isUk=true while signed-in region check is still loading", () => {
+    state.auth = {
+      ...state.auth,
+      user: { id: "u2" },
+      handle: "regularuser",
+      onboarding: { username: "regularuser" },
+      isAdmin: false,
+    };
+    state.ageVerification = { loading: true, checked: false, idRequired: true };
+    render(<ViewerIsUkProbe />);
+    expect(screen.getByTestId("uk-probe").textContent).toBe("false:false");
+  });
+
+  it("returns true for signed-in UK users and false for signed-in US users", () => {
+    state.auth = {
+      ...state.auth,
+      user: { id: "u2" },
+      handle: "ukuser",
+      onboarding: { username: "ukuser" },
+      isAdmin: false,
+    };
+    state.ageVerification = { loading: false, checked: true, idRequired: true };
+    render(<ViewerIsUkProbe />);
+    expect(screen.getByTestId("uk-probe").textContent).toBe("true:true");
+
+    cleanup();
+    state.ageVerification = { loading: false, checked: true, idRequired: false };
+    render(<ViewerIsUkProbe />);
+    expect(screen.getByTestId("uk-probe").textContent).toBe("true:false");
+  });
+
+  it("checks edge request country for signed-out visitors (GB -> true, US -> false)", async () => {
+    state.auth = {
+      ready: true,
+      user: null,
+      handle: null,
+      onboarding: { username: null },
+      isAdmin: false,
+      signOut: vi.fn(),
+    };
+    state.getRequestCountry.mockResolvedValue({ country: "GB", isUk: true });
+    render(<ViewerIsUkProbe />);
+    await waitFor(() => expect(screen.getByTestId("uk-probe").textContent).toBe("true:true"));
+
+    cleanup();
+    state.getRequestCountry.mockResolvedValue({ country: "US", isUk: false });
+    render(<ViewerIsUkProbe />);
+    await waitFor(() => expect(screen.getByTestId("uk-probe").textContent).toBe("true:false"));
   });
 });

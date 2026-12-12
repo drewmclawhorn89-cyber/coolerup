@@ -14,6 +14,13 @@ export type AccountRegionSyncResult = {
   testMode: CountryTestMode;
 };
 
+/** Auth-optional edge country lookup for signed-out UK-only UI checks. */
+export const getRequestCountry = createServerFn({ method: "GET" }).handler(async () => {
+  const request = getRequest() as Request & { cf?: unknown };
+  const country = trustedRequestCountry(request);
+  return { country, isUk: requiresAccountId(country) };
+});
+
 /** No country argument: only the hosting edge may establish the caller's region. */
 export const syncAccountRegion = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])

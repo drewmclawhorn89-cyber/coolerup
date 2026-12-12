@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Volume2, VolumeX } from "lucide-react";
 import {
   needsContrastOverlay,
   normalizeHexColor,
@@ -13,6 +14,12 @@ type Props = {
     "background_type" | "background_value" | "background_color" | "text_color"
   >;
   className?: string;
+  /** Mute background video temporarily when another audio player (post video, story, profile song) is open. */
+  externalMuted?: boolean;
+  /** Render the floating Tap-for-sound / Sound-on toggle button for video backgrounds. */
+  showSoundToggle?: boolean;
+  /** Shift sound button left when ProfileCover already displays a top-right cover mute button. */
+  soundButtonRightOffset?: boolean;
 };
 
 function directPlayableUrl(raw: string | null | undefined): string | null {
@@ -23,18 +30,50 @@ function directPlayableUrl(raw: string | null | undefined): string | null {
   return null;
 }
 
+function tryPlayVideoWithFallback(el: HTMLVideoElement, onAutoMuted: () => void) {
+  el.playsInline = true;
+  try {
+    const attempt = el.play?.();
+    if (attempt && typeof attempt.catch === "function") {
+      attempt.catch(() => {
+        if (!el.muted) {
+          el.defaultMuted = true;
+          el.muted = true;
+          el.volume = 0;
+          onAutoMuted();
+          const fallback = el.play?.();
+          if (fallback && typeof fallback.catch === "function") fallback.catch(() => {});
+        }
+      });
+    }
+  } catch {
+    /* autoplay unsupported */
+  }
+}
+
 /**
  * Renders the profile page's own background layer (`default`, `color`, `image`,
- * or `video`) strictly scoped inside the profile container. Automatically adds
- * a subtle dark contrast scrim when background contrast would make text hard to read.
+ * or `video`) strictly scoped inside the profile container. Supports audible
+ * background video playback with automatic muted fallback + tap-to-unmute toggle.
  */
-export function ProfileBackgroundLayer({ customization, className = "" }: Props) {
+export function ProfileBackgroundLayer({
+  customization,
+  className = "",
+  externalMuted = false,
+  showSoundToggle = true,
+  soundButtonRightOffset = false,
+}: Props) {
   const bgType = customization.background_type;
   const rawVal = customization.background_value;
   const direct = directPlayableUrl(rawVal);
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(direct);
   const [mediaFailed, setMediaFailed] = useState(false);
+  const [muted, setMuted] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    setMuted(false);
+  }, [bgType, rawVal]);
 
   useEffect(() => {
     let alive = true;
@@ -59,79 +98,128 @@ export function ProfileBackgroundLayer({ customization, className = "" }: Props)
     };
   }, [bgType, rawVal, direct]);
 
+  const activeMediaUrl = mediaFailed ? null : (resolvedUrl ?? direct);
+  const effectiveMuted = muted || Boolean(externalMuted);
+
   useEffect(() => {
-    if (bgType !== "video" || !resolvedUrl || mediaFailed) return;
+    if (bgType !== "video" || !activeMediaUrl || mediaFailed) return;
     const el = videoRef.current;
     if (!el) return;
-    el.defaultMuted = true;
-    el.muted = true;
-    el.playsInline = true;
-    try {
-      const p = el.play?.();
-      if (p && typeof p.catch === "function") p.catch(() => {});
-    } catch {
-      /* autoplay unsupported */
-    }
-  }, [bgType, resolvedUrl, mediaFailed]);
+    el.defaultMuted = effectiveMuted;
+    el.muted = effectiveMuted;
+    el.volume = effectiveMuted ? 0 : 1;
+    tryPlayVideoWithFallback(el, () => setMuted(true));
+  }, [bgType, activeMediaUrl, mediaFailed, effectiveMuted]);
 
-  const activeMediaUrl = mediaFailed ? null : (resolvedUrl ?? direct);
+  const handleToggleSound = () => {
+    const nextMuted = !muted;
+    setMuted(nextMuted);
+    const el = videoRef.current;
+    if (!el) return;
+    const domMuted = nextMuted || Boolean(externalMuted);
+    el.defaultMuted = domMuted;
+    el.muted = domMuted;
+    el.volume = domMuted ? 0 : 1;
+    el.playsInline = true;
+    if (!domMuted) {
+      try {
+        const p = el.play?.();
+        if (p && typeof p.catch === "function") {
+          p.catch(() => {
+            el.defaultMuted = true;
+            el.muted = true;
+            el.volume = 0;
+            setMuted(true);
+            const fallback = el.play?.();
+            if (fallback && typeof fallback.catch === "function") fallback.catch(() => {});
+          });
+        }
+      } catch {
+        /* autoplay unsupported */
+      }
+    }
+  };
+
   const bgColor =
     bgType === "color" ? normalizeHexColor(customization.background_color, "#000000") : "#000000";
   const isMediaBg = bgType === "image" || bgType === "video";
   const showScrim = needsContrastOverlay(customization);
+  const hasVideo = bgType === "video" && Boolean(activeMediaUrl);
 
   return (
-    <div
-      data-testid="profile-background-layer"
-      aria-hidden="true"
-      className={`pointer-events-none fixed inset-0 z-0 w-full overflow-hidden ${className}`}
-      style={{ backgroundColor: bgColor }}
-    >
-      {bgType === "image" && activeMediaUrl && (
-        <img
-          src={activeMediaUrl}
-          alt=""
-          decoding="async"
-          referrerPolicy="no-referrer"
-          onError={() => setMediaFailed(true)}
-          className="h-full w-full object-cover"
-        />
-      )}
+    <>
+      <div
+        data-testid="profile-background-layer"
+        aria-hidden="true"
+        className={`pointer-events-none fixed inset-0 z-0 w-full overflow-hidden ${className}`}
+        style={{ backgroundColor: bgColor }}
+      >
+        {bgType === "image" && activeMediaUrl && (
+          <img
+            src={activeMediaUrl}
+            alt=""
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onError={() => setMediaFailed(true)}
+            className="h-full w-full object-cover"
+          />
+        )}
 
-      {bgType === "video" && activeMediaUrl && (
-        <video
-          ref={videoRef}
-          src={activeMediaUrl}
-          autoPlay
-          loop
-          muted
-          playsInline
-          disablePictureInPicture
-          preload="auto"
-          onLoadedData={() => {
-            const el = videoRef.current;
-            if (!el) return;
-            el.defaultMuted = true;
-            el.muted = true;
-            el.playsInline = true;
-            try {
-              const p = el.play?.();
-              if (p && typeof p.catch === "function") p.catch(() => {});
-            } catch {
-              /* autoplay unsupported */
-            }
-          }}
-          onError={() => setMediaFailed(true)}
-          className="h-full w-full object-cover"
-        />
-      )}
+        {hasVideo && activeMediaUrl && (
+          <video
+            ref={videoRef}
+            data-testid="profile-background-video"
+            src={activeMediaUrl}
+            autoPlay
+            loop
+            muted={effectiveMuted}
+            playsInline
+            disablePictureInPicture
+            preload="auto"
+            onLoadedData={() => {
+              const el = videoRef.current;
+              if (!el) return;
+              el.defaultMuted = effectiveMuted;
+              el.muted = effectiveMuted;
+              el.volume = effectiveMuted ? 0 : 1;
+              tryPlayVideoWithFallback(el, () => setMuted(true));
+            }}
+            onError={() => setMediaFailed(true)}
+            className="h-full w-full object-cover"
+          />
+        )}
 
-      {showScrim && (
-        <div
-          data-testid="profile-contrast-overlay"
-          className={isMediaBg ? "absolute inset-0 bg-black/15" : "absolute inset-0 bg-black/45"}
-        />
+        {showScrim && (
+          <div
+            data-testid="profile-contrast-overlay"
+            className={isMediaBg ? "absolute inset-0 bg-black/15" : "absolute inset-0 bg-black/45"}
+          />
+        )}
+      </div>
+
+      {showSoundToggle && hasVideo && (
+        <button
+          type="button"
+          data-testid="profile-background-sound-toggle"
+          onClick={handleToggleSound}
+          aria-label={muted ? "Turn on background video sound" : "Mute background video sound"}
+          className={`fixed ${
+            soundButtonRightOffset ? "right-16" : "right-3"
+          } top-[max(0.75rem,env(safe-area-inset-top))] z-30 inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/25 bg-black/65 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-sm`}
+        >
+          {muted ? (
+            <>
+              <VolumeX className="h-4 w-4 shrink-0" aria-hidden />
+              <span>Tap for sound</span>
+            </>
+          ) : (
+            <>
+              <Volume2 className="h-4 w-4 shrink-0" aria-hidden />
+              <span>{externalMuted ? "Sound paused" : "Sound on"}</span>
+            </>
+          )}
+        </button>
       )}
-    </div>
+    </>
   );
 }

@@ -20,6 +20,8 @@ import {
   Upload,
   Users,
   Video as VideoIcon,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -225,6 +227,8 @@ function CustomizeProfilePage() {
   const bgImageInputRef = useRef<HTMLInputElement>(null);
   const bgVideoInputRef = useRef<HTMLInputElement>(null);
   const bannerInputRef = useRef<HTMLInputElement>(null);
+  const selectedBgVideoRef = useRef<HTMLVideoElement>(null);
+  const [selectedBgVideoMuted, setSelectedBgVideoMuted] = useState(true);
   const localObjectUrlsRef = useRef<string[]>([]);
 
   const trackLocalObjectUrl = (url: string) => {
@@ -873,16 +877,52 @@ function CustomizeProfilePage() {
                       </div>
                       <div className="relative aspect-video w-full overflow-hidden rounded-lg border border-white/15 bg-zinc-900">
                         {bgPreviewUrl && !bgPreviewFailed ? (
-                          <video
-                            src={bgPreviewUrl}
-                            autoPlay
-                            loop
-                            muted
-                            playsInline
-                            preload="auto"
-                            onError={() => setBgPreviewFailed(true)}
-                            className="h-full w-full object-cover"
-                          />
+                          <>
+                            <video
+                              ref={selectedBgVideoRef}
+                              src={bgPreviewUrl}
+                              autoPlay
+                              loop
+                              muted={selectedBgVideoMuted}
+                              playsInline
+                              preload="auto"
+                              onError={() => setBgPreviewFailed(true)}
+                              className="h-full w-full object-cover"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextMuted = !selectedBgVideoMuted;
+                                setSelectedBgVideoMuted(nextMuted);
+                                const el = selectedBgVideoRef.current;
+                                if (el) {
+                                  el.defaultMuted = nextMuted;
+                                  el.muted = nextMuted;
+                                  el.volume = nextMuted ? 0 : 1;
+                                  if (!nextMuted) {
+                                    try {
+                                      const p = el.play?.();
+                                      if (p && typeof p.catch === "function") p.catch(() => {});
+                                    } catch {
+                                      /* ignore */
+                                    }
+                                  }
+                                }
+                              }}
+                              aria-label={
+                                selectedBgVideoMuted
+                                  ? "Unmute background video preview"
+                                  : "Mute background video preview"
+                              }
+                              className="absolute right-2 top-2 inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-black/65 text-white"
+                            >
+                              {selectedBgVideoMuted ? (
+                                <VolumeX className="h-4 w-4" aria-hidden />
+                              ) : (
+                                <Volume2 className="h-4 w-4" aria-hidden />
+                              )}
+                            </button>
+                          </>
                         ) : (
                           <div className="flex h-full w-full items-center justify-center text-xs text-white/60">
                             {bgPreviewFailed ? "Couldn't load video preview" : "Loading video…"}

@@ -50,6 +50,7 @@ import {
   type ProfileCounts,
 } from "@/lib/profile";
 import { ProfileCover } from "@/components/ProfileCover";
+import { isVideoCoverUrl } from "@/lib/profileCover";
 import { ProfileStats } from "@/components/ProfileStats";
 import { ProfileFullVideos } from "@/components/ProfileFullVideos";
 import { ProfileGifs } from "@/components/ProfileGifs";
@@ -448,6 +449,7 @@ function Profile() {
     createDefaultCustomization(""),
   );
   const [topFriendProfiles, setTopFriendProfiles] = useState<TopFriendProfile[]>([]);
+  const [profileSongPlaying, setProfileSongPlaying] = useState(false);
 
   const equipped = useEquipped(username);
   const isOwn = !!auth.handle && auth.handle === username;
@@ -1279,6 +1281,8 @@ function Profile() {
     activeCustomization.show_top_friends && topFriendProfiles.length > 0 && !isLockedPrivate,
   );
 
+  const hasVideoCover = Boolean(effectiveCoverUrl && isVideoCoverUrl(effectiveCoverUrl));
+
   return (
     <div
       className={`relative min-h-dvh w-full overflow-x-hidden pb-[calc(2rem+env(safe-area-inset-bottom))] ${
@@ -1288,7 +1292,13 @@ function Profile() {
       } text-white`}
       style={readableTextColor ? { color: readableTextColor } : undefined}
     >
-      {hasCustomBackground && <ProfileBackgroundLayer customization={activeCustomization} />}
+      {hasCustomBackground && (
+        <ProfileBackgroundLayer
+          customization={activeCustomization}
+          externalMuted={open !== null || storyOpen || profileSongPlaying}
+          soundButtonRightOffset={hasVideoCover}
+        />
+      )}
 
       <div className="relative z-10">
         <ProfileCover
@@ -1439,6 +1449,7 @@ function Profile() {
                       songName={activeCustomization.profile_song_name || "Profile Song"}
                       accentColor={accentColor}
                       textColor={readableTextColor ?? "#ffffff"}
+                      onPlayingChange={setProfileSongPlaying}
                     />
                   </div>
                 )}

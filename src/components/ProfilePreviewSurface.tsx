@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { Film, Grid3x3, Heart, MessageCircle, Repeat2, UserRoundPlus } from "lucide-react";
+import {
+  Film,
+  Grid3x3,
+  Heart,
+  MessageCircle,
+  Repeat2,
+  UserRoundPlus,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
 import { ProfileSongPlayer } from "@/components/ProfileSongPlayer";
 import { TopFriendsRow } from "@/components/TopFriendsRow";
 import {
@@ -57,6 +66,7 @@ export function ProfilePreviewSurface({
   const [bgFailed, setBgFailed] = useState(false);
   const [bannerFailed, setBannerFailed] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
+  const [bgMuted, setBgMuted] = useState(true);
 
   const bgVideoRef = useRef<HTMLVideoElement>(null);
   const bannerVideoRef = useRef<HTMLVideoElement>(null);
@@ -115,11 +125,16 @@ export function ProfilePreviewSurface({
   }, [avatarUrl]);
 
   useEffect(() => {
+    setBgMuted(true);
+  }, [customization.background_type, customization.background_value]);
+
+  useEffect(() => {
     if (customization.background_type !== "video" || !bgMediaUrl || bgFailed) return;
     const el = bgVideoRef.current;
     if (!el) return;
-    el.defaultMuted = true;
-    el.muted = true;
+    el.defaultMuted = bgMuted;
+    el.muted = bgMuted;
+    el.volume = bgMuted ? 0 : 1;
     el.playsInline = true;
     try {
       const p = el.play?.();
@@ -127,7 +142,26 @@ export function ProfilePreviewSurface({
     } catch {
       /* autoplay unsupported */
     }
-  }, [customization.background_type, bgMediaUrl, bgFailed]);
+  }, [customization.background_type, bgMediaUrl, bgFailed, bgMuted]);
+
+  const handleTogglePreviewSound = () => {
+    const nextMuted = !bgMuted;
+    setBgMuted(nextMuted);
+    const el = bgVideoRef.current;
+    if (!el) return;
+    el.defaultMuted = nextMuted;
+    el.muted = nextMuted;
+    el.volume = nextMuted ? 0 : 1;
+    el.playsInline = true;
+    if (!nextMuted) {
+      try {
+        const p = el.play?.();
+        if (p && typeof p.catch === "function") p.catch(() => {});
+      } catch {
+        /* autoplay unsupported */
+      }
+    }
+  };
 
   const bgColor =
     customization.background_type === "color"
@@ -286,15 +320,16 @@ export function ProfilePreviewSurface({
           src={activeBgUrl}
           autoPlay
           loop
-          muted
+          muted={bgMuted}
           playsInline
           disablePictureInPicture
           preload="auto"
           onLoadedData={() => {
             const el = bgVideoRef.current;
             if (!el) return;
-            el.defaultMuted = true;
-            el.muted = true;
+            el.defaultMuted = bgMuted;
+            el.muted = bgMuted;
+            el.volume = bgMuted ? 0 : 1;
             el.playsInline = true;
             try {
               const p = el.play?.();
@@ -313,6 +348,27 @@ export function ProfilePreviewSurface({
             hasMediaBg ? "bg-black/15" : "bg-black/45"
           }`}
         />
+      )}
+
+      {customization.background_type === "video" && activeBgUrl && (
+        <button
+          type="button"
+          onClick={handleTogglePreviewSound}
+          aria-label={bgMuted ? "Turn on preview video sound" : "Mute preview video sound"}
+          className="absolute right-2.5 top-2.5 z-20 inline-flex min-h-[36px] items-center gap-1 rounded-full border border-white/25 bg-black/65 px-2.5 py-1 text-[11px] font-semibold text-white"
+        >
+          {bgMuted ? (
+            <>
+              <VolumeX className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>Sound</span>
+            </>
+          ) : (
+            <>
+              <Volume2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span>Sound on</span>
+            </>
+          )}
+        </button>
       )}
 
       <div className="relative z-10">

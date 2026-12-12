@@ -23,6 +23,7 @@ type ProfileSongPlayerProps = {
   songName: string;
   accentColor?: string;
   textColor?: string;
+  onPlayingChange?: (playing: boolean) => void;
 };
 
 /**
@@ -41,6 +42,7 @@ export function ProfileSongPlayer({
   songName,
   accentColor = "#fe2c55",
   textColor = "#ffffff",
+  onPlayingChange,
 }: ProfileSongPlayerProps) {
   const videoId = extractYouTubeId(songUrl);
   const [playing, setPlaying] = useState(false);
@@ -88,9 +90,14 @@ export function ProfileSongPlayer({
     setFailed(false);
 
     return () => {
+      onPlayingChange?.(false);
       restoreAudioBackend(videoId);
     };
-  }, [videoId, restoreAudioBackend]);
+  }, [videoId, restoreAudioBackend, onPlayingChange]);
+
+  useEffect(() => {
+    onPlayingChange?.(playing);
+  }, [playing, onPlayingChange]);
 
   if (!videoId) return null;
 

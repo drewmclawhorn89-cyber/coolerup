@@ -96,6 +96,7 @@ function CoverVideoElement({
     if (!el) return;
     el.defaultMuted = muted;
     el.muted = muted;
+    el.volume = muted ? 0 : 1;
     el.playsInline = true;
     try {
       const playAttempt = el.play?.();

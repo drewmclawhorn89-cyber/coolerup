@@ -486,6 +486,71 @@ describe("MySpace profile UI components", () => {
     expect(colorOverlay.className).not.toContain("backdrop-blur");
   });
 
+  it("plays background video audio with a sound toggle and falls back cleanly if browser blocks unmuted autoplay", async () => {
+    const playSpy = vi.fn().mockImplementation(function (this: HTMLMediaElement) {
+      if (!this.muted) {
+        return Promise.reject(new Error("NotAllowedError"));
+      }
+      return Promise.resolve();
+    });
+    const origPlay = HTMLMediaElement.prototype.play;
+    Object.defineProperty(HTMLMediaElement.prototype, "play", {
+      configurable: true,
+      value: playSpy,
+    });
+
+    try {
+      const { rerender } = render(
+        <ProfileBackgroundLayer
+          customization={{
+            background_type: "video",
+            background_value: "https://cdn.example.com/bg.mp4",
+            background_color: "#000000",
+            text_color: "#ffffff",
+          }}
+        />,
+      );
+
+      const video = screen.getByTestId("profile-background-video") as HTMLVideoElement;
+      const toggle = screen.getByTestId("profile-background-sound-toggle");
+
+      // Unmuted autoplay rejected -> falls back cleanly to muted + "Tap for sound"
+      await waitFor(() => {
+        expect(video.muted).toBe(true);
+        expect(toggle.textContent).toContain("Tap for sound");
+      });
+
+      // Now simulate browser allowing unmuted playback inside user tap gesture
+      playSpy.mockImplementation(() => Promise.resolve());
+      fireEvent.click(toggle);
+
+      await waitFor(() => {
+        expect(video.muted).toBe(false);
+        expect(toggle.textContent).toContain("Sound on");
+      });
+
+      // Opening a post video / profile song temporarily mutes background video cleanly
+      rerender(
+        <ProfileBackgroundLayer
+          customization={{
+            background_type: "video",
+            background_value: "https://cdn.example.com/bg.mp4",
+            background_color: "#000000",
+            text_color: "#ffffff",
+          }}
+          externalMuted
+        />,
+      );
+      expect(video.muted).toBe(true);
+      expect(toggle.textContent).toContain("Sound paused");
+    } finally {
+      Object.defineProperty(HTMLMediaElement.prototype, "play", {
+        configurable: true,
+        value: origPlay,
+      });
+    }
+  });
+
   it("keeps TopFriendsRow transparent and unblurred over media backgrounds", () => {
     render(
       <TopFriendsRow

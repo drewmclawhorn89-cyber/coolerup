@@ -65,9 +65,19 @@ self.addEventListener("fetch", (event) => {
   if (req.method !== "GET") return;
 
   const url = new URL(req.url);
-  // Never intercept cross-origin requests (Supabase, fonts, Audius). Video
-  // bytes are handled by the explicit offline store, not the HTTP cache.
+  // Never intercept cross-origin requests (Supabase, fonts, Audius) or API /
+  // server-function / Vite dev internal endpoints. Video bytes are handled by
+  // the explicit offline store, not the HTTP cache.
   if (url.origin !== self.location.origin) return;
+  if (
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/_serverFn/") ||
+    url.pathname.startsWith("/@") ||
+    url.pathname.startsWith("/node_modules/") ||
+    url.pathname.startsWith("/src/")
+  ) {
+    return;
+  }
 
   // Navigations: network-first, fall back to the cached shell so the app still
   // boots when the connection drops.

@@ -32,8 +32,11 @@ async function verifyCaller(authHeader: string | null): Promise<{ userId: string
   const token = authHeader.slice(7).trim();
   if (!token || token.split(".").length !== 3) return null;
 
-  const supabaseUrl = resolveSupabaseUrl(process.env["SUPABASE_URL"]);
-  const publishableKey = process.env["SUPABASE_PUBLISHABLE_KEY"];
+  const supabaseUrl = resolveSupabaseUrl(
+    process.env["SUPABASE_URL"] || process.env["VITE_SUPABASE_URL"],
+  );
+  const publishableKey =
+    process.env["SUPABASE_PUBLISHABLE_KEY"] || process.env["VITE_SUPABASE_PUBLISHABLE_KEY"];
   if (supabaseUrl && publishableKey) {
     try {
       const client = createClient(supabaseUrl, publishableKey, {

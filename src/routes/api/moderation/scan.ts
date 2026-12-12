@@ -32,8 +32,9 @@ async function callerFromToken(
   const token = authHeader.slice(7).trim();
   if (!token || token.split(".").length !== 3) return null;
 
-  const url = resolveSupabaseUrl(process.env["SUPABASE_URL"]);
-  const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
+  const url = resolveSupabaseUrl(process.env["SUPABASE_URL"] || process.env["VITE_SUPABASE_URL"]);
+  const key =
+    process.env["SUPABASE_PUBLISHABLE_KEY"] || process.env["VITE_SUPABASE_PUBLISHABLE_KEY"];
   if (!url || !key) return null;
 
   const client = createClient(url, key, {

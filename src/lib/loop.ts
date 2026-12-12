@@ -15,6 +15,12 @@ import {
 import { kickMediaScan } from "./safetyScan";
 import { isLiteMode } from "./network";
 import { getCachedSound, resolveVideoSoundName } from "./sounds";
+import {
+  getOrCreateMemoryDeviceId,
+  safeRandomUUID,
+  safeStorageGet,
+  safeStorageSet,
+} from "./browserSafe";
 
 export type Video = {
   id: string;
@@ -153,10 +159,10 @@ export const MAX_FEED_UPLOAD_BYTES = 1024 * 1024 * 1024;
 export const MAX_FEED_UPLOAD_MB = Math.round(MAX_FEED_UPLOAD_BYTES / (1024 * 1024));
 
 export function getDeviceId() {
-  let id = localStorage.getItem("loop-device");
+  let id = safeStorageGet("loop-device");
   if (!id) {
-    id = crypto.randomUUID();
-    localStorage.setItem("loop-device", id);
+    id = getOrCreateMemoryDeviceId();
+    safeStorageSet("loop-device", id);
   }
   return id;
 }
@@ -908,7 +914,7 @@ export async function uploadVideo(
     data: { user: uploader },
   } = await supabase.auth.getUser();
   if (!uploader) throw new Error("Sign in to upload");
-  const path = `${uploader.id}/${crypto.randomUUID()}.${ext}`;
+  const path = `${uploader.id}/${safeRandomUUID()}.${ext}`;
   const { error: upErr } = await supabase.storage
     .from("videos")
     .upload(path, file, { contentType: file.type });
@@ -1458,7 +1464,7 @@ export async function replaceVideoFile(
   if (!user) throw new Error("Sign in to edit");
 
   const ext = file.name.split(".").pop() || "mp4";
-  const path = `${user.id}/${crypto.randomUUID()}.${ext}`;
+  const path = `${user.id}/${safeRandomUUID()}.${ext}`;
   const { error: upErr } = await supabase.storage
     .from("videos")
     .upload(path, file, { contentType: file.type || "video/mp4" });

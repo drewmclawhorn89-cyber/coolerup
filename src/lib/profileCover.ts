@@ -52,13 +52,13 @@ export type CoverSafetyResult =
     };
 
 const SEXUAL_RE =
-  /(?<![a-z0-9])(porn|xxx|nude|nudes|naked|nsfw|onlyfans|sex|hentai|boobs|tits|dick|cock|pussy|blowjob|anal)(?![a-z0-9])/i;
+  /(?:^|[^a-z0-9])(porn|xxx|nude|nudes|naked|nsfw|onlyfans|sex|hentai|boobs|tits|dick|cock|pussy|blowjob|anal)(?![a-z0-9])/i;
 const HATE_RE =
-  /(?<![a-z0-9])(nazi|swastika|white[\s_-]*power|kkk|slur|racial[\s_-]*slur|hate[\s_-]*crime)(?![a-z0-9])/i;
+  /(?:^|[^a-z0-9])(nazi|swastika|white[\s_-]*power|kkk|slur|racial[\s_-]*slur|hate[\s_-]*crime)(?![a-z0-9])/i;
 const THREAT_RE =
-  /(?<![a-z0-9])(kill[\s_-]*you|shoot[\s_-]*you|bomb[\s_-]*threat|murder[\s_-]*threat|kys|kill[\s_-]*yourself)(?![a-z0-9])/i;
+  /(?:^|[^a-z0-9])(kill[\s_-]*you|shoot[\s_-]*you|bomb[\s_-]*threat|murder[\s_-]*threat|kys|kill[\s_-]*yourself)(?![a-z0-9])/i;
 const PERSONAL_INFO_RE =
-  /(?:(?<![a-z0-9])\d{3}-\d{2}-\d{4}(?![a-z0-9])|(?<![a-z0-9])(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}(?![a-z0-9])|(?<![a-z0-9])(?:4\d{3}|5[1-5]\d{2}|6011)[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{4}(?![a-z0-9])|(?<![a-z0-9])ssn(?![a-z0-9])|(?<![a-z0-9])home[\s_-]*address(?![a-z0-9])|(?<![a-z0-9])passport(?![a-z0-9])|(?<![a-z0-9])driver'?s?[\s_-]*license(?![a-z0-9]))/i;
+  /(?:^|[^a-z0-9])(?:\d{3}-\d{2}-\d{4}|(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}|(?:4\d{3}|5[1-5]\d{2}|6011)[-\s]?\d{4}[-\s]?\d{4}[-\s]?\d{4}|ssn|home[\s_-]*address|passport|driver'?s?[\s_-]*license)(?![a-z0-9])/i;
 
 export function isOwnerExempt(handle: string | null | undefined): boolean {
   return normaliseHandle(handle) === OWNER_HANDLE;

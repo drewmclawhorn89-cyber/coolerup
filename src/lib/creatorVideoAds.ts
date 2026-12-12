@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { safeRandomUUID } from "@/lib/browserSafe";
 import { FULL_VIDEO_BUCKET, probeVideo, uploadWithProgress } from "@/lib/fullVideos";
 
 export const MAX_AD_BYTES = 50 * 1024 * 1024;
@@ -32,7 +33,7 @@ export async function uploadCreatorAd(file: File, userId: string, onProgress: (p
   }
   const extension = AD_FORMATS[file.type];
   if (!extension) throw new Error("Choose a supported video file.");
-  const path = `${userId}/full-ads/${crypto.randomUUID()}.${extension}`;
+  const path = `${userId}/full-ads/${safeRandomUUID()}.${extension}`;
   await uploadWithProgress(FULL_VIDEO_BUCKET, path, file, onProgress);
   return `storage:${path}`;
 }

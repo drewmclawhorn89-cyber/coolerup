@@ -1,18 +1,29 @@
 import { BadgeCheck } from "lucide-react";
-import { useQuery } from "@tanstack/react-query";
+import { useContext } from "react";
+import {
+  QueryClient,
+  QueryClientContext,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
 import { botAccountsOptions, verifiedAccountsOptions } from "@/lib/accountVerification";
 import { planBadgeOptions } from "@/lib/planBadges";
 
-export function VerifiedBadge({
+let fallbackClient: QueryClient | null = null;
+function getFallbackClient() {
+  if (!fallbackClient) {
+    fallbackClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+  }
+  return fallbackClient;
+}
+
+function VerifiedBadgeInner({
   username,
   showPlan = true,
 }: {
   username: string;
-  /**
-   * Subscription pills (Plus / Pro / VIP) are hidden on video surfaces: a
-   * viewer should not see which plan the person posting happens to pay for.
-   * Verified checks and Bot labels are unaffected.
-   */
   showPlan?: boolean;
 }) {
   const { data } = useQuery(verifiedAccountsOptions);
@@ -58,4 +69,27 @@ export function VerifiedBadge({
       )}
     </>
   );
+}
+
+export function VerifiedBadge({
+  username,
+  showPlan = true,
+}: {
+  username: string;
+  /**
+   * Subscription pills (Plus / Pro / VIP) are hidden on video surfaces: a
+   * viewer should not see which plan the person posting happens to pay for.
+   * Verified checks and Bot labels are unaffected.
+   */
+  showPlan?: boolean;
+}) {
+  const client = useContext(QueryClientContext);
+  if (!client) {
+    return (
+      <QueryClientProvider client={getFallbackClient()}>
+        <VerifiedBadgeInner username={username} showPlan={showPlan} />
+      </QueryClientProvider>
+    );
+  }
+  return <VerifiedBadgeInner username={username} showPlan={showPlan} />;
 }

@@ -20,6 +20,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { safeCopyText } from "@/lib/browserSafe";
 import {
   deleteStory,
   fetchLikedStoryIds,
@@ -404,8 +405,9 @@ export function StoryViewer({
         await navigator.share(shareData);
         return;
       }
-      await navigator.clipboard.writeText(shareUrl);
-      toast.success("Story link copied");
+      const ok = await safeCopyText(shareUrl);
+      if (ok) toast.success("Story link copied");
+      else toast.error("Couldn't copy story link");
     } catch {
       /* user cancelled share */
     }

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
+import { safeCopyText } from "@/lib/browserSafe";
 import { formatBytes } from "@/lib/offline";
 import { useFullVideoOffline } from "@/lib/useFullVideoOffline";
 import { resolveFullVideoUrl, type FullVideo } from "@/lib/fullVideos";
@@ -69,9 +70,13 @@ export function FullVideoShareMenu({
         onShared?.();
         onClose();
       } else {
-        await navigator.clipboard.writeText(url);
-        toast.success("Link copied");
-        onClose();
+        const ok = await safeCopyText(url);
+        if (ok) {
+          toast.success("Link copied");
+          onClose();
+        } else {
+          toast.error("Couldn't copy the link");
+        }
       }
     } catch {
       /* user dismissed the share sheet */
@@ -79,12 +84,9 @@ export function FullVideoShareMenu({
   };
 
   const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      toast.success("Link copied");
-    } catch {
-      toast.error("Couldn't copy the link");
-    }
+    const ok = await safeCopyText(url);
+    if (ok) toast.success("Link copied");
+    else toast.error("Couldn't copy the link");
   };
 
   const download = async () => {

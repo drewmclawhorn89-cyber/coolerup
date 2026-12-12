@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { safeRandomUUID } from "@/lib/browserSafe";
 import { membershipEnvironment } from "@/lib/creatorMembership";
 import type { Database } from "@/integrations/supabase/types";
 export type MemberPost = Database["public"]["Tables"]["creator_member_posts"]["Row"];
@@ -18,7 +19,7 @@ export async function publishMemberPost(creatorId: string, caption: string, file
   ];
   if (!allowed.includes(file.type)) throw new Error("Choose a supported photo or video.");
   if (caption.trim().length > 1800) throw new Error("Keep your caption under 1,800 characters.");
-  const path = `${creatorId}/${environment}/${crypto.randomUUID()}`;
+  const path = `${creatorId}/${environment}/${safeRandomUUID()}`;
   const { error: uploadError } = await supabase.storage
     .from(MEMBER_MEDIA_BUCKET)
     .upload(path, file, { contentType: file.type, upsert: false });

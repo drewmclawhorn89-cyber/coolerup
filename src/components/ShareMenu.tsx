@@ -17,6 +17,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
+import { safeCopyText } from "@/lib/browserSafe";
 import { deleteVideo, formatCount, resolveVideoUrl, type Video } from "@/lib/loop";
 import { validatePostForStory } from "@/lib/stories";
 import { formatBytes, getSaved, removeOffline, saveOffline } from "@/lib/offline";
@@ -249,8 +250,9 @@ export function ShareMenu({
                   /* user dismissed the share sheet - not an error */
                 }
               } else {
-                await navigator.clipboard.writeText(url);
-                toast.success("Link copied");
+                const ok = await safeCopyText(url);
+                if (ok) toast.success("Link copied");
+                else toast.error("Couldn't copy the link");
               }
             }}
           >
@@ -312,8 +314,9 @@ export function ShareMenu({
           <button
             className="flex flex-col items-center gap-2"
             onClick={async () => {
-              await navigator.clipboard.writeText(url);
-              toast.success("Link copied");
+              const ok = await safeCopyText(url);
+              if (ok) toast.success("Link copied");
+              else toast.error("Couldn't copy the link");
             }}
           >
             <div className="w-14 h-14 rounded-full bg-zinc-800 flex items-center justify-center">

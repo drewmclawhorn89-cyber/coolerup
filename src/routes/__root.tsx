@@ -254,7 +254,7 @@ function RootShell({ children }: { children: ReactNode }) {
         <HeadContent />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: COOLERUP_JSON_LD }} />
       </head>
-      <body className="bg-background text-foreground" suppressHydrationWarning>
+      <body className="bg-background text-foreground">
         {children}
         <Scripts />
       </body>

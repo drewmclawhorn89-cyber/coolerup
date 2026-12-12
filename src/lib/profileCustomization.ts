@@ -267,7 +267,7 @@ export function normalizeProfileCustomization(
 // Auto-moderation / bad-word filtering for bio & song name
 // ---------------------------------------------------------------------------
 const BLOCKED_WORDS_RE =
-  /(?<![a-z0-9])(nigger|niggers|nigga|niggas|n1gger|faggot|faggots|fag|fags|dyke|dykes|tranny|trannies|retard|retards|retarded|spic|spics|wetback|chink|chinks|gook|gooks|kike|kikes|paki|pakis|raghead|ragheads|towelhead|coon|coons|sandnigger|beaner|beaners|mongoloid|subhuman|vermin|porn|porno|pornography|pornhub|onlyfans|nudes|nude|naked|blowjob|handjob|cumshot|jizz|creampie|hentai|nsfw|pussy|dick|cock|boobs|titties|whore|whores|slut|sluts|cunt|cunts|bitch|bitches|motherfucker|motherfucking|fuck|fucks|fucked|fucking|fucker|fuckers|shit|shits|shitty|bullshit|asshole|assholes|kys|kill\s+yourself|kill\s+you|kill\s+myself|suicide|suicidal|white\s+power|heil\s+hitler|nazi|swastika)(?![a-z0-9])/i;
+  /(?:^|[^a-z0-9])(nigger|niggers|nigga|niggas|n1gger|faggot|faggots|fag|fags|dyke|dykes|tranny|trannies|retard|retards|retarded|spic|spics|wetback|chink|chinks|gook|gooks|kike|kikes|paki|pakis|raghead|ragheads|towelhead|coon|coons|sandnigger|beaner|beaners|mongoloid|subhuman|vermin|porn|porno|pornography|pornhub|onlyfans|nudes|nude|naked|blowjob|handjob|cumshot|jizz|creampie|hentai|nsfw|pussy|dick|cock|boobs|titties|whore|whores|slut|sluts|cunt|cunts|bitch|bitches|motherfucker|motherfucking|fuck|fucks|fucked|fucking|fucker|fuckers|shit|shits|shitty|bullshit|asshole|assholes|kys|kill\s+yourself|kill\s+you|kill\s+myself|suicide|suicidal|white\s+power|heil\s+hitler|nazi|swastika)(?![a-z0-9])/i;
 
 const SCRIPT_OR_HTML_RE = /<\s*\/?\s*[a-z][^>]*>|javascript\s*:|vbscript\s*:|on[a-z]+\s*=/i;
 

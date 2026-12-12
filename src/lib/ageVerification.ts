@@ -30,6 +30,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { safeRandomUUID } from "@/lib/browserSafe";
 import { syncAccountRegion } from "@/lib/accountRegion.functions";
 
 /** Private bucket. Never public: these are identity documents. */
@@ -426,7 +427,7 @@ async function uploadOne(
   // The two checks keep their uploads in separate folders so a 16+ document is
   // never mistaken for an 18+ one during review.
   const prefix = kind === "adult" ? "adult-" : "";
-  const path = `${userId}/${prefix}${which}-${crypto.randomUUID()}.${extensionFor(file)}`;
+  const path = `${userId}/${prefix}${which}-${safeRandomUUID()}.${extensionFor(file)}`;
   const { error } = await supabase.storage
     .from(AGE_VERIFY_BUCKET)
     .upload(path, file, { contentType: file.type, upsert: true });

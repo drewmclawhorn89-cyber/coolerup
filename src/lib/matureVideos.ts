@@ -214,5 +214,5 @@ export function useMatureGate(video: { is_mature?: boolean | null } | null | und
       /** True when the account has no birthday on file yet. */
       needsBirthday: state.reason === "no-dob",
     };
-  }, [mature, birthday, adultStatus, loading]);
+  }, [mature, birthday, adultStatus, idShowsAdult, loading]);
 }

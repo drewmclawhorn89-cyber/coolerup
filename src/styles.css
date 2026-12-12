@@ -183,7 +183,10 @@
     color: var(--color-foreground);
     font-family: var(--font-sans);
     width: 100%;
+    max-width: 100%;
+    min-height: 100vh;
     min-height: 100dvh;
+    overflow-x: clip;
     margin: 0;
     padding: 0;
   }
@@ -194,6 +197,8 @@
     #root {
       background-color: var(--background) !important;
       width: 100%;
+      max-width: 100%;
+      min-height: 100vh;
       min-height: 100dvh;
       margin: 0;
       padding: 0;
@@ -865,3 +870,31 @@
   text-transform: uppercase;
 }
 
+/* ---------------------------------------------------------------------------
+   Fallback viewport heights for browsers before dvh support (iOS < 15.4,
+   older Android WebViews). Modern browsers ignore this block via @supports.
+   --------------------------------------------------------------------------- */
+@supports not (height: 100dvh) {
+  .h-\[100dvh\],
+  .h-dvh {
+    height: 100vh;
+  }
+  .min-h-dvh {
+    min-height: 100vh;
+  }
+  .h-\[70dvh\] {
+    height: 70vh;
+  }
+  .max-h-\[90dvh\] {
+    max-height: 90vh;
+  }
+  .max-h-\[85dvh\] {
+    max-height: 85vh;
+  }
+  .max-h-\[80dvh\] {
+    max-height: 80vh;
+  }
+  .max-h-\[60dvh\] {
+    max-height: 60vh;
+  }
+}

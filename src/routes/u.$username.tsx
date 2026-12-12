@@ -129,7 +129,13 @@ import { profileSearchHead } from "@/lib/profileSeo";
 const publicProfileOptions = (handle: string) =>
   queryOptions({
     queryKey: ["public-profile-search", handle],
-    queryFn: () => getPublicProfileSummary({ data: handle }),
+    queryFn: async () => {
+      try {
+        return (await getPublicProfileSummary({ data: handle })) ?? null;
+      } catch {
+        return null;
+      }
+    },
     staleTime: 0,
   });
 
@@ -142,11 +148,39 @@ export const Route = createFileRoute("/u/$username")({
       ? { video: search["video"].trim() }
       : {}),
   }),
-  loader: ({ params, context }) =>
-    context.queryClient.ensureQueryData(publicProfileOptions(params.username)),
+  loader: async ({ params, context }) => {
+    try {
+      return await context.queryClient.ensureQueryData(publicProfileOptions(params.username));
+    } catch {
+      return null;
+    }
+  },
   head: ({ params, loaderData }) => profileSearchHead(params.username, loaderData ?? null),
-  errorComponent: () => <p role="alert">Unable to load this profile. Please try again.</p>,
-  notFoundComponent: () => <p>Profile not found.</p>,
+  errorComponent: ({ reset }) => (
+    <div className="flex min-h-screen w-full flex-col items-center justify-center bg-background px-4 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-foreground">
+      <p role="alert" className="text-center text-base font-semibold">
+        Unable to load this profile. Please try again.
+      </p>
+      <div className="mt-4 flex flex-wrap justify-center gap-2">
+        <Button type="button" onClick={() => reset()}>
+          Try again
+        </Button>
+        <Button asChild variant="outline">
+          <Link to="/">Go home</Link>
+        </Button>
+      </div>
+    </div>
+  ),
+  notFoundComponent: () => (
+    <div className="flex min-h-screen w-full flex-col items-center justify-center bg-background px-4 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-foreground">
+      <p className="text-base font-semibold">Profile not found.</p>
+      <div className="mt-4">
+        <Button asChild variant="outline">
+          <Link to="/">Go home</Link>
+        </Button>
+      </div>
+    </div>
+  ),
   component: Profile,
 });
 

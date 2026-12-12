@@ -31,7 +31,7 @@ export const Route = createFileRoute("/sound/$soundId")({
     meta: [
       { title: "Sound \u2014 Coolerup" },
       { name: "description", content: "Discover videos using this sound on Coolerup." },
-      { property: "og:title", content: "Sound \\u2014 Coolerup" },
+      { property: "og:title", content: "Sound \u2014 Coolerup" },
       { property: "og:description", content: "Discover videos using this sound on Coolerup." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -48,6 +48,10 @@ function Thumb({ url, caption }: { url: string; caption: string }) {
   useEffect(() => {
     const el = boxRef.current;
     if (!el) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setNear(true);
+      return;
+    }
     const obs = new IntersectionObserver(
       ([e]) => {
         if (e?.isIntersecting) {

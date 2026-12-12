@@ -12,6 +12,7 @@
  */
 
 import { supabase } from "@/integrations/supabase/client";
+import { safeRandomUUID } from "@/lib/browserSafe";
 import { loadFfmpeg, type FfmpegLike } from "@/lib/videoCompression";
 import { convertVideoToGifCanvas } from "@/lib/gifEncode";
 
@@ -211,7 +212,7 @@ export async function createGif({
   if (blob.size > MAX_GIF_BYTES) {
     throw new Error("GIF is over 5 MB. Try a shorter clip or a smaller crop.");
   }
-  const path = `${userId}/${crypto.randomUUID()}.gif`;
+  const path = `${userId}/${safeRandomUUID()}.gif`;
   const { error: upErr } = await supabase.storage.from(GIF_BUCKET).upload(path, blob, {
     contentType: "image/gif",
     cacheControl: "31536000",

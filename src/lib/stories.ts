@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { safeRandomUUID } from "@/lib/browserSafe";
 import { notifyUser } from "@/lib/notify";
 import { isImageUrl, resolveVideoUrl } from "@/lib/loop";
 import { untypedDb } from "@/lib/untypedDb";
@@ -191,7 +192,7 @@ export async function postStory(file: File, username: string, style?: StoryStyle
   if (!user) throw new Error("Sign in to post a story");
   const type = file.type.startsWith("video/") ? "video" : "image";
   const ext = file.name.split(".").pop() || (type === "video" ? "mp4" : "jpg");
-  const path = `${user.id}/stories/${crypto.randomUUID()}.${ext}`;
+  const path = `${user.id}/stories/${safeRandomUUID()}.${ext}`;
   const { error: upErr } = await supabase.storage
     .from("videos")
     .upload(path, file, { contentType: file.type });

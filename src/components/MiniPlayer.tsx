@@ -32,6 +32,8 @@ import { TRIAL_EVENT } from "@/lib/trial";
 import { getSavedSoundIds, saveSound, unsaveSound } from "@/lib/sounds";
 import { requestUseSound, songPlayer, trackToSound, useSongPlayer } from "@/lib/songPlayer";
 import { useCommentsSheetOpen } from "@/lib/commentsOverlay";
+import { safeCopyText } from "@/lib/browserSafe";
+import { toast } from "sonner";
 
 /**
  * MiniPlayer
@@ -123,7 +125,7 @@ export function MiniPlayer() {
     const data = { title: track.title, text: `${track.title} — ${track.artist} on Coolerup`, url };
     try {
       if (navigator.share) await navigator.share(data);
-      else await navigator.clipboard.writeText(url);
+      else if (await safeCopyText(url)) toast.success("Link copied");
     } catch {
       /* user cancelled the share sheet */
     }

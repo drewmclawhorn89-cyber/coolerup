@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { safeRandomUUID } from "@/lib/browserSafe";
 import { untypedDb } from "@/lib/untypedDb";
 import { resolveStoryUrl, type Story } from "@/lib/stories";
 import { sanitizeStoryText } from "@/lib/storyPostMeta";
@@ -86,7 +87,7 @@ async function uploadHighlightFile(
       ?.replace(/[^a-z0-9]/gi, "")
       .slice(0, 8) ?? "";
   const ext = rawExt || (media_type === "video" ? "mp4" : "jpg");
-  const path = `${userId}/stories/${crypto.randomUUID()}.${ext}`;
+  const path = `${userId}/stories/${safeRandomUUID()}.${ext}`;
   const { error } = await supabase.storage.from("videos").upload(path, file, {
     contentType: file.type,
   });

@@ -8,10 +8,12 @@ import {
   Loader2,
   MoreHorizontal,
   Pause,
+  Pencil,
   Play,
   Plus,
   Send,
   Share2,
+  Sparkles,
   Trash2,
   Volume2,
   VolumeX,
@@ -40,6 +42,8 @@ import {
   storyOriginalPostHref,
   type SharedPostStoryMeta,
 } from "@/lib/storyPostMeta";
+import { AddToHighlightSheet } from "@/components/HighlightDialogs";
+import { MAX_HIGHLIGHT_TITLE_LENGTH } from "@/lib/storyHighlights";
 import { formatCount } from "@/lib/loop";
 import { haptic } from "@/lib/prefs";
 import { useAuth } from "@/hooks/useAuth";
@@ -50,16 +54,43 @@ import { MAX_STORY_REPLY_LENGTH, sendStoryReply } from "@/lib/storyReplies";
 const IMAGE_MS = 5000;
 const HOLD_TO_PAUSE_MS = 220;
 
+function HighlightCircleStarIcon({ className = "h-5 w-5" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <circle cx="12" cy="12" r="9.5" />
+      <path
+        d="M12 7.2l1.35 2.75 3.05.44-2.2 2.15.52 3.03L12 14.13l-2.72 1.44.52-3.03-2.2-2.15 3.05-.44L12 7.2z"
+        fill="currentColor"
+        stroke="none"
+      />
+    </svg>
+  );
+}
+
 export function StoryViewer({
   stories,
   isOwn,
   authorAvatar,
   authorName,
+  highlightInfo,
   hasNextUser,
   hasPrevUser,
   onNextUser,
   onPrevUser,
   onAddStory,
+  onAddMoreToHighlight,
+  onRemoveHighlightItem,
+  onRenameHighlight,
+  onDeleteHighlight,
   onClose,
   onDeleted,
   onLikeChange,
@@ -71,11 +102,16 @@ export function StoryViewer({
   isOwn: boolean;
   authorAvatar?: string | null;
   authorName?: string | null;
+  highlightInfo?: { id: string; title: string } | null;
   hasNextUser?: boolean;
   hasPrevUser?: boolean;
   onNextUser?: () => void;
   onPrevUser?: () => void;
   onAddStory?: () => void;
+  onAddMoreToHighlight?: () => void;
+  onRemoveHighlightItem?: (itemId: string) => Promise<void> | void;
+  onRenameHighlight?: (title: string) => Promise<void> | void;
+  onDeleteHighlight?: () => Promise<void> | void;
   onClose: () => void;
   onDeleted: (id: string) => void;
   /** Lets the parent keep its story list in sync with the new like count. */
@@ -94,6 +130,9 @@ export function StoryViewer({
   const [sending, setSending] = useState(false);
   const [viewersOpen, setViewersOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const [highlightSheetOpen, setHighlightSheetOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameDraft, setRenameDraft] = useState(highlightInfo?.title ?? "");
   const [viewersByStory, setViewersByStory] = useState<Record<string, StoryViewerEntry[]>>({});
   const [viewersLoading, setViewersLoading] = useState(false);
   const [viewersError, setViewersError] = useState(false);
@@ -102,6 +141,7 @@ export function StoryViewer({
   const [muted, setMuted] = useState(false);
   const [reactionBurst, setReactionBurst] = useState<string | null>(null);
 
+  const isHighlight = Boolean(highlightInfo);
   const recordedViewsRef = useRef<Set<string>>(new Set());
   const preloadedViewersRef = useRef<Set<string>>(new Set());
   const reportedViewCountsRef = useRef<Record<string, number>>({});
@@ -121,6 +161,8 @@ export function StoryViewer({
     sending ||
     viewersOpen ||
     optionsOpen ||
+    highlightSheetOpen ||
+    renameOpen ||
     userPaused ||
     holdingPause;
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -135,14 +177,15 @@ export function StoryViewer({
   const story = stories[index];
 
   useEffect(() => {
+    if (isHighlight) return;
     fetchLikedStoryIds()
       .then(setLikedIds)
       .catch(() => {});
-  }, []);
+  }, [isHighlight]);
 
   const loadViewers = useCallback(
     async (storyId: string, showSpinner = false) => {
-      if (!isOwn || !storyId) return;
+      if (!isOwn || !storyId || isHighlight) return;
       if (showSpinner) setViewersLoading(true);
       setViewersError(false);
       try {
@@ -158,26 +201,26 @@ export function StoryViewer({
         if (showSpinner) setViewersLoading(false);
       }
     },
-    [isOwn],
+    [isOwn, isHighlight],
   );
 
   // Mark seen locally for story ring state & record server view for visitors.
   useEffect(() => {
-    if (!story?.id) return;
+    if (!story?.id || isHighlight) return;
     markStorySeen(story.id);
     if (isOwn || !auth.user) return;
     if (recordedViewsRef.current.has(story.id)) return;
     recordedViewsRef.current.add(story.id);
     void recordStoryView(story.id);
-  }, [story?.id, isOwn, auth.user]);
+  }, [story?.id, isOwn, isHighlight, auth.user]);
 
   // Preload viewers once per story for the author so mini-avatars and live count appear without re-fetch loops.
   useEffect(() => {
-    if (!story?.id || !isOwn) return;
+    if (!story?.id || !isOwn || isHighlight) return;
     if (preloadedViewersRef.current.has(story.id)) return;
     preloadedViewersRef.current.add(story.id);
     void loadViewers(story.id, false);
-  }, [story?.id, isOwn, loadViewers]);
+  }, [story?.id, isOwn, isHighlight, loadViewers]);
 
   // Seed counts from the rows we were handed, then keep them local.
   useEffect(() => {
@@ -283,17 +326,21 @@ export function StoryViewer({
     setReplyFocused(false);
     setViewersOpen(false);
     setOptionsOpen(false);
+    setHighlightSheetOpen(false);
+    setRenameOpen(false);
   }, [story?.id]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        if (optionsOpen) setOptionsOpen(false);
+        if (renameOpen) setRenameOpen(false);
+        else if (highlightSheetOpen) setHighlightSheetOpen(false);
+        else if (optionsOpen) setOptionsOpen(false);
         else if (viewersOpen) setViewersOpen(false);
         else onClose();
         return;
       }
-      if (viewersOpen || optionsOpen || replyFocused) return;
+      if (viewersOpen || optionsOpen || highlightSheetOpen || renameOpen || replyFocused) return;
       if (event.key === "ArrowRight") {
         event.preventDefault();
         nextRef.current();
@@ -307,7 +354,7 @@ export function StoryViewer({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [prev, onClose, viewersOpen, optionsOpen, replyFocused]);
+  }, [prev, onClose, viewersOpen, optionsOpen, highlightSheetOpen, renameOpen, replyFocused]);
 
   async function submitReply(customMessage?: string) {
     if (!story || sending) return;
@@ -419,6 +466,8 @@ export function StoryViewer({
         burstTimer.current = setTimeout(() => setBurst(false), 650);
       }
 
+      if (isHighlight) return;
+
       try {
         await setStoryLiked(target, nextLiked);
       } catch {
@@ -433,7 +482,7 @@ export function StoryViewer({
         toast.error("Couldn't update like");
       }
     },
-    [counts, likedIds, onLikeChange],
+    [counts, likedIds, isHighlight, onLikeChange],
   );
 
   async function remove() {
@@ -448,8 +497,30 @@ export function StoryViewer({
     }
   }
 
+  async function removeFromHighlight() {
+    if (!story || !onRemoveHighlightItem) return;
+    try {
+      setOptionsOpen(false);
+      await onRemoveHighlightItem(story.id);
+      setIndex((i) => Math.max(0, Math.min(i, stories.length - 2)));
+    } catch {
+      toast.error("Couldn't remove from highlight");
+    }
+  }
+
+  async function handleRenameSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!onRenameHighlight || !renameDraft.trim()) return;
+    try {
+      await onRenameHighlight(renameDraft);
+      setRenameOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't rename highlight");
+    }
+  }
+
   const startHold = () => {
-    if (viewersOpen || optionsOpen || replyFocused) return;
+    if (viewersOpen || optionsOpen || highlightSheetOpen || renameOpen || replyFocused) return;
     holdTriggeredRef.current = false;
     if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
     holdTimerRef.current = setTimeout(() => {
@@ -491,7 +562,16 @@ export function StoryViewer({
         paddingBottom: "env(safe-area-inset-bottom)",
       }}
       onTouchStart={(event) => {
-        if (!isOwn || viewersOpen || optionsOpen || event.touches.length !== 1) return;
+        if (
+          !isOwn ||
+          isHighlight ||
+          viewersOpen ||
+          optionsOpen ||
+          highlightSheetOpen ||
+          event.touches.length !== 1
+        ) {
+          return;
+        }
         const touch = event.touches[0];
         if (!touch) return;
         touchStartRef.current = { x: touch.clientX, y: touch.clientY };
@@ -499,7 +579,9 @@ export function StoryViewer({
       onTouchEnd={(event) => {
         const start = touchStartRef.current;
         touchStartRef.current = null;
-        if (!start || !isOwn || viewersOpen || optionsOpen) return;
+        if (!start || !isOwn || isHighlight || viewersOpen || optionsOpen || highlightSheetOpen) {
+          return;
+        }
         const touch = event.changedTouches[0];
         if (!touch) return;
         const dx = touch.clientX - start.x;
@@ -562,7 +644,7 @@ export function StoryViewer({
                     initial
                   )}
                 </button>
-                {isOwn && onAddStory && (
+                {isOwn && !isHighlight && onAddStory && (
                   <button
                     type="button"
                     aria-label="Add to story"
@@ -798,7 +880,9 @@ export function StoryViewer({
           onPointerCancel={endHold}
           onPointerLeave={endHold}
           className={`absolute inset-x-1/3 bottom-4 top-16 z-20 ${
-            viewersOpen || optionsOpen ? "pointer-events-none" : ""
+            viewersOpen || optionsOpen || highlightSheetOpen || renameOpen
+              ? "pointer-events-none"
+              : ""
           }`}
         />
 
@@ -818,7 +902,9 @@ export function StoryViewer({
             prev();
           }}
           className={`absolute bottom-4 left-0 top-16 z-20 w-1/3 ${
-            viewersOpen || optionsOpen ? "pointer-events-none" : ""
+            viewersOpen || optionsOpen || highlightSheetOpen || renameOpen
+              ? "pointer-events-none"
+              : ""
           }`}
         />
         <button
@@ -836,7 +922,9 @@ export function StoryViewer({
             next();
           }}
           className={`absolute bottom-4 right-0 top-16 z-20 w-1/3 ${
-            viewersOpen || optionsOpen ? "pointer-events-none" : ""
+            viewersOpen || optionsOpen || highlightSheetOpen || renameOpen
+              ? "pointer-events-none"
+              : ""
           }`}
         />
       </div>
@@ -846,44 +934,53 @@ export function StoryViewer({
         <footer className="w-full shrink-0 bg-black px-4 py-2.5 sm:mx-auto sm:max-w-[430px]">
           {isOwn ? (
             <div className="flex min-h-[44px] items-center justify-between gap-3">
-              <button
-                type="button"
-                aria-label="View story viewers"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setViewersOpen(true);
-                  void loadViewers(story.id, viewersByStory[story.id] === undefined);
-                }}
-                className="flex min-h-[40px] items-center gap-2 text-left text-[15px] font-medium text-white/90 transition hover:text-white active:scale-95"
-              >
-                {viewersList.length > 0 && (
-                  <span className="flex -space-x-2" aria-hidden="true">
-                    {viewersList.slice(0, 3).map((viewer) => {
-                      const vInitial = (viewer.handle[0] ?? "?").toUpperCase();
-                      return (
-                        <span
-                          key={viewer.viewer_id}
-                          className="flex h-6 w-6 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-[#fe2c55] to-[#7a1bff] text-[10px] font-bold text-white ring-2 ring-black"
-                        >
-                          {viewer.avatar_url ? (
-                            <img
-                              src={viewer.avatar_url}
-                              alt=""
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            vInitial
-                          )}
-                        </span>
-                      );
-                    })}
+              {isHighlight ? (
+                <div className="flex min-w-0 items-center gap-2 text-[14px] font-medium text-white/85">
+                  <Sparkles className="h-4 w-4 shrink-0 text-white/75" aria-hidden="true" />
+                  <span className="truncate">
+                    {highlightInfo?.title} · {index + 1} / {stories.length}
                   </span>
-                )}
-                <span>Viewers</span>
-                <span className="text-xs text-white/60">
-                  · {viewsCount === 1 ? "1 view" : `${formatCount(viewsCount)} views`}
-                </span>
-              </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  aria-label="View story viewers"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setViewersOpen(true);
+                    void loadViewers(story.id, viewersByStory[story.id] === undefined);
+                  }}
+                  className="flex min-h-[40px] items-center gap-2 text-left text-[15px] font-medium text-white/90 transition hover:text-white active:scale-95"
+                >
+                  {viewersList.length > 0 && (
+                    <span className="flex -space-x-2" aria-hidden="true">
+                      {viewersList.slice(0, 3).map((viewer) => {
+                        const vInitial = (viewer.handle[0] ?? "?").toUpperCase();
+                        return (
+                          <span
+                            key={viewer.viewer_id}
+                            className="flex h-6 w-6 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-[#fe2c55] to-[#7a1bff] text-[10px] font-bold text-white ring-2 ring-black"
+                          >
+                            {viewer.avatar_url ? (
+                              <img
+                                src={viewer.avatar_url}
+                                alt=""
+                                className="h-full w-full object-cover"
+                              />
+                            ) : (
+                              vInitial
+                            )}
+                          </span>
+                        );
+                      })}
+                    </span>
+                  )}
+                  <span>Viewers</span>
+                  <span className="text-xs text-white/60">
+                    · {viewsCount === 1 ? "1 view" : `${formatCount(viewsCount)} views`}
+                  </span>
+                </button>
+              )}
 
               <div className="flex items-center gap-1">
                 {story.media_type === "video" && (
@@ -912,22 +1009,19 @@ export function StoryViewer({
                   {userPaused ? <Play className="h-5 w-5" /> : <Pause className="h-5 w-5" />}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void toggleLike(story);
-                  }}
-                  aria-label={liked ? "Unlike story" : "Like story"}
-                  aria-pressed={liked}
-                  className="flex h-10 w-10 items-center justify-center rounded-full text-white transition hover:bg-white/10 active:scale-90"
-                >
-                  <Heart
-                    className={`h-5 w-5 transition ${
-                      liked ? "fill-primary text-primary" : "text-white"
-                    }`}
-                  />
-                </button>
+                {!isHighlight && (
+                  <button
+                    type="button"
+                    aria-label="Add to highlights"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setHighlightSheetOpen(true);
+                    }}
+                    className="flex h-10 w-10 items-center justify-center rounded-full text-white transition hover:bg-white/10 active:scale-95"
+                  >
+                    <HighlightCircleStarIcon className="h-5 w-5" />
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -944,7 +1038,7 @@ export function StoryViewer({
             </div>
           ) : (
             <div className="flex flex-col gap-2">
-              {auth.user && (
+              {auth.user && !isHighlight && (
                 <div
                   aria-label="Quick reactions"
                   className="flex items-center justify-between px-1"
@@ -968,52 +1062,58 @@ export function StoryViewer({
               )}
 
               <div className="flex items-center gap-2">
-                <form
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void submitReply();
-                  }}
-                  className="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-white/15 bg-zinc-900 px-3 py-1"
-                >
-                  {auth.user ? (
-                    <>
-                      <Input
-                        aria-label="Reply to story"
-                        placeholder="Send message..."
-                        value={reply}
-                        maxLength={MAX_STORY_REPLY_LENGTH}
-                        disabled={sending}
-                        onChange={(event) => setReply(event.target.value)}
-                        onFocus={() => setReplyFocused(true)}
-                        onBlur={() => setReplyFocused(false)}
-                        className="h-8 min-w-0 flex-1 border-0 bg-transparent px-1 text-sm text-white placeholder:text-zinc-400 focus-visible:ring-0"
-                      />
+                {!isHighlight ? (
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void submitReply();
+                    }}
+                    className="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-white/15 bg-zinc-900 px-3 py-1"
+                  >
+                    {auth.user ? (
+                      <>
+                        <Input
+                          aria-label="Reply to story"
+                          placeholder="Send message..."
+                          value={reply}
+                          maxLength={MAX_STORY_REPLY_LENGTH}
+                          disabled={sending}
+                          onChange={(event) => setReply(event.target.value)}
+                          onFocus={() => setReplyFocused(true)}
+                          onBlur={() => setReplyFocused(false)}
+                          className="h-8 min-w-0 flex-1 border-0 bg-transparent px-1 text-sm text-white placeholder:text-zinc-400 focus-visible:ring-0"
+                        />
+                        <Button
+                          type="submit"
+                          variant="ghost"
+                          size="icon"
+                          aria-label="Send story reply"
+                          disabled={sending || !reply.trim()}
+                          className="h-8 w-8 text-white"
+                        >
+                          {sending ? (
+                            <Loader2 className="size-4 animate-spin" />
+                          ) : (
+                            <Send className="size-4" />
+                          )}
+                        </Button>
+                      </>
+                    ) : (
                       <Button
-                        type="submit"
+                        type="button"
                         variant="ghost"
-                        size="icon"
-                        aria-label="Send story reply"
-                        disabled={sending || !reply.trim()}
-                        className="h-8 w-8 text-white"
+                        className="h-8 w-full text-sm text-white"
+                        onClick={() => auth.signIn()}
                       >
-                        {sending ? (
-                          <Loader2 className="size-4 animate-spin" />
-                        ) : (
-                          <Send className="size-4" />
-                        )}
+                        Sign in to reply
                       </Button>
-                    </>
-                  ) : (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="h-8 w-full text-sm text-white"
-                      onClick={() => auth.signIn()}
-                    >
-                      Sign in to reply
-                    </Button>
-                  )}
-                </form>
+                    )}
+                  </form>
+                ) : (
+                  <div className="min-w-0 flex-1 truncate text-sm font-medium text-white/75">
+                    {highlightInfo?.title} · {index + 1} / {stories.length}
+                  </div>
+                )}
 
                 {story.media_type === "video" && (
                   <button
@@ -1041,29 +1141,31 @@ export function StoryViewer({
                   {userPaused ? <Play className="h-5 w-5" /> : <Pause className="h-5 w-5" />}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void toggleLike(story);
-                  }}
-                  aria-label={liked ? "Unlike story" : "Like story"}
-                  aria-pressed={liked}
-                  className="flex h-10 shrink-0 items-center gap-1 rounded-full px-1.5 text-white transition hover:bg-white/10 active:scale-90"
-                >
-                  <Heart
-                    className={`h-6 w-6 transition ${
-                      liked ? "fill-primary text-primary" : "text-white"
-                    }`}
-                  />
-                  {count > 0 && (
-                    <span
-                      className={`text-xs font-bold ${liked ? "text-primary" : "text-white/85"}`}
-                    >
-                      {formatCount(count)}
-                    </span>
-                  )}
-                </button>
+                {!isHighlight && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void toggleLike(story);
+                    }}
+                    aria-label={liked ? "Unlike story" : "Like story"}
+                    aria-pressed={liked}
+                    className="flex h-10 shrink-0 items-center gap-1 rounded-full px-1.5 text-white transition hover:bg-white/10 active:scale-90"
+                  >
+                    <Heart
+                      className={`h-6 w-6 transition ${
+                        liked ? "fill-primary text-primary" : "text-white"
+                      }`}
+                    />
+                    {count > 0 && (
+                      <span
+                        className={`text-xs font-bold ${liked ? "text-primary" : "text-white/85"}`}
+                      >
+                        {formatCount(count)}
+                      </span>
+                    )}
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -1100,6 +1202,49 @@ export function StoryViewer({
           >
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/25" />
             <div className="space-y-1">
+              {!isHighlight && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOptionsOpen(false);
+                    setHighlightSheetOpen(true);
+                  }}
+                  className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-white transition hover:bg-white/10"
+                >
+                  <HighlightCircleStarIcon className="h-5 w-5 text-white/80" />
+                  <span>Add to highlights</span>
+                </button>
+              )}
+
+              {isHighlight && onAddMoreToHighlight && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOptionsOpen(false);
+                    onAddMoreToHighlight();
+                  }}
+                  className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-white transition hover:bg-white/10"
+                >
+                  <Plus className="h-5 w-5 text-white/80" />
+                  <span>Add stories to highlight</span>
+                </button>
+              )}
+
+              {isHighlight && onRenameHighlight && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOptionsOpen(false);
+                    setRenameDraft(highlightInfo?.title ?? "");
+                    setRenameOpen(true);
+                  }}
+                  className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-white transition hover:bg-white/10"
+                >
+                  <Pencil className="h-5 w-5 text-white/80" />
+                  <span>Rename highlight</span>
+                </button>
+              )}
+
               {src && (
                 <button
                   type="button"
@@ -1125,25 +1270,105 @@ export function StoryViewer({
                 className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-white transition hover:bg-white/10"
               >
                 <Share2 className="h-5 w-5 text-white/80" />
-                <span>Share story</span>
+                <span>Share {isHighlight ? "highlight" : "story"}</span>
               </button>
 
-              <button
-                type="button"
-                aria-label="Delete story"
-                onClick={() => void remove()}
-                className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-red-400 transition hover:bg-red-500/10"
-              >
-                <Trash2 className="h-5 w-5" />
-                <span>Delete story</span>
-              </button>
+              {isHighlight && onRemoveHighlightItem && (
+                <button
+                  type="button"
+                  aria-label="Remove from highlight"
+                  onClick={() => void removeFromHighlight()}
+                  className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-amber-300 transition hover:bg-amber-500/10"
+                >
+                  <Trash2 className="h-5 w-5" />
+                  <span>Remove from highlight</span>
+                </button>
+              )}
+
+              {isHighlight && onDeleteHighlight ? (
+                <button
+                  type="button"
+                  aria-label="Delete highlight"
+                  onClick={() => {
+                    setOptionsOpen(false);
+                    void onDeleteHighlight();
+                  }}
+                  className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-red-400 transition hover:bg-red-500/10"
+                >
+                  <Trash2 className="h-5 w-5" />
+                  <span>Delete highlight</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  aria-label="Delete story"
+                  onClick={() => void remove()}
+                  className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-red-400 transition hover:bg-red-500/10"
+                >
+                  <Trash2 className="h-5 w-5" />
+                  <span>Delete story</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
       )}
 
+      {/* Rename Highlight Inline Sheet */}
+      {isOwn && isHighlight && renameOpen && (
+        <div
+          className="absolute inset-0 z-40 flex items-end justify-center bg-black/55 backdrop-blur-[1px]"
+          onClick={(e) => {
+            e.stopPropagation();
+            setRenameOpen(false);
+          }}
+        >
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-label="Rename highlight"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => void handleRenameSubmit(e)}
+            className="w-full max-w-lg space-y-3 rounded-t-2xl border-t border-white/10 bg-zinc-950 px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4 text-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-bold">Rename highlight</span>
+              <button
+                type="button"
+                aria-label="Close rename dialog"
+                onClick={() => setRenameOpen(false)}
+                className="rounded-full p-1 text-white/70 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <Input
+              aria-label="Highlight name"
+              value={renameDraft}
+              maxLength={MAX_HIGHLIGHT_TITLE_LENGTH}
+              autoFocus
+              onChange={(e) => setRenameDraft(e.target.value)}
+              className="border-white/15 bg-zinc-900 text-white"
+            />
+            <Button type="submit" disabled={!renameDraft.trim()} className="w-full rounded-full">
+              Save title
+            </Button>
+          </form>
+        </div>
+      )}
+
+      {/* Owner Add to Highlights Picker Sheet */}
+      {isOwn && !isHighlight && (
+        <AddToHighlightSheet
+          open={highlightSheetOpen}
+          story={story}
+          username={story.username}
+          onClose={() => setHighlightSheetOpen(false)}
+        />
+      )}
+
       {/* Owner Story Viewers Sheet */}
-      {isOwn && viewersOpen && (
+      {isOwn && !isHighlight && viewersOpen && (
         <div
           className="absolute inset-0 z-40 flex items-end justify-center bg-black/55 backdrop-blur-[1px]"
           onClick={(e) => {

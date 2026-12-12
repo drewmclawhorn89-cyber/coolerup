@@ -79,6 +79,7 @@ import { TikTokProfileCard } from "@/components/TikTokProfileCard";
 import { VideoCard } from "@/components/VideoCard";
 import { StoryViewer } from "@/components/StoryViewer";
 import { StoryCreatorDialog } from "@/components/StoryCreatorDialog";
+import { HighlightsRow } from "@/components/HighlightsRow";
 import {
   fetchStories,
   getSeenStoryIds,
@@ -425,6 +426,7 @@ function Profile() {
   const [stories, setStories] = useState<Story[]>([]);
   const [storyOpen, setStoryOpen] = useState(false);
   const [storyCreatorOpen, setStoryCreatorOpen] = useState(false);
+  const [highlightOpen, setHighlightOpen] = useState(false);
   const [seenStoryIds, setSeenStoryIds] = useState<Set<string>>(() => getSeenStoryIds());
   const [followStatus, setFollowStatus] = useState<FollowRelationStatus>("none");
   const [followsViewer, setFollowsViewer] = useState(false);
@@ -1284,7 +1286,9 @@ function Profile() {
       {hasCustomBackground && (
         <ProfileBackgroundLayer
           customization={activeCustomization}
-          externalMuted={open !== null || storyOpen || storyCreatorOpen || profileSongPlaying}
+          externalMuted={
+            open !== null || storyOpen || storyCreatorOpen || highlightOpen || profileSongPlaying
+          }
           stackBelowCoverSound={hasVideoCover}
         />
       )}
@@ -1581,6 +1585,27 @@ function Profile() {
                 textColor={readableTextColor}
                 onOpenFollowers={() => setFollowersOpen(true)}
                 onOpenFollowing={() => setFollowingOpen(true)}
+              />
+              <HighlightsRow
+                username={username}
+                isOwn={isOwn}
+                isLockedPrivate={isLockedPrivate}
+                authorAvatar={shownAvatar}
+                onViewerOpenChange={setHighlightOpen}
+                onOpenPost={(meta) => {
+                  if (meta.kind === "full") {
+                    void navigate({ to: "/watch/$id", params: { id: meta.postId } });
+                  } else {
+                    void navigate({
+                      to: "/u/$username",
+                      params: { username: meta.author },
+                      search: { video: meta.postId },
+                    });
+                  }
+                }}
+                onOpenProfile={(handle) => {
+                  void navigate({ to: "/u/$username", params: { username: handle } });
+                }}
               />
               {isOwn && <TikTokProfileCard username={username} />}
               {profile?.id && (

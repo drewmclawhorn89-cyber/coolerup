@@ -1,12 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ExternalLink, Heart, Loader2, Send, Trash2, X } from "lucide-react";
+import {
+  BadgeCheck,
+  ChevronUp,
+  ExternalLink,
+  Eye,
+  Heart,
+  Loader2,
+  Send,
+  Trash2,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import {
   deleteStory,
   fetchLikedStoryIds,
+  fetchStoryViewers,
+  formatStoryViewTime,
+  recordStoryView,
   resolveStoryUrl,
   setStoryLiked,
   type Story,
+  type StoryViewerEntry,
 } from "@/lib/stories";
 import {
   parseStoryPostMeta,
@@ -28,7 +42,9 @@ export function StoryViewer({
   onClose,
   onDeleted,
   onLikeChange,
+  onViewChange,
   onOpenPost,
+  onOpenProfile,
 }: {
   stories: Story[];
   isOwn: boolean;
@@ -36,15 +52,24 @@ export function StoryViewer({
   onDeleted: (id: string) => void;
   /** Lets the parent keep its story list in sync with the new like count. */
   onLikeChange?: (storyId: string, liked: boolean, count: number) => void;
+  /** Lets the parent keep its story list in sync with the latest view count. */
+  onViewChange?: (storyId: string, viewsCount: number) => void;
   /** Optional router navigation handler when a viewer taps the shared post card. */
   onOpenPost?: (meta: SharedPostStoryMeta) => void;
+  /** Optional router navigation handler when the author taps a viewer row. */
+  onOpenProfile?: (handle: string) => void;
 }) {
   const [index, setIndex] = useState(0);
   const auth = useAuth();
   const [reply, setReply] = useState("");
   const [replyFocused, setReplyFocused] = useState(false);
   const [sending, setSending] = useState(false);
-  const paused = replyFocused || reply.length > 0 || sending;
+  const [viewersOpen, setViewersOpen] = useState(false);
+  const [viewersByStory, setViewersByStory] = useState<Record<string, StoryViewerEntry[]>>({});
+  const [viewersLoading, setViewersLoading] = useState(false);
+  const [viewersError, setViewersError] = useState(false);
+  const recordedViewsRef = useRef<Set<string>>(new Set());
+  const paused = replyFocused || reply.length > 0 || sending || viewersOpen;
   const videoRef = useRef<HTMLVideoElement>(null);
   const [src, setSrc] = useState("");
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
@@ -61,6 +86,38 @@ export function StoryViewer({
       .then(setLikedIds)
       .catch(() => {});
   }, []);
+
+  const loadViewers = useCallback(
+    async (storyId: string, showSpinner = false) => {
+      if (!isOwn || !storyId) return;
+      if (showSpinner) setViewersLoading(true);
+      setViewersError(false);
+      try {
+        const list = await fetchStoryViewers(storyId);
+        setViewersByStory((prev) => ({ ...prev, [storyId]: list }));
+        onViewChange?.(storyId, list.length);
+      } catch {
+        setViewersError(true);
+      } finally {
+        if (showSpinner) setViewersLoading(false);
+      }
+    },
+    [isOwn, onViewChange],
+  );
+
+  // Record views for signed-in visitors watching someone else's story.
+  useEffect(() => {
+    if (!story?.id || isOwn || !auth.user) return;
+    if (recordedViewsRef.current.has(story.id)) return;
+    recordedViewsRef.current.add(story.id);
+    void recordStoryView(story.id);
+  }, [story?.id, isOwn, auth.user]);
+
+  // Preload viewers for the author's active story so mini-avatars and live count appear.
+  useEffect(() => {
+    if (!story?.id || !isOwn) return;
+    void loadViewers(story.id, false);
+  }, [story?.id, isOwn, loadViewers]);
 
   // Seed counts from the rows we were handed, then keep them local.
   useEffect(() => {
@@ -156,24 +213,29 @@ export function StoryViewer({
   useEffect(() => {
     setReply("");
     setReplyFocused(false);
+    setViewersOpen(false);
   }, [story?.id]);
 
-  // Arrow keys mirror the tap zones; Escape closes, like every other overlay.
+  // Arrow keys mirror the tap zones; Escape closes the viewers drawer first, then the story.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        if (viewersOpen) setViewersOpen(false);
+        else onClose();
+        return;
+      }
+      if (viewersOpen) return;
       if (event.key === "ArrowRight") {
         event.preventDefault();
         nextRef.current();
       } else if (event.key === "ArrowLeft") {
         event.preventDefault();
         prev();
-      } else if (event.key === "Escape") {
-        onClose();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [prev, onClose]);
+  }, [prev, onClose, viewersOpen]);
 
   async function submitReply() {
     if (!story || sending) return;
@@ -266,6 +328,9 @@ export function StoryViewer({
   const postHref = postMeta ? storyOriginalPostHref(postMeta) : null;
   const liked = likedIds.has(story.id);
   const count = counts[story.id] ?? story.likes_count ?? 0;
+  const viewers = viewersByStory[story.id];
+  const viewersList = viewers ?? [];
+  const viewsCount = viewers ? viewers.length : (story.views_count ?? 0);
 
   return (
     <div
@@ -466,7 +531,42 @@ export function StoryViewer({
         className="absolute inset-y-16 right-0 z-20 w-1/3"
       />
 
-      {!isOwn && (
+      {isOwn ? (
+        <button
+          type="button"
+          aria-label="View story viewers"
+          onClick={(e) => {
+            e.stopPropagation();
+            setViewersOpen(true);
+            void loadViewers(story.id, true);
+          }}
+          className="absolute bottom-[calc(env(safe-area-inset-bottom)+24px)] left-3 z-30 flex items-center gap-2 rounded-full bg-black/50 px-3 py-2 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-black/65 active:scale-95"
+        >
+          {viewersList.length > 0 ? (
+            <span className="flex -space-x-2" aria-hidden="true">
+              {viewersList.slice(0, 3).map((viewer) => {
+                const initial = (viewer.handle[0] ?? "?").toUpperCase();
+                return (
+                  <span
+                    key={viewer.viewer_id}
+                    className="flex h-6 w-6 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-[#fe2c55] to-[#7a1bff] text-[10px] font-bold text-white ring-2 ring-black/80"
+                  >
+                    {viewer.avatar_url ? (
+                      <img src={viewer.avatar_url} alt="" className="h-full w-full object-cover" />
+                    ) : (
+                      initial
+                    )}
+                  </span>
+                );
+              })}
+            </span>
+          ) : (
+            <Eye className="h-4 w-4 text-white/90" aria-hidden="true" />
+          )}
+          <span>{viewsCount === 1 ? "1 view" : `${formatCount(viewsCount)} views`}</span>
+          <ChevronUp className="h-3.5 w-3.5 text-white/75" aria-hidden="true" />
+        </button>
+      ) : (
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -532,6 +632,138 @@ export function StoryViewer({
           {formatCount(count)}
         </span>
       </div>
+
+      {isOwn && viewersOpen && (
+        <div
+          className="fixed inset-0 z-40 flex items-end justify-center bg-black/55 backdrop-blur-[1px]"
+          onClick={() => setViewersOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Story viewers"
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[65dvh] w-full max-w-lg flex-col rounded-t-2xl border-t border-white/10 bg-zinc-950 text-white shadow-2xl"
+          >
+            <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-white/25" />
+            <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+              <div className="flex items-center gap-2">
+                <Eye className="h-4 w-4 text-white/80" aria-hidden="true" />
+                <span className="text-sm font-bold">
+                  {viewsCount === 1 ? "1 view" : `${formatCount(viewsCount)} views`}
+                </span>
+              </div>
+              <button
+                type="button"
+                aria-label="Close viewers"
+                onClick={() => setViewersOpen(false)}
+                className="rounded-full p-1 text-white/70 transition hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="min-h-[180px] flex-1 overflow-y-auto px-2 py-2 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+              {viewersLoading && viewersList.length === 0 ? (
+                <div className="flex h-40 flex-col items-center justify-center gap-2 text-sm text-white/60">
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                  <span>Loading viewers…</span>
+                </div>
+              ) : viewersError && viewersList.length === 0 ? (
+                <div className="flex h-40 flex-col items-center justify-center gap-3 px-4 text-center text-sm text-white/70">
+                  <span>Couldn&apos;t load viewers right now.</span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => void loadViewers(story.id, true)}
+                  >
+                    Try again
+                  </Button>
+                </div>
+              ) : viewersList.length === 0 ? (
+                <div className="flex h-44 flex-col items-center justify-center gap-2 px-6 text-center">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/5 text-white/60">
+                    <Eye className="h-5 w-5" />
+                  </div>
+                  <p className="text-sm font-semibold text-white">No views yet</p>
+                  <p className="text-xs text-white/60">
+                    People who view your story will show up here.
+                  </p>
+                </div>
+              ) : (
+                <ul className="space-y-0.5">
+                  {viewersList.map((viewer) => {
+                    const initial = (viewer.handle[0] ?? "?").toUpperCase();
+                    const when = formatStoryViewTime(viewer.viewed_at);
+                    return (
+                      <li key={viewer.viewer_id}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setViewersOpen(false);
+                            if (onOpenProfile) {
+                              onClose();
+                              onOpenProfile(viewer.handle);
+                            }
+                          }}
+                          className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition hover:bg-white/5 active:bg-white/10"
+                        >
+                          <div className="relative h-11 w-11 shrink-0">
+                            <div className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-[#fe2c55] to-[#7a1bff] text-sm font-black text-white">
+                              {viewer.avatar_url ? (
+                                <img
+                                  src={viewer.avatar_url}
+                                  alt=""
+                                  className="h-full w-full object-cover"
+                                  loading="lazy"
+                                />
+                              ) : (
+                                initial
+                              )}
+                            </div>
+                            {viewer.liked && (
+                              <span
+                                title="Liked your story"
+                                className="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary ring-2 ring-zinc-950"
+                              >
+                                <Heart className="h-2.5 w-2.5 fill-white text-white" />
+                              </span>
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1">
+                              <span className="truncate text-sm font-semibold text-white">
+                                {viewer.display_name ?? `@${viewer.handle}`}
+                              </span>
+                              {viewer.verified && (
+                                <BadgeCheck
+                                  aria-label="Verified account"
+                                  className="h-3.5 w-3.5 shrink-0 fill-sky-500 text-zinc-950"
+                                />
+                              )}
+                            </div>
+                            <p className="truncate text-xs text-white/60">
+                              @{viewer.handle}
+                              {when ? ` · ${when}` : ""}
+                            </p>
+                          </div>
+                          {viewer.liked && (
+                            <Heart
+                              aria-label="Liked story"
+                              className="h-4 w-4 shrink-0 fill-primary text-primary"
+                            />
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

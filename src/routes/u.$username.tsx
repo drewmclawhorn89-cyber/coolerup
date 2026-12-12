@@ -1935,6 +1935,9 @@ function Profile() {
           onLikeChange={(id, _liked, count) =>
             setStories((p) => p.map((s) => (s.id === id ? { ...s, likes_count: count } : s)))
           }
+          onViewChange={(id, viewsCount) =>
+            setStories((p) => p.map((s) => (s.id === id ? { ...s, views_count: viewsCount } : s)))
+          }
           onOpenPost={(meta) => {
             if (meta.kind === "full") {
               void navigate({ to: "/watch/$id", params: { id: meta.postId } });
@@ -1945,6 +1948,10 @@ function Profile() {
                 search: { video: meta.postId },
               });
             }
+          }}
+          onOpenProfile={(handle) => {
+            setStoryOpen(false);
+            void navigate({ to: "/u/$username", params: { username: handle } });
           }}
         />
       )}

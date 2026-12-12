@@ -1,6 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Story } from "@/lib/stories";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import type { Story, StoryViewerEntry } from "@/lib/stories";
 
 const stories: Story[] = [
   {
@@ -11,6 +13,7 @@ const stories: Story[] = [
     created_at: "2026-01-01T00:00:00.000Z",
     expires_at: "2026-01-02T00:00:00.000Z",
     likes_count: 1,
+    views_count: 0,
   },
   {
     id: "s2",
@@ -20,6 +23,7 @@ const stories: Story[] = [
     created_at: "2026-01-01T00:01:00.000Z",
     expires_at: "2026-01-02T00:00:00.000Z",
     likes_count: 2,
+    views_count: 0,
   },
   {
     id: "s3",
@@ -29,8 +33,16 @@ const stories: Story[] = [
     created_at: "2026-01-01T00:02:00.000Z",
     expires_at: "2026-01-02T00:00:00.000Z",
     likes_count: 3,
+    views_count: 0,
   },
 ];
+
+const state = vi.hoisted(() => ({
+  user: null as { id: string } | null,
+  handle: null as string | null,
+  fetchStoryViewers: vi.fn<() => Promise<StoryViewerEntry[]>>(),
+  recordStoryView: vi.fn<() => Promise<void>>(),
+}));
 
 vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }),
@@ -41,10 +53,13 @@ vi.mock("@/lib/stories", () => ({
   fetchLikedStoryIds: () => Promise.resolve(new Set<string>()),
   setStoryLiked: () => Promise.resolve(true),
   deleteStory: () => Promise.resolve(),
+  fetchStoryViewers: (...args: unknown[]) => state.fetchStoryViewers(...(args as [])),
+  recordStoryView: (...args: unknown[]) => state.recordStoryView(...(args as [])),
+  formatStoryViewTime: () => "2m",
 }));
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: null, handle: null, signIn: vi.fn() }),
+  useAuth: () => ({ user: state.user, handle: state.handle, signIn: vi.fn() }),
 }));
 
 vi.mock("@/lib/prefs", () => ({ haptic: vi.fn() }));
@@ -64,6 +79,10 @@ function activeSegment() {
 describe("StoryViewer multi-story navigation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    state.user = null;
+    state.handle = null;
+    state.fetchStoryViewers.mockResolvedValue([]);
+    state.recordStoryView.mockResolvedValue(undefined);
   });
 
   it("renders one progress segment per story and starts on the first", async () => {
@@ -130,5 +149,113 @@ describe("StoryViewer multi-story navigation", () => {
 
     fireEvent.keyDown(window, { key: "ArrowLeft" });
     expect(await screen.findByAltText("Story")).toHaveAttribute("src", stories[0]!.media_url);
+  });
+});
+
+describe("StoryViewer TikTok-style viewers tracking and sheet", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.user = { id: "viewer-1" };
+    state.handle = "alice";
+    state.fetchStoryViewers.mockResolvedValue([]);
+    state.recordStoryView.mockResolvedValue(undefined);
+  });
+
+  it("records views for signed-in visitors watching another person's story without showing the viewers button", async () => {
+    render(<StoryViewer stories={stories} isOwn={false} onClose={vi.fn()} onDeleted={vi.fn()} />);
+    await waitFor(() => expect(state.recordStoryView).toHaveBeenCalledWith("s1"));
+    expect(screen.queryByLabelText("View story viewers")).toBeNull();
+    expect(state.fetchStoryViewers).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByLabelText("Next"));
+    await waitFor(() => expect(state.recordStoryView).toHaveBeenCalledWith("s2"));
+  });
+
+  it("shows TikTok-style views count and viewers list with liked heart badges for the story author", async () => {
+    state.user = { id: "owner-1" };
+    state.handle = "drew";
+    state.fetchStoryViewers.mockResolvedValue([
+      {
+        viewer_id: "v1",
+        handle: "alice",
+        display_name: "Alice Keys",
+        avatar_url: null,
+        viewed_at: "2026-01-01T00:01:00.000Z",
+        liked: true,
+        verified: true,
+      },
+      {
+        viewer_id: "v2",
+        handle: "bob",
+        display_name: null,
+        avatar_url: "https://cdn.test/bob.jpg",
+        viewed_at: "2026-01-01T00:00:30.000Z",
+        liked: false,
+        verified: false,
+      },
+    ]);
+
+    const onClose = vi.fn();
+    const onOpenProfile = vi.fn();
+    render(
+      <StoryViewer
+        stories={stories}
+        isOwn
+        onClose={onClose}
+        onDeleted={vi.fn()}
+        onOpenProfile={onOpenProfile}
+      />,
+    );
+
+    const trigger = await screen.findByRole("button", { name: "View story viewers" });
+    await waitFor(() => expect(trigger.textContent).toContain("2 views"));
+    expect(state.recordStoryView).not.toHaveBeenCalled();
+
+    fireEvent.click(trigger);
+
+    const dialog = await screen.findByRole("dialog", { name: "Story viewers" });
+    expect(dialog).toBeInTheDocument();
+    expect(screen.getByText("Alice Keys")).toBeInTheDocument();
+    expect(screen.getByText("@alice · 2m")).toBeInTheDocument();
+    expect(screen.getByLabelText("Liked story")).toBeInTheDocument();
+    expect(screen.getByLabelText("Verified account")).toBeInTheDocument();
+    expect(screen.getByText("@bob")).toBeInTheDocument();
+
+    // Pressing Escape closes only the viewers sheet, not the StoryViewer.
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Story viewers" })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Reopen and tap a viewer row to jump to their profile.
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByText("Alice Keys"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onOpenProfile).toHaveBeenCalledWith("alice");
+  });
+
+  it("shows an empty state when nobody has viewed the story yet", async () => {
+    state.user = { id: "owner-1" };
+    state.handle = "drew";
+    state.fetchStoryViewers.mockResolvedValue([]);
+
+    render(<StoryViewer stories={stories} isOwn onClose={vi.fn()} onDeleted={vi.fn()} />);
+
+    const trigger = await screen.findByRole("button", { name: "View story viewers" });
+    expect(trigger.textContent).toContain("0 views");
+
+    fireEvent.click(trigger);
+    expect(await screen.findByText("No views yet")).toBeInTheDocument();
+  });
+
+  it("enforces owner-only story viewer access and non-self views in SQL migration", () => {
+    const sql = readFileSync(
+      resolve(process.cwd(), "supabase/migrations/20261343000000_story_views.sql"),
+      "utf8",
+    );
+    expect(sql).toContain("enable row level security");
+    expect(sql).toContain("s.user_id = (select auth.uid())");
+    expect(sql).toContain("s.user_id <> (select auth.uid())");
+    expect(sql).toContain("create or replace function public.get_story_viewers(_story_id uuid)");
+    expect(sql).toContain("create or replace function public.record_story_view(_story_id uuid)");
   });
 });

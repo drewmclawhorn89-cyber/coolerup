@@ -29,6 +29,17 @@ export type Story = {
   created_at: string;
   expires_at: string;
   likes_count?: number | null;
+  views_count?: number | null;
+};
+
+export type StoryViewerEntry = {
+  viewer_id: string;
+  handle: string;
+  display_name: string | null;
+  avatar_url: string | null;
+  viewed_at: string;
+  liked: boolean;
+  verified: boolean;
 };
 
 export type ShareablePostToStory = {
@@ -263,4 +274,110 @@ export async function setStoryLiked(story: Story, liked: boolean): Promise<boole
 export function resolveStoryUrl(url: string): Promise<string> {
   const { rawMediaUrl } = parseStoryPostMeta(url);
   return resolveVideoUrl(rawMediaUrl);
+}
+
+const AVATAR_PREFIX = "avatars:";
+
+function sanitizeAvatarHref(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("/")) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveStoryAvatarUrl(url: string | null | undefined): Promise<string | null> {
+  if (!url) return null;
+  if (!url.startsWith(AVATAR_PREFIX)) return sanitizeAvatarHref(url);
+  try {
+    const { data } = await supabase.storage
+      .from("avatars")
+      .createSignedUrl(url.slice(AVATAR_PREFIX.length), 60 * 60 * 6);
+    return sanitizeAvatarHref(data?.signedUrl ?? null);
+  } catch {
+    return null;
+  }
+}
+
+type StoryRpcFn = (
+  fn: string,
+  params?: Record<string, unknown>,
+) => Promise<{ data: unknown; error: { message?: string } | null }>;
+
+function storyRpc(): StoryRpcFn | null {
+  const rpc = (supabase as unknown as { rpc?: StoryRpcFn }).rpc;
+  return typeof rpc === "function" ? rpc.bind(supabase) : null;
+}
+
+/** Records a view for someone else's story; server prevents self-views and duplicates. */
+export async function recordStoryView(storyId: string): Promise<void> {
+  if (!storyId) return;
+  try {
+    const rpc = storyRpc();
+    if (!rpc) return;
+    await rpc("record_story_view", { _story_id: storyId });
+  } catch {
+    /* view tracking should never interrupt playback */
+  }
+}
+
+/** Fetches the ordered list of people who viewed one of the signed-in user's stories. */
+export async function fetchStoryViewers(storyId: string): Promise<StoryViewerEntry[]> {
+  if (!storyId) return [];
+  const rpc = storyRpc();
+  if (!rpc) return [];
+  const { data, error } = await rpc("get_story_viewers", { _story_id: storyId });
+  if (error || !Array.isArray(data)) {
+    if (error) throw error;
+    return [];
+  }
+
+  const rows = data as Array<{
+    viewer_id?: string | null;
+    handle?: string | null;
+    display_name?: string | null;
+    avatar_url?: string | null;
+    viewed_at?: string | null;
+    liked?: boolean | null;
+    verified?: boolean | null;
+  }>;
+
+  const resolved = await Promise.all(
+    rows
+      .filter(
+        (r) =>
+          typeof r.viewer_id === "string" && typeof r.handle === "string" && r.handle.trim() !== "",
+      )
+      .map(async (r): Promise<StoryViewerEntry> => ({
+        viewer_id: r.viewer_id as string,
+        handle: (r.handle as string).replace(/^@+/, "").trim(),
+        display_name:
+          typeof r.display_name === "string" && r.display_name.trim()
+            ? r.display_name.trim()
+            : null,
+        avatar_url: await resolveStoryAvatarUrl(r.avatar_url),
+        viewed_at: typeof r.viewed_at === "string" ? r.viewed_at : new Date().toISOString(),
+        liked: r.liked === true,
+        verified: r.verified === true,
+      })),
+  );
+
+  return resolved;
+}
+
+export function formatStoryViewTime(iso: string, nowMs = Date.now()): string {
+  const at = new Date(iso).getTime();
+  if (!Number.isFinite(at)) return "";
+  const diffSec = Math.max(0, Math.floor((nowMs - at) / 1000));
+  if (diffSec < 60) return "Just now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h`;
+  return `${Math.floor(diffHr / 24)}d`;
 }

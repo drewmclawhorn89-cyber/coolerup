@@ -11,6 +11,7 @@ import {
   type AgeVerification,
 } from "@/lib/ageVerification";
 import { accountAccess, isIdGateOpenPath } from "@/lib/idGate";
+import { setOwnerCountryTestMode, useCountryTestMode } from "@/lib/countryTestMode";
 
 const FALLBACK_DENIED: AgeVerification = {
   status: "none",
@@ -129,15 +130,24 @@ export function IdGate({ children }: { children: React.ReactNode }) {
     void load(false);
   }, [userId, load]);
 
+  const countryTest = useCountryTestMode();
+  const testingUk = countryTest.allowed && countryTest.mode === "uk";
+  const testingNonUk =
+    countryTest.allowed && (countryTest.mode === "us" || countryTest.mode === "everywhere");
   const mine = answer && answer.userId === userId ? answer.value : null;
+  const effectiveExempt = testingUk ? false : auth.isAdmin || mine?.exempt === true;
+  const effectiveIdRequired = testingUk ? true : testingNonUk ? false : mine?.idRequired !== false;
   const access = accountAccess({
     signedIn: Boolean(userId),
-    checked: mine !== null || auth.isAdmin,
-    exempt: auth.isAdmin || mine?.exempt === true,
+    checked: testingUk ? mine !== null : mine !== null || auth.isAdmin,
+    exempt: effectiveExempt,
     status: mine?.status ?? "none",
-    idRequired: mine?.idRequired !== false,
+    idRequired: effectiveIdRequired,
   });
-  const locked = access !== "open" && !isIdGateOpenPath(pathname);
+  const openRoute =
+    isIdGateOpenPath(pathname) ||
+    (testingUk && (pathname === "/admin" || pathname.startsWith("/admin/")));
+  const locked = access !== "open" && !openRoute;
 
   // An approval given while the lock is showing opens the app without a reload.
   useEffect(() => {
@@ -202,14 +212,20 @@ export function IdGate({ children }: { children: React.ReactNode }) {
 
         <AgeVerificationPanel context="account" onSubmitted={() => void load(true)} />
 
-        <Button
-          variant="secondary"
-          className="mt-auto gap-2 self-center"
-          onClick={() => void auth.signOut()}
-        >
-          <LogOut className="h-4 w-4" />
-          Sign out
-        </Button>
+        <div className="mt-auto flex flex-wrap items-center justify-center gap-2">
+          {testingUk && (
+            <Button
+              variant="destructive"
+              onClick={() => void setOwnerCountryTestMode("off", userId)}
+            >
+              Turn off UK Test Mode
+            </Button>
+          )}
+          <Button variant="secondary" className="gap-2" onClick={() => void auth.signOut()}>
+            <LogOut className="h-4 w-4" />
+            Sign out
+          </Button>
+        </div>
       </div>
     </div>
   );

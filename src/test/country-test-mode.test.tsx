@@ -13,13 +13,20 @@ import {
 } from "@/lib/countryTestMode";
 import { CountryTestBanner } from "@/components/CountryTestBanner";
 
+import { IdGate } from "@/components/IdGate";
+
 const state = vi.hoisted(() => ({
   auth: {
+    ready: true,
     user: { id: "owner-1" } as { id: string } | null,
     handle: "drewmclawhorn3" as string | null,
+    onboarding: { username: "drewmclawhorn3" as string | null },
     isAdmin: true,
+    signOut: vi.fn(),
   },
+  pathname: "/",
   rpc: vi.fn(),
+  fetchAgeVerification: vi.fn(),
 }));
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -30,7 +37,17 @@ vi.mock("@/integrations/supabase/client", () => ({
   supabase: { rpc: state.rpc },
 }));
 
+vi.mock("@/lib/ageVerification", () => ({
+  clearAgeVerificationCache: vi.fn(),
+  fetchAgeVerification: state.fetchAgeVerification,
+}));
+
+vi.mock("@/components/AgeVerificationDialog", () => ({
+  AgeVerificationPanel: () => <div>uk-id-form</div>,
+}));
+
 vi.mock("@tanstack/react-router", () => ({
+  useRouterState: () => state.pathname,
   Link: ({ children, className }: { children: ReactNode; className?: string }) => (
     <a className={className}>{children}</a>
   ),
@@ -39,7 +56,16 @@ vi.mock("@tanstack/react-router", () => ({
 beforeEach(() => {
   clearCountryTestModeCache();
   state.rpc.mockReset();
-  state.auth = { user: { id: "owner-1" }, handle: "drewmclawhorn3", isAdmin: true };
+  state.fetchAgeVerification.mockReset();
+  state.pathname = "/";
+  state.auth = {
+    ready: true,
+    user: { id: "owner-1" },
+    handle: "drewmclawhorn3",
+    onboarding: { username: "drewmclawhorn3" },
+    isAdmin: true,
+    signOut: vi.fn(),
+  };
 });
 
 afterEach(() => {
@@ -97,10 +123,76 @@ describe("CountryTestBanner", () => {
   });
 
   it("never queries RPC or renders a banner for normal users or non-owner admins", () => {
-    state.auth = { user: { id: "u2" }, handle: "someoneelse", isAdmin: true };
+    state.auth = {
+      ...state.auth,
+      user: { id: "u2" },
+      handle: "someoneelse",
+      onboarding: { username: "someoneelse" },
+      isAdmin: true,
+    };
     const { container } = render(<CountryTestBanner />);
     expect(state.rpc).not.toHaveBeenCalled();
     expect(container.textContent).toBe("");
+  });
+});
+
+describe("UK Test Mode IdGate behavior", () => {
+  it("shows the UK 16+ ID lock outside /admin when @drewmclawhorn3 is testing as UK", async () => {
+    state.rpc.mockResolvedValue({ data: "uk", error: null });
+    state.fetchAgeVerification.mockResolvedValue({
+      status: "none",
+      documentType: null,
+      country: null,
+      submittedAt: null,
+      reviewedAt: null,
+      rejectionReason: null,
+      adultStatus: "none",
+      adultSubmittedAt: null,
+      adultReviewedAt: null,
+      adultRejectionReason: null,
+      isAdult: false,
+      exempt: true,
+      idRequired: true,
+    });
+
+    render(
+      <IdGate>
+        <div>main feed</div>
+      </IdGate>,
+    );
+
+    expect(await screen.findByText("Verify your ID to use Coolerup")).toBeTruthy();
+    expect(screen.getByText("UK accounts must confirm they are 16 or older.")).toBeTruthy();
+    expect(screen.getByText("Turn off UK Test Mode")).toBeTruthy();
+    expect(screen.queryByText("main feed")).toBeNull();
+  });
+
+  it("keeps /admin accessible while testing as UK so the owner can switch back", async () => {
+    state.pathname = "/admin";
+    state.rpc.mockResolvedValue({ data: "uk", error: null });
+    state.fetchAgeVerification.mockResolvedValue({
+      status: "none",
+      documentType: null,
+      country: null,
+      submittedAt: null,
+      reviewedAt: null,
+      rejectionReason: null,
+      adultStatus: "none",
+      adultSubmittedAt: null,
+      adultReviewedAt: null,
+      adultRejectionReason: null,
+      isAdult: false,
+      exempt: true,
+      idRequired: true,
+    });
+
+    render(
+      <IdGate>
+        <div>admin panel</div>
+      </IdGate>,
+    );
+
+    await waitFor(() => expect(screen.getByText("admin panel")).toBeTruthy());
   });
 });
 

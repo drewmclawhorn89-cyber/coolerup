@@ -251,6 +251,15 @@ function useAuthState(): AuthValue {
           .eq("user_id", user.id)
           .eq("role", "admin")
           .maybeSingle();
+        let admin = !!role;
+        if (!admin && typeof supabase.rpc === "function") {
+          try {
+            const { data: adminRpc } = await supabase.rpc("am_i_admin");
+            admin = adminRpc === true;
+          } catch {
+            admin = false;
+          }
+        }
         let avatarUrl: string | null = null;
         if (row?.avatar_url?.startsWith("avatars:")) {
           const { data: signed } = await supabase.storage
@@ -263,7 +272,7 @@ function useAuthState(): AuthValue {
         if (!alive) return;
         setProfile(row);
         setResolvedAvatar(avatarUrl);
-        setIsAdmin(!!role);
+        setIsAdmin(admin);
         if (row?.handle) {
           syncTrialsFromAccount(row.handle, user.user_metadata as Record<string, unknown> | null);
           void refreshAccountSubscription(row.handle);

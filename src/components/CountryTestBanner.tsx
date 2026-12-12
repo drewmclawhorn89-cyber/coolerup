@@ -14,7 +14,7 @@ export function CountryTestBanner() {
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 top-0 z-[9995] flex justify-center pt-[max(0.25rem,env(safe-area-inset-top))]"
+      className="pointer-events-none fixed inset-x-0 top-0 z-[9999] flex justify-center pt-[max(0.25rem,env(safe-area-inset-top))]"
     >
       <Link
         to="/admin"

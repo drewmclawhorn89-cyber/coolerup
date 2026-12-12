@@ -38,10 +38,14 @@ export function normalizeCountryTestMode(value: unknown): CountryTestMode {
 export function isCountryTestOwner(auth: {
   userId?: string | null | undefined;
   handle?: string | null | undefined;
+  username?: string | null | undefined;
   isAdmin?: boolean | undefined;
 }): boolean {
   if (!auth.userId || !auth.isAdmin) return false;
-  return normalizeHandle(auth.handle) === COUNTRY_TEST_OWNER_HANDLE;
+  return (
+    normalizeHandle(auth.handle) === COUNTRY_TEST_OWNER_HANDLE ||
+    normalizeHandle(auth.username) === COUNTRY_TEST_OWNER_HANDLE
+  );
 }
 
 /** Country code simulated for the owner when test mode overrides their real IP. */
@@ -136,6 +140,7 @@ export function useCountryTestMode() {
   const allowed = isCountryTestOwner({
     userId: auth.user?.id,
     handle: auth.handle,
+    username: auth.onboarding?.username,
     isAdmin: auth.isAdmin,
   });
   const [mode, setMode] = useState<CountryTestMode>(() =>

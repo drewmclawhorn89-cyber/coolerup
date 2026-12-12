@@ -402,15 +402,22 @@ function FeaturesAdminPanel() {
         </div>
 
         {allowed && (
-          <p className="mt-3 rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-            {mode === "off"
-              ? "Test Mode is Off — your account uses your real IP country."
-              : mode === "uk"
-                ? `Active: @drewmclawhorn3 is treated as country_code = "${effectiveCountry}" (UK 16+ rules apply).`
-                : mode === "us"
-                  ? `Active: @drewmclawhorn3 is treated as country_code = "${effectiveCountry}" (non-UK 13+ rules apply).`
-                  : "Active: @drewmclawhorn3 is testing in Everywhere mode (no country-specific lock)."}
-          </p>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+            <span>
+              {mode === "off"
+                ? "Test Mode is Off — your account uses your real IP country."
+                : mode === "uk"
+                  ? `Active: @drewmclawhorn3 is treated as country_code = "${effectiveCountry}" (UK 16+ ID lock & UK 16+ age rules apply outside /admin).`
+                  : mode === "us"
+                    ? `Active: @drewmclawhorn3 is treated as country_code = "${effectiveCountry}" (non-UK 13+ rules apply).`
+                    : "Active: @drewmclawhorn3 is testing in Everywhere mode (no country-specific lock)."}
+            </span>
+            {mode !== "off" && (
+              <Link to="/" className="font-semibold text-primary hover:underline">
+                Preview app
+              </Link>
+            )}
+          </div>
         )}
       </div>
     </section>

@@ -56,6 +56,7 @@ type Props = {
   accentColor?: string;
   textColor?: string;
   needsDarkPanel?: boolean;
+  hasMediaBackground?: boolean;
   previewOnly?: boolean;
   compact?: boolean;
 };
@@ -68,6 +69,7 @@ export function TopFriendsRow({
   accentColor = "#fe2c55",
   textColor = "#ffffff",
   needsDarkPanel = false,
+  hasMediaBackground = false,
   previewOnly = false,
   compact = false,
 }: Props) {
@@ -78,8 +80,8 @@ export function TopFriendsRow({
     <section
       data-testid="top-friends-row"
       aria-label="Top Friends"
-      className={`rounded-2xl border p-3 sm:p-3.5 ${
-        needsDarkPanel ? "bg-black/65 backdrop-blur-sm" : "bg-black/35"
+      className={`rounded-2xl border p-3 sm:p-3.5 [text-shadow:0_1px_3px_rgba(0,0,0,0.85)] ${
+        hasMediaBackground ? "bg-black/15" : needsDarkPanel ? "bg-black/45" : "bg-black/20"
       }`}
       style={{ borderColor: `${safeAccent}55`, color: textColor }}
     >

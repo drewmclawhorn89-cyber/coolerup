@@ -454,19 +454,51 @@ describe("MySpace profile UI components", () => {
     expect(links[1]?.getAttribute("href")).toBe("/u/carol");
   });
 
-  it("renders ProfileBackgroundLayer with contrast overlay for photo/video backgrounds", () => {
-    render(
+  it("renders ProfileBackgroundLayer clearly with zero blur for photo/video backgrounds and contrast scrim for light solid colors", () => {
+    const { rerender } = render(
       <ProfileBackgroundLayer
         customization={{
-          background_type: "image",
-          background_value: "https://cdn.example.com/bg.jpg",
+          background_type: "video",
+          background_value: "https://cdn.example.com/bg.mp4",
           background_color: "#000000",
           text_color: "#ffffff",
         }}
       />,
     );
     expect(screen.getByTestId("profile-background-layer")).toBeTruthy();
-    expect(screen.getByTestId("profile-contrast-overlay")).toBeTruthy();
+    const mediaOverlay = screen.getByTestId("profile-contrast-overlay");
+    expect(mediaOverlay.className).toContain("bg-black/15");
+    expect(mediaOverlay.className).not.toContain("backdrop-blur");
+    expect(mediaOverlay.className).not.toContain("bg-black/60");
+
+    rerender(
+      <ProfileBackgroundLayer
+        customization={{
+          background_type: "color",
+          background_value: null,
+          background_color: "#f8fafc",
+          text_color: "#ffffff",
+        }}
+      />,
+    );
+    const colorOverlay = screen.getByTestId("profile-contrast-overlay");
+    expect(colorOverlay.className).toContain("bg-black/45");
+    expect(colorOverlay.className).not.toContain("backdrop-blur");
+  });
+
+  it("keeps TopFriendsRow transparent and unblurred over media backgrounds", () => {
+    render(
+      <TopFriendsRow
+        friends={[{ user_id: "2", handle: "bob", display_name: "Bob", avatar_url: null }]}
+        accentColor="#fe2c55"
+        needsDarkPanel
+        hasMediaBackground
+      />,
+    );
+    const row = screen.getByTestId("top-friends-row");
+    expect(row.className).toContain("bg-black/15");
+    expect(row.className).not.toContain("backdrop-blur");
+    expect(row.className).not.toContain("bg-black/65");
   });
 
   it("renders ProfilePreviewSurface with bio font, song title, Top Friends, and MySpace layout", () => {

@@ -1260,6 +1260,9 @@ function Profile() {
         : null));
 
   const hasCustomBackground = activeCustomization.background_type !== "default";
+  const hasMediaBackground =
+    activeCustomization.background_type === "image" ||
+    activeCustomization.background_type === "video";
   const hasCustomText = activeCustomization.text_color.toLowerCase() !== "#ffffff";
   const hasCustomAccent =
     activeCustomization.accent_color.toLowerCase() !== "#fe2c55" ||
@@ -1272,11 +1275,16 @@ function Profile() {
   const followAccentText = getContrastTextForAccent(accentColor);
   const showReadabilityPanel = needsContrastOverlay(activeCustomization);
   const isMySpaceLayout = activeCustomization.layout_style === "myspace" && !isLockedPrivate;
+  const hasTopFriendsAbove = Boolean(
+    activeCustomization.show_top_friends && topFriendProfiles.length > 0 && !isLockedPrivate,
+  );
 
   return (
     <div
       className={`relative min-h-dvh w-full overflow-x-hidden pb-[calc(2rem+env(safe-area-inset-bottom))] ${
-        hasCustomBackground ? "bg-transparent" : "bg-background"
+        hasCustomBackground
+          ? "bg-transparent [text-shadow:0_1px_3px_rgba(0,0,0,0.85)]"
+          : "bg-background"
       } text-white`}
       style={readableTextColor ? { color: readableTextColor } : undefined}
     >
@@ -1298,35 +1306,42 @@ function Profile() {
         />
 
         <div className={`mx-auto px-4 ${isMySpaceLayout ? "max-w-5xl" : "max-w-4xl"}`}>
-          {activeCustomization.show_top_friends &&
-            topFriendProfiles.length > 0 &&
-            !isLockedPrivate && (
-              <div className="pt-4">
-                <TopFriendsRow
-                  friends={topFriendProfiles}
-                  accentColor={accentColor}
-                  textColor={readableTextColor ?? "#ffffff"}
-                  needsDarkPanel={showReadabilityPanel}
-                />
-              </div>
-            )}
+          {hasTopFriendsAbove && (
+            <div className="pt-4">
+              <TopFriendsRow
+                friends={topFriendProfiles}
+                accentColor={accentColor}
+                textColor={readableTextColor ?? "#ffffff"}
+                needsDarkPanel={showReadabilityPanel}
+                hasMediaBackground={hasMediaBackground}
+              />
+            </div>
+          )}
 
           <div
             className={
               isMySpaceLayout
-                ? "mt-2 lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start lg:gap-6"
-                : ""
+                ? "mt-3 lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:items-start lg:gap-6"
+                : hasTopFriendsAbove
+                  ? "mt-3"
+                  : ""
             }
           >
             <div
               className={`flex flex-col items-start gap-3 pb-6 text-left ${
                 isMySpaceLayout
                   ? `rounded-2xl border p-4 lg:sticky lg:top-4 ${
-                      showReadabilityPanel ? "bg-black/65 backdrop-blur-sm" : "bg-black/35"
+                      hasMediaBackground
+                        ? "bg-black/15"
+                        : showReadabilityPanel
+                          ? "bg-black/45"
+                          : "bg-black/20"
                     }`
-                  : showReadabilityPanel
-                    ? "rounded-2xl bg-black/55 px-4 pb-6 backdrop-blur-sm"
-                    : ""
+                  : hasMediaBackground
+                    ? `rounded-2xl bg-black/15 px-4 pb-6 ${hasTopFriendsAbove ? "pt-4" : ""}`
+                    : showReadabilityPanel
+                      ? `rounded-2xl bg-black/45 px-4 pb-6 ${hasTopFriendsAbove ? "pt-4" : ""}`
+                      : ""
               }`}
               style={
                 isMySpaceLayout
@@ -1334,7 +1349,7 @@ function Profile() {
                   : undefined
               }
             >
-              <div className="relative z-10 -mt-[50px]">
+              <div className={`relative z-10 ${hasTopFriendsAbove ? "mt-0" : "-mt-[50px]"}`}>
                 <button
                   type="button"
                   disabled={stories.length === 0}
@@ -1517,7 +1532,7 @@ function Profile() {
                     onClick={() =>
                       void navigate({ to: "/messages", search: { user: username } as never })
                     }
-                    className="rounded-full border-white/25 bg-black/40 font-bold text-white"
+                    className="rounded-full border-white/25 bg-black/20 font-bold text-white"
                     style={
                       hasCustomAccent || readableTextColor
                         ? {

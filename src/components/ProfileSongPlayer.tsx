@@ -181,7 +181,7 @@ export function ProfileSongPlayer({
   return (
     <div
       data-testid="profile-song-player"
-      className="inline-flex max-w-full items-center gap-2 rounded-xl border border-white/20 bg-black/65 px-3 py-2 backdrop-blur-sm"
+      className="inline-flex max-w-full items-center gap-2 rounded-xl border border-white/25 bg-black/25 px-3 py-2 [text-shadow:0_1px_3px_rgba(0,0,0,0.85)]"
       style={{ color: textColor }}
     >
       <button

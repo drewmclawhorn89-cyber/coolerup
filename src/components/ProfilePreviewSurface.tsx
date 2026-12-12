@@ -118,8 +118,15 @@ export function ProfilePreviewSurface({
     if (customization.background_type !== "video" || !bgMediaUrl || bgFailed) return;
     const el = bgVideoRef.current;
     if (!el) return;
+    el.defaultMuted = true;
     el.muted = true;
-    void el.play().catch(() => {});
+    el.playsInline = true;
+    try {
+      const p = el.play?.();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    } catch {
+      /* autoplay unsupported */
+    }
   }, [customization.background_type, bgMediaUrl, bgFailed]);
 
   const bgColor =
@@ -130,6 +137,8 @@ export function ProfilePreviewSurface({
   const accentColor = normalizeHexColor(customization.accent_color, "#fe2c55");
   const followTextColor = getContrastTextForAccent(accentColor);
   const showScrim = needsContrastOverlay(customization);
+  const hasMediaBg =
+    customization.background_type === "image" || customization.background_type === "video";
   const isMySpace = customization.layout_style === "myspace";
   const activeBgUrl = bgFailed ? null : (bgMediaUrl ?? directBg);
   const activeBannerUrl = bannerFailed ? null : (bannerUrl ?? directBanner);
@@ -137,12 +146,16 @@ export function ProfilePreviewSurface({
 
   const headerAndBio = (
     <div
-      className={`min-w-0 space-y-3 ${
+      className={`min-w-0 space-y-3 [text-shadow:0_1px_3px_rgba(0,0,0,0.85)] ${
         isMySpace
-          ? `rounded-2xl border border-white/15 p-3 sm:p-4 ${showScrim ? "bg-black/65" : "bg-black/35"}`
-          : showScrim
-            ? "rounded-2xl bg-black/55 p-3 sm:p-4"
-            : ""
+          ? `rounded-2xl border border-white/15 p-3 sm:p-4 ${
+              hasMediaBg ? "bg-black/15" : showScrim ? "bg-black/45" : "bg-black/20"
+            }`
+          : hasMediaBg
+            ? "rounded-2xl bg-black/15 p-3 sm:p-4"
+            : showScrim
+              ? "rounded-2xl bg-black/45 p-3 sm:p-4"
+              : ""
       }`}
     >
       <div className="flex min-w-0 items-center gap-3">
@@ -203,7 +216,7 @@ export function ProfilePreviewSurface({
         </button>
         <button
           type="button"
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border bg-black/40 px-4 py-2 text-xs font-bold"
+          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border bg-black/20 px-4 py-2 text-xs font-bold"
           style={{ borderColor: `${accentColor}88`, color: textColor }}
         >
           <MessageCircle className="h-3.5 w-3.5" /> Message
@@ -242,7 +255,7 @@ export function ProfilePreviewSurface({
         {[1, 2, 3, 4, 5, 6].map((n) => (
           <div
             key={n}
-            className="flex aspect-[3/4] items-end rounded-lg border border-white/10 bg-zinc-900/70 p-2"
+            className="flex aspect-[3/4] items-end rounded-lg border border-white/10 bg-zinc-900/40 p-2"
           >
             <span className="text-[10px] font-semibold text-white/75">Clip {n}</span>
           </div>
@@ -279,9 +292,15 @@ export function ProfilePreviewSurface({
           preload="auto"
           onLoadedData={() => {
             const el = bgVideoRef.current;
-            if (el) {
-              el.muted = true;
-              void el.play().catch(() => {});
+            if (!el) return;
+            el.defaultMuted = true;
+            el.muted = true;
+            el.playsInline = true;
+            try {
+              const p = el.play?.();
+              if (p && typeof p.catch === "function") p.catch(() => {});
+            } catch {
+              /* autoplay unsupported */
             }
           }}
           onError={() => setBgFailed(true)}
@@ -289,7 +308,11 @@ export function ProfilePreviewSurface({
         />
       )}
       {showScrim && (
-        <div className="pointer-events-none absolute inset-0 bg-black/55 backdrop-blur-[1px]" />
+        <div
+          className={`pointer-events-none absolute inset-0 ${
+            hasMediaBg ? "bg-black/15" : "bg-black/45"
+          }`}
+        />
       )}
 
       <div className="relative z-10">
@@ -308,9 +331,15 @@ export function ProfilePreviewSurface({
                 preload="auto"
                 onLoadedData={() => {
                   const el = bannerVideoRef.current;
-                  if (el) {
-                    el.muted = true;
-                    void el.play().catch(() => {});
+                  if (!el) return;
+                  el.defaultMuted = true;
+                  el.muted = true;
+                  el.playsInline = true;
+                  try {
+                    const p = el.play?.();
+                    if (p && typeof p.catch === "function") p.catch(() => {});
+                  } catch {
+                    /* autoplay unsupported */
                   }
                 }}
                 onError={() => setBannerFailed(true)}
@@ -340,6 +369,7 @@ export function ProfilePreviewSurface({
               accentColor={accentColor}
               textColor={textColor}
               needsDarkPanel={showScrim}
+              hasMediaBackground={hasMediaBg}
               previewOnly
               compact={compact}
             />

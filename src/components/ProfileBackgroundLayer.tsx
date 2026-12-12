@@ -63,20 +63,28 @@ export function ProfileBackgroundLayer({ customization, className = "" }: Props)
     if (bgType !== "video" || !resolvedUrl || mediaFailed) return;
     const el = videoRef.current;
     if (!el) return;
+    el.defaultMuted = true;
     el.muted = true;
-    void el.play().catch(() => {});
+    el.playsInline = true;
+    try {
+      const p = el.play?.();
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    } catch {
+      /* autoplay unsupported */
+    }
   }, [bgType, resolvedUrl, mediaFailed]);
 
   const activeMediaUrl = mediaFailed ? null : (resolvedUrl ?? direct);
   const bgColor =
     bgType === "color" ? normalizeHexColor(customization.background_color, "#000000") : "#000000";
+  const isMediaBg = bgType === "image" || bgType === "video";
   const showScrim = needsContrastOverlay(customization);
 
   return (
     <div
       data-testid="profile-background-layer"
       aria-hidden="true"
-      className={`pointer-events-none fixed inset-0 z-0 h-dvh w-full overflow-hidden ${className}`}
+      className={`pointer-events-none fixed inset-0 z-0 w-full overflow-hidden ${className}`}
       style={{ backgroundColor: bgColor }}
     >
       {bgType === "image" && activeMediaUrl && (
@@ -102,9 +110,15 @@ export function ProfileBackgroundLayer({ customization, className = "" }: Props)
           preload="auto"
           onLoadedData={() => {
             const el = videoRef.current;
-            if (el) {
-              el.muted = true;
-              void el.play().catch(() => {});
+            if (!el) return;
+            el.defaultMuted = true;
+            el.muted = true;
+            el.playsInline = true;
+            try {
+              const p = el.play?.();
+              if (p && typeof p.catch === "function") p.catch(() => {});
+            } catch {
+              /* autoplay unsupported */
             }
           }}
           onError={() => setMediaFailed(true)}
@@ -115,7 +129,7 @@ export function ProfileBackgroundLayer({ customization, className = "" }: Props)
       {showScrim && (
         <div
           data-testid="profile-contrast-overlay"
-          className="absolute inset-0 bg-black/60 backdrop-blur-[2px]"
+          className={isMediaBg ? "absolute inset-0 bg-black/15" : "absolute inset-0 bg-black/45"}
         />
       )}
     </div>

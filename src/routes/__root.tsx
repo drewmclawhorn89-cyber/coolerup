@@ -38,6 +38,7 @@ import { SubscriptionSync } from "../components/SubscriptionSync";
 import { ChristmasLiveAlerts } from "../components/ChristmasLiveAlerts";
 import { ThemeSync } from "../components/ThemeSync";
 import { MiniPlayer } from "../components/MiniPlayer";
+import { CountryTestBanner } from "../components/CountryTestBanner";
 import { hydrateParentControls, useKidsModeState } from "../lib/kidsMode";
 import { USE_SOUND_EVENT, type PlayerTrack } from "../lib/songPlayer";
 import type { Sound } from "../lib/sounds";
@@ -319,6 +320,7 @@ function AppShellWithKidsLock() {
   if (kidsActive) {
     return (
       <>
+        <CountryTestBanner />
         <UpdateGate>
           <BanGate>
             <IdGate>
@@ -336,6 +338,7 @@ function AppShellWithKidsLock() {
 
   return (
     <>
+      <CountryTestBanner />
       <CallProvider>
         <OnboardingGate />
         {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}

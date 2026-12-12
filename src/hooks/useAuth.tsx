@@ -10,6 +10,7 @@ import {
 import { refreshLifetime } from "@/lib/subscription";
 import { syncTrialsFromAccount } from "@/lib/trial";
 import { clearAgeVerificationCache, fetchAgeVerification } from "@/lib/ageVerification";
+import { clearCountryTestModeCache } from "@/lib/countryTestMode";
 import { toast } from "sonner";
 
 export type Profile = {
@@ -180,6 +181,7 @@ function useAuthState(): AuthValue {
   useEffect(() => {
     if (!user) {
       clearAgeVerificationCache();
+      clearCountryTestModeCache();
       setProfile(null);
       setIsAdmin(false);
       setResolvedAvatar(null);
@@ -312,6 +314,7 @@ function useAuthState(): AuthValue {
     // inherit the plan shown for this one.
     clearAccountSubscriptionCache();
     clearAgeVerificationCache();
+    clearCountryTestModeCache();
     await Promise.all([supabase.auth.signOut(), signOutFirebasePhone()]);
   };
 

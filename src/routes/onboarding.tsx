@@ -71,13 +71,18 @@ function OnboardingPage() {
   useEffect(() => {
     if (!auth.user) return;
     let alive = true;
-    void syncAccountRegion()
-      .then((res) => {
-        if (alive && res?.idRequired === true) setUkRequired(true);
-      })
-      .catch(() => {});
+    const sync = () => {
+      void syncAccountRegion()
+        .then((res) => {
+          if (alive) setUkRequired(res?.idRequired === true);
+        })
+        .catch(() => {});
+    };
+    sync();
+    window.addEventListener("coolerup:country-test-mode", sync);
     return () => {
       alive = false;
+      window.removeEventListener("coolerup:country-test-mode", sync);
     };
   }, [auth.user]);
 

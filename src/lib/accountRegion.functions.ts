@@ -1,25 +1,61 @@
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import {
+  effectiveCountryCodeForTestMode,
+  normalizeCountryTestMode,
+  type CountryTestMode,
+} from "./countryTestMode";
 import { requiresAccountId, trustedRequestCountry } from "./accountRegion";
+
+export type AccountRegionSyncResult = {
+  idRequired: boolean;
+  country: string | null;
+  testMode: CountryTestMode;
+};
 
 /** No country argument: only the hosting edge may establish the caller's region. */
 export const syncAccountRegion = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }) => {
+  .handler(async ({ context }): Promise<AccountRegionSyncResult> => {
     const request = getRequest() as Request & { cf?: unknown };
-    const country = trustedRequestCountry(request);
-    if (country) {
+    const realCountry = trustedRequestCountry(request);
+    if (realCountry) {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const { error } = await supabaseAdmin.from("account_access_regions").upsert({
         user_id: context.userId,
-        country_code: country,
+        country_code: realCountry,
         checked_at: new Date().toISOString(),
       });
       if (error) throw new Error("Unable to check your account location. Please try again.");
     }
+
+    let testMode: CountryTestMode = "off";
+    try {
+      const rpc = context.supabase.rpc.bind(context.supabase) as unknown as (
+        fn: string,
+      ) => Promise<{ data: unknown; error: unknown }>;
+      const { data: modeData, error: modeError } = await rpc("my_country_test_mode");
+      if (!modeError) testMode = normalizeCountryTestMode(modeData);
+    } catch {
+      testMode = "off";
+    }
+
+    if (testMode !== "off") {
+      const overrideCountry = effectiveCountryCodeForTestMode(testMode);
+      return {
+        idRequired: requiresAccountId(overrideCountry),
+        country: overrideCountry,
+        testMode,
+      };
+    }
+
     const { data, error } = await context.supabase.rpc("account_id_required", {
       _uid: context.userId,
     });
-    return { idRequired: error ? requiresAccountId(country) : data === true };
+    return {
+      idRequired: error ? requiresAccountId(realCountry) : data === true,
+      country: realCountry,
+      testMode: "off",
+    };
   });

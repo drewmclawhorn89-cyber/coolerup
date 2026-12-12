@@ -340,15 +340,27 @@ export function useAgeVerification(enabled = true) {
       return;
     }
     let alive = true;
-    void (async () => {
-      const next = await fetchAgeVerification();
-      if (!alive) return;
-      setVerification(next);
-      setLoading(false);
-      setChecked(true);
-    })();
+    const sync = () => {
+      void fetchAgeVerification().then((next) => {
+        if (!alive) return;
+        setVerification(next);
+        setLoading(false);
+        setChecked(true);
+      });
+    };
+    sync();
+    const onCountryMode = () => {
+      clearAgeVerificationCache();
+      sync();
+    };
+    if (typeof window !== "undefined") {
+      window.addEventListener("coolerup:country-test-mode", onCountryMode);
+    }
     return () => {
       alive = false;
+      if (typeof window !== "undefined") {
+        window.removeEventListener("coolerup:country-test-mode", onCountryMode);
+      }
     };
   }, [enabled]);
 

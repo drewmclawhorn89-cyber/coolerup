@@ -60,6 +60,14 @@ import {
   type AppStatus,
 } from "@/lib/maintenance";
 import { adminResetProfileCustomization } from "@/lib/profileCustomization";
+import {
+  COUNTRY_TEST_OPTIONS,
+  effectiveCountryCodeForTestMode,
+  normalizeCountryTestMode,
+  setOwnerCountryTestMode,
+  useCountryTestMode,
+} from "@/lib/countryTestMode";
+import { useAuth } from "@/hooks/useAuth";
 
 export const Route = createFileRoute("/admin")({
   staticData: { sitemap: false },
@@ -77,6 +85,7 @@ export const Route = createFileRoute("/admin")({
       raw === "ageverify" ||
       raw === "verification" ||
       raw === "kids" ||
+      raw === "features" ||
       raw === "update"
     ) {
       return { tab: raw };
@@ -114,6 +123,7 @@ type Tab =
   | "ageverify"
   | "verification"
   | "kids"
+  | "features"
   | "update";
 
 const reasonLabel = (id: string) => reasonDisplayLabel(id);
@@ -336,6 +346,77 @@ function SafetyScanPanel({ onDone }: { onDone: () => void }) {
   );
 }
 
+function FeaturesAdminPanel() {
+  const auth = useAuth();
+  const { allowed, mode, loading } = useCountryTestMode();
+  const [saving, setSaving] = useState(false);
+
+  const handleChange = async (nextRaw: string) => {
+    const next = normalizeCountryTestMode(nextRaw);
+    setSaving(true);
+    try {
+      const res = await setOwnerCountryTestMode(next, auth.user?.id);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(
+        res.mode === "off"
+          ? "Country Test Mode turned off (using real IP)"
+          : `Testing as ${COUNTRY_TEST_OPTIONS.find((o) => o.value === res.mode)?.label ?? res.mode}`,
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const effectiveCountry = effectiveCountryCodeForTestMode(mode);
+
+  return (
+    <section className="space-y-4">
+      <div className="rounded-xl border border-border bg-card p-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-semibold">Test As Country</h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {allowed
+                ? "Simulate a region for @drewmclawhorn3 only without affecting normal users or changing your real IP record."
+                : "Available only for @drewmclawhorn3."}
+            </p>
+          </div>
+          {allowed && (
+            <select
+              aria-label="Test As Country"
+              value={mode}
+              disabled={loading || saving}
+              onChange={(e) => void handleChange(e.target.value)}
+              className="h-9 min-w-[140px] rounded-md border border-input bg-background px-3 text-sm font-medium text-foreground outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
+            >
+              {COUNTRY_TEST_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        {allowed && (
+          <p className="mt-3 rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+            {mode === "off"
+              ? "Test Mode is Off — your account uses your real IP country."
+              : mode === "uk"
+                ? `Active: @drewmclawhorn3 is treated as country_code = "${effectiveCountry}" (UK 16+ rules apply).`
+                : mode === "us"
+                  ? `Active: @drewmclawhorn3 is treated as country_code = "${effectiveCountry}" (non-UK 13+ rules apply).`
+                  : "Active: @drewmclawhorn3 is testing in Everywhere mode (no country-specific lock)."}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function AdminPage() {
   const { tab: initialTab } = Route.useSearch();
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
@@ -517,6 +598,7 @@ function AdminPage() {
             ["ageverify", "ID Checks"],
             ["verification", "Verification"],
             ["kids", "Kids Safe"],
+            ["features", "Features"],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -1068,6 +1150,8 @@ function AdminPage() {
       {tab === "verification" && <AccountVerificationAdmin />}
 
       {tab === "kids" && <KidsSafeAdminPanel />}
+
+      {tab === "features" && <FeaturesAdminPanel />}
 
       {tab === "update" && (
         <section className="space-y-4">

@@ -202,21 +202,28 @@ export function ProfileBackgroundLayer({
           type="button"
           data-testid="profile-background-sound-toggle"
           onClick={handleToggleSound}
-          aria-label={muted ? "Turn on background video sound" : "Mute background video sound"}
+          aria-label={
+            muted
+              ? "Turn on background video sound"
+              : externalMuted
+                ? "Background video sound paused"
+                : "Mute background video sound"
+          }
+          title={
+            muted
+              ? "Turn on background video sound"
+              : externalMuted
+                ? "Background video sound paused"
+                : "Mute background video sound"
+          }
           className={`fixed ${
             soundButtonRightOffset ? "right-16" : "right-3"
-          } top-[max(0.75rem,env(safe-area-inset-top))] z-30 inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-white/25 bg-black/65 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-sm`}
+          } top-[max(0.75rem,env(safe-area-inset-top))] z-30 inline-flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm`}
         >
-          {muted ? (
-            <>
-              <VolumeX className="h-4 w-4 shrink-0" aria-hidden />
-              <span>Tap for sound</span>
-            </>
+          {muted || externalMuted ? (
+            <VolumeX className="h-4 w-4 shrink-0" aria-hidden />
           ) : (
-            <>
-              <Volume2 className="h-4 w-4 shrink-0" aria-hidden />
-              <span>{externalMuted ? "Sound paused" : "Sound on"}</span>
-            </>
+            <Volume2 className="h-4 w-4 shrink-0" aria-hidden />
           )}
         </button>
       )}

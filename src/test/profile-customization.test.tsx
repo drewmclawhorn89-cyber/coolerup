@@ -513,11 +513,13 @@ describe("MySpace profile UI components", () => {
 
       const video = screen.getByTestId("profile-background-video") as HTMLVideoElement;
       const toggle = screen.getByTestId("profile-background-sound-toggle");
+      expect(toggle.className).toContain("h-11");
+      expect(toggle.className).toContain("w-11");
 
-      // Unmuted autoplay rejected -> falls back cleanly to muted + "Tap for sound"
+      // Unmuted autoplay rejected -> falls back cleanly to muted
       await waitFor(() => {
         expect(video.muted).toBe(true);
-        expect(toggle.textContent).toContain("Tap for sound");
+        expect(toggle.getAttribute("aria-label")).toBe("Turn on background video sound");
       });
 
       // Now simulate browser allowing unmuted playback inside user tap gesture
@@ -526,7 +528,7 @@ describe("MySpace profile UI components", () => {
 
       await waitFor(() => {
         expect(video.muted).toBe(false);
-        expect(toggle.textContent).toContain("Sound on");
+        expect(toggle.getAttribute("aria-label")).toBe("Mute background video sound");
       });
 
       // Opening a post video / profile song temporarily mutes background video cleanly
@@ -542,7 +544,7 @@ describe("MySpace profile UI components", () => {
         />,
       );
       expect(video.muted).toBe(true);
-      expect(toggle.textContent).toContain("Sound paused");
+      expect(toggle.getAttribute("aria-label")).toBe("Background video sound paused");
     } finally {
       Object.defineProperty(HTMLMediaElement.prototype, "play", {
         configurable: true,

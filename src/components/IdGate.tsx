@@ -4,7 +4,7 @@ import { IdCard, Loader2, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AgeVerificationPanel } from "@/components/AgeVerificationDialog";
 import { useAuth } from "@/hooks/useAuth";
-import { MIN_AGE } from "@/lib/auth";
+import { UK_MIN_AGE } from "@/lib/auth";
 import {
   clearAgeVerificationCache,
   fetchAgeVerification,
@@ -187,7 +187,7 @@ export function IdGate({ children }: { children: React.ReactNode }) {
                 ? "Thanks. Your ID is waiting for approval."
                 : access === "rejected"
                   ? "Your ID was not approved. Send a new one to try again."
-                  : `UK accounts must confirm they are ${MIN_AGE} or older.`}
+                  : `UK accounts must confirm they are ${UK_MIN_AGE} or older.`}
             </p>
           </div>
         </div>

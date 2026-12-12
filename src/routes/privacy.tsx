@@ -176,10 +176,10 @@ function PrivacyPage() {
 
           <Section title="A note for parents and younger users">
             <p>
-              Coolerup is for people aged 16 and over. Every account must pass an ID check,
-              reviewed by a moderator, before it can be used. We do not knowingly collect personal
-              information from anyone under 16, and we ask that younger people do not create an
-              account.
+              Coolerup is for people aged 13 and over (16 and over in the United Kingdom, where
+              accounts must also pass an ID check before use). We do not knowingly collect personal
+              information from anyone under the minimum age for their region, and we ask that
+              younger people do not create an account.
             </p>
             <p>
               We do not show third-party behavioural advertising, we do not run interest-based ad
@@ -188,8 +188,8 @@ function PrivacyPage() {
               be reported from any video and is reviewed.
             </p>
             <p>
-              If you are a parent or guardian and believe someone under 16 has created an account,
-              email us at the address below and we will delete it.
+              If you are a parent or guardian and believe someone under 13 (or under 16 in the UK)
+              has created an account, email us at the address below and we will delete it.
             </p>
           </Section>
 

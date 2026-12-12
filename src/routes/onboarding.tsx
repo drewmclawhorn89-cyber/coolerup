@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { refreshProfile, useAuth } from "@/hooks/useAuth";
 import {
   MIN_AGE,
+  UK_MIN_AGE,
   USERNAME_MAX,
   checkUsernameAvailable,
   normalizeUsername,
@@ -13,6 +14,7 @@ import {
   validateBirthday,
   validateUsername,
 } from "@/lib/auth";
+import { syncAccountRegion } from "@/lib/accountRegion.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -39,10 +41,10 @@ export const Route = createFileRoute("/onboarding")({
 const STEPS = ["Username", "Birthday", "Profile"] as const;
 const AVATAR_PREFIX = "avatars:";
 
-/** Latest date that still makes someone at least MIN_AGE today. */
-function maxBirthday(): string {
+/** Latest date that still makes someone at least `minAge` today. */
+function maxBirthday(minAge: number = MIN_AGE): string {
   const d = new Date();
-  d.setFullYear(d.getFullYear() - MIN_AGE);
+  d.setFullYear(d.getFullYear() - minAge);
   return d.toISOString().slice(0, 10);
 }
 
@@ -60,8 +62,24 @@ function OnboardingPage() {
   const [available, setAvailable] = useState<boolean | null>(null);
   const [usernameError, setUsernameError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [ukRequired, setUkRequired] = useState(false);
   const seeded = useRef(false);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const activeMinAge = ukRequired ? UK_MIN_AGE : MIN_AGE;
+
+  useEffect(() => {
+    if (!auth.user) return;
+    let alive = true;
+    void syncAccountRegion()
+      .then((res) => {
+        if (alive && res?.idRequired === true) setUkRequired(true);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [auth.user]);
 
   // Pre-fill once the profile loads. Old accounts already have a handle, so we
   // show it instead of asking them to invent a new name — and we never
@@ -146,14 +164,14 @@ function OnboardingPage() {
   };
 
   const nextFromBirthday = () => {
-    const error = validateBirthday(birthday);
+    const error = validateBirthday(birthday, new Date(), activeMinAge);
     if (error) return void toast.error(error);
     setStep(2);
   };
 
   const finish = async () => {
     if (!auth.user || saving) return;
-    const birthdayError = validateBirthday(birthday);
+    const birthdayError = validateBirthday(birthday, new Date(), activeMinAge);
     if (birthdayError) {
       setStep(1);
       return void toast.error(birthdayError);
@@ -175,10 +193,12 @@ function OnboardingPage() {
         birthday,
         displayName,
         bio,
+        minAge: activeMinAge,
         ...(avatarUrl ? { avatarUrl } : {}),
       });
       if (!result.ok) {
         if (/username|taken|reserved|auto-generated|bot/i.test(result.error)) setStep(0);
+        else if (/birthday|at least 1[36]/i.test(result.error)) setStep(1);
         return void toast.error(result.error);
       }
       refreshProfile();
@@ -293,14 +313,14 @@ function OnboardingPage() {
             <div>
               <h2 className="font-display text-2xl">When's your birthday?</h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                You must be at least {MIN_AGE} to use Coolerup. We only use this to keep the app
-                safe for everyone.
+                You must be at least {activeMinAge} to use Coolerup. We only use this to keep the
+                app safe for everyone.
               </p>
             </div>
             <Input
               type="date"
               value={birthday}
-              max={maxBirthday()}
+              max={maxBirthday(activeMinAge)}
               onChange={(e) => setBirthday(e.target.value)}
               aria-label="Birthday"
             />

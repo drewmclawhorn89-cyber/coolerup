@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  UK_MIN_AGE,
   ageFromBirthday,
   normalizeUsername,
   profileNeedsOnboarding,
@@ -76,14 +77,21 @@ describe("validateBirthday", () => {
     expect(validateBirthday("", today)).toBeTruthy();
   });
 
-  it("rejects anyone under 16", () => {
-    expect(validateBirthday("2015-01-01", today)).toMatch(/at least 16/);
-    // 15 years old, one day short of 16.
-    expect(validateBirthday("2010-11-06", today)).toMatch(/at least 16/);
+  it("rejects anyone under 13 outside the UK", () => {
+    expect(validateBirthday("2015-01-01", today)).toMatch(/at least 13/);
+    // 12 years old, one day short of 13.
+    expect(validateBirthday("2013-11-06", today)).toMatch(/at least 13/);
   });
 
-  it("accepts someone who turns 16 today", () => {
-    expect(validateBirthday("2010-11-05", today)).toBeNull();
+  it("accepts someone who turns 13 today outside the UK", () => {
+    expect(validateBirthday("2013-11-05", today)).toBeNull();
+    expect(validateBirthday("2011-05-01", today)).toBeNull();
+  });
+
+  it("keeps 16+ required when UK minimum age is passed", () => {
+    expect(validateBirthday("2013-11-05", today, UK_MIN_AGE)).toMatch(/at least 16/);
+    expect(validateBirthday("2010-11-06", today, UK_MIN_AGE)).toMatch(/at least 16/);
+    expect(validateBirthday("2010-11-05", today, UK_MIN_AGE)).toBeNull();
   });
 
   it("rejects future dates", () => {

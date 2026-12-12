@@ -14,7 +14,8 @@ import { supabase } from "@/integrations/supabase/client";
  *   from it but never overwrite an existing handle that has videos attached.
  */
 
-export const MIN_AGE = 16;
+export const MIN_AGE = 13;
+export const UK_MIN_AGE = 16;
 export const USERNAME_MIN = 3;
 export const USERNAME_MAX = 30;
 
@@ -104,15 +105,19 @@ export function ageFromBirthday(birthday: string, today: Date = new Date()): num
   return age;
 }
 
-export function validateBirthday(raw: string, today: Date = new Date()): string | null {
+export function validateBirthday(
+  raw: string,
+  today: Date = new Date(),
+  minAge: number = MIN_AGE,
+): string | null {
   const value = raw.trim();
   if (!value) return "Add your birthday";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return "Use a valid date";
   const parsed = new Date(`${value}T00:00:00`);
   if (Number.isNaN(parsed.getTime())) return "Use a valid date";
   if (parsed.getTime() > today.getTime()) return "Birthday can't be in the future";
-  if (ageFromBirthday(value, today) < MIN_AGE)
-    return `You must be at least ${MIN_AGE} to use Coolerup`;
+  if (ageFromBirthday(value, today) < minAge)
+    return `You must be at least ${minAge} to use Coolerup`;
   return null;
 }
 
@@ -197,6 +202,8 @@ export type OnboardingInput = {
   bio?: string;
   /** Stored reference, e.g. `avatars:<userId>/avatar.jpg`, or a plain URL. */
   avatarUrl?: string | null;
+  /** Regional minimum age (16 in the UK, 13 elsewhere). */
+  minAge?: number;
 };
 
 export type SaveResult = { ok: true } | { ok: false; error: string };
@@ -228,7 +235,8 @@ export async function saveOnboarding(
   if (!usernameCheck.ok) return { ok: false, error: usernameCheck.error };
   const username = usernameCheck.value;
 
-  const birthdayError = validateBirthday(input.birthday);
+  const requiredMinAge = input.minAge ?? MIN_AGE;
+  const birthdayError = validateBirthday(input.birthday, new Date(), requiredMinAge);
   if (birthdayError) return { ok: false, error: birthdayError };
 
   const displayName = (input.displayName ?? "").trim();

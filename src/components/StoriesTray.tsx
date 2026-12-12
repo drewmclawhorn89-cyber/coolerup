@@ -156,6 +156,15 @@ export function StoriesTray({
           stories={activeGroup.stories}
           isOwn={activeGroup.isOwn}
           authorAvatar={activeGroup.avatarUrl}
+          authorName={activeGroup.displayName}
+          onAddStory={
+            activeGroup.isOwn
+              ? () => {
+                  setViewerGroupIndex(null);
+                  onOpenCreator();
+                }
+              : undefined
+          }
           hasNextUser={viewerGroupIndex !== null && viewerGroupIndex + 1 < groups.length}
           hasPrevUser={viewerGroupIndex !== null && viewerGroupIndex > 0}
           onNextUser={() => {

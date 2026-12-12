@@ -569,13 +569,13 @@ export async function fetchStoryViewers(storyId: string): Promise<StoryViewerEnt
 export function formatStoryViewTime(iso: string, nowMs = Date.now()): string {
   const at = new Date(iso).getTime();
   if (!Number.isFinite(at)) return "";
-  const diffSec = Math.max(0, Math.floor((nowMs - at) / 1000));
-  if (diffSec < 60) return "Just now";
+  const diffSec = Math.max(1, Math.floor((nowMs - at) / 1000));
+  if (diffSec < 60) return `${diffSec}s ago`;
   const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin}m`;
+  if (diffMin < 60) return `${diffMin}m ago`;
   const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return `${diffHr}h`;
-  return `${Math.floor(diffHr / 24)}d`;
+  if (diffHr < 24) return `${diffHr}h ago`;
+  return `${Math.floor(diffHr / 24)}d ago`;
 }
 
 /** Fetches active stories for the viewer and accounts they follow, grouped like TikTok's Story Tray. */

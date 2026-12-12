@@ -387,4 +387,30 @@ describe("StoryViewer TikTok playback, stickers, reactions & tray navigation", (
     fireEvent.click(screen.getByLabelText("Next"));
     expect(onNextUser).toHaveBeenCalledTimes(1);
   });
+
+  it("shows TikTok display name header, add-to-story badge, and options sheet on owner stories", async () => {
+    const onAddStory = vi.fn();
+    render(
+      <StoryViewer
+        stories={[stories[0]!]}
+        isOwn
+        authorName="Drew McLawhorn"
+        onAddStory={onAddStory}
+        onClose={vi.fn()}
+        onDeleted={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("Drew McLawhorn")).toBeInTheDocument();
+    expect(screen.getByText("Viewers")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add to story" }));
+    expect(onAddStory).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Story options" }));
+    const optionsDialog = await screen.findByRole("dialog", { name: "Story options" });
+    expect(optionsDialog).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete story" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Share story" })).toBeInTheDocument();
+  });
 });

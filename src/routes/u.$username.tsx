@@ -1911,6 +1911,15 @@ function Profile() {
           stories={stories}
           isOwn={isOwn}
           authorAvatar={shownAvatar}
+          authorName={displayName}
+          onAddStory={
+            isOwn
+              ? () => {
+                  setStoryOpen(false);
+                  setStoryCreatorOpen(true);
+                }
+              : undefined
+          }
           onClose={() => setStoryOpen(false)}
           onDeleted={(id) => setStories((p) => p.filter((s) => s.id !== id))}
           onLikeChange={(id, _liked, count) =>

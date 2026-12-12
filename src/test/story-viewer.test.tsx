@@ -48,6 +48,10 @@ vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }),
 }));
 
+const mockSendStoryReply = vi.hoisted(() =>
+  vi.fn<() => Promise<{ ok: boolean; error?: string }>>(),
+);
+
 vi.mock("@/lib/stories", () => ({
   resolveStoryUrl: (url: string) => Promise.resolve(url),
   fetchLikedStoryIds: () => Promise.resolve(new Set<string>()),
@@ -55,6 +59,8 @@ vi.mock("@/lib/stories", () => ({
   deleteStory: () => Promise.resolve(),
   fetchStoryViewers: (...args: unknown[]) => state.fetchStoryViewers(...(args as [])),
   recordStoryView: (...args: unknown[]) => state.recordStoryView(...(args as [])),
+  markStorySeen: vi.fn(),
+  STORY_QUICK_REACTIONS: ["❤️", "😂", "😮", "😢", "👏", "🔥"] as const,
   formatStoryViewTime: () => "2m",
 }));
 
@@ -66,7 +72,7 @@ vi.mock("@/lib/prefs", () => ({ haptic: vi.fn() }));
 
 vi.mock("@/lib/storyReplies", () => ({
   MAX_STORY_REPLY_LENGTH: 200,
-  sendStoryReply: () => Promise.resolve({ ok: true }),
+  sendStoryReply: (...args: unknown[]) => mockSendStoryReply(...(args as [])),
 }));
 
 import { StoryViewer } from "@/components/StoryViewer";
@@ -83,6 +89,7 @@ describe("StoryViewer multi-story navigation", () => {
     state.handle = null;
     state.fetchStoryViewers.mockResolvedValue([]);
     state.recordStoryView.mockResolvedValue(undefined);
+    mockSendStoryReply.mockResolvedValue({ ok: true });
   });
 
   it("renders one progress segment per story and starts on the first", async () => {
@@ -300,5 +307,84 @@ describe("StoryViewer TikTok-style viewers tracking and sheet", () => {
     fireEvent.click(trigger);
     expect(await screen.findByRole("dialog", { name: "Story viewers" })).toBeInTheDocument();
     expect(state.fetchStoryViewers).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("StoryViewer TikTok playback, stickers, reactions & tray navigation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.user = { id: "viewer-1" };
+    state.handle = "alice";
+    state.fetchStoryViewers.mockResolvedValue([]);
+    state.recordStoryView.mockResolvedValue(undefined);
+    mockSendStoryReply.mockResolvedValue({ ok: true });
+  });
+
+  it("renders author header, pause toggle, and custom text sticker + CSS filter", async () => {
+    const { encodeStoryStyleMeta } = await import("@/lib/storyPostMeta");
+    const styledUrl = encodeStoryStyleMeta("https://cdn.test/styled.jpg", {
+      text: "Golden hour!",
+      textStyle: "neon",
+      textPos: "top",
+      textColor: "pink",
+      filter: "warm",
+      bg: "gradient",
+    });
+
+    const styledStories: Story[] = [
+      {
+        ...stories[0]!,
+        id: "styled-1",
+        media_url: styledUrl,
+      },
+    ];
+
+    render(
+      <StoryViewer
+        stories={styledStories}
+        isOwn={false}
+        authorAvatar="https://cdn.test/avatar.jpg"
+        onClose={vi.fn()}
+        onDeleted={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("@drew")).toBeInTheDocument();
+    expect(await screen.findByTestId("story-text-sticker")).toHaveTextContent("Golden hour!");
+
+    const img = screen.getByAltText("Story");
+    expect(img).toHaveStyle({ filter: "sepia(0.22) saturate(1.28) brightness(1.04)" });
+
+    const pauseBtn = screen.getByRole("button", { name: "Pause story" });
+    fireEvent.click(pauseBtn);
+    expect(screen.getByRole("button", { name: "Play story" })).toBeInTheDocument();
+  });
+
+  it("sends quick emoji reactions for non-owners and advances across tray users", async () => {
+    const onNextUser = vi.fn();
+    render(
+      <StoryViewer
+        stories={[stories[0]!]}
+        isOwn={false}
+        hasNextUser
+        onNextUser={onNextUser}
+        onClose={vi.fn()}
+        onDeleted={vi.fn()}
+      />,
+    );
+
+    const reactFire = await screen.findByRole("button", { name: "React 🔥" });
+    fireEvent.click(reactFire);
+
+    await waitFor(() =>
+      expect(mockSendStoryReply).toHaveBeenCalledWith(
+        stories[0],
+        { id: "viewer-1", handle: "alice" },
+        "Reacted 🔥 to your story",
+      ),
+    );
+
+    fireEvent.click(screen.getByLabelText("Next"));
+    expect(onNextUser).toHaveBeenCalledTimes(1);
   });
 });

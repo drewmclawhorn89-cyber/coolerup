@@ -5,20 +5,36 @@ import { untypedDb } from "@/lib/untypedDb";
 
 import {
   encodeStoryPostMeta,
+  encodeStoryStyleMeta,
   parseStoryPostMeta,
+  parseStoryStyleMeta,
   sanitizeStoryText,
+  storyFilterCss,
   storyOriginalPostHref,
   type SharedPostStoryMeta,
   type StoryBackdropStyle,
+  type StoryFilterStyle,
+  type StoryStyleMeta,
+  type StoryTextColor,
+  type StoryTextPosition,
+  type StoryTextStyle,
 } from "@/lib/storyPostMeta";
 
 export {
   encodeStoryPostMeta,
+  encodeStoryStyleMeta,
   parseStoryPostMeta,
+  parseStoryStyleMeta,
   sanitizeStoryText,
+  storyFilterCss,
   storyOriginalPostHref,
   type SharedPostStoryMeta,
   type StoryBackdropStyle,
+  type StoryFilterStyle,
+  type StoryStyleMeta,
+  type StoryTextColor,
+  type StoryTextPosition,
+  type StoryTextStyle,
 };
 
 export type Story = {
@@ -66,13 +82,51 @@ export type SharePostToStoryOptions = {
 };
 
 export const STORIES_CHANGED_EVENT = "coolerup:stories-changed";
+export const STORY_SEEN_EVENT = "coolerup:story-seen";
+export const STORY_QUICK_REACTIONS = ["❤️", "😂", "😮", "😢", "👏", "🔥"] as const;
+
+export type StoryTrayGroup = {
+  username: string;
+  displayName: string | null;
+  avatarUrl: string | null;
+  stories: Story[];
+  hasUnviewed: boolean;
+  isOwn: boolean;
+};
 
 const STORY_PREFIX = "storage:";
+const SEEN_STORIES_KEY = "coolerup:seen-stories:v1";
 const db = untypedDb;
 
 export function notifyStoriesChanged(username?: string | null) {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent(STORIES_CHANGED_EVENT, { detail: { username } }));
+}
+
+export function getSeenStoryIds(): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = window.localStorage.getItem(SEEN_STORIES_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((id): id is string => typeof id === "string"));
+  } catch {
+    return new Set();
+  }
+}
+
+export function markStorySeen(storyId: string): void {
+  if (!storyId || typeof window === "undefined") return;
+  try {
+    const current = getSeenStoryIds();
+    if (current.has(storyId)) return;
+    const next = [...Array.from(current).slice(-299), storyId];
+    window.localStorage.setItem(SEEN_STORIES_KEY, JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent(STORY_SEEN_EVENT, { detail: { storyId } }));
+  } catch {
+    /* ignore storage errors */
+  }
 }
 
 export function validatePostForStory(
@@ -130,7 +184,7 @@ export async function fetchStories(username: string): Promise<Story[]> {
   return (data ?? []) as Story[];
 }
 
-export async function postStory(file: File, username: string) {
+export async function postStory(file: File, username: string, style?: StoryStyleMeta) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -142,13 +196,20 @@ export async function postStory(file: File, username: string) {
     .from("videos")
     .upload(path, file, { contentType: file.type });
   if (upErr) throw upErr;
+  const mediaUrl = encodeStoryStyleMeta(STORY_PREFIX + path, style);
   const { error } = await db.from("stories").insert({
     user_id: user.id,
     username,
     media_type: type,
-    media_url: STORY_PREFIX + path,
+    media_url: mediaUrl,
   });
-  if (error) throw error;
+  if (error) {
+    const msg = error.message ?? "";
+    if (/row-level security/i.test(msg)) {
+      throw new Error("Complete ID verification to post a story");
+    }
+    throw error;
+  }
   notifyStoriesChanged(username);
 }
 
@@ -515,4 +576,83 @@ export function formatStoryViewTime(iso: string, nowMs = Date.now()): string {
   const diffHr = Math.floor(diffMin / 60);
   if (diffHr < 24) return `${diffHr}h`;
   return `${Math.floor(diffHr / 24)}d`;
+}
+
+/** Fetches active stories for the viewer and accounts they follow, grouped like TikTok's Story Tray. */
+export async function fetchFollowingStories(
+  followingHandles: string[],
+  ownHandle?: string | null,
+): Promise<StoryTrayGroup[]> {
+  const cleanOwn = ownHandle?.replace(/^@+/, "").trim() || null;
+  const handles = Array.from(
+    new Set(
+      [
+        ...(cleanOwn ? [cleanOwn] : []),
+        ...followingHandles.map((h) => h.replace(/^@+/, "").trim()).filter(Boolean),
+      ].slice(0, 80),
+    ),
+  );
+  if (handles.length === 0) return [];
+
+  const { data, error } = await db
+    .from("stories")
+    .select("*")
+    .in("username", handles)
+    .gt("expires_at", new Date().toISOString())
+    .order("created_at", { ascending: true });
+  if (error || !Array.isArray(data) || data.length === 0) return [];
+
+  const byUser = new Map<string, Story[]>();
+  for (const row of data as Story[]) {
+    if (!row?.username) continue;
+    const list = byUser.get(row.username) ?? [];
+    list.push(row);
+    byUser.set(row.username, list);
+  }
+
+  const activeUsers = Array.from(byUser.keys());
+  if (activeUsers.length === 0) return [];
+
+  const { data: profiles } = await supabase
+    .from("profiles")
+    .select("handle, display_name, avatar_url")
+    .in("handle", activeUsers);
+
+  const profileMap = new Map<string, { display_name: string | null; avatar_url: string | null }>();
+  for (const p of (profiles ?? []) as Array<{
+    handle?: string | null;
+    display_name?: string | null;
+    avatar_url?: string | null;
+  }>) {
+    if (!p.handle) continue;
+    profileMap.set(p.handle, {
+      display_name: p.display_name?.trim() ? p.display_name.trim() : null,
+      avatar_url: p.avatar_url ?? null,
+    });
+  }
+
+  const seen = getSeenStoryIds();
+  const groups = await Promise.all(
+    activeUsers.map(async (username): Promise<StoryTrayGroup> => {
+      const userStories = byUser.get(username) ?? [];
+      const info = profileMap.get(username);
+      const isOwn = cleanOwn ? username.toLowerCase() === cleanOwn.toLowerCase() : false;
+      return {
+        username,
+        displayName: info?.display_name ?? null,
+        avatarUrl: await resolveStoryAvatarUrl(info?.avatar_url),
+        stories: userStories,
+        hasUnviewed: isOwn ? false : userStories.some((s) => !seen.has(s.id)),
+        isOwn,
+      };
+    }),
+  );
+
+  return groups.sort((a, b) => {
+    if (a.isOwn !== b.isOwn) return a.isOwn ? -1 : 1;
+    if (a.hasUnviewed !== b.hasUnviewed) return a.hasUnviewed ? -1 : 1;
+    const aLatest = a.stories[a.stories.length - 1]?.created_at ?? "";
+    const bLatest = b.stories[b.stories.length - 1]?.created_at ?? "";
+    return bLatest.localeCompare(aLatest);
+  });
 }

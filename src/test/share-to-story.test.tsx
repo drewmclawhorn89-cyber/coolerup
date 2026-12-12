@@ -219,6 +219,30 @@ describe("TikTok-style share post to story", () => {
       expect(resolved).toBe("https://signed.test/v.mp4");
     });
 
+    it("round-trips custom text sticker, filter, backdrop, and muted style metadata", async () => {
+      const { encodeStoryStyleMeta, parseStoryStyleMeta } = await import("@/lib/storyPostMeta");
+      const encoded = encodeStoryStyleMeta("storage:u-viewer/clip.mp4", {
+        text: "Weekend vibes",
+        textStyle: "boxed",
+        textPos: "bottom",
+        textColor: "cyan",
+        filter: "vivid",
+        bg: "gradient",
+        muted: true,
+      });
+
+      expect(parseStoryPostMeta(encoded).rawMediaUrl).toBe("storage:u-viewer/clip.mp4");
+      expect(parseStoryStyleMeta(encoded)).toEqual({
+        text: "Weekend vibes",
+        textStyle: "boxed",
+        textPos: "bottom",
+        textColor: "cyan",
+        filter: "vivid",
+        bg: "gradient",
+        muted: true,
+      });
+    });
+
     it("rejects private, paid, mature, youtube, live, processing, and tiktok embed posts", () => {
       expect(validatePostForStory({ video_url: "storage:u1/a.mp4", is_private: true }).ok).toBe(
         false,

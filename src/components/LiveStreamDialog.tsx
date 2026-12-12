@@ -153,6 +153,7 @@ type Props = {
   onRecord: () => void;
   onPhoto: () => void;
   onUpload: () => void;
+  onStory?: () => void;
 };
 
 const viewerId = () =>
@@ -201,6 +202,7 @@ export function LiveStreamDialog({
   onRecord,
   onPhoto,
   onUpload,
+  onStory,
 }: Props) {
   const music = useMusicPlayer();
   const [mode, setMode] = useState<Mode>(null);
@@ -1569,6 +1571,32 @@ export function LiveStreamDialog({
                 </span>
               </span>
             </button>
+            {onStory && (
+              <button
+                onClick={() => {
+                  closeMenu();
+                  onStory();
+                }}
+                type="button"
+                data-testid="add-story-menu-button"
+                className="box-border flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-2xl border border-white/10 px-4 py-[14px] text-left hover:bg-white/5"
+              >
+                <span
+                  data-testid="create-sheet-row-icon"
+                  className="flex h-[52px] w-[52px] min-w-[52px] shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-[#fe2c55] to-pink-500 text-white"
+                >
+                  <ImageIcon />
+                </span>
+                <span className="min-w-0 flex-1 overflow-hidden">
+                  <span className="block w-full truncate text-[17px] font-semibold leading-tight text-white">
+                    Add to story
+                  </span>
+                  <span className="block w-full truncate text-[14px] leading-snug text-zinc-400">
+                    24h photo or video with text &amp; filters
+                  </span>
+                </span>
+              </button>
+            )}
           </div>
         </DialogContent>
       </Dialog>

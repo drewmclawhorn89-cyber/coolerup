@@ -78,7 +78,14 @@ import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { TikTokProfileCard } from "@/components/TikTokProfileCard";
 import { VideoCard } from "@/components/VideoCard";
 import { StoryViewer } from "@/components/StoryViewer";
-import { fetchStories, postStory, STORIES_CHANGED_EVENT, type Story } from "@/lib/stories";
+import { StoryCreatorDialog } from "@/components/StoryCreatorDialog";
+import {
+  fetchStories,
+  getSeenStoryIds,
+  STORIES_CHANGED_EVENT,
+  STORY_SEEN_EVENT,
+  type Story,
+} from "@/lib/stories";
 import { useChristmasMode } from "@/lib/christmas";
 import { toast } from "sonner";
 import { followUser, unfollowUser } from "@/lib/follow";
@@ -417,8 +424,8 @@ function Profile() {
   const viewer = useRef<HTMLDivElement>(null);
   const [stories, setStories] = useState<Story[]>([]);
   const [storyOpen, setStoryOpen] = useState(false);
-  const [storyUploading, setStoryUploading] = useState(false);
-  const storyFile = useRef<HTMLInputElement>(null);
+  const [storyCreatorOpen, setStoryCreatorOpen] = useState(false);
+  const [seenStoryIds, setSeenStoryIds] = useState<Set<string>>(() => getSeenStoryIds());
   const [followStatus, setFollowStatus] = useState<FollowRelationStatus>("none");
   const [followsViewer, setFollowsViewer] = useState(false);
   const friends = areProfileFriends(followStatus, followsViewer);
@@ -983,29 +990,11 @@ function Profile() {
     return () => window.removeEventListener(STORIES_CHANGED_EVENT, onStoriesChanged);
   }, [username]);
 
-  async function addStory(picked: FileList | File[] | null) {
-    if (!username) return;
-    const files = Array.from(picked ?? []).filter(
-      (file) => file.type.startsWith("image/") || file.type.startsWith("video/"),
-    );
-    if (files.length === 0) {
-      toast.error("Pick a photo or video");
-      return;
-    }
-    setStoryUploading(true);
-    try {
-      // Post in the order they were picked so the viewer plays them back in
-      // the same order. Each file becomes its own story item.
-      for (const file of files) await postStory(file, username);
-      setStories(await fetchStories(username));
-      toast.success(files.length > 1 ? `${files.length} stories posted` : "Story posted");
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Couldn't post story");
-    } finally {
-      setStoryUploading(false);
-      if (storyFile.current) storyFile.current.value = "";
-    }
-  }
+  useEffect(() => {
+    const syncSeen = () => setSeenStoryIds(getSeenStoryIds());
+    window.addEventListener(STORY_SEEN_EVENT, syncSeen);
+    return () => window.removeEventListener(STORY_SEEN_EVENT, syncSeen);
+  }, []);
 
   // --- Paged grids ---------------------------------------------------------
   // Every tab loads 30 cards at a time via `.range()`, so a creator with 1,500
@@ -1295,7 +1284,7 @@ function Profile() {
       {hasCustomBackground && (
         <ProfileBackgroundLayer
           customization={activeCustomization}
-          externalMuted={open !== null || storyOpen || profileSongPlaying}
+          externalMuted={open !== null || storyOpen || storyCreatorOpen || profileSongPlaying}
           stackBelowCoverSound={hasVideoCover}
         />
       )}
@@ -1369,7 +1358,9 @@ function Profile() {
                     christmas
                       ? "christmas-ring p-0.5"
                       : stories.length
-                        ? "bg-gradient-to-tr from-primary to-pink-500 p-0.5"
+                        ? isOwn || stories.some((s) => !seenStoryIds.has(s.id))
+                          ? "bg-gradient-to-tr from-[#fe2c55] via-pink-500 to-cyan-400 p-0.5"
+                          : "bg-gradient-to-tr from-zinc-500 to-zinc-600 p-0.5"
                         : ""
                   }`}
                 >
@@ -1394,25 +1385,14 @@ function Profile() {
                   className={isOwn ? "absolute bottom-1 left-1" : "absolute bottom-1 right-1"}
                 />
                 {isOwn && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => storyFile.current?.click()}
-                      disabled={storyUploading}
-                      aria-label="Add to your story"
-                      className="absolute bottom-0 right-0 flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-primary text-primary-foreground disabled:opacity-50"
-                    >
-                      <Plus className="h-4 w-4" />
-                    </button>
-                    <input
-                      ref={storyFile}
-                      type="file"
-                      accept="image/*,video/*"
-                      multiple
-                      className="hidden"
-                      onChange={(e) => void addStory(e.target.files)}
-                    />
-                  </>
+                  <button
+                    type="button"
+                    onClick={() => setStoryCreatorOpen(true)}
+                    aria-label="Add to your story"
+                    className="absolute bottom-0 right-0 flex h-8 w-8 items-center justify-center rounded-full border-2 border-white bg-primary text-primary-foreground"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </button>
                 )}
               </div>
               <div className="min-w-0 max-w-full">
@@ -1930,6 +1910,7 @@ function Profile() {
         <StoryViewer
           stories={stories}
           isOwn={isOwn}
+          authorAvatar={shownAvatar}
           onClose={() => setStoryOpen(false)}
           onDeleted={(id) => setStories((p) => p.filter((s) => s.id !== id))}
           onLikeChange={(id, _liked, count) =>
@@ -1956,6 +1937,19 @@ function Profile() {
           onOpenProfile={(handle) => {
             setStoryOpen(false);
             void navigate({ to: "/u/$username", params: { username: handle } });
+          }}
+        />
+      )}
+
+      {isOwn && (
+        <StoryCreatorDialog
+          open={storyCreatorOpen}
+          username={username}
+          onClose={() => setStoryCreatorOpen(false)}
+          onPosted={() => {
+            void fetchStories(username)
+              .then(setStories)
+              .catch(() => {});
           }}
         />
       )}

@@ -89,6 +89,10 @@ const RecordDialog = lazy(() =>
 const PhotoDialog = lazy(() =>
   import("@/components/PhotoDialog").then((m) => ({ default: m.PhotoDialog })),
 );
+const StoryCreatorDialog = lazy(() =>
+  import("@/components/StoryCreatorDialog").then((m) => ({ default: m.StoryCreatorDialog })),
+);
+import { StoriesTray } from "@/components/StoriesTray";
 import {
   fetchMyLikes,
   fetchRepostsByHandles,
@@ -589,6 +593,7 @@ function Index() {
   const [uploadFull, setUploadFull] = useState(false);
   const [recordingOpen, setRecordingOpen] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const [storyCreatorOpen, setStoryCreatorOpen] = useState(false);
   /** Set when a viewer taps a card on the LIVE tab; opens that room. */
   const [liveWatchHost, setLiveWatchHost] = useState<LiveHost | null>(null);
   // Keep the create menu mounted after its first open. "Go live" closes the
@@ -1918,6 +1923,29 @@ function Index() {
                 </div>
               </div>
 
+              <StoriesTray
+                followingHandles={followingList}
+                ownHandle={auth.handle}
+                ownAvatar={auth.avatar}
+                onOpenCreator={() =>
+                  guardOnboarding(() => (auth.user ? setStoryCreatorOpen(true) : auth.signIn()))
+                }
+                onOpenProfile={(handle) =>
+                  void navigate({ to: "/u/$username", params: { username: handle } })
+                }
+                onOpenPost={(meta) => {
+                  if (meta.kind === "full") {
+                    void navigate({ to: "/watch/$id", params: { id: meta.postId } });
+                  } else {
+                    void navigate({
+                      to: "/u/$username",
+                      params: { username: meta.author },
+                      search: { video: meta.postId },
+                    });
+                  }
+                }}
+              />
+
               <div className="mx-auto w-full max-w-2xl space-y-3 px-6 pb-[calc(7rem+env(safe-area-inset-bottom))] pt-6">
                 {followRequests.length > 0 && (
                   <section
@@ -2293,6 +2321,19 @@ function Index() {
                 setUploading(true);
               })
             }
+            onStory={() =>
+              guardOnboarding(() => (auth.user ? setStoryCreatorOpen(true) : auth.signIn()))
+            }
+          />
+        </Suspense>
+      )}
+
+      {storyCreatorOpen && auth.user && (
+        <Suspense fallback={null}>
+          <StoryCreatorDialog
+            open={storyCreatorOpen}
+            username={auth.handle ?? auth.onboarding.username}
+            onClose={() => setStoryCreatorOpen(false)}
           />
         </Suspense>
       )}

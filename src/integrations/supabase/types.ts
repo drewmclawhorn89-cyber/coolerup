@@ -3834,6 +3834,104 @@ export type Database = {
         }
         Relationships: []
       }
+      story_highlight_items: {
+        Row: {
+          created_at: string
+          highlight_id: string
+          id: string
+          media_type: string
+          media_url: string
+          position: number
+          story_created_at: string
+          story_id: string | null
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          highlight_id: string
+          id?: string
+          media_type: string
+          media_url: string
+          position?: number
+          story_created_at?: string
+          story_id?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          highlight_id?: string
+          id?: string
+          media_type?: string
+          media_url?: string
+          position?: number
+          story_created_at?: string
+          story_id?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "story_highlight_items_highlight_id_fkey"
+            columns: ["highlight_id"]
+            isOneToOne: false
+            referencedRelation: "story_highlights"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "story_highlight_items_story_id_fkey"
+            columns: ["story_id"]
+            isOneToOne: false
+            referencedRelation: "stories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "story_highlight_items_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      story_highlights: {
+        Row: {
+          cover_url: string | null
+          created_at: string
+          id: string
+          title: string
+          updated_at: string
+          user_id: string
+          username: string
+        }
+        ComputedFields: never
+        Insert: {
+          cover_url?: string | null
+          created_at?: string
+          id?: string
+          title: string
+          updated_at?: string
+          user_id: string
+          username: string
+        }
+        Update: {
+          cover_url?: string | null
+          created_at?: string
+          id?: string
+          title?: string
+          updated_at?: string
+          user_id?: string
+          username?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "story_highlights_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       story_likes: {
         Row: {
           created_at: string
@@ -5190,6 +5288,10 @@ export type Database = {
       can_use_country_test_mode: { Args: { _uid: string }; Returns: boolean }
       can_view_account: {
         Args: { _owner_handle: string; _owner_id: string; _viewer_id: string }
+        Returns: boolean
+      }
+      can_view_story_highlight: {
+        Args: { _owner_id: string }
         Returns: boolean
       }
       check_creator_fund: { Args: { p_user_id?: string }; Returns: Json }

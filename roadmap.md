@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Apply missing story highlight setup; signed-in creation, reload, viewer opening and deletion verified using only a temporary test highlight.
+
 - [x] Require account ID worldwide with no location bypasses; 44 tests pass and signed-in Home, Settings and Messages show the ID lock. Adult checks, valid approvals and owner/bot exemptions unchanged. Supersedes both UK-only tasks below.
 
 - [x] Fix non-UK accounts incorrectly receiving the UK ID pop-up: only confirmed GB locations require account ID, missing locations no longer count as UK. 44 tests pass; signed-in Home, Settings and Messages open without the pop-up; adult gates unchanged. Real UK edge detection remains unverified.

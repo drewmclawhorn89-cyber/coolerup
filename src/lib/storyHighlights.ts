@@ -60,7 +60,7 @@ function isMissingSchemaError(
 
 function mapWriteError(error: { code?: string; message?: string } | null | undefined): Error {
   if (isMissingSchemaError(error)) {
-    return new Error("Run the Story Highlights SQL migration in Supabase first");
+    return new Error("Story highlights are temporarily unavailable. Please try again shortly.");
   }
   const msg = error?.message ?? "";
   if (/row-level security/i.test(msg)) {

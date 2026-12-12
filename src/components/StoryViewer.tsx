@@ -100,18 +100,18 @@ export function StoryViewer({
 }: {
   stories: Story[];
   isOwn: boolean;
-  authorAvatar?: string | null;
+  authorAvatar?: string | null | undefined;
   authorName?: string | null;
   highlightInfo?: { id: string; title: string } | null;
   hasNextUser?: boolean;
   hasPrevUser?: boolean;
   onNextUser?: () => void;
   onPrevUser?: () => void;
-  onAddStory?: () => void;
-  onAddMoreToHighlight?: () => void;
-  onRemoveHighlightItem?: (itemId: string) => Promise<void> | void;
-  onRenameHighlight?: (title: string) => Promise<void> | void;
-  onDeleteHighlight?: () => Promise<void> | void;
+  onAddStory?: (() => void) | undefined;
+  onAddMoreToHighlight?: (() => void) | undefined;
+  onRemoveHighlightItem?: ((itemId: string) => Promise<void> | void) | undefined;
+  onRenameHighlight?: ((title: string) => Promise<void> | void) | undefined;
+  onDeleteHighlight?: (() => Promise<void> | void) | undefined;
   onClose: () => void;
   onDeleted: (id: string) => void;
   /** Lets the parent keep its story list in sync with the new like count. */
@@ -119,9 +119,9 @@ export function StoryViewer({
   /** Lets the parent keep its story list in sync with the latest view count. */
   onViewChange?: (storyId: string, viewsCount: number) => void;
   /** Optional router navigation handler when a viewer taps the shared post card. */
-  onOpenPost?: (meta: SharedPostStoryMeta) => void;
+  onOpenPost?: ((meta: SharedPostStoryMeta) => void) | undefined;
   /** Optional router navigation handler when the author taps a viewer row or header author. */
-  onOpenProfile?: (handle: string) => void;
+  onOpenProfile?: ((handle: string) => void) | undefined;
 }) {
   const [index, setIndex] = useState(0);
   const auth = useAuth();

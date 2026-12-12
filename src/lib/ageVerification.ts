@@ -166,7 +166,7 @@ async function loadAgeVerificationUncached(): Promise<AgeVerification> {
   // timeouts so a slow/stalled endpoint never traps the app on a black screen.
   const regionPromise = (async () => {
     try {
-      const res = await withTimeout(syncAccountRegion(), 2500, { idRequired: true });
+      const res = await withTimeout(syncAccountRegion(), 2500, { idRequired: true, country: null, testMode: "off" });
       return typeof res?.idRequired === "boolean" ? res.idRequired : true;
     } catch {
       // An unavailable location must never be read as "outside the UK".

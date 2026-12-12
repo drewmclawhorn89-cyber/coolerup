@@ -58,3 +58,5 @@
 - The Browser tab launches validated websites externally via Android Chrome intents, iOS Chrome schemes, or normal desktop links; retain an explicit regular-browser fallback because websites and DRM may reject embedded browsing.
 - Account access uses account_id_approved worldwide with no region exemptions; IdGate and existing insert policies share this rule, so stale country flags cannot bypass ID approval. Adult gates remain independent of account access.
 - An approved ID grants 16+ access only; adult gates use useAgeVerification().approved / matureWatchStateForId, never the raw status.
+
+- Apply story highlight SQL through the managed migration tool; source SQL files alone do not create Cloud tables.

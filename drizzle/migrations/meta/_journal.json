@@ -379,6 +379,13 @@
       "when": 1796954100000,
       "tag": "0053_profile_customization",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1797102134629,
+      "tag": "0054_enable_story_highlight_storage",
+      "breakpoints": true
     }
   ]
 }

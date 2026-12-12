@@ -532,6 +532,7 @@ describe("MySpace profile UI components", () => {
       });
 
       // Opening a post video / profile song temporarily mutes background video cleanly
+      // and stackBelowCoverSound keeps it aligned along right-3 underneath cover mute
       rerender(
         <ProfileBackgroundLayer
           customization={{
@@ -541,10 +542,13 @@ describe("MySpace profile UI components", () => {
             text_color: "#ffffff",
           }}
           externalMuted
+          stackBelowCoverSound
         />,
       );
       expect(video.muted).toBe(true);
       expect(toggle.getAttribute("aria-label")).toBe("Background video sound paused");
+      expect(toggle.className).toContain("right-3");
+      expect(toggle.className).toContain("3.25rem");
     } finally {
       Object.defineProperty(HTMLMediaElement.prototype, "play", {
         configurable: true,

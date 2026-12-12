@@ -18,8 +18,8 @@ type Props = {
   externalMuted?: boolean;
   /** Render the floating Tap-for-sound / Sound-on toggle button for video backgrounds. */
   showSoundToggle?: boolean;
-  /** Shift sound button left when ProfileCover already displays a top-right cover mute button. */
-  soundButtonRightOffset?: boolean;
+  /** Shift sound button down under ProfileCover's top-right cover mute button so they stack vertically. */
+  stackBelowCoverSound?: boolean;
 };
 
 function directPlayableUrl(raw: string | null | undefined): string | null {
@@ -61,7 +61,7 @@ export function ProfileBackgroundLayer({
   className = "",
   externalMuted = false,
   showSoundToggle = true,
-  soundButtonRightOffset = false,
+  stackBelowCoverSound = false,
 }: Props) {
   const bgType = customization.background_type;
   const rawVal = customization.background_value;
@@ -216,9 +216,11 @@ export function ProfileBackgroundLayer({
                 ? "Background video sound paused"
                 : "Mute background video sound"
           }
-          className={`fixed ${
-            soundButtonRightOffset ? "right-16" : "right-3"
-          } top-[max(0.75rem,env(safe-area-inset-top))] z-30 inline-flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm`}
+          className={`fixed right-3 ${
+            stackBelowCoverSound
+              ? "top-[calc(max(0.75rem,env(safe-area-inset-top))+3.25rem)]"
+              : "top-[max(0.75rem,env(safe-area-inset-top))]"
+          } z-30 inline-flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm`}
         >
           {muted || externalMuted ? (
             <VolumeX className="h-4 w-4 shrink-0" aria-hidden />

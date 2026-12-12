@@ -1296,7 +1296,7 @@ function Profile() {
         <ProfileBackgroundLayer
           customization={activeCustomization}
           externalMuted={open !== null || storyOpen || profileSongPlaying}
-          soundButtonRightOffset={hasVideoCover}
+          stackBelowCoverSound={hasVideoCover}
         />
       )}
 

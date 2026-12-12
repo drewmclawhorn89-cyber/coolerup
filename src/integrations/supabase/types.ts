@@ -108,6 +108,7 @@ export type Database = {
           created_at: string
           document_path: string | null
           document_type: string | null
+          id: string | null
           id_date_of_birth: string | null
           rejection_reason: string | null
           reviewed_at: string | null
@@ -124,6 +125,7 @@ export type Database = {
           created_at?: string
           document_path?: string | null
           document_type?: string | null
+          id?: string | null
           id_date_of_birth?: string | null
           rejection_reason?: string | null
           reviewed_at?: string | null
@@ -139,6 +141,7 @@ export type Database = {
           created_at?: string
           document_path?: string | null
           document_type?: string | null
+          id?: string | null
           id_date_of_birth?: string | null
           rejection_reason?: string | null
           reviewed_at?: string | null
@@ -157,6 +160,7 @@ export type Database = {
           created_at: string
           document_path: string | null
           document_type: string | null
+          id: string | null
           id_date_of_birth: string | null
           rejection_reason: string | null
           reviewed_at: string | null
@@ -173,6 +177,7 @@ export type Database = {
           created_at?: string
           document_path?: string | null
           document_type?: string | null
+          id?: string | null
           id_date_of_birth?: string | null
           rejection_reason?: string | null
           reviewed_at?: string | null
@@ -188,6 +193,7 @@ export type Database = {
           created_at?: string
           document_path?: string | null
           document_type?: string | null
+          id?: string | null
           id_date_of_birth?: string | null
           rejection_reason?: string | null
           reviewed_at?: string | null
@@ -786,6 +792,25 @@ export type Database = {
           id?: string
           identifier?: string | null
           provider?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      country_test_mode: {
+        Row: {
+          mode: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          mode?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          mode?: string
+          updated_at?: string
           user_id?: string
         }
         Relationships: []
@@ -5162,6 +5187,7 @@ export type Database = {
         Args: { _recipient_id: string; _sender_id: string }
         Returns: boolean
       }
+      can_use_country_test_mode: { Args: { _uid: string }; Returns: boolean }
       can_view_account: {
         Args: { _owner_handle: string; _owner_id: string; _viewer_id: string }
         Returns: boolean
@@ -5178,8 +5204,10 @@ export type Database = {
         Args: { p_coins: number; p_user_id: string }
         Returns: Json
       }
+      effective_account_country: { Args: { _uid: string }; Returns: string }
       end_live_session: { Args: { p_live_id: string }; Returns: undefined }
       follower_count: { Args: { _user_id: string }; Returns: number }
+      get_owner_country_test_mode: { Args: { _uid: string }; Returns: string }
       grant_paid_video_purchase: {
         Args: {
           p_buyer: string
@@ -5314,6 +5342,10 @@ export type Database = {
       }
       my_code_subscriptions: { Args: Record<PropertyKey, never>; Returns: Json }
       my_coin_venmo_orders: { Args: Record<PropertyKey, never>; Returns: Json }
+      my_country_test_mode: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       my_creator_fund: { Args: Record<PropertyKey, never>; Returns: Json }
       my_earnings_summary: { Args: Record<PropertyKey, never>; Returns: Json }
       my_follower_reward: { Args: Record<PropertyKey, never>; Returns: Json }
@@ -5689,6 +5721,7 @@ export type Database = {
         Returns: boolean
       }
       set_my_venmo_handle: { Args: { p_handle: string }; Returns: Json }
+      set_owner_country_test_mode: { Args: { _mode: string }; Returns: string }
       set_video_sound: {
         Args: { _sound_id: string; _video_id: string }
         Returns: undefined

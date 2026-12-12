@@ -307,11 +307,29 @@ async function resolveStoryAvatarUrl(url: string | null | undefined): Promise<st
 type StoryRpcFn = (
   fn: string,
   params?: Record<string, unknown>,
-) => Promise<{ data: unknown; error: { message?: string } | null }>;
+) => Promise<{ data: unknown; error: { code?: string; message?: string } | null }>;
 
 function storyRpc(): StoryRpcFn | null {
   const rpc = (supabase as unknown as { rpc?: StoryRpcFn }).rpc;
   return typeof rpc === "function" ? rpc.bind(supabase) : null;
+}
+
+function isMissingSchemaError(
+  error: { code?: string; message?: string } | null | undefined,
+): boolean {
+  if (!error) return false;
+  const code = error.code ?? "";
+  const msg = (error.message ?? "").toLowerCase();
+  return (
+    code === "PGRST202" ||
+    code === "PGRST205" ||
+    code === "42883" ||
+    code === "42P01" ||
+    msg.includes("could not find the function") ||
+    msg.includes("could not find the table") ||
+    (msg.includes("relation") && msg.includes("does not exist")) ||
+    (msg.includes("function") && msg.includes("does not exist"))
+  );
 }
 
 /** Records a view for someone else's story; server prevents self-views and duplicates. */
@@ -319,55 +337,172 @@ export async function recordStoryView(storyId: string): Promise<void> {
   if (!storyId) return;
   try {
     const rpc = storyRpc();
-    if (!rpc) return;
-    await rpc("record_story_view", { _story_id: storyId });
+    if (rpc) {
+      const { error } = await rpc("record_story_view", { _story_id: storyId });
+      if (!error || !isMissingSchemaError(error)) return;
+    }
+
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return;
+    await db
+      .from("story_views")
+      .upsert(
+        { story_id: storyId, viewer_id: user.id, viewed_at: new Date().toISOString() },
+        { onConflict: "story_id,viewer_id" },
+      );
   } catch {
     /* view tracking should never interrupt playback */
   }
+}
+
+async function hydrateFallbackViewers(
+  entries: Array<{ viewer_id: string; viewed_at: string; liked: boolean }>,
+): Promise<StoryViewerEntry[]> {
+  if (entries.length === 0) return [];
+  const ids = Array.from(new Set(entries.map((e) => e.viewer_id)));
+  const { data: profiles } = await supabase
+    .from("profiles")
+    .select("id, handle, username, display_name, avatar_url")
+    .in("id", ids);
+
+  const byId = new Map<
+    string,
+    { handle: string; display_name: string | null; avatar_url: string | null }
+  >();
+  for (const row of (profiles ?? []) as Array<{
+    id?: string | null;
+    handle?: string | null;
+    username?: string | null;
+    display_name?: string | null;
+    avatar_url?: string | null;
+  }>) {
+    if (!row.id) continue;
+    const rawHandle = (row.handle || row.username || "").replace(/^@+/, "").trim();
+    if (!rawHandle) continue;
+    byId.set(row.id, {
+      handle: rawHandle,
+      display_name: row.display_name?.trim() ? row.display_name.trim() : null,
+      avatar_url: row.avatar_url ?? null,
+    });
+  }
+
+  const hydrated = await Promise.all(
+    entries.map(async (entry): Promise<StoryViewerEntry | null> => {
+      const profile = byId.get(entry.viewer_id);
+      if (!profile) return null;
+      return {
+        viewer_id: entry.viewer_id,
+        handle: profile.handle,
+        display_name: profile.display_name,
+        avatar_url: await resolveStoryAvatarUrl(profile.avatar_url),
+        viewed_at: entry.viewed_at,
+        liked: entry.liked,
+        verified: false,
+      };
+    }),
+  );
+
+  return hydrated.filter((item): item is StoryViewerEntry => item !== null);
 }
 
 /** Fetches the ordered list of people who viewed one of the signed-in user's stories. */
 export async function fetchStoryViewers(storyId: string): Promise<StoryViewerEntry[]> {
   if (!storyId) return [];
   const rpc = storyRpc();
-  if (!rpc) return [];
-  const { data, error } = await rpc("get_story_viewers", { _story_id: storyId });
-  if (error || !Array.isArray(data)) {
-    if (error) throw error;
-    return [];
+  if (rpc) {
+    const { data, error } = await rpc("get_story_viewers", { _story_id: storyId });
+    if (!error && Array.isArray(data)) {
+      const rows = data as Array<{
+        viewer_id?: string | null;
+        handle?: string | null;
+        display_name?: string | null;
+        avatar_url?: string | null;
+        viewed_at?: string | null;
+        liked?: boolean | null;
+        verified?: boolean | null;
+      }>;
+
+      return Promise.all(
+        rows
+          .filter(
+            (r) =>
+              typeof r.viewer_id === "string" &&
+              typeof r.handle === "string" &&
+              r.handle.trim() !== "",
+          )
+          .map(async (r): Promise<StoryViewerEntry> => ({
+            viewer_id: r.viewer_id as string,
+            handle: (r.handle as string).replace(/^@+/, "").trim(),
+            display_name:
+              typeof r.display_name === "string" && r.display_name.trim()
+                ? r.display_name.trim()
+                : null,
+            avatar_url: await resolveStoryAvatarUrl(r.avatar_url),
+            viewed_at: typeof r.viewed_at === "string" ? r.viewed_at : new Date().toISOString(),
+            liked: r.liked === true,
+            verified: r.verified === true,
+          })),
+      );
+    }
+    if (error && !isMissingSchemaError(error)) {
+      throw error;
+    }
   }
 
-  const rows = data as Array<{
-    viewer_id?: string | null;
-    handle?: string | null;
-    display_name?: string | null;
-    avatar_url?: string | null;
-    viewed_at?: string | null;
-    liked?: boolean | null;
-    verified?: boolean | null;
-  }>;
+  // Fallback when get_story_viewers RPC is not yet deployed: merge story_views + story_likes.
+  const [{ data: viewRows, error: viewsError }, { data: likeRows }] = await Promise.all([
+    db
+      .from("story_views")
+      .select("viewer_id, viewed_at")
+      .eq("story_id", storyId)
+      .order("viewed_at", { ascending: false }),
+    db
+      .from("story_likes")
+      .select("user_id, created_at")
+      .eq("story_id", storyId)
+      .order("created_at", { ascending: false }),
+  ]);
 
-  const resolved = await Promise.all(
-    rows
-      .filter(
-        (r) =>
-          typeof r.viewer_id === "string" && typeof r.handle === "string" && r.handle.trim() !== "",
-      )
-      .map(async (r): Promise<StoryViewerEntry> => ({
-        viewer_id: r.viewer_id as string,
-        handle: (r.handle as string).replace(/^@+/, "").trim(),
-        display_name:
-          typeof r.display_name === "string" && r.display_name.trim()
-            ? r.display_name.trim()
-            : null,
-        avatar_url: await resolveStoryAvatarUrl(r.avatar_url),
-        viewed_at: typeof r.viewed_at === "string" ? r.viewed_at : new Date().toISOString(),
-        liked: r.liked === true,
-        verified: r.verified === true,
+  if (viewsError && !isMissingSchemaError(viewsError)) {
+    throw viewsError;
+  }
+
+  const likesList = (likeRows ?? []) as Array<{ user_id?: string; created_at?: string }>;
+  const likedIds = new Set(likesList.map((r) => r.user_id).filter(Boolean) as string[]);
+
+  if (!viewsError && Array.isArray(viewRows)) {
+    const merged = new Map<string, { viewer_id: string; viewed_at: string; liked: boolean }>();
+    for (const row of viewRows as Array<{ viewer_id?: string; viewed_at?: string }>) {
+      if (!row.viewer_id) continue;
+      merged.set(row.viewer_id, {
+        viewer_id: row.viewer_id,
+        viewed_at: row.viewed_at ?? new Date().toISOString(),
+        liked: likedIds.has(row.viewer_id),
+      });
+    }
+    for (const like of likesList) {
+      if (!like.user_id || merged.has(like.user_id)) continue;
+      merged.set(like.user_id, {
+        viewer_id: like.user_id,
+        viewed_at: like.created_at ?? new Date().toISOString(),
+        liked: true,
+      });
+    }
+    return hydrateFallbackViewers(Array.from(merged.values()));
+  }
+
+  // If story_views table itself doesn't exist yet, fall back cleanly to likers.
+  return hydrateFallbackViewers(
+    likesList
+      .filter((r): r is { user_id: string; created_at?: string } => typeof r.user_id === "string")
+      .map((r) => ({
+        viewer_id: r.user_id,
+        viewed_at: r.created_at ?? new Date().toISOString(),
+        liked: true,
       })),
   );
-
-  return resolved;
 }
 
 export function formatStoryViewTime(iso: string, nowMs = Date.now()): string {

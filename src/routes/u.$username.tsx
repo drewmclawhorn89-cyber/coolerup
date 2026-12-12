@@ -1936,7 +1936,11 @@ function Profile() {
             setStories((p) => p.map((s) => (s.id === id ? { ...s, likes_count: count } : s)))
           }
           onViewChange={(id, viewsCount) =>
-            setStories((p) => p.map((s) => (s.id === id ? { ...s, views_count: viewsCount } : s)))
+            setStories((p) =>
+              p.some((s) => s.id === id && (s.views_count ?? 0) !== viewsCount)
+                ? p.map((s) => (s.id === id ? { ...s, views_count: viewsCount } : s))
+                : p,
+            )
           }
           onOpenPost={(meta) => {
             if (meta.kind === "full") {

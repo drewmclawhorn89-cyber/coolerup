@@ -191,7 +191,7 @@ begin
   return query
   select
     sv.viewer_id,
-    coalesce(p.handle, '')::text as handle,
+    coalesce(nullif(btrim(p.handle), ''), nullif(btrim(p.username), ''), '')::text as handle,
     p.display_name::text as display_name,
     p.avatar_url::text as avatar_url,
     sv.viewed_at,
@@ -209,7 +209,7 @@ begin
   from public.story_views sv
   join public.profiles p on p.id = sv.viewer_id
   where sv.story_id = _story_id
-    and coalesce(p.handle, '') <> ''
+    and coalesce(nullif(btrim(p.handle), ''), nullif(btrim(p.username), ''), '') <> ''
     and not coalesce(p.is_banned, false)
     and not coalesce(p.hidden, false)
     and (

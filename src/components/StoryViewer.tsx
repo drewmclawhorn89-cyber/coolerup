@@ -69,6 +69,13 @@ export function StoryViewer({
   const [viewersLoading, setViewersLoading] = useState(false);
   const [viewersError, setViewersError] = useState(false);
   const recordedViewsRef = useRef<Set<string>>(new Set());
+  const preloadedViewersRef = useRef<Set<string>>(new Set());
+  const reportedViewCountsRef = useRef<Record<string, number>>({});
+  const onViewChangeRef = useRef(onViewChange);
+  useEffect(() => {
+    onViewChangeRef.current = onViewChange;
+  }, [onViewChange]);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const paused = replyFocused || reply.length > 0 || sending || viewersOpen;
   const videoRef = useRef<HTMLVideoElement>(null);
   const [src, setSrc] = useState("");
@@ -95,14 +102,17 @@ export function StoryViewer({
       try {
         const list = await fetchStoryViewers(storyId);
         setViewersByStory((prev) => ({ ...prev, [storyId]: list }));
-        onViewChange?.(storyId, list.length);
+        if (reportedViewCountsRef.current[storyId] !== list.length) {
+          reportedViewCountsRef.current[storyId] = list.length;
+          onViewChangeRef.current?.(storyId, list.length);
+        }
       } catch {
-        setViewersError(true);
+        if (showSpinner) setViewersError(true);
       } finally {
         if (showSpinner) setViewersLoading(false);
       }
     },
-    [isOwn, onViewChange],
+    [isOwn],
   );
 
   // Record views for signed-in visitors watching someone else's story.
@@ -113,9 +123,11 @@ export function StoryViewer({
     void recordStoryView(story.id);
   }, [story?.id, isOwn, auth.user]);
 
-  // Preload viewers for the author's active story so mini-avatars and live count appear.
+  // Preload viewers once per story for the author so mini-avatars and live count appear without re-fetch loops.
   useEffect(() => {
     if (!story?.id || !isOwn) return;
+    if (preloadedViewersRef.current.has(story.id)) return;
+    preloadedViewersRef.current.add(story.id);
     void loadViewers(story.id, false);
   }, [story?.id, isOwn, loadViewers]);
 
@@ -339,6 +351,25 @@ export function StoryViewer({
         paddingTop: "env(safe-area-inset-top)",
         paddingBottom: "env(safe-area-inset-bottom)",
       }}
+      onTouchStart={(event) => {
+        if (!isOwn || viewersOpen || event.touches.length !== 1) return;
+        const touch = event.touches[0];
+        if (!touch) return;
+        touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+      }}
+      onTouchEnd={(event) => {
+        const start = touchStartRef.current;
+        touchStartRef.current = null;
+        if (!start || !isOwn || viewersOpen) return;
+        const touch = event.changedTouches[0];
+        if (!touch) return;
+        const dx = touch.clientX - start.x;
+        const dy = touch.clientY - start.y;
+        if (dy < -55 && Math.abs(dy) > Math.abs(dx) * 1.5) {
+          setViewersOpen(true);
+          void loadViewers(story.id, viewersByStory[story.id] === undefined);
+        }
+      }}
     >
       <div
         className="absolute inset-x-2 z-20 flex gap-1"
@@ -516,19 +547,19 @@ export function StoryViewer({
         </div>
       )}
 
-      {/* Tap zones sit above the media but below the reply form and like button,
-          so tapping the sides always moves between stories. */}
+      {/* Tap zones sit above the media but below the reply form, views button, and like button,
+          so tapping the sides always moves between stories without stealing bottom-bar taps. */}
       <button
         type="button"
         aria-label="Previous"
         onClick={prev}
-        className="absolute inset-y-16 left-0 z-20 w-1/3"
+        className={`absolute bottom-24 left-0 top-16 z-20 w-1/3 ${viewersOpen ? "pointer-events-none" : ""}`}
       />
       <button
         type="button"
         aria-label="Next"
         onClick={next}
-        className="absolute inset-y-16 right-0 z-20 w-1/3"
+        className={`absolute bottom-24 right-0 top-16 z-20 w-1/3 ${viewersOpen ? "pointer-events-none" : ""}`}
       />
 
       {isOwn ? (
@@ -538,7 +569,7 @@ export function StoryViewer({
           onClick={(e) => {
             e.stopPropagation();
             setViewersOpen(true);
-            void loadViewers(story.id, true);
+            void loadViewers(story.id, viewersByStory[story.id] === undefined);
           }}
           className="absolute bottom-[calc(env(safe-area-inset-bottom)+24px)] left-3 z-30 flex items-center gap-2 rounded-full bg-black/50 px-3 py-2 text-xs font-semibold text-white backdrop-blur-md transition hover:bg-black/65 active:scale-95"
         >
@@ -635,8 +666,11 @@ export function StoryViewer({
 
       {isOwn && viewersOpen && (
         <div
-          className="fixed inset-0 z-40 flex items-end justify-center bg-black/55 backdrop-blur-[1px]"
-          onClick={() => setViewersOpen(false)}
+          className="absolute inset-0 z-40 flex items-end justify-center bg-black/55 backdrop-blur-[1px]"
+          onClick={(e) => {
+            e.stopPropagation();
+            setViewersOpen(false);
+          }}
         >
           <div
             role="dialog"

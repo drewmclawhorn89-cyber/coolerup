@@ -258,4 +258,47 @@ describe("StoryViewer TikTok-style viewers tracking and sheet", () => {
     expect(sql).toContain("create or replace function public.get_story_viewers(_story_id uuid)");
     expect(sql).toContain("create or replace function public.record_story_view(_story_id uuid)");
   });
+
+  it("does not loop fetchStoryViewers when parent updates stories via inline onViewChange", async () => {
+    const { useState } = await import("react");
+    state.user = { id: "owner-1" };
+    state.handle = "drew";
+    state.fetchStoryViewers.mockResolvedValue([
+      {
+        viewer_id: "v1",
+        handle: "alice",
+        display_name: "Alice Keys",
+        avatar_url: null,
+        viewed_at: "2026-01-01T00:01:00.000Z",
+        liked: false,
+        verified: false,
+      },
+    ]);
+
+    function Harness() {
+      const [items, setItems] = useState(stories);
+      return (
+        <StoryViewer
+          stories={items}
+          isOwn
+          onClose={vi.fn()}
+          onDeleted={vi.fn()}
+          onViewChange={(id, count) =>
+            setItems((prev) => prev.map((s) => (s.id === id ? { ...s, views_count: count } : s)))
+          }
+        />
+      );
+    }
+
+    render(<Harness />);
+    const trigger = await screen.findByRole("button", { name: "View story viewers" });
+    await waitFor(() => expect(trigger.textContent).toContain("1 view"));
+
+    // Only one preload fetch should occur for s1 despite parent re-rendering with updated stories.
+    expect(state.fetchStoryViewers).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(trigger);
+    expect(await screen.findByRole("dialog", { name: "Story viewers" })).toBeInTheDocument();
+    expect(state.fetchStoryViewers).toHaveBeenCalledTimes(2);
+  });
 });

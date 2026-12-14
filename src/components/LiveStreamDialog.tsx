@@ -41,6 +41,7 @@ import { GifPicker } from "@/components/GifPicker";
 import { LiveJoinBanner, LiveJoinRequestSheet } from "@/components/LiveJoinRequest";
 import { LiveMultiGuest } from "@/components/LiveMultiGuest";
 import { MobileScreenShareBoard } from "@/components/MobileScreenShareBoard";
+import { UserAvatar } from "@/components/UserAvatar";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 
 import { supabase } from "@/integrations/supabase/client";
@@ -1826,9 +1827,10 @@ export function LiveStreamDialog({
             {/* Host bar, directly under the top row — left aligned like TikTok  */}
             {/* ---------------------------------------------------------------- */}
             <div className="absolute left-3 top-[calc(env(safe-area-inset-top)+3.25rem)] z-20 flex max-w-[72%] items-center gap-2">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#2A2A2A] text-sm font-black uppercase text-white ring-2 ring-white">
-                {(hostUsername[0] ?? "?").toUpperCase()}
-              </span>
+              <UserAvatar
+                username={hostUsername}
+                className="h-9 w-9 bg-[#2A2A2A] text-sm font-black text-white ring-2 ring-white"
+              />
               <div className="min-w-0">
                 <p className="truncate text-[13px] font-bold text-white [text-shadow:0_1px_4px_rgba(0,0,0,0.85)]">
                   @{hostUsername}

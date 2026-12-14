@@ -5,6 +5,7 @@ import { PaidVideoGate } from "@/components/PaidVideoGate";
 import { useVideoOwnership } from "@/lib/paidVideos";
 import { isMatureVideo } from "@/lib/matureVideos";
 import { useCompressedThumbnail } from "@/lib/thumbnailCache";
+import { UserAvatar } from "@/components/UserAvatar";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import {
   formatDuration,
@@ -119,14 +120,24 @@ export function FullVideoCard({
             )}
           </div>
 
-          <div className="mt-2 min-w-0">
-            <h3 className="line-clamp-2 text-[13px] font-semibold leading-snug text-foreground">
-              {video.title}
-            </h3>
-            <p className="mt-1 flex items-center gap-1 text-[12px] text-muted-foreground"><span className="truncate">@{video.username}</span><VerifiedBadge username={video.username} showPlan={false} /></p>
-            <p className="truncate text-[12px] text-muted-foreground">
-              {formatViews(video.views)} · {timeAgo(video.created_at)}
-            </p>
+          <div className="mt-2.5 flex min-w-0 items-start gap-2.5">
+            <UserAvatar
+              username={video.username}
+              userId={video.user_id}
+              className="mt-0.5 h-8 w-8 bg-primary text-xs font-bold text-primary-foreground"
+            />
+            <div className="min-w-0 flex-1">
+              <h3 className="line-clamp-2 text-[13px] font-semibold leading-snug text-foreground">
+                {video.title}
+              </h3>
+              <p className="mt-1 flex items-center gap-1 text-[12px] text-muted-foreground">
+                <span className="truncate">@{video.username}</span>
+                <VerifiedBadge username={video.username} showPlan={false} />
+              </p>
+              <p className="truncate text-[12px] text-muted-foreground">
+                {formatViews(video.views)} · {timeAgo(video.created_at)}
+              </p>
+            </div>
           </div>
         </button>
       ) : (
@@ -182,14 +193,24 @@ export function FullVideoCard({
             )}
           </div>
 
-          <div className="mt-2 min-w-0">
-            <h3 className="line-clamp-2 text-[13px] font-semibold leading-snug text-foreground">
-              {video.title}
-            </h3>
-            <p className="mt-1 flex items-center gap-1 text-[12px] text-muted-foreground"><span className="truncate">@{video.username}</span><VerifiedBadge username={video.username} showPlan={false} /></p>
-            <p className="truncate text-[12px] text-muted-foreground">
-              {formatViews(video.views)} · {timeAgo(video.created_at)}
-            </p>
+          <div className="mt-2.5 flex min-w-0 items-start gap-2.5">
+            <UserAvatar
+              username={video.username}
+              userId={video.user_id}
+              className="mt-0.5 h-8 w-8 bg-primary text-xs font-bold text-primary-foreground"
+            />
+            <div className="min-w-0 flex-1">
+              <h3 className="line-clamp-2 text-[13px] font-semibold leading-snug text-foreground">
+                {video.title}
+              </h3>
+              <p className="mt-1 flex items-center gap-1 text-[12px] text-muted-foreground">
+                <span className="truncate">@{video.username}</span>
+                <VerifiedBadge username={video.username} showPlan={false} />
+              </p>
+              <p className="truncate text-[12px] text-muted-foreground">
+                {formatViews(video.views)} · {timeAgo(video.created_at)}
+              </p>
+            </div>
           </div>
         </Link>
       )}

@@ -10,6 +10,7 @@ import { findHighlightedCommentId, type HighlightCommentTarget } from "@/lib/inb
 import { GifGridSkeleton, ListRowSkeleton } from "@/components/Skeletons";
 import { closeCommentsOverlay, openCommentsOverlay } from "@/lib/commentsOverlay";
 import { isVideoOwnerPrivateAndLocked } from "@/lib/privateAccount";
+import { UserAvatar } from "@/components/UserAvatar";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 
 const GifPicker = lazy(() =>
@@ -631,7 +632,6 @@ function CommentRow({
   // `username` is NOT NULL in the database, but a trimmed empty string would
   // still make `c.username[0]` render nothing; fall back to "?".
   const cleanUser = (c.username ?? "").trim().replace(/^@+/, "");
-  const initial = cleanUser.charAt(0).toUpperCase() || "?";
   const profilePath = cleanUser ? `/u/${encodeURIComponent(cleanUser)}` : null;
 
   const handleOpenProfile = (e: React.MouseEvent<HTMLAnchorElement>) => {
@@ -656,14 +656,15 @@ function CommentRow({
           href={profilePath}
           onClick={handleOpenProfile}
           aria-label={`View @${cleanUser} profile`}
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/15 text-xs font-bold uppercase text-white"
+          className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/25 bg-white/15 text-xs font-bold uppercase text-white"
         >
-          {initial}
+          <UserAvatar username={cleanUser} className="h-full w-full text-xs font-bold text-white" />
         </a>
       ) : (
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/15 text-xs font-bold uppercase text-white">
-          {initial}
-        </div>
+        <UserAvatar
+          username={cleanUser}
+          className="h-9 w-9 border border-white/25 bg-white/15 text-xs font-bold text-white"
+        />
       )}
       <div className="min-w-0 flex-1 break-words">
         {profilePath ? (

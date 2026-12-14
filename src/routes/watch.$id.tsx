@@ -22,6 +22,7 @@ import { OfflinePaywallDialog } from "@/components/OfflinePaywallDialog";
 import { YouTubePlayer } from "@/components/YouTubePlayer";
 import { YouTubeEmbed } from "@/components/YouTubeEmbed";
 import { ReportButton } from "@/components/ReportButton";
+import { UserAvatar } from "@/components/UserAvatar";
 import { captureVideoScreenshot, resolveSafeHttpUrl } from "@/lib/reportScreenshot";
 import { FullVideoCard } from "@/components/FullVideoCard";
 import { PaidVideoGate } from "@/components/PaidVideoGate";
@@ -907,9 +908,11 @@ function WatchPage() {
                 params={{ username: video.username }}
                 className="flex min-w-0 items-center gap-2"
               >
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold uppercase text-primary-foreground">
-                  {video.username?.[0] ?? "?"}
-                </span>
+                <UserAvatar
+                  username={video.username}
+                  userId={video.user_id}
+                  className="h-9 w-9 bg-primary text-sm font-bold text-primary-foreground"
+                />
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-semibold">@{video.username}</span>
                   <span className="block text-[12px] text-muted-foreground">
@@ -1272,13 +1275,13 @@ function CommentRow({
   onReply: () => void;
   onLike: () => void;
 }) {
-  const initial = (comment.username ?? "").trim().charAt(0).toUpperCase() || "?";
-
   return (
     <div className="flex gap-2">
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold uppercase">
-        {initial}
-      </span>
+      <UserAvatar
+        username={comment.username}
+        userId={comment.user_id}
+        className="h-8 w-8 bg-muted text-xs font-bold"
+      />
       <div className="min-w-0">
         <p className="text-[12px] font-semibold">
           @{comment.username}{" "}

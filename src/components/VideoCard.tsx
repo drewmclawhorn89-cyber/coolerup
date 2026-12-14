@@ -69,7 +69,7 @@ import {
 } from "@/components/ui/dialog";
 import { REPORT_REASONS, checkIfBanned, reportContent, type ReportReason } from "@/lib/moderation";
 import { captureVideoScreenshot, resolveSafeHttpUrl } from "@/lib/reportScreenshot";
-import { resolveAvatarUrl } from "./EditProfileDialog";
+import { loadUserAvatar } from "@/lib/userAvatars";
 import { notifyUser, profileIdForHandle } from "@/lib/notify";
 import {
   isNotInterested,
@@ -113,10 +113,6 @@ const AgeVerificationDialog = lazy(() =>
   import("./AgeVerificationDialog").then((m) => ({ default: m.AgeVerificationDialog })),
 );
 
-/** Cache resolved avatar URLs per handle so feed scrolling doesn't refetch. */
-const avatarCache = new Map<string, string | null>();
-/** Dedupe concurrent avatar lookups for the same handle. */
-const avatarInflight = new Map<string, Promise<string | null>>();
 /** In-memory first-frame poster cache so videos show an image immediately while buffering. */
 const videoPosterCache = new Map<string, string>();
 /** Ensures strictly 1 feed video plays at a time across swipes/views. */
@@ -166,32 +162,6 @@ function captureVideoPoster(videoId: string, el: HTMLVideoElement): string | nul
     /* cross-origin video without CORS headers cannot draw to canvas */
   }
   return null;
-}
-
-async function loadAvatar(username: string): Promise<string | null> {
-  if (avatarCache.has(username)) return avatarCache.get(username) ?? null;
-  const pending = avatarInflight.get(username);
-  if (pending) return pending;
-  const promise = (async () => {
-    try {
-      const { data } = await supabase
-        .from("profiles")
-        .select("avatar_url")
-        .eq("handle", username)
-        .maybeSingle();
-      const url = await resolveAvatarUrl(
-        (data as { avatar_url?: string | null } | null)?.avatar_url,
-      );
-      avatarCache.set(username, url);
-      return url;
-    } catch {
-      return null;
-    } finally {
-      avatarInflight.delete(username);
-    }
-  })();
-  avatarInflight.set(username, promise);
-  return promise;
 }
 
 export type VideoCardProps = {
@@ -587,24 +557,20 @@ function VideoCardImpl({
 
   useEffect(() => {
     const username = video.username;
-    if (!username) return;
+    if (!username && !video.user_id) return;
     if (myUsername && username === myUsername && auth.avatar) {
       setRawAuthorAvatar(auth.avatar);
       return;
     }
-    if (avatarCache.has(username)) {
-      setRawAuthorAvatar(avatarCache.get(username) ?? null);
-      return;
-    }
     if (!isNearOrActive) return;
     let active = true;
-    void loadAvatar(username).then((url) => {
+    void loadUserAvatar({ userId: video.user_id, username }).then((url) => {
       if (active) setRawAuthorAvatar(url);
     });
     return () => {
       active = false;
     };
-  }, [video.username, myUsername, auth.avatar, isNearOrActive]);
+  }, [video.user_id, video.username, myUsername, auth.avatar, isNearOrActive]);
 
   // Load the sound row (feed rows embed it; profile grids don't).
   useEffect(() => {
@@ -2416,6 +2382,7 @@ function VideoCardImpl({
                 <img
                   src={authorAvatar}
                   alt={`@${video.username}`}
+                  onError={() => setRawAuthorAvatar(null)}
                   className="h-full w-full object-cover"
                   loading="lazy"
                   decoding="async"

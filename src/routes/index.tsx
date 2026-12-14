@@ -39,6 +39,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ProfileBannerBackdrop } from "@/components/ProfileCover";
+import { UserAvatar } from "@/components/UserAvatar";
 import { VideoCard } from "@/components/VideoCard";
 import { SantaHat } from "@/components/SantaHat";
 import { ChristmasLights } from "@/components/ChristmasLights";
@@ -1755,17 +1756,13 @@ function Index() {
                   params={{ username: u.handle! }}
                   className="flex items-center gap-3 rounded-xl px-2 py-2 transition"
                 >
-                  <span className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full bg-secondary font-bold uppercase">
-                    {u.avatar_url ? (
-                      <img
-                        src={u.avatar_url}
-                        alt={u.display_name || u.handle!}
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      u.handle![0]
-                    )}
-                  </span>
+                  <UserAvatar
+                    username={u.handle}
+                    userId={u.id}
+                    avatarUrl={u.avatar_url}
+                    alt={u.display_name || u.handle!}
+                    className="h-10 w-10 bg-secondary font-bold"
+                  />
                   <span className="min-w-0">
                     <span className="block truncate font-bold">{u.display_name || u.handle}</span>
                     <span className="block truncate text-sm text-muted-foreground">
@@ -1979,17 +1976,13 @@ function Index() {
                               params={{ username: req.requester_username }}
                               className="flex min-w-0 flex-1 items-center gap-3"
                             >
-                              <div className="-mt-7 flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-white bg-primary text-sm font-bold uppercase text-primary-foreground shadow-md">
-                                {req.avatar_url ? (
-                                  <img
-                                    src={req.avatar_url}
-                                    alt={`@${req.requester_username}`}
-                                    className="h-full w-full object-cover"
-                                  />
-                                ) : (
-                                  req.requester_username[0]?.toUpperCase() || "?"
-                                )}
-                              </div>
+                              <UserAvatar
+                                username={req.requester_username}
+                                userId={req.requester_id}
+                                avatarUrl={req.avatar_url}
+                                alt={`@${req.requester_username}`}
+                                className="-mt-7 h-12 w-12 border-2 border-white bg-primary text-sm font-bold text-primary-foreground shadow-md"
+                              />
                               <div className="min-w-0">
                                 <p className="truncate text-sm font-bold text-white">
                                   @{req.requester_username}

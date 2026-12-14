@@ -20,6 +20,7 @@ import {
 import { toast } from "sonner";
 import { GroupVideo } from "@/components/GroupVideo";
 import { GifPicker } from "@/components/GifPicker";
+import { UserAvatar } from "@/components/UserAvatar";
 import { useAuth } from "@/hooks/useAuth";
 import {
   approveMember,
@@ -516,9 +517,11 @@ function PostsTab({
       {posts.map((post) => (
         <article key={post.id} className="overflow-hidden rounded-xl bg-[#222]">
           <div className="flex items-center gap-2 p-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-black font-bold uppercase text-gray-300">
-              {post.username?.[0] ?? "?"}
-            </div>
+            <UserAvatar
+              username={post.username}
+              userId={post.user_id}
+              className="h-9 w-9 bg-black font-bold text-gray-300"
+            />
             <div className="min-w-0 flex-1">
               <p className="truncate text-[13px] font-bold text-white">@{post.username}</p>
               <p className="text-[11px] text-gray-400">{timeAgo(post.created_at)}</p>
@@ -681,9 +684,11 @@ function GroupPostComments({
             const canDelete = moderator || (!!auth.user && c.user_id === auth.user.id);
             return (
               <div key={c.id} className="flex items-start gap-2">
-                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-black text-[11px] font-bold uppercase text-gray-300">
-                  {c.username?.[0] ?? "?"}
-                </div>
+                <UserAvatar
+                  username={c.username}
+                  userId={c.user_id}
+                  className="h-7 w-7 bg-black text-[11px] font-bold text-gray-300"
+                />
                 <div className="min-w-0 flex-1 rounded-xl bg-[#262626] px-3 py-2">
                   <div className="flex items-center justify-between gap-2">
                     <p className="truncate text-[12px] font-bold text-white">@{c.username}</p>
@@ -875,9 +880,11 @@ function MembersTab({
           <div className="space-y-2">
             {pending.map((m) => (
               <div key={m.id} className="flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-black text-[12px] font-bold uppercase text-gray-300">
-                  {m.username?.[0] ?? "?"}
-                </div>
+                <UserAvatar
+                  username={m.username}
+                  userId={m.user_id}
+                  className="h-8 w-8 bg-black text-[12px] font-bold text-gray-300"
+                />
                 <p className="min-w-0 flex-1 truncate text-[13px] text-white">@{m.username}</p>
                 <button
                   onClick={() => approve(m)}
@@ -903,9 +910,11 @@ function MembersTab({
         <div className="space-y-2">
           {active.map((m) => (
             <div key={m.id} className="flex items-center gap-2">
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-black text-[12px] font-bold uppercase text-gray-300">
-                {m.username?.[0] ?? "?"}
-              </div>
+              <UserAvatar
+                username={m.username}
+                userId={m.user_id}
+                className="h-8 w-8 bg-black text-[12px] font-bold text-gray-300"
+              />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[13px] text-white">
                   @{m.username}

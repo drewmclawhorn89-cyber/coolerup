@@ -1,4 +1,5 @@
 import { AiAvatar } from "@/components/AiAvatar";
+import { UserAvatar } from "@/components/UserAvatar";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -656,9 +657,10 @@ function Messages() {
                       className="flex min-w-0 flex-1 items-center gap-3 p-1 text-left"
                     >
                       <div className="relative shrink-0">
-                        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary font-display uppercase text-primary-foreground">
-                          {user[0]}
-                        </div>
+                        <UserAvatar
+                          username={user}
+                          className="h-12 w-12 bg-primary font-display text-primary-foreground"
+                        />
                         <OnlineDot
                           visible={st.visible && st.isOnline}
                           size="md"
@@ -720,6 +722,10 @@ function Messages() {
               >
                 ← Inbox
               </button>
+              <UserAvatar
+                username={toUser}
+                className="h-8 w-8 bg-primary text-xs font-bold text-primary-foreground"
+              />
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="truncate font-bold text-white">@{toUser}</span>

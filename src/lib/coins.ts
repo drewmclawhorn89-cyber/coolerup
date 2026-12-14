@@ -165,8 +165,8 @@ export function earningsFromCoins(coins: number): { diamonds: number; cents: num
   return { diamonds, cents, usd: usdFromCents(cents) };
 }
 
-/** Minimum cashout: 500 diamonds = $5.00. */
-export const MIN_CASHOUT_DIAMONDS = 500;
+/** Minimum cashout: 100 diamonds = $1.00. */
+export const MIN_CASHOUT_DIAMONDS = 100;
 
 /* -------------------------------------------------------------------------- */
 /*  Coin packs                                                                */

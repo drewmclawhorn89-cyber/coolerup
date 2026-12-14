@@ -8,7 +8,7 @@
  * MONEY RULES
  *   100 coins  = 50 diamonds = $0.50   ->  1 diamond = $0.01
  *   1 diamond  = 2 coins (for Diamond -> Coin exchange)
- *   Cashout minimum is $10.00; daily limit is $1,000.00.
+ *   Cashout minimum is $1.00; daily limit is $1,000.00.
  *   Cashable = real_balance + diamonds x $0.01.
  *
  * A creator's cashable money is deliberately separate from the coin wallet:
@@ -22,8 +22,8 @@ import { normalizeVenmoHandle } from "@/lib/venmo";
 export const DIAMOND_VALUE_USD = 0.01;
 /** Coins received per 1 diamond when exchanging diamonds for coins. */
 export const COINS_PER_DIAMOND_EXCHANGE = 2;
-/** Smallest cashout. */
-export const MIN_PAYOUT = 10;
+/** Smallest cashout ($1.00). */
+export const MIN_PAYOUT = 1;
 /** Daily withdrawal limit in USD (TikTok-style 24h cap). */
 export const DAILY_PAYOUT_LIMIT = 1000;
 /** Diamonds needed to reach the minimum on diamonds alone. */
@@ -159,7 +159,7 @@ export function cashableBalance(
   return Math.round((safeR + safeD * DIAMOND_VALUE_USD) * 100) / 100;
 }
 
-/** True once the creator has at least $10 of cashable balance. */
+/** True once the creator has at least $1.00 of cashable balance. */
 export function canRequestPayout(cashable: number | null | undefined): boolean {
   const n = Number(cashable);
   return Number.isFinite(n) && n >= MIN_PAYOUT;

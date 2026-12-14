@@ -675,8 +675,8 @@ function WalletPage() {
                 </button>
               </div>
 
-              <div className="mt-1.5 flex items-center gap-2">
-                <div className="relative flex-1">
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                <div className="relative min-w-[140px] flex-1">
                   <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-base font-semibold text-white/50">
                     $
                   </span>
@@ -689,12 +689,12 @@ function WalletPage() {
                     step="0.01"
                     value={amountInput}
                     onChange={(e) => setAmountInput(e.target.value)}
-                    placeholder="10.00"
+                    placeholder="1.00"
                     className="h-12 border-white/15 bg-black/50 pl-7 text-lg font-semibold tabular-nums text-white"
                   />
                 </div>
-                <div className="hidden gap-1.5 sm:flex">
-                  {[10, 25, 50].map((preset) => (
+                <div className="flex flex-wrap gap-1.5">
+                  {[1, 10, 25, 50].map((preset) => (
                     <button
                       key={preset}
                       type="button"

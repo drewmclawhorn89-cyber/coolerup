@@ -745,8 +745,8 @@ export async function createStripeConnectTransfer(input: {
   if (!stripeServerConfigured()) {
     return { ok: false, configured: false, message: STRIPE_UNCONFIGURED_MESSAGE };
   }
-  if (!Number.isInteger(input.amountCents) || input.amountCents < 1000) {
-    return { ok: false, configured: true, message: "Minimum payout is $10.00" };
+  if (!Number.isInteger(input.amountCents) || input.amountCents < 100) {
+    return { ok: false, configured: true, message: "Minimum payout is $1.00" };
   }
   try {
     const raw = await stripeRequest(

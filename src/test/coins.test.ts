@@ -132,8 +132,8 @@ describe("coins, diamonds and money", () => {
     expect(earningsFromCoins(0)).toEqual({ diamonds: 0, cents: 0, usd: "$0.00" });
   });
 
-  it("requires 500 diamonds to cash out", () => {
-    expect(MIN_CASHOUT_DIAMONDS).toBe(500);
+  it("requires 100 diamonds to cash out", () => {
+    expect(MIN_CASHOUT_DIAMONDS).toBe(100);
   });
 });
 

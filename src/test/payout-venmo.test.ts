@@ -62,9 +62,9 @@ describe("one-tap cashouts", () => {
   it("explains the minimum", async () => {
     rpcMock.mockResolvedValue({ data: { ok: false, error: "below_minimum" }, error: null });
 
-    const result = await requestPayout({ amount: 2 });
+    const result = await requestPayout({ amount: 0.5 });
 
-    expect(result.error).toBe("The minimum cashout is $10.00");
+    expect(result.error).toBe("The minimum cashout is $1.00");
   });
 });
 

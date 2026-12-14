@@ -26,10 +26,15 @@ beforeEach(() => {
 });
 
 describe("withdrawal validation and limits", () => {
-  it("enforces the $10.00 minimum and available balance", () => {
-    expect(validateWithdrawalAmount({ amount: 9.99, cashable: 100 })).toEqual({
+  it("enforces the $1.00 minimum and available balance", () => {
+    expect(validateWithdrawalAmount({ amount: 0.99, cashable: 100 })).toEqual({
       ok: false,
-      error: "The minimum cashout is $10.00",
+      error: "The minimum cashout is $1.00",
+    });
+
+    expect(validateWithdrawalAmount({ amount: 1, cashable: 100 })).toEqual({
+      ok: true,
+      amount: 1,
     });
 
     expect(validateWithdrawalAmount({ amount: 150, cashable: 120 })).toEqual({

@@ -24,8 +24,8 @@ import {
 describe("payout money rules", () => {
   it("values a diamond at one cent", () => {
     expect(DIAMOND_VALUE_USD).toBe(0.01);
-    expect(MIN_PAYOUT).toBe(10);
-    expect(MIN_PAYOUT_DIAMONDS).toBe(1000);
+    expect(MIN_PAYOUT).toBe(1);
+    expect(MIN_PAYOUT_DIAMONDS).toBe(100);
   });
 
   it("formats dollars with two decimals and clamps garbage", () => {
@@ -49,17 +49,17 @@ describe("payout money rules", () => {
     expect(cashableBalance(-10, -5)).toBe(0);
   });
 
-  it("only allows a cashout at the $10 minimum", () => {
-    expect(canRequestPayout(9.99)).toBe(false);
-    expect(canRequestPayout(10)).toBe(true);
+  it("only allows a cashout at the $1 minimum", () => {
+    expect(canRequestPayout(0.99)).toBe(false);
+    expect(canRequestPayout(1)).toBe(true);
     expect(canRequestPayout(42)).toBe(true);
     expect(canRequestPayout(null)).toBe(false);
   });
 
   it("reports how much is left to reach the minimum", () => {
-    expect(amountToPayout(0)).toBe(10);
-    expect(amountToPayout(7.5)).toBe(2.5);
-    expect(amountToPayout(10)).toBe(0);
+    expect(amountToPayout(0)).toBe(1);
+    expect(amountToPayout(0.5)).toBe(0.5);
+    expect(amountToPayout(1)).toBe(0);
     expect(amountToPayout(99)).toBe(0);
   });
 

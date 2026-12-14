@@ -176,11 +176,19 @@ function RechargePage() {
             {wallet.balance == null ? "—" : wallet.balance.toLocaleString()}
             <span className="text-xl">🪙</span>
           </p>
-          <p className="mt-2 text-xs text-white/80">
-            {auth.user
-              ? "Coins save to your account across devices. 100 coins = 50 diamonds for the streamer."
-              : "Sign in to buy coins."}
-          </p>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-white/80">
+            <span>
+              {auth.user
+                ? "Coins save to your account across devices. 100 coins = 50 diamonds for the streamer."
+                : "Sign in to buy coins."}
+            </span>
+            <a
+              href="/wallet"
+              className="font-bold text-white underline underline-offset-4 hover:text-white/90"
+            >
+              Balance &amp; cash out
+            </a>
+          </div>
         </section>
 
         {noMethodsAvailable ? (

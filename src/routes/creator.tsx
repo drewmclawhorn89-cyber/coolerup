@@ -252,13 +252,13 @@ function CreatorPage() {
       <div className="mt-4 grid grid-cols-2 gap-3">
         <Link
           to="/wallet"
-          className="flex items-center justify-center gap-2 rounded-xl border border-white/15 px-4 py-3 text-sm font-semibold text-white/90 hover:bg-white/10"
+          className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-white/15 px-4 py-3 text-sm font-semibold text-white/90 hover:bg-white/10"
         >
-          Open wallet <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+          Balance &amp; cash out <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
         </Link>
         <Link
           to="/coins/recharge"
-          className="flex items-center justify-center gap-2 rounded-xl bg-[#fe2c55] px-4 py-3 text-sm font-semibold text-white hover:bg-[#e0264c]"
+          className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#fe2c55] px-4 py-3 text-sm font-semibold text-white hover:bg-[#e0264c]"
         >
           Buy coins
         </Link>

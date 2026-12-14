@@ -218,6 +218,17 @@ function LiveDashboardPage() {
               unlock cashout.
             </p>
           )}
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
+            <span className="text-xs text-white/60">
+              Withdraw via Bank (Stripe), PayPal, Venmo, or swap Diamonds for Coins.
+            </span>
+            <Link
+              to="/wallet"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-black hover:bg-white/90"
+            >
+              <Wallet className="size-3.5" /> Open Balance
+            </Link>
+          </div>
         </section>
 
         <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">

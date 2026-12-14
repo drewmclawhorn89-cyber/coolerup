@@ -7,7 +7,8 @@
  *
  * MONEY RULES
  *   100 coins  = 50 diamonds = $0.50   ->  1 diamond = $0.01
- *   Cashout minimum is $10.00.
+ *   1 diamond  = 2 coins (for Diamond -> Coin exchange)
+ *   Cashout minimum is $10.00; daily limit is $1,000.00.
  *   Cashable = real_balance + diamonds x $0.01.
  *
  * A creator's cashable money is deliberately separate from the coin wallet:
@@ -19,15 +20,26 @@ import { normalizeVenmoHandle } from "@/lib/venmo";
 
 /** Dollars one diamond is worth. */
 export const DIAMOND_VALUE_USD = 0.01;
+/** Coins received per 1 diamond when exchanging diamonds for coins. */
+export const COINS_PER_DIAMOND_EXCHANGE = 2;
 /** Smallest cashout. */
 export const MIN_PAYOUT = 10;
+/** Daily withdrawal limit in USD (TikTok-style 24h cap). */
+export const DAILY_PAYOUT_LIMIT = 1000;
 /** Diamonds needed to reach the minimum on diamonds alone. */
 export const MIN_PAYOUT_DIAMONDS = Math.round(MIN_PAYOUT / DIAMOND_VALUE_USD);
 
-export type PayoutMethod = "venmo";
+export type PayoutMethod = "venmo" | "paypal" | "stripe";
 
-export const PAYOUT_METHODS: { id: PayoutMethod; label: string; hint: string }[] = [
-  { id: "venmo", label: "Venmo", hint: "@your-venmo" },
+export const PAYOUT_METHODS: { id: PayoutMethod; label: string; hint: string; eta: string }[] = [
+  {
+    id: "stripe",
+    label: "Bank / Debit (Stripe)",
+    hint: "Direct deposit via Stripe",
+    eta: "1–3 business days",
+  },
+  { id: "paypal", label: "PayPal", hint: "you@example.com", eta: "Usually within 24h" },
+  { id: "venmo", label: "Venmo", hint: "@your-venmo", eta: "Usually same day" },
 ];
 
 export type Wallet = {
@@ -38,6 +50,14 @@ export type Wallet = {
   cashable: number;
   /** The creator's saved Venmo username, if they set one. */
   venmoHandle: string | null;
+  paypalEmail: string | null;
+  stripeConnectAccountId: string | null;
+  stripePayoutsEnabled: boolean;
+  defaultPayoutMethod: PayoutMethod;
+  taxInfoSubmitted: boolean;
+  todayWithdrawn: number;
+  pendingPayouts: number;
+  dailyLimit: number;
 };
 
 export type EarningsSummary = {
@@ -77,13 +97,26 @@ export type PayoutRow = {
   status: "pending" | "paid" | "rejected";
   requestedAt: string;
   paidAt: string | null;
+  refundedAt?: string | null;
+  stripeTransferId?: string | null;
   note: string | null;
+};
+
+export type DiamondExchangeRow = {
+  id: string;
+  diamonds: number;
+  coins: number;
+  createdAt: string;
 };
 
 export type AdminPayoutRow = PayoutRow & {
   userId: string;
   /** The creator's saved Venmo handle, used when the request has none. */
   venmoHandle: string | null;
+  paypalEmail: string | null;
+  stripeConnectAccountId: string | null;
+  stripePayoutsEnabled: boolean;
+  taxInfoSubmitted: boolean;
   username: string;
   displayName: string | null;
   avatarUrl: string | null;
@@ -139,6 +172,52 @@ export function amountToPayout(cashable: number | null | undefined): number {
   return Math.max(0, Math.round((MIN_PAYOUT - safe) * 100) / 100);
 }
 
+/** Basic email format check for PayPal payouts. */
+export function isValidPayPalEmail(raw: string): boolean {
+  const trimmed = raw.trim().toLowerCase();
+  return trimmed.length <= 254 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(trimmed);
+}
+
+/** Validates a requested withdrawal amount against minimum, balance, and 24h limit. */
+export function validateWithdrawalAmount(input: {
+  amount: number;
+  cashable: number;
+  todayWithdrawn?: number;
+  dailyLimit?: number;
+}): { ok: true; amount: number } | { ok: false; error: string } {
+  const limit = input.dailyLimit ?? DAILY_PAYOUT_LIMIT;
+  const todayWithdrawn = Math.max(0, Number(input.todayWithdrawn ?? 0) || 0);
+  const rounded = Math.round((Number(input.amount) || 0) * 100) / 100;
+
+  if (!Number.isFinite(rounded) || rounded < MIN_PAYOUT) {
+    return { ok: false, error: `The minimum cashout is ${formatUsd(MIN_PAYOUT)}` };
+  }
+  if (rounded > input.cashable + 0.0001) {
+    return { ok: false, error: "That's more than your cashable balance" };
+  }
+  if (todayWithdrawn + rounded > limit + 0.0001) {
+    const remainingToday = Math.max(0, Math.round((limit - todayWithdrawn) * 100) / 100);
+    return {
+      ok: false,
+      error: `Daily cashout limit is ${formatUsd(limit)} (${formatUsd(remainingToday)} left today)`,
+    };
+  }
+  return { ok: true, amount: rounded };
+}
+
+/** Friendly label for a payout method. */
+export function payoutMethodLabel(method: string): string {
+  switch (method) {
+    case "stripe":
+    case "bank":
+      return "Bank / Debit (Stripe)";
+    case "paypal":
+      return "PayPal";
+    default:
+      return "Venmo";
+  }
+}
+
 /** Venmo link for a manual payout of a specific amount. */
 export function venmoPayoutUrl(handle: string, amount: number): string {
   const recipient = normalizeVenmoHandle(handle) ?? handle.trim().replace(/^@+/, "");
@@ -174,11 +253,20 @@ const num = (v: unknown, fallback = 0): number => {
 
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null);
 
+const bool = (v: unknown): boolean => v === true;
+
 const obj = (v: unknown): Record<string, unknown> =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
 const list = (v: unknown): Record<string, unknown>[] =>
   Array.isArray(v) ? (v as Record<string, unknown>[]) : [];
+
+function normalizeMethod(raw: unknown): PayoutMethod {
+  const s = typeof raw === "string" ? raw.toLowerCase() : "venmo";
+  if (s === "paypal") return "paypal";
+  if (s === "stripe" || s === "bank") return "stripe";
+  return "venmo";
+}
 
 const EMPTY_WALLET: Wallet = {
   diamonds: 0,
@@ -187,9 +275,17 @@ const EMPTY_WALLET: Wallet = {
   coins: 0,
   cashable: 0,
   venmoHandle: null,
+  paypalEmail: null,
+  stripeConnectAccountId: null,
+  stripePayoutsEnabled: false,
+  defaultPayoutMethod: "venmo",
+  taxInfoSubmitted: false,
+  todayWithdrawn: 0,
+  pendingPayouts: 0,
+  dailyLimit: DAILY_PAYOUT_LIMIT,
 };
 
-/** Reads the signed-in user's diamonds, real balance and coin balance. */
+/** Reads the signed-in user's diamonds, real balance, coin balance, and saved payout settings. */
 export async function myWallet(): Promise<Wallet> {
   try {
     const data = obj(await rpc<unknown>("my_wallet"));
@@ -203,6 +299,14 @@ export async function myWallet(): Promise<Wallet> {
       coins: num(data["coins"]),
       cashable: num(data["cashable"], cashableBalance(diamonds, realBalance)),
       venmoHandle: str(data["venmoHandle"]),
+      paypalEmail: str(data["paypalEmail"]),
+      stripeConnectAccountId: str(data["stripeConnectAccountId"]),
+      stripePayoutsEnabled: bool(data["stripePayoutsEnabled"]),
+      defaultPayoutMethod: normalizeMethod(data["defaultPayoutMethod"]),
+      taxInfoSubmitted: bool(data["taxInfoSubmitted"]),
+      todayWithdrawn: num(data["todayWithdrawn"]),
+      pendingPayouts: num(data["pendingPayouts"]),
+      dailyLimit: num(data["dailyLimit"], DAILY_PAYOUT_LIMIT),
     };
   } catch {
     // A missing migration must never break the app.
@@ -273,17 +377,33 @@ export async function myPayouts(limit = 50): Promise<PayoutRow[]> {
   }
 }
 
+export async function myDiamondExchanges(limit = 30): Promise<DiamondExchangeRow[]> {
+  try {
+    const data = obj(await rpc<unknown>("my_diamond_exchanges", { p_limit: limit }));
+    return list(data["exchanges"]).map((row) => ({
+      id: String(row["id"] ?? ""),
+      diamonds: num(row["diamonds"]),
+      coins: num(row["coins"]),
+      createdAt: String(row["created_at"] ?? ""),
+    }));
+  } catch {
+    return [];
+  }
+}
+
 function mapPayout(row: Record<string, unknown>): PayoutRow {
   const status = String(row["status"] ?? "pending");
   return {
     id: String(row["id"] ?? ""),
     amount: num(row["amount"]),
     diamonds: num(row["diamonds"]),
-    method: "venmo" as PayoutMethod,
+    method: normalizeMethod(row["method"]),
     destination: str(row["destination"]),
     status: status === "paid" || status === "rejected" ? status : "pending",
     requestedAt: String(row["requested_at"] ?? ""),
     paidAt: str(row["paid_at"]),
+    refundedAt: str(row["refunded_at"]),
+    stripeTransferId: str(row["stripe_transfer_id"]),
     note: str(row["note"]),
   };
 }
@@ -292,22 +412,38 @@ function mapPayout(row: Record<string, unknown>): PayoutRow {
  * Asks for a cashout.
  *
  * Every argument is optional: with none, the database pays the creator's whole
- * cashable balance to their saved Venmo handle in one tap. The database checks
- * the $10 minimum and the available balance, and deducts the money before the
- * row is written, so a double tap cannot overdraw the wallet.
+ * cashable balance to their saved Venmo handle in one tap. Supports Venmo,
+ * PayPal, and Stripe Connect Express bank payouts plus custom withdrawal amounts.
  */
 export async function requestPayout(
   input: { amount?: number; method?: PayoutMethod; destination?: string } = {},
-): Promise<{ ok: boolean; error?: string; amount?: number; destination?: string | null }> {
-  const method = input.method ?? "venmo";
+): Promise<{
+  ok: boolean;
+  error?: string;
+  amount?: number;
+  method?: PayoutMethod;
+  destination?: string | null;
+}> {
+  const method: PayoutMethod = input.method ?? "venmo";
   const raw = input.destination?.trim() ?? "";
-  const destination = raw ? normalizeVenmoHandle(raw) : null;
-  if (raw && !destination) {
-    return {
-      ok: false,
-      error: "That doesn't look like a Venmo username",
-    };
+
+  let destination: string | null = null;
+  if (raw) {
+    if (method === "venmo") {
+      destination = normalizeVenmoHandle(raw);
+      if (!destination) {
+        return { ok: false, error: "That doesn't look like a Venmo username" };
+      }
+    } else if (method === "paypal") {
+      if (!isValidPayPalEmail(raw)) {
+        return { ok: false, error: "Enter a valid PayPal email address" };
+      }
+      destination = raw.toLowerCase();
+    } else {
+      destination = raw;
+    }
   }
+
   try {
     const data = obj(
       await rpc<unknown>("request_payout", {
@@ -322,6 +458,7 @@ export async function requestPayout(
     return {
       ok: true,
       amount: num(data["amount"], input.amount ?? 0),
+      method: normalizeMethod(data["method"] ?? method),
       destination: str(data["destination"]),
     };
   } catch (e) {
@@ -335,13 +472,21 @@ function payoutErrorMessage(code: string): string {
     case "not_signed_in":
       return "Sign in to cash out";
     case "invalid_method":
-      return "Use Venmo to cash out";
+      return "Choose a supported payout method";
     case "below_minimum":
       return `The minimum cashout is ${formatUsd(MIN_PAYOUT)}`;
     case "insufficient_balance":
       return "That's more than your cashable balance";
+    case "daily_limit_exceeded":
+      return `Daily withdrawal limit is ${formatUsd(DAILY_PAYOUT_LIMIT)}`;
     case "venmo_handle_required":
       return "Add your Venmo username first";
+    case "paypal_email_required":
+      return "Add your PayPal email first";
+    case "invalid_paypal_email":
+      return "Enter a valid PayPal email address";
+    case "stripe_account_required":
+      return "Connect your bank or debit card first";
     default:
       return code || "Couldn't request a payout";
   }
@@ -373,6 +518,100 @@ export async function setMyVenmoHandle(
   }
 }
 
+/** Saves a payout method (Venmo, PayPal, or default Stripe Connect) on the creator's profile. */
+export async function setMyPayoutMethod(input: {
+  method: PayoutMethod;
+  destination?: string;
+  makeDefault?: boolean;
+}): Promise<{ ok: boolean; destination?: string | null; error?: string }> {
+  const cleaned = input.destination?.trim() ?? "";
+  if (input.method === "venmo" && cleaned && !normalizeVenmoHandle(cleaned)) {
+    return { ok: false, error: "That doesn't look like a Venmo username" };
+  }
+  if (input.method === "paypal" && cleaned && !isValidPayPalEmail(cleaned)) {
+    return { ok: false, error: "Enter a valid PayPal email address" };
+  }
+  try {
+    const data = obj(
+      await rpc<unknown>("set_my_payout_method", {
+        p_method: input.method,
+        p_destination: cleaned || null,
+        p_make_default: input.makeDefault ?? true,
+      }),
+    );
+    if (data["ok"] === false) {
+      return { ok: false, error: payoutErrorMessage(String(data["error"] ?? "")) };
+    }
+    return { ok: true, destination: str(data["destination"]) };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Couldn't save payout method" };
+  }
+}
+
+/** Submits taxpayer name confirmation (TikTok W-9 / payout compliance step). */
+export async function setMyTaxInfo(
+  legalName: string,
+  confirmed = true,
+): Promise<{ ok: boolean; error?: string }> {
+  const trimmed = legalName.trim();
+  if (!confirmed || trimmed.length < 2) {
+    return { ok: false, error: "Enter your full legal name to confirm" };
+  }
+  try {
+    const data = obj(
+      await rpc<unknown>("set_my_tax_info", {
+        p_legal_name: trimmed,
+        p_confirmed: confirmed,
+      }),
+    );
+    if (data["ok"] === false) {
+      return { ok: false, error: "Enter your full legal name to confirm" };
+    }
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Couldn't save tax info" };
+  }
+}
+
+/** Exchanges earned LIVE Diamonds for spendable Coins (1 diamond = 2 coins). */
+export async function exchangeDiamondsForCoins(diamonds: number): Promise<{
+  ok: boolean;
+  diamonds?: number;
+  coins?: number;
+  remainingDiamonds?: number;
+  coinBalance?: number;
+  error?: string;
+}> {
+  const count = Math.floor(Number(diamonds));
+  if (!Number.isFinite(count) || count < 1) {
+    return { ok: false, error: "Enter at least 1 diamond to exchange" };
+  }
+  try {
+    const data = obj(await rpc<unknown>("exchange_diamonds_for_coins", { p_diamonds: count }));
+    if (data["ok"] === false) {
+      const code = String(data["error"] ?? "");
+      return {
+        ok: false,
+        error:
+          code === "insufficient_diamonds"
+            ? "Not enough diamonds to exchange"
+            : code === "not_signed_in"
+              ? "Sign in to exchange diamonds"
+              : "Couldn't exchange diamonds right now",
+      };
+    }
+    return {
+      ok: true,
+      diamonds: num(data["diamonds"], count),
+      coins: num(data["coins"], count * COINS_PER_DIAMOND_EXCHANGE),
+      remainingDiamonds: num(data["remainingDiamonds"]),
+      coinBalance: num(data["coinBalance"]),
+    };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Couldn't exchange diamonds" };
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Admin
 // ---------------------------------------------------------------------------
@@ -383,6 +622,10 @@ export async function adminPayouts(limit = 200): Promise<AdminPayoutRow[]> {
     ...mapPayout(row),
     userId: String(row["user_id"] ?? ""),
     venmoHandle: str(row["venmo_handle"]),
+    paypalEmail: str(row["paypal_email"]),
+    stripeConnectAccountId: str(row["stripe_connect_account_id"]),
+    stripePayoutsEnabled: bool(row["stripe_payouts_enabled"]),
+    taxInfoSubmitted: bool(row["tax_info_submitted"]),
     username: String(row["username"] ?? "unknown"),
     displayName: str(row["display_name"]),
     avatarUrl: str(row["avatar_url"]),
@@ -424,6 +667,26 @@ export async function adminMarkPayoutPaid(
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Couldn't mark it paid" };
+  }
+}
+
+export async function adminRejectPayout(
+  payoutId: string,
+  reason?: string,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const data = obj(
+      await rpc<unknown>("admin_reject_creator_payout", {
+        p_payout_id: payoutId,
+        p_reason: reason ?? null,
+      }),
+    );
+    if (data["ok"] === false) {
+      return { ok: false, error: String(data["error"] ?? "Couldn't reject payout") };
+    }
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Couldn't reject payout" };
   }
 }
 

@@ -197,13 +197,22 @@ export function LiveCoinSheet({
               <p className="flex items-center gap-1.5 font-display text-2xl font-extrabold text-white">
                 <Coins className="h-5 w-5 text-yellow-400" /> Buy coins
               </p>
-              <p className="mt-0.5 text-sm text-white/60">
-                Your balance:{" "}
-                <span className="font-extrabold text-yellow-400">
-                  {balance == null ? "\u2014" : balance.toLocaleString()}
-                </span>{" "}
-                🪙
-              </p>
+              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-sm text-white/60">
+                <span>
+                  Your balance:{" "}
+                  <span className="font-extrabold text-yellow-400">
+                    {balance == null ? "\u2014" : balance.toLocaleString()}
+                  </span>{" "}
+                  🪙
+                </span>
+                <a
+                  href="/wallet"
+                  onClick={handleClose}
+                  className="text-xs font-semibold text-white/80 underline underline-offset-4 hover:text-white"
+                >
+                  Balance &amp; cash out
+                </a>
+              </div>
             </div>
             <button
               type="button"

@@ -649,7 +649,11 @@ function Settings() {
             <h1 className="font-display text-2xl text-white">Subscriptions</h1>
           </div>
           <Suspense fallback={<PanelSkeleton />}>
-            <SubscriptionsPanel handle={auth.handle} userId={auth.user?.id} onSignIn={auth.signIn} />
+            <SubscriptionsPanel
+              handle={auth.handle}
+              userId={auth.user?.id}
+              onSignIn={auth.signIn}
+            />
           </Suspense>
         </div>
       </div>
@@ -743,7 +747,7 @@ function Settings() {
               className="flex w-full items-center justify-between rounded-md border border-white/25 bg-white px-4 py-3 text-sm font-medium text-black"
             >
               <span className="flex items-center gap-2">
-                <Gem className="h-4 w-4" /> Wallet & cash out
+                <Gem className="h-4 w-4" /> Balance &amp; cash out
               </span>
               <ChevronRight className="h-4 w-4 text-black/70" />
             </Link>

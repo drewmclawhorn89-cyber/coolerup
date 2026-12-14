@@ -27,7 +27,8 @@ export type CardSummary = { last4: string; brand: string; expMonth: number; expY
 const EMPTY_CARD: CardSummary = { last4: "0000", brand: "CARD", expMonth: 0, expYear: 0 };
 
 export const CARD_DECLINED_MESSAGE = "That card was declined. Try another card.";
-export const STRIPE_UNCONFIGURED_MESSAGE = "Payments are not configured for this build. Complete Stripe go-live in your Lovable project to accept real payments.";
+export const STRIPE_UNCONFIGURED_MESSAGE =
+  "Payments are not configured for this build. Complete Stripe go-live in your Lovable project to accept real payments.";
 export const PAYMENT_FAILED_MESSAGE = "Payment did not go through";
 
 export const STRIPE_API_VERSION = "2026-11-18.endive";
@@ -630,6 +631,147 @@ export async function verifyStripeSetup(input: {
       expYear: Number(card["exp_year"] ?? 0) || 0,
     },
   };
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Stripe Connect Express (creator payouts)                                  */
+/* -------------------------------------------------------------------------- */
+
+export type ConnectAccountStatus = {
+  id: string;
+  payoutsEnabled: boolean;
+  detailsSubmitted: boolean;
+  chargesEnabled: boolean;
+};
+
+export type ConnectAccountResult =
+  { ok: true; account: ConnectAccountStatus } | { ok: false; configured: boolean; message: string };
+
+export async function createStripeConnectAccount(input: {
+  userId: string;
+  handle?: string | null;
+  email?: string | null;
+}): Promise<ConnectAccountResult> {
+  if (!stripeServerConfigured()) {
+    return { ok: false, configured: false, message: STRIPE_UNCONFIGURED_MESSAGE };
+  }
+  try {
+    const raw = await stripeRequest(
+      "POST",
+      "accounts",
+      {
+        type: "express",
+        country: "US",
+        ...(input.email ? { email: input.email } : {}),
+        capabilities: {
+          transfers: { requested: true },
+        },
+        business_type: "individual",
+        metadata: {
+          userId: input.userId,
+          ...(input.handle ? { handle: input.handle } : {}),
+        },
+      },
+      `connect_acct_${input.userId}`,
+    );
+    return {
+      ok: true,
+      account: {
+        id: String(raw["id"] ?? ""),
+        payoutsEnabled: Boolean(raw["payouts_enabled"]),
+        detailsSubmitted: Boolean(raw["details_submitted"]),
+        chargesEnabled: Boolean(raw["charges_enabled"]),
+      },
+    };
+  } catch (err) {
+    return { ok: false, configured: true, message: describeStripeFailure(err) };
+  }
+}
+
+export async function retrieveStripeConnectAccount(
+  accountId: string,
+): Promise<ConnectAccountResult> {
+  if (!stripeServerConfigured()) {
+    return { ok: false, configured: false, message: STRIPE_UNCONFIGURED_MESSAGE };
+  }
+  try {
+    const raw = await stripeRequest("GET", `accounts/${encodeURIComponent(accountId)}`, {});
+    return {
+      ok: true,
+      account: {
+        id: String(raw["id"] ?? accountId),
+        payoutsEnabled: Boolean(raw["payouts_enabled"]),
+        detailsSubmitted: Boolean(raw["details_submitted"]),
+        chargesEnabled: Boolean(raw["charges_enabled"]),
+      },
+    };
+  } catch (err) {
+    return { ok: false, configured: true, message: describeStripeFailure(err) };
+  }
+}
+
+export async function createStripeConnectAccountLink(input: {
+  accountId: string;
+  refreshUrl: string;
+  returnUrl: string;
+}): Promise<{ ok: true; url: string } | { ok: false; configured: boolean; message: string }> {
+  if (!stripeServerConfigured()) {
+    return { ok: false, configured: false, message: STRIPE_UNCONFIGURED_MESSAGE };
+  }
+  try {
+    const raw = await stripeRequest("POST", "account_links", {
+      account: input.accountId,
+      refresh_url: input.refreshUrl,
+      return_url: input.returnUrl,
+      type: "account_onboarding",
+    });
+    const url = typeof raw["url"] === "string" ? raw["url"] : "";
+    if (!url)
+      return { ok: false, configured: true, message: "Could not create Stripe onboarding link" };
+    return { ok: true, url };
+  } catch (err) {
+    return { ok: false, configured: true, message: describeStripeFailure(err) };
+  }
+}
+
+export async function createStripeConnectTransfer(input: {
+  accountId: string;
+  amountCents: number;
+  payoutId: string;
+  userId: string;
+}): Promise<
+  { ok: true; transferId: string } | { ok: false; configured: boolean; message: string }
+> {
+  if (!stripeServerConfigured()) {
+    return { ok: false, configured: false, message: STRIPE_UNCONFIGURED_MESSAGE };
+  }
+  if (!Number.isInteger(input.amountCents) || input.amountCents < 1000) {
+    return { ok: false, configured: true, message: "Minimum payout is $10.00" };
+  }
+  try {
+    const raw = await stripeRequest(
+      "POST",
+      "transfers",
+      {
+        amount: input.amountCents,
+        currency: "usd",
+        destination: input.accountId,
+        transfer_group: `payout_${input.payoutId}`,
+        description: `Coolerup creator cashout (${input.payoutId})`,
+        metadata: {
+          payoutId: input.payoutId,
+          userId: input.userId,
+        },
+      },
+      `payout_transfer_${input.payoutId}`,
+    );
+    const transferId = typeof raw["id"] === "string" ? raw["id"] : "";
+    if (!transferId)
+      return { ok: false, configured: true, message: "Stripe transfer did not return an ID" };
+    return { ok: true, transferId };
+  } catch (err) {
+    return { ok: false, configured: true, message: describeStripeFailure(err) };
+  }
 }
 
 export { EMPTY_CARD };

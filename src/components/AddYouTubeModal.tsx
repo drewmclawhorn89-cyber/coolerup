@@ -9,9 +9,6 @@ import { addYouTubeVideo } from "@/lib/youtube.functions";
 import { extractYouTubeId } from "@/lib/youtube";
 import { PaidVideoFields, paidSelectionInvalid } from "@/components/PaidVideoFields";
 import { MatureVideoFields } from "@/components/MatureVideoFields";
-import { CreatorAdPicker } from "@/components/CreatorAdPicker";
-import { uploadCreatorAd } from "@/lib/creatorVideoAds";
-import { supabase } from "@/integrations/supabase/client";
 import type { FullVideo } from "@/lib/fullVideos";
 
 export function AddYouTubeModal({
@@ -30,8 +27,6 @@ export function AddYouTubeModal({
   const [priceCents, setPriceCents] = useState<number | null>(null);
   // 18+ Mature: OFF by default, exactly like the upload flows.
   const [isMature, setIsMature] = useState(false);
-  const [adFile, setAdFile] = useState<File | null>(null);
-  const [adProgress, setAdProgress] = useState<number | null>(null);
   const add = useServerFn(addYouTubeVideo);
   return (
     <Dialog
@@ -40,7 +35,10 @@ export function AddYouTubeModal({
         if (!next && !busy) onClose();
       }}
     >
-      <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-lg" aria-describedby={undefined}>
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-lg"
+        aria-describedby={undefined}
+      >
         <DialogHeader>
           <DialogTitle>Paste YouTube link</DialogTitle>
         </DialogHeader>
@@ -60,28 +58,20 @@ export function AddYouTubeModal({
             setBusy(true);
             setError("");
             try {
-              let adVideoUrl: string | null = null;
-              if (adFile) {
-                const { data } = await supabase.auth.getUser();
-                if (!data.user) throw new Error("Sign in to upload your ad.");
-                adVideoUrl = await uploadCreatorAd(adFile, data.user.id, setAdProgress);
-              }
               const video = await add({
-                data: { url, isPaid, priceCents: isPaid ? priceCents : null, isMature, adVideoUrl },
+                data: { url, isPaid, priceCents: isPaid ? priceCents : null, isMature },
               });
               onAdded(video);
               setUrl("");
               setIsPaid(false);
               setPriceCents(null);
               setIsMature(false);
-              setAdFile(null);
               onClose();
               toast.success("YouTube video added.");
             } catch (err) {
               setError(err instanceof Error ? err.message : "Could not add this video.");
             } finally {
               setBusy(false);
-              setAdProgress(null);
             }
           }}
         >
@@ -103,7 +93,6 @@ export function AddYouTubeModal({
             onPriceCentsChange={setPriceCents}
           />
           <MatureVideoFields enabled={isMature} onEnabledChange={setIsMature} />
-          <CreatorAdPicker file={adFile} onChange={setAdFile} disabled={busy} progress={adProgress} />
 
           {error && (
             <p role="alert" className="text-sm text-destructive">

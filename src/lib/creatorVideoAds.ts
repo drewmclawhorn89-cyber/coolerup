@@ -10,6 +10,16 @@ const AD_FORMATS: Record<string, string> = {
   "video/ogg": "ogg",
 };
 
+export function isYouTubeFullVideo(
+  video?: {
+    is_youtube?: boolean | null;
+    youtube_id?: string | null;
+    original_source?: string | null;
+  } | null,
+): boolean {
+  return Boolean(video?.is_youtube || video?.youtube_id || video?.original_source === "youtube");
+}
+
 export function validateCreatorAd(file: File): string | null {
   if (!AD_FORMATS[file.type]) return "Choose an MP4, WebM or Ogg video.";
   if (!file.size) return "This video file is empty.";
@@ -17,12 +27,21 @@ export function validateCreatorAd(file: File): string | null {
   return null;
 }
 
-export function videoPreRollKind(fromVideos: boolean, adFree: boolean, adUrl?: string | null): "creator" | "app" | "none" {
-  if (!fromVideos || adFree) return "none";
+export function videoPreRollKind(
+  fromVideos: boolean,
+  adFree: boolean,
+  adUrl?: string | null,
+  isYouTube = false,
+): "creator" | "app" | "none" {
+  if (!fromVideos || adFree || isYouTube) return "none";
   return adUrl ? "creator" : "app";
 }
 
-export async function uploadCreatorAd(file: File, userId: string, onProgress: (percent: number) => void): Promise<string> {
+export async function uploadCreatorAd(
+  file: File,
+  userId: string,
+  onProgress: (percent: number) => void,
+): Promise<string> {
   const error = validateCreatorAd(file);
   if (error) throw new Error(error);
   const { data } = await supabase.auth.getUser();

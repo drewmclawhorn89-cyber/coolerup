@@ -5,6 +5,7 @@ import { PaidVideoGate } from "@/components/PaidVideoGate";
 import { useVideoOwnership } from "@/lib/paidVideos";
 import { isMatureVideo } from "@/lib/matureVideos";
 import { useCompressedThumbnail } from "@/lib/thumbnailCache";
+import { isYouTubeFullVideo } from "@/lib/creatorVideoAds";
 import { UserAvatar } from "@/components/UserAvatar";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import {
@@ -144,6 +145,7 @@ export function FullVideoCard({
         <Link
           to="/watch/$id"
           params={{ id: video.id }}
+          data-youtube={isYouTubeFullVideo(video) ? "1" : undefined}
           className="block min-w-0 focus-visible:outline-none"
           aria-label={`${video.title} by ${video.username}`}
         >

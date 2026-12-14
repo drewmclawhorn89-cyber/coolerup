@@ -27,6 +27,7 @@ import { useIsOnline } from "@/lib/offlineMode";
 import { VideoAdBreak } from "@/components/VideoAdBreak";
 import { AdTile } from "@/components/AdTile";
 import { markPreRoll, recordVideoWatch, resetAdCounter } from "@/lib/adBreaks";
+import { isYouTubeFullVideo } from "@/lib/creatorVideoAds";
 
 const AddYouTubeModal = lazy(() =>
   import("@/components/AddYouTubeModal").then((m) => ({ default: m.AddYouTubeModal })),
@@ -543,15 +544,20 @@ function VideosPage() {
               "a[href*='/watch/']",
             ) as HTMLAnchorElement | null;
             if (!anchor) return;
-            const id = (anchor.getAttribute("href") ?? "").split("/watch/")[1];
-            if (!id) return;
-            // Free accounts see YouTube-style ads here. Plus and higher,
-            // including free trials, skip the pre-roll and every-5 break.
+            const rawId = (anchor.getAttribute("href") ?? "").split("/watch/")[1];
+            if (!rawId) return;
+            const id = decodeURIComponent(rawId);
+            const clickedVideo = videos.find((v) => v.id === id || v.id === rawId);
+            if (anchor.dataset.youtube === "1" || isYouTubeFullVideo(clickedVideo)) {
+              return;
+            }
+            // Free accounts see YouTube-style ads on Coolerup-posted videos here.
+            // Plus and higher, including free trials, skip the pre-roll and every-5 break.
             if (!adFree) {
               markPreRoll(id);
               if (recordVideoWatch()) {
                 e.preventDefault();
-                setPendingWatch(decodeURIComponent(id));
+                setPendingWatch(id);
               }
             }
           }}

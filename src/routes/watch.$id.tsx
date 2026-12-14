@@ -30,7 +30,7 @@ import { useVideoOwnership } from "@/lib/paidVideos";
 import { MATURE_LABEL, useMatureGate } from "@/lib/matureVideos";
 import { PreRollAd } from "@/components/PreRollAd";
 import { CreatorPreRollAd } from "@/components/CreatorPreRollAd";
-import { videoPreRollKind } from "@/lib/creatorVideoAds";
+import { isYouTubeFullVideo, videoPreRollKind } from "@/lib/creatorVideoAds";
 import { takePreRoll } from "@/lib/adBreaks";
 import { hasAdFreeAccess, usePlanEntitlementSync } from "@/lib/subscriptions";
 import { GifGridSkeleton, ListRowSkeleton } from "@/components/Skeletons";
@@ -645,6 +645,13 @@ function WatchPage() {
     );
   }
 
+  const preRollKind = videoPreRollKind(
+    preRoll,
+    adFree,
+    video.ad_video_url,
+    isYouTubeFullVideo(video),
+  );
+
   return (
     <div className="mx-auto w-full max-w-6xl px-0 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-[env(safe-area-inset-top)] sm:px-3">
       <div className="flex items-center gap-2 px-3 py-2">
@@ -657,13 +664,11 @@ function WatchPage() {
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-6">
         <div className="min-w-0">
           <div ref={playerWrapRef} className="relative">
-            {!adChecked ? null : preRoll &&
-              !adFree &&
+            {!adChecked ? null : preRollKind !== "none" &&
               !privateLocked &&
               !matureLocked &&
               !showPaidLock ? (
-              videoPreRollKind(preRoll, adFree, video.ad_video_url) === "creator" &&
-              video.ad_video_url ? (
+              preRollKind === "creator" && video.ad_video_url ? (
                 <CreatorPreRollAd
                   key={`${id}:${video.ad_video_url}`}
                   adUrl={video.ad_video_url}

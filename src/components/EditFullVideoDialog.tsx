@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { PaidVideoFields, paidSelectionInvalid } from "@/components/PaidVideoFields";
 import { PrivateVideoFields } from "@/components/PrivateVideoFields";
-import { uploadCreatorAd, validateCreatorAd } from "@/lib/creatorVideoAds";
+import { isYouTubeFullVideo, uploadCreatorAd, validateCreatorAd } from "@/lib/creatorVideoAds";
 import {
   FULL_VIDEO_CATEGORIES,
   deleteFullVideo,
@@ -46,8 +46,11 @@ export function EditFullVideoDialog({ video, userId, open, onClose, onSaved, onD
   const [isPaid, setIsPaid] = useState(Boolean(video.is_paid));
   // Private switch, seeded from the row so a private video opens as ON.
   const [isPrivate, setIsPrivate] = useState(Boolean(video.is_private));
+  const isYouTube = isYouTubeFullVideo(video);
   const [priceCents, setPriceCents] = useState<number | null>(video.price_cents ?? null);
-  const [adUrl, setAdUrl] = useState<string | null>(video.ad_video_url ?? null);
+  const [adUrl, setAdUrl] = useState<string | null>(
+    isYouTube ? null : (video.ad_video_url ?? null),
+  );
   const [adFile, setAdFile] = useState<File | null>(null);
   const [adPreview, setAdPreview] = useState("");
   const [adProgress, setAdProgress] = useState<number | null>(null);
@@ -71,14 +74,14 @@ export function EditFullVideoDialog({ video, userId, open, onClose, onSaved, onD
     setIsPaid(Boolean(video.is_paid));
     setPriceCents(video.price_cents ?? null);
     setIsPrivate(Boolean(video.is_private));
-    setAdUrl(video.ad_video_url ?? null);
+    setAdUrl(isYouTube ? null : (video.ad_video_url ?? null));
     setAdFile(null);
     setAdProgress(null);
     setThumbBlob(null);
     setThumbPreview("");
     setConfirmDelete(false);
     setError(null);
-  }, [open, video]);
+  }, [open, video, isYouTube]);
 
   useEffect(() => {
     let alive = true;
@@ -88,10 +91,15 @@ export function EditFullVideoDialog({ video, userId, open, onClose, onSaved, onD
       return () => URL.revokeObjectURL(url);
     }
     setAdPreview("");
-    if (adUrl) void resolveFullVideoUrl(adUrl).then((url) => {
-      if (alive) setAdPreview(url);
-    }).catch(() => {});
-    return () => { alive = false; };
+    if (adUrl)
+      void resolveFullVideoUrl(adUrl)
+        .then((url) => {
+          if (alive) setAdPreview(url);
+        })
+        .catch(() => {});
+    return () => {
+      alive = false;
+    };
   }, [adFile, adUrl]);
 
   // Existing thumbnail, resolved to a signed URL for the preview.
@@ -140,7 +148,11 @@ export function EditFullVideoDialog({ video, userId, open, onClose, onSaved, onD
     }
     setSaving(true);
     try {
-      const nextAdUrl = adFile ? await uploadCreatorAd(adFile, userId, setAdProgress) : adUrl;
+      const nextAdUrl = isYouTube
+        ? null
+        : adFile
+          ? await uploadCreatorAd(adFile, userId, setAdProgress)
+          : adUrl;
       const thumbnailUrl = thumbBlob
         ? await uploadFullVideoThumbnail(thumbBlob, userId)
         : undefined;
@@ -149,7 +161,11 @@ export function EditFullVideoDialog({ video, userId, open, onClose, onSaved, onD
         description,
         category,
         tags,
-        adVideoUrl: nextAdUrl,
+        ...(isYouTube
+          ? video.ad_video_url
+            ? { adVideoUrl: null }
+            : {}
+          : { adVideoUrl: nextAdUrl }),
         ...(thumbnailUrl !== undefined ? { thumbnailUrl } : {}),
         isPaid,
         priceCents: isPaid ? priceCents : null,
@@ -356,27 +372,69 @@ export function EditFullVideoDialog({ video, userId, open, onClose, onSaved, onD
             onPriceCentsChange={setPriceCents}
           />
 
-          <section className="space-y-2 border-t border-border pt-4" aria-label="Video ad">
-            <h3 className="text-sm font-semibold">Your video ad</h3>
-            <p className="text-xs text-muted-foreground">MP4, WebM or Ogg · Up to 15 seconds · 50 MB max</p>
-            {adPreview && <video src={adPreview} controls playsInline className="aspect-video w-full rounded-lg bg-background object-contain" />}
-            {adFile && <p className="truncate text-xs text-muted-foreground">{adFile.name}</p>}
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" disabled={busy} onClick={() => adInputRef.current?.click()}>
-                {adFile || adUrl ? "Replace ad" : "Upload ad"}
-              </Button>
-              {(adFile || adUrl) && <Button variant="ghost" size="sm" disabled={busy} onClick={() => { setAdFile(null); setAdUrl(null); }}>Remove ad</Button>}
-            </div>
-            <input ref={adInputRef} type="file" accept="video/mp4,video/webm,video/ogg" aria-label="Upload video ad" className="hidden" onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (!file) return;
-              const invalid = validateCreatorAd(file);
-              if (invalid) { toast.error(invalid); return; }
-              setAdFile(file);
-            }} />
-            {adProgress !== null && saving && <p role="status" className="text-xs text-muted-foreground">Uploading ad… {adProgress}%</p>}
-          </section>
+          {!isYouTube && (
+            <section className="space-y-2 border-t border-border pt-4" aria-label="Video ad">
+              <h3 className="text-sm font-semibold">Your video ad</h3>
+              <p className="text-xs text-muted-foreground">
+                MP4, WebM or Ogg · Up to 15 seconds · 50 MB max
+              </p>
+              {adPreview && (
+                <video
+                  src={adPreview}
+                  controls
+                  playsInline
+                  className="aspect-video w-full rounded-lg bg-background object-contain"
+                />
+              )}
+              {adFile && <p className="truncate text-xs text-muted-foreground">{adFile.name}</p>}
+              <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => adInputRef.current?.click()}
+                >
+                  {adFile || adUrl ? "Replace ad" : "Upload ad"}
+                </Button>
+                {(adFile || adUrl) && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => {
+                      setAdFile(null);
+                      setAdUrl(null);
+                    }}
+                  >
+                    Remove ad
+                  </Button>
+                )}
+              </div>
+              <input
+                ref={adInputRef}
+                type="file"
+                accept="video/mp4,video/webm,video/ogg"
+                aria-label="Upload video ad"
+                className="hidden"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (!file) return;
+                  const invalid = validateCreatorAd(file);
+                  if (invalid) {
+                    toast.error(invalid);
+                    return;
+                  }
+                  setAdFile(file);
+                }}
+              />
+              {adProgress !== null && saving && (
+                <p role="status" className="text-xs text-muted-foreground">
+                  Uploading ad… {adProgress}%
+                </p>
+              )}
+            </section>
+          )}
 
           {error && (
             <p

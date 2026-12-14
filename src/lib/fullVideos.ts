@@ -613,7 +613,41 @@ export async function updateFullVideo(
     tags: patch.tags.slice(0, 8),
   };
   if (patch.thumbnailUrl !== undefined) row["thumbnail_url"] = patch.thumbnailUrl;
-  if (patch.adVideoUrl !== undefined) row["ad_video_url"] = patch.adVideoUrl;
+  if (patch.adVideoUrl !== undefined) {
+    if (patch.adVideoUrl) {
+      const table = db.from("full_videos") as unknown as {
+        select?: (cols: string) => {
+          eq?: (
+            c: string,
+            v: string,
+          ) => {
+            maybeSingle?: () => Promise<{
+              data?: {
+                is_youtube?: boolean | null;
+                youtube_id?: string | null;
+                original_source?: string | null;
+              } | null;
+            }>;
+          };
+        };
+      };
+      if (typeof table?.select === "function") {
+        const existing = await table
+          .select("is_youtube, youtube_id, original_source")
+          .eq?.("id", id)
+          ?.maybeSingle?.();
+        if (
+          existing?.data &&
+          (existing.data.is_youtube ||
+            existing.data.youtube_id ||
+            existing.data.original_source === "youtube")
+        ) {
+          throw new Error("Ads cannot be added to YouTube videos.");
+        }
+      }
+    }
+    row["ad_video_url"] = patch.adVideoUrl;
+  }
   if (patch.isPrivate !== undefined) row["is_private"] = patch.isPrivate;
 
   if (patch.isPaid !== undefined) {
@@ -1306,7 +1340,9 @@ export async function createFullVideo(input: CreateFullVideoInput): Promise<Full
     status: input.status ?? "ready",
     expected_bytes: input.expectedBytes ?? null,
     // Saved in the same write as the video and never dropped by the retries.
-    ...(input.source ? videoSourceColumns(input.source) : { has_external_watermark: null, original_source: null }),
+    ...(input.source
+      ? videoSourceColumns(input.source)
+      : { has_external_watermark: null, original_source: null }),
   };
 
   // Only write the paid columns when the video is actually for sale, so a free

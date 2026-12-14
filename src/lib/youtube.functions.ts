@@ -71,18 +71,13 @@ export const addYouTubeVideo = createServerFn({ method: "POST" })
         priceCents = raw;
       }
 
+      if (input?.adVideoUrl) {
+        throw new Error("Ads cannot be added to YouTube videos.");
+      }
+
       // 18+ is the creator's own call, exactly like the upload flows: off unless
       // they deliberately turn it on. Nothing else about the row changes.
-      const adVideoUrl = input.adVideoUrl ?? null;
-      if (
-        adVideoUrl !== null &&
-        (typeof adVideoUrl !== "string" ||
-          adVideoUrl.length > 256 ||
-          !/^storage:[a-f0-9-]+\/full-ads\/[a-f0-9-]+\.(mp4|webm|ogg)$/.test(adVideoUrl))
-      ) {
-        throw new Error("Upload a valid video ad first.");
-      }
-      return { id, isPaid, priceCents, isMature: input?.isMature === true, adVideoUrl };
+      return { id, isPaid, priceCents, isMature: input?.isMature === true };
     },
   )
   .handler(async ({ data, context }) => {
@@ -148,7 +143,6 @@ export const addYouTubeVideo = createServerFn({ method: "POST" })
     if (data.isMature) {
       payload["is_mature"] = true;
     }
-    if (data.adVideoUrl) payload["ad_video_url"] = data.adVideoUrl;
 
     let { data: row, error } = await supabase
       .from("full_videos")
@@ -157,13 +151,7 @@ export const addYouTubeVideo = createServerFn({ method: "POST" })
       .single();
 
     // A database that predates optional columns should still save the video.
-    const optionalCols = [
-      "is_paid",
-      "price_cents",
-      "is_mature",
-      "ad_video_url",
-      "sound_name",
-    ];
+    const optionalCols = ["is_paid", "price_cents", "is_mature", "sound_name"];
     for (let attempt = 0; attempt < optionalCols.length && error; attempt += 1) {
       const errText = `${error.message ?? ""} ${error.details ?? ""}`.toLowerCase();
       let dropped = false;

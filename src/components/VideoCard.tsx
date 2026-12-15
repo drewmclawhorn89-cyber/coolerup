@@ -984,6 +984,51 @@ function VideoCardImpl({
     [hasAnyBorrowedSound, isImage, matureLocked, muted, onToggleMute],
   );
 
+  const handleMuteToggle = useCallback(() => {
+    const nextMuted = !muted;
+    onToggleMute();
+    const v = ref.current;
+    if (v) {
+      syncVideoAudioElement(v, nextMuted, hasAnyBorrowedSound);
+      if (isCardActive && v.paused) playVideoSafely(v, nextMuted);
+    }
+    const sa = soundAudioRef.current;
+    if (sa && hasBorrowedSound) {
+      sa.muted = nextMuted;
+      if (!nextMuted) {
+        if (sa.volume === 0) sa.volume = 1;
+        if (isCardActive && (isImage || (v && !v.paused))) {
+          void sa.play().catch(() => {});
+        }
+      }
+    }
+    const songEl = songRef.current;
+    if (songEl && song) {
+      songEl.muted = nextMuted;
+      if (!nextMuted && isCardActive) {
+        if (songEl.volume === 0) songEl.volume = 1;
+        void songEl.play().catch(() => {});
+      }
+    }
+    if (borrowedYouTubeId && isCardActive) {
+      setYouTubeSoundOverlayMuted(nextMuted, overlayOwnerRef.current);
+    }
+    if (isTikTok && isCardActive) {
+      postTikTokPlayerCommand(tiktokIframeRef.current, nextMuted ? "mute" : "unMute");
+    }
+  }, [
+    borrowedYouTubeId,
+    hasAnyBorrowedSound,
+    hasBorrowedSound,
+    isCardActive,
+    isImage,
+    isTikTok,
+    muted,
+    onToggleMute,
+    playVideoSafely,
+    song,
+  ]);
+
   // Strictly reconcile DOM muted/volume with React state so an earlier
   // autoplay fallback or borrowed-sound transition can never leave a card muted
   // while the speaker button shows unmuted.
@@ -2144,57 +2189,7 @@ function VideoCardImpl({
               </button>
             )}
 
-            {(!isImage || hasAnyBorrowedSound || Boolean(song) || isTikTok) && !matureLocked && (
-              <button
-                type="button"
-                aria-label={muted ? "Tap for sound" : "Mute sound"}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const nextMuted = !muted;
-                  onToggleMute();
-                  const v = ref.current;
-                  if (v) {
-                    syncVideoAudioElement(v, nextMuted, hasAnyBorrowedSound);
-                    if (isCardActive && v.paused) playVideoSafely(v, nextMuted);
-                  }
-                  const sa = soundAudioRef.current;
-                  if (sa && hasBorrowedSound) {
-                    sa.muted = nextMuted;
-                    if (!nextMuted) {
-                      if (sa.volume === 0) sa.volume = 1;
-                      if (isCardActive && (isImage || (v && !v.paused))) {
-                        void sa.play().catch(() => {});
-                      }
-                    }
-                  }
-                  const songEl = songRef.current;
-                  if (songEl && song) {
-                    songEl.muted = nextMuted;
-                    if (!nextMuted && isCardActive) {
-                      if (songEl.volume === 0) songEl.volume = 1;
-                      void songEl.play().catch(() => {});
-                    }
-                  }
-                  if (borrowedYouTubeId && isCardActive) {
-                    setYouTubeSoundOverlayMuted(nextMuted, overlayOwnerRef.current);
-                  }
-                  if (isTikTok && isCardActive) {
-                    postTikTokPlayerCommand(tiktokIframeRef.current, nextMuted ? "mute" : "unMute");
-                  }
-                }}
-                className="absolute right-3 top-[calc(env(safe-area-inset-top)+4rem)] z-20 flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1.5 text-xs font-semibold text-white backdrop-blur-sm md:top-3"
-              >
-                {muted ? (
-                  <>
-                    <VolumeX className="h-4 w-4" aria-hidden />
-                    <span>Tap for sound</span>
-                  </>
-                ) : (
-                  <Volume2 className="h-4 w-4" aria-hidden />
-                )}
-              </button>
-            )}
+            {/* Mute / Unmute lives inside the Share sheet now, not on the video overlay */}
 
             {!isImage && !isTikTok && (loadState !== "ready" || showRetryPrompt) && (
               <div className="absolute inset-0 z-[5] flex flex-col items-center justify-center bg-black">
@@ -2461,7 +2456,7 @@ function VideoCardImpl({
             />
           </RailButton>
 
-          {/* SHARE — Quality lives inside this sheet */}
+          {/* SHARE — Quality & Mute/Unmute live inside this sheet */}
           <RailButton label="Share" onClick={() => setShowShare(true)}>
             <Share2 className="h-7 w-7 text-white drop-shadow-lg" />
           </RailButton>
@@ -2607,6 +2602,8 @@ function VideoCardImpl({
             reposted={reposted}
             repostCount={Math.max(repostCount ?? 0, reposted ? 1 : 0)}
             onToggleRepost={() => void toggleRepost()}
+            muted={muted}
+            onToggleMute={!matureLocked ? handleMuteToggle : undefined}
             onOpenQuality={() => {
               setShowShare(false);
               setShowQuality(true);

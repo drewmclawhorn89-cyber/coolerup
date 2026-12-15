@@ -184,8 +184,11 @@ describe("full-screen video playback, loading UI & pagination guardrails", () =>
     expect(src).toContain("playsInline");
     expect(src).toContain('preload={shouldLoad && (!lowData || manualLoad) ? "auto" : "none"}');
     expect(src).toContain("object-cover");
-    expect(src).toContain("Tap for sound");
+    expect(src).toContain("onToggleMute={!matureLocked ? handleMuteToggle : undefined}");
     expect(src).toContain("max-w-[calc(100vw-90px)]");
+    const shareMenuSrc = read("src/components/ShareMenu.tsx");
+    expect(shareMenuSrc).toContain("Unmute");
+    expect(shareMenuSrc).toContain("Mute");
   });
 
   it("keeps SoundBar text clamped inside mobile safe width so handles do not cut off", () => {

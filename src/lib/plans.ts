@@ -42,6 +42,14 @@ export type Plan = {
    * and Pro keep their monthly text-message allowance but cannot call.
    */
   aiCall: boolean;
+  /**
+   * Whether the plan unlocks the Marketplace tab.
+   *
+   * The Marketplace is a Plus perk and every tier above it inherits it, so
+   * browsing, buying and listing items needs a live Plus (or higher) plan,
+   * a redeemed code, or a running trial. Free accounts see an upsell.
+   */
+  marketplace: boolean;
 };
 
 export const PLANS: Plan[] = [
@@ -49,20 +57,28 @@ export const PLANS: Plan[] = [
     id: "plus",
     label: "Plus",
     emoji: "\u2b50",
-    price: 2,
-    perks: ["Plus badge on your profile", "100 Coolerup AI text messages per month · resets on the 1st at midnight UTC", "Save up to 20 videos offline on this device", "Save up to 20 songs offline on this device"],
+    price: 0.99,
+    perks: [
+      "Plus badge on your profile",
+      "Marketplace — buy and sell with other members",
+      "100 Coolerup AI text messages per month · resets on the 1st at midnight UTC",
+      "Save up to 20 videos offline on this device",
+      "Save up to 20 songs offline on this device",
+    ],
     offline: true,
     musicOffline: true,
     backgroundPlay: false,
     aiCall: false,
+    marketplace: true,
   },
   {
     id: "pro",
     label: "Pro",
     emoji: "\ud83d\ude80",
-    price: 4,
+    price: 0.99,
     perks: [
       "Pro badge on your profile",
+      "Marketplace \u2014 buy and sell with other members",
       "200 Coolerup AI text messages per month · resets on the 1st at midnight UTC",
       "Ad-free feed and Videos-tab viewing",
       "Save up to 50 videos offline on this device",
@@ -73,14 +89,16 @@ export const PLANS: Plan[] = [
     musicOffline: true,
     backgroundPlay: false,
     aiCall: false,
+    marketplace: true,
   },
   {
     id: "vip",
     label: "VIP",
     emoji: "\ud83d\udc51",
-    price: 6,
+    price: 0.99,
     perks: [
       "VIP badge on your profile",
+      "Marketplace \u2014 buy and sell with other members",
       "300 Coolerup AI text messages per month · resets on the 1st at midnight UTC",
       "Ad-free feed and Videos-tab viewing",
       "Offline video downloads · no video-count limit",
@@ -94,6 +112,7 @@ export const PLANS: Plan[] = [
     musicOffline: true,
     backgroundPlay: true,
     aiCall: true,
+    marketplace: true,
   },
 ];
 
@@ -112,6 +131,7 @@ export const LIFETIME_PLAN: Plan = {
   price: 0,
   perks: [
     "Everything in Plus, Pro and VIP",
+    "Marketplace access",
     "Offline video downloads",
     "Offline music downloads",
     "Background play",
@@ -122,6 +142,7 @@ export const LIFETIME_PLAN: Plan = {
   musicOffline: true,
   backgroundPlay: true,
   aiCall: true,
+  marketplace: true,
 };
 
 export function planById(id?: string | null): Plan | undefined {
@@ -188,6 +209,26 @@ export function musicOfflinePlan(): Plan {
  */
 export function backgroundPlayPlan(): Plan {
   return PLANS.find((p) => p.backgroundPlay) ?? PLANS[PLANS.length - 1]!;
+}
+
+/**
+ * True when the plan unlocks the Marketplace tab.
+ *
+ * The Marketplace is a Plus perk, and Pro, VIP and the lifetime "all access"
+ * grant all include it. Free accounts get an upsell instead of the tab.
+ */
+export function planIncludesMarketplace(id?: string | null): boolean {
+  return Boolean(planById(id)?.marketplace);
+}
+
+/**
+ * The cheapest plan that includes the Marketplace — Plus.
+ *
+ * Used by the Marketplace upsell so the prompt always names the plan a viewer
+ * would actually have to buy.
+ */
+export function marketplacePlan(): Plan {
+  return PLANS.find((p) => p.marketplace) ?? PLANS[PLANS.length - 1]!;
 }
 
 /**

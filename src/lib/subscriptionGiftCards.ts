@@ -57,7 +57,7 @@ export const SUBSCRIPTION_GIFT_CARDS: readonly SubscriptionGiftCard[] = [
     emoji: PLUS.emoji,
     tagline: "Plus badge and 100 AI text messages/month.",
     perks: [
-      "Plus badge & offline video and music downloads",
+      "Plus badge, Marketplace & offline downloads",
       "100 AI text messages/month",
       "Works on any account — no auto-renew",
     ],

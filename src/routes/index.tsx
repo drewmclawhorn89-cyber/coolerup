@@ -114,6 +114,8 @@ import { InboxSkeleton, ListRowSkeleton, PanelSkeleton } from "@/components/Skel
 import { isBannedAuthor, useBannedHandles, useBlocked } from "@/lib/safety";
 import { fetchRepostAttribution, REPOST_EVENT } from "@/lib/reposts";
 import { useAuth } from "@/hooks/useAuth";
+import { useMarketplaceUnlocked } from "@/lib/subscriptions";
+import { MarketplaceUpsell } from "@/components/MarketplaceUpsell";
 import { useViewerIsUk } from "@/lib/countryTestMode";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -402,6 +404,9 @@ function Index() {
   const auth = useAuth();
   const navigate = useNavigate();
   const me = auth.handle;
+  // The Marketplace is a Plus perk now: Plus, Pro, VIP, redeemed codes and the
+  // 1-year free trials all unlock it. Free accounts get the upsell panel.
+  const marketplaceUnlocked = useMarketplaceUnlocked(me);
   const net = useNetwork();
   const lowData = useLowDataMode();
   const lite = isLiteMode(net);
@@ -1821,7 +1826,11 @@ function Index() {
           <div className="relative flex min-h-0 flex-1 flex-col bg-background">
             <TopTabs className={topTabsClass} ctx={topTabsCtx} />
             <Suspense fallback={<PanelSkeleton />}>
-              <Marketplace />
+              {marketplaceUnlocked ? (
+                <Marketplace />
+              ) : (
+                <MarketplaceUpsell signedIn={Boolean(me)} onSignIn={auth.signIn} />
+              )}
             </Suspense>
           </div>
         ) : activeTab === "shop" ? (

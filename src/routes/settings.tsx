@@ -156,11 +156,9 @@ function Settings() {
   useEffect(() => {
     setMediaSessionReady(isMediaSessionSupported());
   }, []);
-  // Offline Mode is unlocked on any active paid tier or 1-year free trial.
   const subscription = useSubscription(auth.handle);
   const trial = useTrial(auth.handle);
   const offlineUnlocked = useOfflineUnlocked(auth.handle);
-  const offlinePrice = offlinePlan().price;
   const offlineMode = useOfflineMode();
   const [editing, setEditing] = useState(false);
   const [kidsPinOpen, setKidsPinOpen] = useState(false);
@@ -652,6 +650,7 @@ function Settings() {
             <SubscriptionsPanel
               handle={auth.handle}
               userId={auth.user?.id}
+              isAdmin={auth.isAdmin}
               onSignIn={auth.signIn}
             />
           </Suspense>
@@ -767,7 +766,7 @@ function Settings() {
         <div className="rounded-2xl border border-white/20 bg-card p-4 text-white">
           <h2 className="font-semibold text-white">Subscriptions</h2>
           <p className="mt-1 text-sm text-white/70">
-            Manage your plan, payment method, and billing.
+            All plans are free — unlock Plus (100), Pro (200), or VIP (300 followers).
           </p>
           <button
             type="button"
@@ -1303,7 +1302,9 @@ function Settings() {
           <div className="flex items-center gap-2">
             <h2 className="font-semibold">Offline Mode</h2>
             <span className="rounded-full border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-              {offlineUnlocked ? "Paid subscribers" : "Paid subscribers only"}
+              {offlineUnlocked
+                ? "Unlocked"
+                : `${offlinePlan().label} (${offlinePlan().requiredFollowers} followers)`}
             </span>
           </div>
 
@@ -1395,10 +1396,13 @@ function Settings() {
               <div className="mt-3 flex items-start gap-3 rounded-xl border bg-secondary/50 p-3">
                 <Lock className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold">Offline Mode is for Paid Subscribers</p>
+                  <p className="text-sm font-semibold">
+                    Offline Mode requires {offlinePlan().label} ({offlinePlan().requiredFollowers}{" "}
+                    followers)
+                  </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Offline Mode is included with every paid plan — Plus, Pro and VIP. Nothing is
-                    downloaded on a free account.
+                    Offline Mode is free with Plus (100 followers), Pro (200 followers), and VIP
+                    (300 followers). Nothing is downloaded until unlocked.
                   </p>
                 </div>
               </div>
@@ -1415,7 +1419,7 @@ function Settings() {
                   onClick={() => setShowSubscriptions(true)}
                   className="rounded-md bg-white px-4 py-2 font-medium text-black"
                 >
-                  Subscribe · ${offlinePrice.toFixed(2)}/mo
+                  Unlock {offlinePlan().label} — Free ({offlinePlan().requiredFollowers} followers)
                 </button>
               </div>
             </>
@@ -1474,8 +1478,8 @@ function Settings() {
               onClick={() => setShowSubscriptions(true)}
               className="mt-3 w-full rounded-md bg-white px-4 py-2 text-sm font-bold text-black"
             >
-              Unlock Background Play with {backgroundPlayPlan().label} · $
-              {backgroundPlayPlan().price.toFixed(2)}/mo
+              Unlock Background Play with {backgroundPlayPlan().label} — Free (
+              {backgroundPlayPlan().requiredFollowers} followers)
             </button>
           )}
           <p className="mt-2 text-xs text-muted-foreground">

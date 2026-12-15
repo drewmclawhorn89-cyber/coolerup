@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
@@ -38,19 +39,92 @@ export function meetsCreatorSubscriptionFollowerRequirement(
   return meetsFollowerRequirement(count, isAdmin, CREATOR_SUBSCRIPTION_REQUIRED_FOLLOWERS);
 }
 
+/**
+ * Fetches follower count via `follower_count` RPC, falling back to counting rows
+ * in `follows` by handle, then applies `@drewmclawhorn3`'s seeded floor.
+ */
+export async function fetchFollowerCount(
+  uid?: string | null,
+  handle?: string | null,
+): Promise<number> {
+  const cleanHandle = (handle ?? "").trim().replace(/^@+/, "");
+  let raw = 0;
+  let loaded = false;
+
+  if (uid && typeof supabase?.rpc === "function") {
+    try {
+      const { data, error } = await supabase.rpc("follower_count", { _user_id: uid });
+      if (!error && data != null) {
+        raw = Number(data) || 0;
+        loaded = true;
+      }
+    } catch {
+      /* fallback below */
+    }
+  }
+
+  if (!loaded && cleanHandle && typeof supabase?.from === "function") {
+    try {
+      const { count, error } = await supabase
+        .from("follows")
+        .select("id", { count: "exact", head: true })
+        .eq("following_username", cleanHandle);
+      if (!error && count != null) {
+        raw = Number(count) || 0;
+      }
+    } catch {
+      /* ignore offline / test client errors */
+    }
+  }
+
+  return applyOwnerFollowerFloor(handle, raw);
+}
+
+/** Standalone follower-count hook (does not require QueryClientProvider or AuthProvider). */
+export function useFollowerCount(
+  uid?: string | null,
+  handle?: string | null,
+): { count: number; loading: boolean } {
+  const [rawCount, setRawCount] = useState(0);
+  const [loading, setLoading] = useState(Boolean(uid || handle));
+
+  useEffect(() => {
+    let alive = true;
+    if (!uid && !handle) {
+      setRawCount(0);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    void fetchFollowerCount(uid, handle)
+      .then((next) => {
+        if (!alive) return;
+        setRawCount(next);
+      })
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [uid, handle]);
+
+  return {
+    count: applyOwnerFollowerFloor(handle, rawCount),
+    loading,
+  };
+}
+
 export function useFollowerRequirement(minFollowers: number = REQUIRED_FOLLOWERS) {
   const auth = useAuth();
   const uid = auth.user?.id ?? null;
+  const handle = auth.handle ?? auth.profile?.username ?? null;
   const q = useQuery({
-    queryKey: ["follower-count", uid],
-    enabled: Boolean(uid),
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc("follower_count", { _user_id: uid as string });
-      if (error) throw error;
-      return data ?? 0;
-    },
+    queryKey: ["follower-count", uid, handle],
+    enabled: Boolean(uid || handle),
+    queryFn: () => fetchFollowerCount(uid, handle),
   });
-  const count = applyOwnerFollowerFloor(auth.handle ?? auth.profile?.username, q.data ?? 0);
+  const count = applyOwnerFollowerFloor(handle, q.data ?? 0);
   return {
     count,
     loading: q.isPending,

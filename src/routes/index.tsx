@@ -1843,7 +1843,12 @@ function Index() {
             <TopTabs className={topTabsStaticClass} ctx={topTabsCtx} />
             <div className="min-h-0 flex-1 overflow-y-auto">
               <Suspense fallback={<PanelSkeleton />}>
-                <SubscriptionsPanel handle={me} userId={auth.user?.id} onSignIn={auth.signIn} />
+                <SubscriptionsPanel
+                  handle={me}
+                  userId={auth.user?.id}
+                  isAdmin={auth.isAdmin}
+                  onSignIn={auth.signIn}
+                />
               </Suspense>
             </div>
           </div>

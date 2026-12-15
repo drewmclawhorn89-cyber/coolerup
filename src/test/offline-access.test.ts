@@ -63,9 +63,7 @@ describe("planIncludesOffline", () => {
   });
 
   it("includes music on Plus and higher tiers", () => {
-    const withMusic = PLANS.filter((p) => p.musicOffline).map(
-      (p) => p.id,
-    );
+    const withMusic = PLANS.filter((p) => p.musicOffline).map((p) => p.id);
     expect(withMusic).toEqual(["plus", "pro", "vip"]);
   });
 });
@@ -206,24 +204,24 @@ describe("hasOfflineAccess", () => {
   });
 });
 
-describe("pricing", () => {
-  it("charges a positive monthly price for every plan", () => {
+describe("pricing and follower requirements", () => {
+  it("makes every subscription plan free ($0)", () => {
     for (const plan of PLANS) {
-      expect(plan.price).toBeGreaterThan(0);
+      expect(plan.price).toBe(0);
     }
   });
 
-  it("keeps the tiers ordered cheapest to most expensive", () => {
+  it("keeps the follower tiers ordered Plus < Pro < VIP", () => {
     const plus = PLANS.find((p) => p.id === "plus")!;
     const pro = PLANS.find((p) => p.id === "pro")!;
     const vip = PLANS.find((p) => p.id === "vip")!;
-    expect(plus.price).toBeLessThan(pro.price);
-    expect(pro.price).toBeLessThan(vip.price);
+    expect(plus.requiredFollowers).toBeLessThan(pro.requiredFollowers);
+    expect(pro.requiredFollowers).toBeLessThan(vip.requiredFollowers);
   });
 
-  it("prices Plus at 2, Pro at 4 and VIP at 6", () => {
-    expect(PLANS.find((p) => p.id === "plus")!.price).toBe(2);
-    expect(PLANS.find((p) => p.id === "pro")!.price).toBe(4);
-    expect(PLANS.find((p) => p.id === "vip")!.price).toBe(6);
+  it("requires 100 followers for Plus, 200 for Pro, and 300 for VIP", () => {
+    expect(PLANS.find((p) => p.id === "plus")!.requiredFollowers).toBe(100);
+    expect(PLANS.find((p) => p.id === "pro")!.requiredFollowers).toBe(200);
+    expect(PLANS.find((p) => p.id === "vip")!.requiredFollowers).toBe(300);
   });
 });

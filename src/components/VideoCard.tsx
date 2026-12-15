@@ -169,6 +169,8 @@ export type VideoCardProps = {
   liked: boolean;
   muted: boolean;
   onToggleMute: () => void;
+  /** Called when the browser's autoplay policy forces an initial mute fallback. */
+  onAutoMute?: () => void;
   onLikeChange: (videoId: string, liked: boolean) => void;
   /** Batched from the feed when available; falls back to a per-card query. */
   isFollowing?: boolean;
@@ -205,6 +207,7 @@ function VideoCardImpl({
   liked,
   muted,
   onToggleMute,
+  onAutoMute,
   onLikeChange,
   isFollowing: isFollowingProp,
   onFollowChange,
@@ -622,6 +625,8 @@ function VideoCardImpl({
   hasAnyBorrowedSoundRef.current = hasAnyBorrowedSound;
   const onToggleMuteRef = useRef(onToggleMute);
   onToggleMuteRef.current = onToggleMute;
+  const onAutoMuteRef = useRef(onAutoMute);
+  onAutoMuteRef.current = onAutoMute;
 
   const setVideoRef = useCallback((el: HTMLVideoElement | null) => {
     ref.current = el;
@@ -664,7 +669,7 @@ function VideoCardImpl({
               a.muted = true;
               if (Date.now() - lastAutoMuteAt > 300) {
                 lastAutoMuteAt = Date.now();
-                onToggleMuteRef.current();
+                (onAutoMuteRef.current ?? onToggleMuteRef.current)();
               }
               void a.play().catch(() => {});
             }
@@ -974,14 +979,14 @@ function VideoCardImpl({
             el.muted = true;
             if (!desiredMuted && Date.now() - lastAutoMuteAt > 300) {
               lastAutoMuteAt = Date.now();
-              onToggleMute();
+              (onAutoMuteRef.current ?? onToggleMuteRef.current)();
             }
             el.play().catch(() => {});
           }
         });
       }
     },
-    [hasAnyBorrowedSound, isImage, matureLocked, muted, onToggleMute],
+    [hasAnyBorrowedSound, isImage, matureLocked, muted],
   );
 
   const handleMuteToggle = useCallback(() => {
@@ -1901,7 +1906,7 @@ function VideoCardImpl({
                         v.muted = true;
                         if (Date.now() - lastAutoMuteAt > 300) {
                           lastAutoMuteAt = Date.now();
-                          onToggleMute();
+                          (onAutoMuteRef.current ?? onToggleMuteRef.current)();
                         }
                         void v.play().catch(() => {});
                       }
@@ -2188,8 +2193,6 @@ function VideoCardImpl({
                 <Play className="h-8 w-8 fill-current" />
               </button>
             )}
-
-            {/* Mute / Unmute lives inside the Share sheet now, not on the video overlay */}
 
             {!isImage && !isTikTok && (loadState !== "ready" || showRetryPrompt) && (
               <div className="absolute inset-0 z-[5] flex flex-col items-center justify-center bg-black">

@@ -78,40 +78,17 @@ const sampleFullVideo: FullVideo = {
   created_at: "2026-11-26T00:00:00Z",
 };
 
-describe("Mute and Unmute inside Share menus", () => {
-  it("shows Unmute when muted and fires onToggleMute without closing ShareMenu", () => {
+describe("Mute and Unmute inside Share menus while videos start unmuted", () => {
+  it("shows Mute when unmuted (default) and fires onToggleMute without closing ShareMenu", () => {
     const onToggleMute = vi.fn();
     const onClose = vi.fn();
 
     render(
       <ShareMenu
         video={sampleVideo}
-        muted
-        onToggleMute={onToggleMute}
-        onClose={onClose}
-        onShared={() => {}}
-      />,
-    );
-
-    const unmuteBtn = screen.getByRole("button", { name: "Unmute" });
-    expect(unmuteBtn).toHaveAttribute("aria-pressed", "true");
-    expect(screen.queryByRole("button", { name: "Mute" })).toBeNull();
-
-    fireEvent.click(unmuteBtn);
-
-    expect(onToggleMute).toHaveBeenCalledTimes(1);
-    expect(onClose).not.toHaveBeenCalled();
-  });
-
-  it("shows Mute when unmuted and fires onToggleMute", () => {
-    const onToggleMute = vi.fn();
-
-    render(
-      <ShareMenu
-        video={sampleVideo}
         muted={false}
         onToggleMute={onToggleMute}
-        onClose={() => {}}
+        onClose={onClose}
         onShared={() => {}}
       />,
     );
@@ -121,6 +98,29 @@ describe("Mute and Unmute inside Share menus", () => {
     expect(screen.queryByRole("button", { name: "Unmute" })).toBeNull();
 
     fireEvent.click(muteBtn);
+
+    expect(onToggleMute).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("shows Unmute when muted and fires onToggleMute", () => {
+    const onToggleMute = vi.fn();
+
+    render(
+      <ShareMenu
+        video={sampleVideo}
+        muted
+        onToggleMute={onToggleMute}
+        onClose={() => {}}
+        onShared={() => {}}
+      />,
+    );
+
+    const unmuteBtn = screen.getByRole("button", { name: "Unmute" });
+    expect(unmuteBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("button", { name: "Mute" })).toBeNull();
+
+    fireEvent.click(unmuteBtn);
 
     expect(onToggleMute).toHaveBeenCalledTimes(1);
   });
@@ -137,20 +137,6 @@ describe("Mute and Unmute inside Share menus", () => {
     const { rerender } = render(
       <FullVideoShareMenu
         video={sampleFullVideo}
-        muted
-        onToggleMute={onToggleMute}
-        onClose={() => {}}
-      />,
-    );
-
-    const unmuteBtn = screen.getByRole("button", { name: "Unmute" });
-    expect(unmuteBtn).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(unmuteBtn);
-    expect(onToggleMute).toHaveBeenCalledTimes(1);
-
-    rerender(
-      <FullVideoShareMenu
-        video={sampleFullVideo}
         muted={false}
         onToggleMute={onToggleMute}
         onClose={() => {}}
@@ -159,13 +145,30 @@ describe("Mute and Unmute inside Share menus", () => {
 
     const muteBtn = screen.getByRole("button", { name: "Mute" });
     expect(muteBtn).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(muteBtn);
+    expect(onToggleMute).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <FullVideoShareMenu
+        video={sampleFullVideo}
+        muted
+        onToggleMute={onToggleMute}
+        onClose={() => {}}
+      />,
+    );
+
+    const unmuteBtn = screen.getByRole("button", { name: "Unmute" });
+    expect(unmuteBtn).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("moves the mute/unmute button off the VideoCard overlay into ShareMenu", () => {
+  it("wires ShareMenu mute control from VideoCard while keeping feeds unmuted by default", () => {
     const cardSrc = readFileSync(resolve(process.cwd(), "src/components/VideoCard.tsx"), "utf8");
+    const indexSrc = readFileSync(resolve(process.cwd(), "src/routes/index.tsx"), "utf8");
+
     expect(cardSrc).not.toContain("Tap for sound");
     expect(cardSrc).not.toContain("Mute sound");
     expect(cardSrc).toContain("muted={muted}");
     expect(cardSrc).toContain("onToggleMute={!matureLocked ? handleMuteToggle : undefined}");
+    expect(indexSrc).toContain("const [muted, setMuted] = useState(false);");
   });
 });

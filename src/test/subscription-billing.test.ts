@@ -1,21 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { subscriptionBilling, subscriptionExpiresAt, subscriptionPriceCents } from "@/lib/subscriptionBilling";
+import {
+  subscriptionBilling,
+  subscriptionExpiresAt,
+  subscriptionPriceCents,
+} from "@/lib/subscriptionBilling";
 import { venmoPurchaseDetails } from "@/lib/manualVenmo";
 
 describe("subscription billing periods", () => {
-  it("keeps historical purchases monthly", () => expect(subscriptionBilling(undefined)).toBe("monthly"));
+  it("keeps historical purchases monthly", () =>
+    expect(subscriptionBilling(undefined)).toBe("monthly"));
   it("accepts yearly and rejects unknown periods", () => {
     expect(subscriptionBilling("yearly")).toBe("yearly");
     expect(() => subscriptionBilling("weekly")).toThrow();
   });
-  it("keeps existing monthly prices", () => {
-    expect(subscriptionPriceCents("plus", "monthly")).toBe(200);
-    expect(subscriptionPriceCents("pro", "monthly")).toBe(400);
-    expect(subscriptionPriceCents("vip", "monthly")).toBe(600);
+  it("keeps all monthly plans free (0 cents)", () => {
+    expect(subscriptionPriceCents("plus", "monthly")).toBe(0);
+    expect(subscriptionPriceCents("pro", "monthly")).toBe(0);
+    expect(subscriptionPriceCents("vip", "monthly")).toBe(0);
   });
-  it.each([["plus", 2400], ["pro", 4800], ["vip", 7200]] as const)("%s yearly costs %i cents", (plan, cents) => {
+  it.each([
+    ["plus", 0],
+    ["pro", 0],
+    ["vip", 0],
+  ] as const)("%s yearly costs %i cents (free) and skips Venmo", (plan, cents) => {
     expect(subscriptionPriceCents(plan, "yearly")).toBe(cents);
-    expect(venmoPurchaseDetails({ purpose: "plan", planId: plan, billing: "yearly" })?.cents).toBe(cents);
+    expect(venmoPurchaseDetails({ purpose: "plan", planId: plan, billing: "yearly" })).toBeNull();
   });
   it("does not offer an unknown yearly purchase", () => {
     expect(subscriptionPriceCents("unknown", "yearly")).toBeNull();

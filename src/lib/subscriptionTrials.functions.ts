@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { PLANS } from "@/lib/plans";
+import { applyOwnerFollowerFloor } from "@/lib/followerRequirement";
+import { meetsPlanFollowerRequirement, planById, PLANS } from "@/lib/plans";
 import { TRIAL_MS } from "@/lib/trial";
 
 export type AccountTrial = {
@@ -16,7 +17,8 @@ export const startSubscriptionTrial = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: { planId: string }) => input)
   .handler(async ({ data, context }): Promise<TrialResult> => {
-    if (!PLANS.some((plan) => plan.id === data.planId)) {
+    const plan = planById(data.planId);
+    if (!plan || !PLANS.some((p) => p.id === data.planId)) {
       return { ok: false, error: "Choose a valid plan." };
     }
 
@@ -35,6 +37,27 @@ export const startSubscriptionTrial = createServerFn({ method: "POST" })
 
     const existing = await readExisting();
     if (existing) return { ok: true, trial: existing };
+
+    const [{ data: profile }, { data: adminRole }, { data: rawCount }] = await Promise.all([
+      supabaseAdmin.from("profiles").select("handle").eq("id", context.userId).maybeSingle(),
+      supabaseAdmin
+        .from("user_roles")
+        .select("role")
+        .eq("user_id", context.userId)
+        .eq("role", "admin")
+        .maybeSingle(),
+      supabaseAdmin.rpc("follower_count", { _user_id: context.userId }),
+    ]);
+
+    const handle = typeof profile?.handle === "string" ? profile.handle : null;
+    const isAdmin = Boolean(adminRole);
+    const followerCount = applyOwnerFollowerFloor(handle, Number(rawCount ?? 0));
+    if (!meetsPlanFollowerRequirement(plan.id, followerCount, isAdmin, handle)) {
+      return {
+        ok: false,
+        error: `You need ${plan.requiredFollowers.toLocaleString()} followers for ${plan.label}. You have ${followerCount.toLocaleString()}.`,
+      };
+    }
 
     const startedAt = new Date();
     const trial: AccountTrial = {

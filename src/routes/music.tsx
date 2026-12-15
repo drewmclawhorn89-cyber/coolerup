@@ -49,8 +49,6 @@ import {
   musicOfflinePlan,
   usePlanEntitlementSync,
 } from "@/lib/subscriptions";
-import { startSubscriptionTrial } from "@/lib/subscriptionTrials.functions";
-import { saveAccountTrial, useTrial } from "@/lib/trial";
 import {
   FULL_SONG_SECONDS,
   MUSIC_PAGE_SIZE,
@@ -226,26 +224,6 @@ function MusicPage() {
       cancelled = true;
     };
   }, [offlineUnlocked, auth.user?.id]);
-  const offlineTrial = useTrial(auth.handle, musicOfflinePlan().id);
-
-  const startOfflineTrial = async () => {
-    if (!auth.user || !auth.handle) {
-      auth.signIn();
-      return;
-    }
-    const planId = musicOfflinePlan().id;
-    try {
-      const result = await startSubscriptionTrial({ data: { planId } });
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-      saveAccountTrial(auth.handle, result.trial);
-      toast.success("1-year free trial started");
-    } catch {
-      toast.error("Couldn't start your free trial. Try again.");
-    }
-  };
 
   // Initial load fetches only the Top Songs page (10 items) + saved IDs for heart icons.
   const loadTopTab = useCallback(async () => {
@@ -914,8 +892,8 @@ function MusicPage() {
             onClick={() => void navigate({ to: "/settings", search: { subscriptions: true } })}
             className="mt-2 w-full rounded-xl bg-primary px-3 py-2 text-xs font-bold text-primary-foreground"
           >
-            Unlock Background Play with {backgroundPlayPlan().label} · $
-            {backgroundPlayPlan().price.toFixed(2)}/mo
+            Unlock Background Play with {backgroundPlayPlan().label} — Free (
+            {backgroundPlayPlan().requiredFollowers} followers)
           </button>
         )}
         {nowPlayingTrack && !canBackgroundPlay(nowPlayingTrack) && (
@@ -1090,22 +1068,13 @@ function MusicPage() {
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-primary/10">
               <Lock className="h-6 w-6 text-primary" />
             </div>
-            <h2 className="mt-4 text-base font-bold">Offline music with Plus</h2>
+            <h2 className="mt-4 text-base font-bold">
+              Offline music with {musicOfflinePlan().label}
+            </h2>
             <p className="mx-auto mt-1 max-w-xs text-sm leading-relaxed text-muted-foreground">
-              {offlineTrial.used
-                ? `Your free trial has ended. Plus includes up to 20 offline songs; Pro and VIP also include offline music.`
-                : `Try offline music free for one year, or subscribe to ${musicOfflinePlan().label} to keep songs on your phone and play them with 0 signal.`}
+              {`Subscriptions are free — unlock ${musicOfflinePlan().label} at ${musicOfflinePlan().requiredFollowers} followers to keep songs on your phone and play them with 0 signal.`}
             </p>
             <div className="mt-5 flex flex-col items-center gap-2">
-              {!offlineTrial.used && (
-                <Button
-                  className="w-full max-w-xs"
-                  variant="secondary"
-                  onClick={() => void startOfflineTrial()}
-                >
-                  Start 1-year free trial
-                </Button>
-              )}
               <Button
                 className="w-full max-w-xs"
                 onClick={() => {
@@ -1116,11 +1085,11 @@ function MusicPage() {
                   void navigate({ to: "/settings", search: { subscriptions: true } });
                 }}
               >
-                {`Subscribe to ${musicOfflinePlan().label} — $${musicOfflinePlan().price.toFixed(2)}/mo`}
+                {`Unlock ${musicOfflinePlan().label} — Free (${musicOfflinePlan().requiredFollowers} followers)`}
               </Button>
             </div>
             <p className="mt-3 text-[11px] text-muted-foreground">
-              Already subscribed? Refresh after your payment confirms.
+              Plus (100), Pro (200), and VIP (300 followers) all include offline music.
             </p>
           </section>
         ) : (

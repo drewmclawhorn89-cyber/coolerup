@@ -1,7 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { planById } from "@/lib/plans";
-import { subscriptionBilling, subscriptionExpiresAt, subscriptionPriceCents } from "@/lib/subscriptionBilling";
+import {
+  subscriptionBilling,
+  subscriptionExpiresAt,
+  subscriptionPriceCents,
+} from "@/lib/subscriptionBilling";
 import { packById } from "@/lib/coins";
 import { giftCardById, giftCardPriceCents, type GiftCardOrder } from "@/lib/giftcards";
 import {
@@ -144,7 +148,7 @@ export const confirmStripePurchase = createServerFn({ method: "POST" })
         const plan = planById(planId);
         const billing = subscriptionBilling(meta["billing"]);
         const expected = subscriptionPriceCents(planId, billing);
-        if (!plan || expected == null || expected !== verified.amountCents) {
+        if (!plan || expected == null || expected <= 0 || expected !== verified.amountCents) {
           return fail(PAYMENT_FAILED_MESSAGE);
         }
 

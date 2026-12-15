@@ -27,7 +27,7 @@ async function verifyCaller(token: unknown): Promise<string | null> {
 /** Copy shown when someone without VIP tries to call Coolerup AI. */
 export function aiCallUpgradeMessage(): string {
   const plan = aiCallPlan();
-  return `Calling Coolerup AI is a ${plan.label} perk. Upgrade for $${plan.price.toFixed(2)}/mo.`;
+  return `Calling Coolerup AI is a ${plan.label} perk. Unlock ${plan.label} free at ${plan.requiredFollowers} followers.`;
 }
 
 export type LiveConfig = {
@@ -38,7 +38,10 @@ export type LiveConfig = {
 };
 
 // Fill the literal model slugs from co-loaded knowledge before typechecking.
-const liveSettings = { liveModel: "openai/gpt-live-1.1", backendModel: "openai/gpt-6-astra" } as const;
+const liveSettings = {
+  liveModel: "openai/gpt-live-1.1",
+  backendModel: "openai/gpt-6-astra",
+} as const;
 
 export type LiveSocket = {
   readonly readyState: number;
@@ -75,7 +78,10 @@ export function getLiveConfig(): LiveConfig {
   return config;
 }
 
-export function validateLiveUpgrade(request: Request, options: { allowMissingOrigin?: boolean } = {}): Response | null {
+export function validateLiveUpgrade(
+  request: Request,
+  options: { allowMissingOrigin?: boolean } = {},
+): Response | null {
   const origin = request.headers.get("origin");
   if (origin === null ? !options.allowMissingOrigin : origin !== new URL(request.url).origin) {
     return new Response("Voice connection origin rejected", { status: 403 });
@@ -170,7 +176,10 @@ async function answerQuestion(
         signal,
         maxRetries: 0,
         runId: correlation.runID,
-        metadata: { live_session_id: correlation.sessionID, delegation_id: correlation.delegationID },
+        metadata: {
+          live_session_id: correlation.sessionID,
+          delegation_id: correlation.delegationID,
+        },
       },
     );
     let completed: ResponsesResponse | undefined;
@@ -298,13 +307,19 @@ export function bindLiveConnection(
     if (!content || !browserReady || !sessionID || greetingRequested || closing) return;
     greetingRequested = true;
     if (new TextEncoder().encode(content).length > 480) {
-      emit({ type: "app.greeting.error", error: { message: "The opening instructions are too long" } });
+      emit({
+        type: "app.greeting.error",
+        error: { message: "The opening instructions are too long" },
+      });
       return;
     }
     greetingCommand = { id: crypto.randomUUID(), type: "instructions" };
     greetingTimer = setTimeout(() => {
       clearGreeting();
-      emit({ type: "app.greeting.error", error: { message: "The opening could not be confirmed" } });
+      emit({
+        type: "app.greeting.error",
+        error: { message: "The opening could not be confirmed" },
+      });
     }, 10_000);
     sendGateway({
       type: "session.instructions.append",
@@ -359,7 +374,11 @@ export function bindLiveConnection(
     restartTimer = setTimeout(() => void runDelegation(), 300);
   }
 
-  function deliverResult(delegationID: string, answer: string, plan?: ReturnType<typeof planStudySchedule>) {
+  function deliverResult(
+    delegationID: string,
+    answer: string,
+    plan?: ReturnType<typeof planStudySchedule>,
+  ) {
     if (closing) return;
     if (!gateway) return stop();
     try {
@@ -395,7 +414,8 @@ export function bindLiveConnection(
         controller.signal,
         () => {
           const updates = transcripts.slice(transcriptCursor);
-          if (updates.some(({ role, listeningSound }) => role === "user" && !listeningSound)) delete pending.plan;
+          if (updates.some(({ role, listeningSound }) => role === "user" && !listeningSound))
+            delete pending.plan;
           backendMessages.push(...updates.map(({ role, text }) => ({ role, content: text })));
           transcriptCursor = transcripts.length;
           taskRevision = revision;
@@ -415,7 +435,10 @@ export function bindLiveConnection(
           "The backend attempt failed. Completed tool results remain valid; verify uncertain external actions before any retry.",
       });
       if (taskRevision !== revision) return;
-      deliverResult(id, "The backend could not finish the answer. Ask whether the user wants to try again.");
+      deliverResult(
+        id,
+        "The backend could not finish the answer. Ask whether the user wants to try again.",
+      );
     } finally {
       if (task === controller) task = undefined;
       scheduleDelegation();
@@ -458,11 +481,21 @@ export function bindLiveConnection(
           clearGreeting();
           emit({ type: "app.greeting.accepted" });
         }
-      } else if (greetingCommand && event.type === "error" && event.error?.client_event_id === greetingCommand.id) {
+      } else if (
+        greetingCommand &&
+        event.type === "error" &&
+        event.error?.client_event_id === greetingCommand.id
+      ) {
         clearGreeting();
-        emit({ type: "app.greeting.error", error: { message: event.error.message ?? "The opening was rejected" } });
+        emit({
+          type: "app.greeting.error",
+          error: { message: event.error.message ?? "The opening was rejected" },
+        });
       }
-      if (event.type === "session.input_transcript.delta" || event.type === "session.output_transcript.delta") {
+      if (
+        event.type === "session.input_transcript.delta" ||
+        event.type === "session.output_transcript.delta"
+      ) {
         const role = event.type === "session.input_transcript.delta" ? "user" : "assistant";
         if (!event.delta?.trim()) return;
         const listeningSound = role === "user" && Boolean(task) && isListeningSound(event.delta);
@@ -493,7 +526,10 @@ export function bindLiveConnection(
             completedDelegation = undefined;
           }
           if (pendingDelegations.length) {
-            emit({ type: "app.delegation.pending", delegation_id: pendingDelegations[0]?.event.delegation?.id });
+            emit({
+              type: "app.delegation.pending",
+              delegation_id: pendingDelegations[0]?.event.delegation?.id,
+            });
           }
         }
         scheduleDelegation();
@@ -540,7 +576,8 @@ export function bindLiveConnection(
         try {
           for await (const event of accepted) receiveGateway(event);
         } catch {
-          if (!closing) emit({ type: "app.error", error: { message: "Voice gateway connection failed" } });
+          if (!closing)
+            emit({ type: "app.error", error: { message: "Voice gateway connection failed" } });
         } finally {
           finish();
         }
@@ -550,12 +587,18 @@ export function bindLiveConnection(
 
   browser.onMessage((data) => {
     try {
-      if (typeof data !== "string" || data.length > 64 * 1024) throw new Error("Invalid client message");
+      if (typeof data !== "string" || data.length > 64 * 1024)
+        throw new Error("Invalid client message");
       const event = JSON.parse(data);
       if (event.type === "session.close") return stop();
       if (closing) return;
       if (!gateway) {
-        if (starting || event.type !== "app.start" || typeof event.sdp !== "string" || !event.sdp.trim()) {
+        if (
+          starting ||
+          event.type !== "app.start" ||
+          typeof event.sdp !== "string" ||
+          !event.sdp.trim()
+        ) {
           throw new Error("Voice startup message required");
         }
         starting = true;
@@ -581,7 +624,10 @@ export function bindLiveConnection(
       }
       sendGateway({ type: "gateway.heartbeat" });
     } catch {
-      emit({ type: "app.error", error: { message: "Voice connection could not be started or continued" } });
+      emit({
+        type: "app.error",
+        error: { message: "Voice connection could not be started or continued" },
+      });
       stop();
     }
   });

@@ -180,9 +180,9 @@ describe("paid-only gating", () => {
 });
 
 describe("the paywall dialog", () => {
-  it("says offline mode is for paid subscribers and offers Subscribe", () => {
-    expect(paywall).toContain("Offline Mode is for Paid Subscribers");
-    expect(paywall).toContain("Subscribe");
+  it("says offline mode requires Plus and links to Subscriptions", () => {
+    expect(paywall).toContain("Offline Mode requires");
+    expect(paywall).toContain("All subscriptions are free");
     expect(paywall).toContain("subscriptions=1");
     expect(paywall).toContain("bg-black");
     expect(paywall).toContain("text-white");
@@ -328,8 +328,8 @@ describe("a paid plan stored on the account", () => {
     }
   });
 
-  it("the paywall says every paid plan includes offline mode", () => {
-    expect(paywall).toContain("every paid plan");
-    expect(paywall).toContain("Plus, Pro and VIP");
+  it("the paywall explains the free follower tiers for offline mode", () => {
+    expect(paywall).toContain("Pro at 200, VIP at 300");
+    expect(paywall).toContain("requiredFollowers");
   });
 });

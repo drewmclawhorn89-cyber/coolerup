@@ -20,6 +20,7 @@ export type AccountSubscriptionRow = {
   expires_at: string | null;
   auto_renew: boolean;
   billing_interval?: "monthly" | "yearly";
+  source?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -32,6 +33,7 @@ export type AccountSubscriptionInput = {
   expiresAt?: string | null;
   autoRenew?: boolean;
   billing?: "monthly" | "yearly";
+  source?: string | null;
 };
 
 /** Fired whenever the cached account subscription changes. */
@@ -132,6 +134,7 @@ function toRow(value: unknown): AccountSubscriptionRow | null {
     expires_at: expiresAt,
     auto_renew: status === "active" ? Boolean(r["auto_renew"] ?? false) : false,
     billing_interval: r["billing_interval"] === "yearly" ? "yearly" : "monthly",
+    ...(typeof r["source"] === "string" ? { source: r["source"] } : {}),
     created_at: String(r["created_at"] ?? new Date().toISOString()),
     updated_at: String(r["updated_at"] ?? new Date().toISOString()),
   };
@@ -150,7 +153,11 @@ function mapCodePlanToAppPlanId(plan: unknown): string {
   }
 }
 
-function toTrialRows(userId: string, raw: unknown, handle?: string | null): AccountSubscriptionRow[] {
+function toTrialRows(
+  userId: string,
+  raw: unknown,
+  handle?: string | null,
+): AccountSubscriptionRow[] {
   if (!Array.isArray(raw)) return [];
   // A successful account read replaces device-only trials, including expired
   // trials from the global reset, so an old local copy cannot unlock a plan.
@@ -270,6 +277,7 @@ export function setCachedAccountSubscription(
     expires_at: input.expiresAt ?? null,
     auto_renew: status === "active" ? (input.autoRenew ?? false) : false,
     billing_interval: input.billing ?? "monthly",
+    ...(typeof input.source === "string" ? { source: input.source } : {}),
     created_at: existing?.created_at ?? now,
     updated_at: now,
   };

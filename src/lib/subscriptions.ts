@@ -2,9 +2,12 @@ import { useEffect, useState } from "react";
 
 import {
   LIFETIME_PLAN,
+  PLAN_FOLLOWER_REQUIREMENTS,
   PLANS,
   aiCallPlan,
   backgroundPlayPlan,
+  formatPlanPrice,
+  meetsPlanFollowerRequirement,
   musicOfflinePlan,
   offlinePlan,
   planById,
@@ -12,6 +15,7 @@ import {
   planIncludesBackgroundPlay,
   planIncludesMusicOffline,
   planIncludesOffline,
+  requiredFollowersForPlan,
   type Plan,
 } from "@/lib/plans";
 import {
@@ -44,6 +48,7 @@ import {
 export type { Plan };
 export {
   LIFETIME_PLAN,
+  PLAN_FOLLOWER_REQUIREMENTS,
   PLANS,
   planById,
   planIncludesAiCall,
@@ -54,6 +59,9 @@ export {
   backgroundPlayPlan,
   musicOfflinePlan,
   offlinePlan,
+  requiredFollowersForPlan,
+  meetsPlanFollowerRequirement,
+  formatPlanPrice,
 };
 
 /* -------------------------------------------------------------------------- */
@@ -222,8 +230,8 @@ export type Subscription = {
   paidAt: string | null;
   /** card/wallet on file */
   paymentMethod: PaymentMethod | null;
-  /** Where the plan came from. Missing means a normal paid subscription. */
-  source?: "payment" | "code" | "trial";
+  /** Where the plan came from. Missing means a normal subscription. */
+  source?: "payment" | "code" | "trial" | "free";
   /** The gift / promo code that granted this plan, when `source` is `code`. */
   code?: string | null;
   /** End of the current paid or redeemed period (ISO). */
@@ -247,8 +255,14 @@ function toAccountInput(sub: Subscription): AccountSubscriptionInput {
     status: sub.status === "active" ? "active" : sub.status === "pending" ? "pending" : "expired",
     startedAt: sub.startedAt,
     expiresAt: sub.currentPeriodEnd ?? null,
-    autoRenew: sub.status === "active" && sub.source !== "code" && sub.source !== "trial" && sub.billing !== "yearly",
+    autoRenew:
+      sub.status === "active" &&
+      sub.source !== "code" &&
+      sub.source !== "trial" &&
+      sub.source !== "free" &&
+      sub.billing !== "yearly",
     billing: sub.billing ?? "monthly",
+    ...(sub.source === "free" ? { source: "free" } : {}),
   };
 }
 
@@ -269,6 +283,7 @@ function fromAccountRow(row: AccountSubscriptionRow): Subscription {
   const isCode = Boolean(row.plan_name?.startsWith("Code:"));
   const isAccountTrial =
     row.status === "trialing" && Boolean(row.plan_name?.endsWith("free trial"));
+  const isFree = row.source === "free";
   return {
     planId: row.plan_id,
     status,
@@ -276,7 +291,7 @@ function fromAccountRow(row: AccountSubscriptionRow): Subscription {
     startedAt: row.started_at,
     paidAt: status === "active" ? row.started_at : null,
     paymentMethod: null,
-    source: isCode ? "code" : isAccountTrial ? "trial" : "payment",
+    source: isCode ? "code" : isAccountTrial ? "trial" : isFree ? "free" : "payment",
     code: isCode && row.plan_name ? row.plan_name.slice("Code:".length).trim() || null : null,
     currentPeriodEnd: row.expires_at,
     billing: row.billing_interval ?? "monthly",
@@ -401,6 +416,50 @@ export function activatePaidSubscription(
     },
     ...(opts.skipServerPersist ? [{ skipServerPersist: true }] : []),
   );
+}
+
+/**
+ * Unlock a free subscription tier (Plus = 100, Pro = 200, VIP = 300 followers)
+ * after verifying the follower threshold.
+ */
+export function activateFreeSubscription(
+  handle: string,
+  opts: {
+    planId: string;
+    followerCount: number;
+    isAdmin?: boolean;
+    skipServerPersist?: boolean;
+  },
+): { ok: true } | { ok: false; message: string } {
+  const plan = planById(opts.planId);
+  if (!plan || plan.id === LIFETIME_PLAN.id) {
+    return { ok: false, message: "Unknown subscription plan." };
+  }
+  if (!meetsPlanFollowerRequirement(plan.id, opts.followerCount, Boolean(opts.isAdmin), handle)) {
+    const safeCount = Math.max(0, Math.trunc(Number(opts.followerCount) || 0));
+    return {
+      ok: false,
+      message: `You need ${plan.requiredFollowers.toLocaleString()} followers to unlock ${plan.label}. You have ${safeCount.toLocaleString()}.`,
+    };
+  }
+  const existing = getSubscription(handle);
+  const now = new Date().toISOString();
+  write(
+    handle,
+    {
+      planId: plan.id,
+      status: "active",
+      startedAt: existing?.startedAt ?? now,
+      paidAt: now,
+      paymentMethod: null,
+      source: "free",
+      code: null,
+      currentPeriodEnd: null,
+      billing: "monthly",
+    },
+    ...(opts.skipServerPersist ? [{ skipServerPersist: true }] : []),
+  );
+  return { ok: true };
 }
 
 /** Clear local device override so the authoritative account row takes effect. */

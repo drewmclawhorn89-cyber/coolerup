@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Volume2, VolumeX } from "lucide-react";
 
 /**
  * Inline player for videos posted inside groups.
  *
- * Group posts are a feed, so videos should just play as you scroll past them
- * (muted, like every other short-video feed) instead of sitting on a static
- * poster frame waiting for a tap. Tapping toggles sound; tapping again pauses.
+ * Group posts are a feed, so videos play as you scroll past them instead of
+ * sitting on a static poster frame waiting for a tap.
  */
 export function GroupVideo({
   src,
@@ -18,7 +16,7 @@ export function GroupVideo({
   poster?: string;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
-  const [muted, setMuted] = useState(true);
+  const [muted, setMuted] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -32,8 +30,12 @@ export function GroupVideo({
       (entries) => {
         for (const entry of entries) {
           if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
-            void el.play().catch(() => {
-              /* autoplay blocked until the user interacts — the tap handler covers it */
+            void el.play().catch((err: unknown) => {
+              if (!el.muted && err instanceof DOMException && err.name === "NotAllowedError") {
+                el.muted = true;
+                setMuted(true);
+                void el.play().catch(() => {});
+              }
             });
           } else if (!el.paused) {
             el.pause();
@@ -51,16 +53,16 @@ export function GroupVideo({
     if (el) el.muted = muted;
   }, [muted]);
 
-  const toggleSound = () => {
+  const togglePlayback = () => {
     const el = ref.current;
     if (!el) return;
-    if (el.paused) {
+    if (el.paused || el.muted) {
       el.muted = false;
       setMuted(false);
       void el.play().catch(() => undefined);
       return;
     }
-    setMuted((m) => !m);
+    el.pause();
   };
 
   if (failed) {
@@ -84,20 +86,12 @@ export function GroupVideo({
         muted={muted}
         preload="metadata"
         controls={false}
-        onClick={toggleSound}
+        onClick={togglePlayback}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onError={() => setFailed(true)}
         className="max-h-[70vh] w-full bg-black object-contain"
       />
-      <button
-        type="button"
-        onClick={toggleSound}
-        aria-label={muted ? "Unmute video" : "Mute video"}
-        className="absolute bottom-3 right-3 rounded-full bg-black/70 p-2 text-white backdrop-blur"
-      >
-        {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-      </button>
       {!playing && (
         <span className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <span className="rounded-full bg-black/60 px-3 py-1.5 text-[12px] font-bold text-white">

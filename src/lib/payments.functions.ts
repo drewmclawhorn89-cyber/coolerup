@@ -1,7 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { planById } from "@/lib/plans";
-import { subscriptionBilling, subscriptionExpiresAt, subscriptionPriceCents, type SubscriptionBilling } from "@/lib/subscriptionBilling";
+import {
+  subscriptionBilling,
+  subscriptionExpiresAt,
+  subscriptionPriceCents,
+  type SubscriptionBilling,
+} from "@/lib/subscriptionBilling";
 import { persistServerAppSubscription } from "@/lib/appSubscription.server";
 import {
   chargeGooglePayToken,
@@ -64,6 +69,14 @@ export const chargePlanWithGooglePay = createServerFn({ method: "POST" })
     const amountCents = subscriptionPriceCents(data.planId, billing);
     if (!plan || amountCents == null) {
       return { ok: false, configured: false, message: "Unknown plan" };
+    }
+    if (amountCents <= 0) {
+      return {
+        ok: false,
+        configured: false,
+        message:
+          "All Coolerup subscriptions are free — unlock them with followers in Subscriptions.",
+      };
     }
 
     const charge = await chargeGooglePayToken({

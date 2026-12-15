@@ -9,16 +9,17 @@ export type Plan = {
   id: string;
   label: string;
   emoji: string;
-  /** price in USD per month */
+  /** price in USD per month (0 = free) */
   price: number;
+  /** Minimum followers needed to unlock this plan for free. */
+  requiredFollowers: number;
   perks: string[];
   /**
    * Whether the plan unlocks offline *video* downloads.
    *
-   * Offline video downloads are included on every paid tier (Plus, Pro and
-   * VIP); only free accounts see a locked toggle with an upgrade prompt.
-   * Offline *music* has its own allowance — see `musicOffline`. Never
-   * write the price into a comment — it goes stale.
+   * Offline video downloads are included on Plus, Pro and VIP;
+   * accounts without an unlocked plan see a locked toggle with a prompt.
+   * Offline *music* has its own allowance — see `musicOffline`.
    */
   offline: boolean;
   /**
@@ -30,7 +31,7 @@ export type Plan = {
   /**
    * Whether the plan unlocks background play.
    *
-   * Background play is a VIP-only perk (plus the lifetime "all access" grant).
+   * Background play is deliberately gated at VIP (plus the lifetime "all access" grant).
    * Plus and Pro keep offline *video* downloads but cannot keep audio running
    * once the app is hidden.
    */
@@ -44,13 +45,30 @@ export type Plan = {
   aiCall: boolean;
 };
 
+/** Follower thresholds required to unlock each free subscription tier. */
+export const PLAN_FOLLOWER_REQUIREMENTS = {
+  plus: 100,
+  pro: 200,
+  vip: 300,
+  all: 0,
+} as const;
+
+const OWNER_HANDLE = "drewmclawhorn3";
+const OWNER_SEEDED_FOLLOWERS = 10_250;
+
 export const PLANS: Plan[] = [
   {
     id: "plus",
     label: "Plus",
     emoji: "\u2b50",
-    price: 2,
-    perks: ["Plus badge on your profile", "100 Coolerup AI text messages per month · resets on the 1st at midnight UTC", "Save up to 20 videos offline on this device", "Save up to 20 songs offline on this device"],
+    price: 0,
+    requiredFollowers: PLAN_FOLLOWER_REQUIREMENTS.plus,
+    perks: [
+      "Plus badge on your profile",
+      "100 Coolerup AI text messages per month · resets on the 1st at midnight UTC",
+      "Save up to 20 videos offline on this device",
+      "Save up to 20 songs offline on this device",
+    ],
     offline: true,
     musicOffline: true,
     backgroundPlay: false,
@@ -60,7 +78,8 @@ export const PLANS: Plan[] = [
     id: "pro",
     label: "Pro",
     emoji: "\ud83d\ude80",
-    price: 4,
+    price: 0,
+    requiredFollowers: PLAN_FOLLOWER_REQUIREMENTS.pro,
     perks: [
       "Pro badge on your profile",
       "200 Coolerup AI text messages per month · resets on the 1st at midnight UTC",
@@ -78,7 +97,8 @@ export const PLANS: Plan[] = [
     id: "vip",
     label: "VIP",
     emoji: "\ud83d\udc51",
-    price: 6,
+    price: 0,
+    requiredFollowers: PLAN_FOLLOWER_REQUIREMENTS.vip,
     perks: [
       "VIP badge on your profile",
       "300 Coolerup AI text messages per month · resets on the 1st at midnight UTC",
@@ -100,8 +120,8 @@ export const PLANS: Plan[] = [
 /**
  * The lifetime tier.
  *
- * Deliberately *not* in `PLANS`: that array is the purchasable catalogue, and
- * nobody can buy this one. It exists so `planById("all")` resolves and every
+ * Deliberately *not* in `PLANS`: that array is the main subscription catalogue,
+ * and nobody can buy this one. It exists so `planById("all")` resolves and every
  * perk check (`planIncludesOffline`, `hasPlanAccess`) answers "yes" for a
  * lifetime grant instead of falling through to the free tier.
  */
@@ -110,6 +130,7 @@ export const LIFETIME_PLAN: Plan = {
   label: "All Access",
   emoji: "\u{1F451}",
   price: 0,
+  requiredFollowers: PLAN_FOLLOWER_REQUIREMENTS.all,
   perks: [
     "Everything in Plus, Pro and VIP",
     "Offline video downloads",
@@ -127,6 +148,33 @@ export const LIFETIME_PLAN: Plan = {
 export function planById(id?: string | null): Plan | undefined {
   if (id === LIFETIME_PLAN.id) return LIFETIME_PLAN;
   return PLANS.find((p) => p.id === id);
+}
+
+/** Followers required to unlock the given plan id (0 when unknown or all-access). */
+export function requiredFollowersForPlan(id?: string | null): number {
+  return planById(id)?.requiredFollowers ?? 0;
+}
+
+/** Whether a user with `followerCount` (plus owner/admin status) can claim `planId`. */
+export function meetsPlanFollowerRequirement(
+  planId: string | null | undefined,
+  followerCount: number,
+  isAdmin = false,
+  handle?: string | null,
+): boolean {
+  const plan = planById(planId);
+  if (!plan) return false;
+  if (isAdmin) return true;
+  const cleanHandle = (handle ?? "").trim().replace(/^@+/, "").toLowerCase();
+  const safe = Number.isFinite(followerCount) ? Math.max(0, Math.trunc(followerCount)) : 0;
+  const effective = cleanHandle === OWNER_HANDLE ? Math.max(OWNER_SEEDED_FOLLOWERS, safe) : safe;
+  return effective >= plan.requiredFollowers;
+}
+
+/** Format plan price cleanly — returns "Free" when the plan costs $0. */
+export function formatPlanPrice(price?: number | null): string {
+  if (!price || price <= 0) return "Free";
+  return `$${price.toFixed(2)}`;
 }
 
 /** True when this plan id is the lifetime "everything" tier. */
@@ -160,31 +208,21 @@ export function planIncludesBackgroundPlay(id?: string | null): boolean {
 }
 
 /**
- * The cheapest plan that includes offline downloads.
- *
- * Used by the upsell copy so the prompt always names the plan a viewer would
- * actually have to buy. Falls back to the last plan if the catalogue ever
- * stops marking any tier as offline-capable.
+ * The entry-level plan that includes offline downloads.
  */
 export function offlinePlan(): Plan {
   return PLANS.find((p) => p.offline) ?? PLANS[PLANS.length - 1]!;
 }
 
 /**
- * The cheapest plan that includes offline *music* downloads.
- *
- * Used by the Music tab's upsell so the prompt always names the plan a viewer
- * would actually have to buy for music.
+ * The entry-level plan that includes offline *music* downloads.
  */
 export function musicOfflinePlan(): Plan {
   return PLANS.find((p) => p.musicOffline) ?? PLANS[PLANS.length - 1]!;
 }
 
 /**
- * The cheapest plan that includes background play — VIP.
- *
- * Used by the upsell copy so the prompt always names the plan a listener would
- * actually have to buy for background play.
+ * The entry-level plan that includes background play — VIP.
  */
 export function backgroundPlayPlan(): Plan {
   return PLANS.find((p) => p.backgroundPlay) ?? PLANS[PLANS.length - 1]!;
@@ -202,10 +240,7 @@ export function planIncludesAiCall(id?: string | null): boolean {
 }
 
 /**
- * The cheapest plan that includes AI voice calls — VIP.
- *
- * Used by the upsell copy so the prompt always names the plan a caller would
- * actually have to buy.
+ * The entry-level plan that includes AI voice calls — VIP.
  */
 export function aiCallPlan(): Plan {
   return PLANS.find((p) => p.aiCall) ?? PLANS[PLANS.length - 1]!;

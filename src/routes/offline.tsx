@@ -230,16 +230,16 @@ function OfflinePage() {
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-muted">
             <Lock className="h-6 w-6 text-muted-foreground" />
           </div>
-          <h2 className="mt-3 font-semibold">Offline Mode is for Paid Subscribers</h2>
+          <h2 className="mt-3 font-semibold">Offline Mode requires {plan.label}</h2>
           <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
-            {`Offline Mode is included with every paid plan — Plus, Pro and VIP. Plans start at $${plan.price.toFixed(2)}/mo.`}
+            {`Offline Mode is free with ${plan.label} (${plan.requiredFollowers} followers), Pro (200 followers), and VIP (300 followers).`}
           </p>
           <Link
             to="/"
             search={{ tab: "subscriptions" }}
             className="mt-4 inline-flex rounded-md bg-black px-4 py-2 font-medium text-white"
           >
-            Get {plan.label} — ${plan.price.toFixed(2)}/mo
+            Unlock {plan.label} — Free ({plan.requiredFollowers} followers)
           </Link>
           <p className="mt-3 text-xs text-muted-foreground">
             {auth.handle

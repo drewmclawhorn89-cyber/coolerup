@@ -1,7 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { planById } from "@/lib/plans";
-import { subscriptionBilling, subscriptionPriceCents, type SubscriptionBilling } from "@/lib/subscriptionBilling";
+import {
+  subscriptionBilling,
+  subscriptionPriceCents,
+  type SubscriptionBilling,
+} from "@/lib/subscriptionBilling";
 import { packById } from "@/lib/coins";
 import { giftCardById, giftCardPriceCents } from "@/lib/giftcards";
 import {
@@ -56,7 +60,13 @@ export const createStripeIntent = createServerFn({ method: "POST" })
       const plan = planById(data.planId);
       const billing = subscriptionBilling(data.billing);
       const amountCents = subscriptionPriceCents(data.planId, billing);
-      if (!plan || amountCents == null) return fail("That subscription option is not available yet.");
+      if (!plan || amountCents == null)
+        return fail("That subscription option is not available yet.");
+      if (amountCents <= 0) {
+        return fail(
+          "All Coolerup subscriptions are free — unlock them with followers in Subscriptions.",
+        );
+      }
       return createStripePaymentIntent({
         amountCents,
         description: `Coolerup ${plan.label} ${billing} subscription`,

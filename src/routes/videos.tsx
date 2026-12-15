@@ -373,7 +373,7 @@ function VideosPage() {
             title={
               offlineUnlocked
                 ? "Show videos downloaded for offline viewing"
-                : "Offline Mode is for Paid Subscribers"
+                : "Offline Mode is free with Plus (100+ followers)"
             }
             className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium transition ${
               offlineOnly
@@ -412,7 +412,7 @@ function VideosPage() {
             <p className="mt-1 max-w-xs text-sm text-muted-foreground">
               {offlineUnlocked
                 ? "Turn on Offline Mode in Settings and like or save videos — they download automatically."
-                : "Offline Mode is for Paid Subscribers. Subscribe to download videos and watch them without a connection."}
+                : "Offline Mode is included free with Plus (100+ followers). Unlock Plus to download videos and watch without a connection."}
             </p>
             <button
               type="button"

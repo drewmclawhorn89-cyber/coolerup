@@ -9,9 +9,12 @@ export function subscriptionBilling(value: unknown): SubscriptionBilling {
   throw new Error("Choose monthly or yearly billing.");
 }
 
-const YEARLY_PRICES_CENTS: Record<string, number> = { plus: 2400, pro: 4800, vip: 7200 };
+const YEARLY_PRICES_CENTS: Record<string, number> = { plus: 0, pro: 0, vip: 0 };
 
-export function subscriptionPriceCents(planId: string, billing: SubscriptionBilling): number | null {
+export function subscriptionPriceCents(
+  planId: string,
+  billing: SubscriptionBilling,
+): number | null {
   if (billing === "monthly") return planPriceCents(planId);
   return YEARLY_PRICES_CENTS[planId] ?? null;
 }

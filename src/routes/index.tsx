@@ -373,8 +373,8 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
   );
 }
 
-/** How many notifications to fetch per page in Inbox (with unlimited pagination). */
-const INBOX_PAGE_SIZE = 50;
+/** How many notifications to load per page in Inbox. */
+const INBOX_PAGE_SIZE = 10;
 
 /** How long a feed request may stay pending before we show the retry state. */
 const FEED_LOAD_TIMEOUT_MS = 20_000;
@@ -1032,7 +1032,7 @@ function Index() {
     };
   }, [auth.user?.id]);
 
-  // Observe Inbox bottom sentinel to load next page of notifications on scroll.
+  // Observe Inbox bottom sentinel to load next 10 notifications on scroll.
   useEffect(() => {
     if (tab !== "inbox" || !inboxHasMore || typeof IntersectionObserver === "undefined") return;
     const el = document.getElementById("inbox-scroll-sentinel");
@@ -1168,28 +1168,6 @@ function Index() {
 
   const filteredNotifications =
     notificationFilter === "unread" ? notifications.filter((n) => !n.read) : notifications;
-
-  // Keep loading older pages when filtering by Unread if none of the loaded items are unread yet.
-  useEffect(() => {
-    if (
-      tab === "inbox" &&
-      notificationFilter === "unread" &&
-      inboxHasMore &&
-      !inboxLoading &&
-      !inboxLoadingMore &&
-      filteredNotifications.length === 0
-    ) {
-      void loadNotificationsPage(true);
-    }
-  }, [
-    tab,
-    notificationFilter,
-    inboxHasMore,
-    inboxLoading,
-    inboxLoadingMore,
-    filteredNotifications.length,
-    loadNotificationsPage,
-  ]);
 
   const offlineMode = !online || (error && saved.length > 0);
   const activeTab = offlineMode ? "saved" : tab;
@@ -2048,15 +2026,11 @@ function Index() {
                 {inboxLoading && notifications.length === 0 ? (
                   <InboxSkeleton count={5} />
                 ) : filteredNotifications.length === 0 && followRequests.length === 0 ? (
-                  notificationFilter === "unread" && inboxHasMore && inboxLoadingMore ? (
-                    <InboxSkeleton count={3} />
-                  ) : (
-                    <div className="rounded-xl border bg-card p-4 text-sm text-card-foreground">
-                      {notificationFilter === "unread"
-                        ? "No unread notifications"
-                        : "No notifications"}
-                    </div>
-                  )
+                  <div className="rounded-xl border bg-card p-4 text-sm text-card-foreground">
+                    {notificationFilter === "unread"
+                      ? "No unread notifications"
+                      : "No notifications"}
+                  </div>
                 ) : (
                   filteredNotifications.map((n) => {
                     const matchedReq =
@@ -2080,19 +2054,6 @@ function Index() {
                   })
                 )}
                 {inboxLoadingMore && <ListRowSkeleton count={2} />}
-                {inboxHasMore && !inboxLoadingMore && notifications.length > 0 && (
-                  <div className="flex justify-center pt-2">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="border-white/20 bg-transparent text-white"
-                      onClick={() => void loadNotificationsPage(true)}
-                    >
-                      Load more notifications
-                    </Button>
-                  </div>
-                )}
                 <div id="inbox-scroll-sentinel" className="h-8 w-full" />
               </div>
             </div>

@@ -566,6 +566,7 @@ function Index() {
   // If a browser blocks unmuted autoplay before the first tap, fall back
   // temporarily and unlock sound on the viewer's first interaction.
   const [muted, setMuted] = useState(false);
+  const userMutedRef = useRef(false);
   const [autoMutedByBrowser, setAutoMutedByBrowser] = useState(false);
   const [brokenVideoIds, setBrokenVideoIds] = useState<Set<string>>(() => new Set());
   const videosCountRef = useRef(0);
@@ -1612,9 +1613,14 @@ function Index() {
   }, [authUserId]);
   const handleToggleMute = useCallback(() => {
     setAutoMutedByBrowser(false);
-    setMuted((m) => !m);
+    setMuted((m) => {
+      const next = !m;
+      userMutedRef.current = next;
+      return next;
+    });
   }, []);
   const handleAutoMute = useCallback(() => {
+    if (userMutedRef.current) return;
     setMuted(true);
     setAutoMutedByBrowser(true);
   }, []);
@@ -1623,7 +1629,7 @@ function Index() {
     const unlock = () => {
       flushSync(() => {
         setAutoMutedByBrowser(false);
-        setMuted(false);
+        if (!userMutedRef.current) setMuted(false);
       });
     };
     window.addEventListener("touchend", unlock, { once: true, passive: true, capture: true });

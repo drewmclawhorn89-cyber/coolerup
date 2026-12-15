@@ -10,6 +10,8 @@ import {
   Lock,
   Share2,
   Trash2,
+  Volume2,
+  VolumeX,
   WifiOff,
   X,
 } from "lucide-react";
@@ -42,10 +44,14 @@ export function FullVideoShareMenu({
   video,
   onClose,
   onShared,
+  muted,
+  onToggleMute,
 }: {
   video: FullVideo;
   onClose: () => void;
   onShared?: () => void;
+  muted?: boolean;
+  onToggleMute?: (() => void) | undefined;
 }) {
   const { savedSize, progress, isSaved, offlineUnlocked, paywallOpen, closePaywall, toggle } =
     useFullVideoOffline(video);
@@ -228,6 +234,27 @@ export function FullVideoShareMenu({
               Add to story
             </span>
           </button>
+
+          {onToggleMute && (
+            <button
+              type="button"
+              className="flex w-full flex-col items-center gap-2 text-center"
+              aria-pressed={!!muted}
+              aria-label={muted ? "Unmute" : "Mute"}
+              onClick={onToggleMute}
+            >
+              <div
+                className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-full border border-white/25 ${
+                  muted ? "bg-yellow-400/20 text-yellow-400" : "bg-white/15 text-white"
+                }`}
+              >
+                {muted ? <VolumeX className="h-6 w-6" /> : <Volume2 className="h-6 w-6" />}
+              </div>
+              <span className="w-full truncate whitespace-nowrap text-center text-[11px] font-medium leading-none text-white">
+                {muted ? "Unmute" : "Mute"}
+              </span>
+            </button>
+          )}
 
           <button
             type="button"

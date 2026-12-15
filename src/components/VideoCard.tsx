@@ -98,6 +98,7 @@ import { youtubeClipStart, youtubeSongId } from "@/lib/youtubeSongs";
 import {
   pauseYouTubeSoundOverlay,
   playYouTubeSoundOverlay,
+  setYouTubeSoundOverlayMuted,
   setYouTubeSoundOverlayVisible,
   stopYouTubeSoundOverlay,
   useYouTubeSoundOverlay,
@@ -987,6 +988,51 @@ function VideoCardImpl({
     },
     [hasAnyBorrowedSound, isImage, matureLocked, muted],
   );
+
+  const handleMuteToggle = useCallback(() => {
+    const nextMuted = !muted;
+    onToggleMute();
+    const v = ref.current;
+    if (v) {
+      syncVideoAudioElement(v, nextMuted, hasAnyBorrowedSound);
+      if (isCardActive && v.paused) playVideoSafely(v, nextMuted);
+    }
+    const sa = soundAudioRef.current;
+    if (sa && hasBorrowedSound) {
+      sa.muted = nextMuted;
+      if (!nextMuted) {
+        if (sa.volume === 0) sa.volume = 1;
+        if (isCardActive && (isImage || (v && !v.paused))) {
+          void sa.play().catch(() => {});
+        }
+      }
+    }
+    const songEl = songRef.current;
+    if (songEl && song) {
+      songEl.muted = nextMuted;
+      if (!nextMuted && isCardActive) {
+        if (songEl.volume === 0) songEl.volume = 1;
+        void songEl.play().catch(() => {});
+      }
+    }
+    if (borrowedYouTubeId && isCardActive) {
+      setYouTubeSoundOverlayMuted(nextMuted, overlayOwnerRef.current);
+    }
+    if (isTikTok && isCardActive) {
+      postTikTokPlayerCommand(tiktokIframeRef.current, nextMuted ? "mute" : "unMute");
+    }
+  }, [
+    borrowedYouTubeId,
+    hasAnyBorrowedSound,
+    hasBorrowedSound,
+    isCardActive,
+    isImage,
+    isTikTok,
+    muted,
+    onToggleMute,
+    playVideoSafely,
+    song,
+  ]);
 
   // Strictly reconcile DOM muted/volume with React state so an earlier
   // autoplay fallback or borrowed-sound transition can never leave a card muted
@@ -2413,7 +2459,7 @@ function VideoCardImpl({
             />
           </RailButton>
 
-          {/* SHARE — Quality lives inside this sheet */}
+          {/* SHARE — Quality & Mute/Unmute live inside this sheet */}
           <RailButton label="Share" onClick={() => setShowShare(true)}>
             <Share2 className="h-7 w-7 text-white drop-shadow-lg" />
           </RailButton>
@@ -2559,6 +2605,8 @@ function VideoCardImpl({
             reposted={reposted}
             repostCount={Math.max(repostCount ?? 0, reposted ? 1 : 0)}
             onToggleRepost={() => void toggleRepost()}
+            muted={muted}
+            onToggleMute={!matureLocked ? handleMuteToggle : undefined}
             onOpenQuality={() => {
               setShowShare(false);
               setShowQuality(true);

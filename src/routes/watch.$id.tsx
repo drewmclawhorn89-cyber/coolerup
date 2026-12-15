@@ -130,6 +130,7 @@ function WatchPage() {
       adCheckedFor.current = id;
       setPreRoll(takePreRoll(id));
       setAdChecked(true);
+      setPlayerMuted(false);
     }
     // Account plan sync can finish after the marker is read.
     if (adFree) setPreRoll(false);
@@ -160,6 +161,7 @@ function WatchPage() {
   const offline = useFullVideoOffline(video ?? ({ id } as FullVideo));
   const [editing, setEditing] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [playerMuted, setPlayerMuted] = useState(false);
 
   const [comments, setComments] = useState<FullVideoComment[]>([]);
   const [commentsHasMore, setCommentsHasMore] = useState(false);
@@ -878,6 +880,7 @@ function WatchPage() {
                 sources={renditions}
                 onFirstPlay={countView}
                 onWatchThreshold={recordWatchedVideo}
+                onMutedChange={setPlayerMuted}
                 className="sm:rounded-xl"
               />
             )}
@@ -1246,7 +1249,27 @@ function WatchPage() {
 
       {video && shareOpen && (
         <Suspense fallback={null}>
-          <FullVideoShareMenu video={video} onClose={() => setShareOpen(false)} />
+          <FullVideoShareMenu
+            video={video}
+            muted={playerMuted}
+            onToggleMute={
+              !video.is_youtube &&
+              !video.is_tiktok &&
+              !privateLocked &&
+              !matureLocked &&
+              !waitingForUpload &&
+              !uploadFailed &&
+              !unplayable
+                ? () => {
+                    const el = playerWrapRef.current?.querySelector<HTMLVideoElement>("video");
+                    if (!el) return;
+                    el.muted = !el.muted;
+                    setPlayerMuted(el.muted);
+                  }
+                : undefined
+            }
+            onClose={() => setShareOpen(false)}
+          />
         </Suspense>
       )}
 

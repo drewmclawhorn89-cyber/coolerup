@@ -284,7 +284,7 @@ export function ShareMenu({
             <span className="text-xs text-zinc-300 text-center leading-tight">Add to story</span>
           </button>
 
-          {/* MUTE / UNMUTE — inside Share while keeping the video picture clean */}
+          {/* MUTE / UNMUTE — moved off the video picture and into Share */}
           {onToggleMute && (
             <button
               type="button"

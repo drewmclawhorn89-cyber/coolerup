@@ -218,7 +218,7 @@ describe("updateGif", () => {
       data: {
         id: "gif-2",
         user_id: "u1",
-        gif_url: mockDb.updatePayload?.["gif_url"],
+        gif_url: mockDb.updatePayload?.gif_url,
         title: "Clip Remix",
         is_public: true,
         source_video_id: null,

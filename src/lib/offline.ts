@@ -215,12 +215,7 @@ async function canSaveAnother(id: string, limit = MAX_OFFLINE_VIDEOS): Promise<b
 
 let downloadQueue: Promise<unknown> = Promise.resolve();
 function serializeDownload<T>(action: () => Promise<T>): Promise<T> {
-  if (typeof navigator !== "undefined" && navigator.locks) {
-    return navigator.locks.request(
-      "coolerup-offline-video-download",
-      action,
-    ) as unknown as Promise<T>;
-  }
+  if (typeof navigator !== "undefined" && navigator.locks) return navigator.locks.request("coolerup-offline-video-download", action);
   const next = downloadQueue.then(action, action);
   downloadQueue = next.catch(() => {});
   return next;

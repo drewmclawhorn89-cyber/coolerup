@@ -14,7 +14,7 @@
  * falls back to ffmpeg when the browser cannot decode the file at all.
  */
 
-import * as gifencPkg from "gifenc";
+import { GIFEncoder, applyPalette, quantize } from "gifenc";
 import {
   MAX_GIF_BYTES,
   MAX_GIF_SECONDS,
@@ -22,12 +22,6 @@ import {
   type GifEdit,
   type GifResult,
 } from "@/lib/gif";
-
-const { GIFEncoder, applyPalette, quantize } = (
-  typeof (gifencPkg as { GIFEncoder?: unknown }).GIFEncoder === "function"
-    ? gifencPkg
-    : (gifencPkg as unknown as { default: typeof gifencPkg }).default
-) as typeof gifencPkg;
 
 /** Frame rates tried in order; lower fps means a smaller file. */
 const FPS_STEPS = [12, 10, 8] as const;

@@ -7,8 +7,9 @@ import { getGifById, type GifRow } from "@/lib/gif";
 
 export const Route = createFileRoute("/make-gif")({
   staticData: { sitemap: false },
-  validateSearch: (search: Record<string, unknown>): { edit?: string } =>
-    typeof search["edit"] === "string" && search["edit"] ? { edit: search["edit"] } : {},
+  validateSearch: (search: Record<string, unknown>) => ({
+    edit: typeof search["edit"] === "string" ? search["edit"] : undefined,
+  }),
   head: () => ({
     meta: [
       { title: "Make a GIF — Coolerup" },
@@ -85,8 +86,8 @@ function MakeGifPage() {
           <EditGifStudio
             gif={targetGif}
             expand
-            onSaved={() => void navigate({ to: "/make-gif", search: {} })}
-            onClose={() => void navigate({ to: "/make-gif", search: {} })}
+            onSaved={() => void navigate({ to: "/make-gif", search: { edit: undefined } })}
+            onClose={() => void navigate({ to: "/make-gif", search: { edit: undefined } })}
           />
         ) : (
           <MakeGif onClose={() => navigate({ to: "/" })} className="border-t-0" expand />

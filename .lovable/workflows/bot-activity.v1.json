@@ -1,6 +1,6 @@
 {
   "manifestVersion": 1,
-  "sdkVersion": "0.0.0-dev.76",
+  "sdkVersion": "0.0.0-dev.70",
   "workflowId": "bot-activity",
   "description": "Every hour, adds a new labeled bot account and has a few bots follow, comment and repost.",
   "workflowVersion": "v1",

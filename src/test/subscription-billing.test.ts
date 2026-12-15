@@ -8,12 +8,12 @@ describe("subscription billing periods", () => {
     expect(subscriptionBilling("yearly")).toBe("yearly");
     expect(() => subscriptionBilling("weekly")).toThrow();
   });
-  it("charges 99 cents a month on every plan", () => {
-    expect(subscriptionPriceCents("plus", "monthly")).toBe(99);
-    expect(subscriptionPriceCents("pro", "monthly")).toBe(99);
-    expect(subscriptionPriceCents("vip", "monthly")).toBe(99);
+  it("keeps existing monthly prices", () => {
+    expect(subscriptionPriceCents("plus", "monthly")).toBe(200);
+    expect(subscriptionPriceCents("pro", "monthly")).toBe(400);
+    expect(subscriptionPriceCents("vip", "monthly")).toBe(600);
   });
-  it.each([["plus", 99], ["pro", 99], ["vip", 99]] as const)("%s yearly costs %i cents", (plan, cents) => {
+  it.each([["plus", 2400], ["pro", 4800], ["vip", 7200]] as const)("%s yearly costs %i cents", (plan, cents) => {
     expect(subscriptionPriceCents(plan, "yearly")).toBe(cents);
     expect(venmoPurchaseDetails({ purpose: "plan", planId: plan, billing: "yearly" })?.cents).toBe(cents);
   });

@@ -18,7 +18,7 @@ export function GroupVideo({
   poster?: string;
 }) {
   const ref = useRef<HTMLVideoElement>(null);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(true);
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -32,12 +32,8 @@ export function GroupVideo({
       (entries) => {
         for (const entry of entries) {
           if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
-            void el.play().catch((err: unknown) => {
-              if (!el.muted && err instanceof DOMException && err.name === "NotAllowedError") {
-                el.muted = true;
-                setMuted(true);
-                void el.play().catch(() => {});
-              }
+            void el.play().catch(() => {
+              /* autoplay blocked until the user interacts — the tap handler covers it */
             });
           } else if (!el.paused) {
             el.pause();

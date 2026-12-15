@@ -9,19 +9,9 @@ export function subscriptionBilling(value: unknown): SubscriptionBilling {
   throw new Error("Choose monthly or yearly billing.");
 }
 
-/**
- * Yearly prices in cents.
- *
- * Every Coolerup plan — monthly or yearly, Plus, Pro or VIP — costs 99 cents,
- * so the yearly option is the same 99 cents for a full year instead of twelve
- * monthly charges. Keep this in step with `PLANS[].price` in `@/lib/plans`.
- */
-const YEARLY_PRICES_CENTS: Record<string, number> = { plus: 99, pro: 99, vip: 99 };
+const YEARLY_PRICES_CENTS: Record<string, number> = { plus: 2400, pro: 4800, vip: 7200 };
 
-export function subscriptionPriceCents(
-  planId: string,
-  billing: SubscriptionBilling,
-): number | null {
+export function subscriptionPriceCents(planId: string, billing: SubscriptionBilling): number | null {
   if (billing === "monthly") return planPriceCents(planId);
   return YEARLY_PRICES_CENTS[planId] ?? null;
 }

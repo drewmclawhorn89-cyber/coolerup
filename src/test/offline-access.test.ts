@@ -213,9 +213,17 @@ describe("pricing", () => {
     }
   });
 
-  it("prices every tier at 99 cents a month", () => {
-    expect(PLANS.find((p) => p.id === "plus")!.price).toBe(0.99);
-    expect(PLANS.find((p) => p.id === "pro")!.price).toBe(0.99);
-    expect(PLANS.find((p) => p.id === "vip")!.price).toBe(0.99);
+  it("keeps the tiers ordered cheapest to most expensive", () => {
+    const plus = PLANS.find((p) => p.id === "plus")!;
+    const pro = PLANS.find((p) => p.id === "pro")!;
+    const vip = PLANS.find((p) => p.id === "vip")!;
+    expect(plus.price).toBeLessThan(pro.price);
+    expect(pro.price).toBeLessThan(vip.price);
+  });
+
+  it("prices Plus at 2, Pro at 4 and VIP at 6", () => {
+    expect(PLANS.find((p) => p.id === "plus")!.price).toBe(2);
+    expect(PLANS.find((p) => p.id === "pro")!.price).toBe(4);
+    expect(PLANS.find((p) => p.id === "vip")!.price).toBe(6);
   });
 });

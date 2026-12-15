@@ -1,7 +1,5 @@
 # Roadmap
 
-- [x] Move the Marketplace tab into the Plus subscription and price every subscription at 99 cents: Plus, Pro and VIP all cost $0.99 a month or $0.99 a year, the Marketplace opens for Plus and above (including codes and 1-year trials) and free accounts see a Plus upsell instead of the listings. Prices stay server-resolved for card, Google Pay and Venmo, and a new migration teaches the Venmo fulfilment trigger the 99-cent amounts. Focused pricing, gate and Venmo tests pass; the upsell and plan cards were not checked in the running app.
-
 - [x] Restore the earlier sound and mute behavior: feed opens muted, the floating Tap for sound/Mute sound control returns, and Share has no sound control. Uploaded feed video mute/unmute, Share and reload verified on a phone-sized preview; other playback surfaces match the earlier version.
 
 - [x] Apply missing story highlight setup; signed-in creation, reload, viewer opening and deletion verified using only a temporary test highlight.

@@ -36,20 +36,20 @@ describe("Coolerup Subscription Gift Cards catalog", () => {
   });
 
   it("computes exact server-side prices in cents for 1, 3, and 12 months", () => {
-    // Plus ($0.99/mo)
-    expect(subscriptionGiftPriceCents("plus", 1)).toBe(99);
-    expect(subscriptionGiftPriceCents("plus", 3)).toBe(297);
-    expect(subscriptionGiftPriceCents("plus", 12)).toBe(1188);
+    // Plus ($2/mo)
+    expect(subscriptionGiftPriceCents("plus", 1)).toBe(200);
+    expect(subscriptionGiftPriceCents("plus", 3)).toBe(600);
+    expect(subscriptionGiftPriceCents("plus", 12)).toBe(2400);
 
-    // Pro ($0.99/mo)
-    expect(subscriptionGiftPriceCents("pro", 1)).toBe(99);
-    expect(subscriptionGiftPriceCents("pro", 3)).toBe(297);
-    expect(subscriptionGiftPriceCents("pro", 12)).toBe(1188);
+    // Pro ($4/mo)
+    expect(subscriptionGiftPriceCents("pro", 1)).toBe(400);
+    expect(subscriptionGiftPriceCents("pro", 3)).toBe(1200);
+    expect(subscriptionGiftPriceCents("pro", 12)).toBe(4800);
 
-    // VIP ($0.99/mo)
-    expect(subscriptionGiftPriceCents("vip", 1)).toBe(99);
-    expect(subscriptionGiftPriceCents("vip", 3)).toBe(297);
-    expect(subscriptionGiftPriceCents("vip", 12)).toBe(1188);
+    // VIP ($6/mo)
+    expect(subscriptionGiftPriceCents("vip", 1)).toBe(600);
+    expect(subscriptionGiftPriceCents("vip", 3)).toBe(1800);
+    expect(subscriptionGiftPriceCents("vip", 12)).toBe(7200);
   });
 
   it("rejects invalid plans or unsupported month durations", () => {

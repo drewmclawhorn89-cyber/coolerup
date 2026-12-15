@@ -5,9 +5,9 @@ import { venmoPurchaseDetails } from "@/lib/manualVenmo";
 
 describe("Venmo purchase catalogue", () => {
   it("uses the plan prices from the catalogue", () => {
-    expect(venmoPurchaseDetails({ purpose: "plan", planId: "plus" })?.cents).toBe(99);
-    expect(venmoPurchaseDetails({ purpose: "plan", planId: "pro" })?.cents).toBe(99);
-    expect(venmoPurchaseDetails({ purpose: "plan", planId: "vip" })?.cents).toBe(99);
+    expect(venmoPurchaseDetails({ purpose: "plan", planId: "plus" })?.cents).toBe(200);
+    expect(venmoPurchaseDetails({ purpose: "plan", planId: "pro" })?.cents).toBe(400);
+    expect(venmoPurchaseDetails({ purpose: "plan", planId: "vip" })?.cents).toBe(600);
     expect(venmoPurchaseDetails({ purpose: "plan", planId: "fake" })).toBeNull();
   });
   it("does not bypass creator membership or paid video payment gates", () => {
@@ -31,10 +31,9 @@ describe("atomic manual Venmo approval", () => {
     await db.exec(readFileSync("drizzle/migrations/0035_review_manual_venmo_purchases.sql", "utf8"));
     await db.exec(readFileSync("drizzle/migrations/0036_unlock_approved_venmo_orders.sql", "utf8"));
     await db.exec(readFileSync("drizzle/migrations/0041_yearly_app_subscriptions.sql", "utf8"));
-    await db.exec(readFileSync("drizzle/migrations/0062_99_cent_subscriptions.sql", "utf8"));
   });
   afterAll(async () => { await db.close(); });
-  async function seed(type = "plus", cents = 99, metadata = '{"method":"venmo","submitted":true}') {
+  async function seed(type = "plus", cents = 200, metadata = '{"method":"venmo","submitted":true}') {
     await db.exec("TRUNCATE pending_purchases,user_subscriptions,user_coins; SET test.is_admin='yes';");
     await db.query("INSERT INTO pending_purchases(id,user_id,item_type,item_id,amount_cents,status,metadata) VALUES($1,$2,$3,$3,$4,'pending',$5)", [order,buyer,type,cents,metadata]);
   }
@@ -69,7 +68,7 @@ describe("atomic manual Venmo approval", () => {
     expect((await db.query("SELECT * FROM user_subscriptions")).rows).toHaveLength(0);
   });
   it("refuses incorrect plan prices", async () => {
-    await seed("vip",400);
+    await seed("vip",200);
     await expect(db.query("SELECT review_manual_venmo_purchase($1,true)", [order])).rejects.toThrow("Order price mismatch");
   });
   it("grants access when an administrator approves directly in the order table", async () => {
@@ -83,7 +82,7 @@ describe("atomic manual Venmo approval", () => {
     await db.exec("UPDATE user_subscriptions SET status='cancelled'; UPDATE pending_purchases SET updated_at=now();");
     expect((await db.query<{status:string}>("SELECT status FROM user_subscriptions")).rows[0]?.status).toBe("cancelled");
   });
-  it.each([["plus",99],["pro",99],["vip",99]] as const)("approving %s yearly grants 365 days for %i cents", async (plan,cents) => {
+  it.each([["plus",2400],["pro",4800],["vip",7200]] as const)("approving %s yearly grants 365 days for %i cents", async (plan,cents) => {
     await seed(plan,cents,'{"method":"venmo","submitted":true,"billing":"yearly"}');
     await db.query("UPDATE pending_purchases SET item_id=$1 WHERE id=$2",[`${plan}:yearly`,order]);
     await db.query("SELECT review_manual_venmo_purchase($1,true)",[order]);
@@ -95,7 +94,7 @@ describe("atomic manual Venmo approval", () => {
     expect((await db.query("SELECT expires_at FROM user_subscriptions")).rows).toEqual(before);
   });
   it("refuses a monthly-priced order claiming a yearly grant",async()=>{
-    await seed("plus",400,'{"method":"venmo","submitted":true,"billing":"yearly"}');
+    await seed("plus",200,'{"method":"venmo","submitted":true,"billing":"yearly"}');
     await db.query("UPDATE pending_purchases SET item_id='plus:yearly' WHERE id=$1",[order]);
     await expect(db.query("SELECT review_manual_venmo_purchase($1,true)",[order])).rejects.toThrow("Order price mismatch");
   });

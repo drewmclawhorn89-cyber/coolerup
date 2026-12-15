@@ -5,13 +5,11 @@ import {
   PLANS,
   aiCallPlan,
   backgroundPlayPlan,
-  marketplacePlan,
   musicOfflinePlan,
   offlinePlan,
   planById,
   planIncludesAiCall,
   planIncludesBackgroundPlay,
-  planIncludesMarketplace,
   planIncludesMusicOffline,
   planIncludesOffline,
   type Plan,
@@ -50,12 +48,10 @@ export {
   planById,
   planIncludesAiCall,
   planIncludesBackgroundPlay,
-  planIncludesMarketplace,
   planIncludesMusicOffline,
   planIncludesOffline,
   aiCallPlan,
   backgroundPlayPlan,
-  marketplacePlan,
   musicOfflinePlan,
   offlinePlan,
 };
@@ -251,11 +247,7 @@ function toAccountInput(sub: Subscription): AccountSubscriptionInput {
     status: sub.status === "active" ? "active" : sub.status === "pending" ? "pending" : "expired",
     startedAt: sub.startedAt,
     expiresAt: sub.currentPeriodEnd ?? null,
-    autoRenew:
-      sub.status === "active" &&
-      sub.source !== "code" &&
-      sub.source !== "trial" &&
-      sub.billing !== "yearly",
+    autoRenew: sub.status === "active" && sub.source !== "code" && sub.source !== "trial" && sub.billing !== "yearly",
     billing: sub.billing ?? "monthly",
   };
 }
@@ -564,16 +556,6 @@ export function hasExclusiveShopAccess(handle?: string | null): boolean {
   return hasPlanAccess(handle, "pro");
 }
 
-/**
- * True when the Marketplace tab is unlocked.
- *
- * The Marketplace is a Plus perk, so Plus, Pro, VIP, redeemed codes and the
- * 1-year free trials all open it. Free accounts get an upsell.
- */
-export function hasMarketplaceAccess(handle?: string | null): boolean {
-  return hasPlanAccess(handle, "plus");
-}
-
 /** Pro and higher remove Videos-tab ads, including their running trials. */
 export function hasAdFreeAccess(handle?: string | null): boolean {
   return hasPlanAccess(handle, "pro");
@@ -698,18 +680,6 @@ export function useOfflineUnlocked(handle?: string | null): boolean {
 export function useExclusiveShopUnlocked(handle?: string | null): boolean {
   usePlanEntitlementSync(handle);
   return hasExclusiveShopAccess(handle);
-}
-
-/**
- * Reactive Marketplace gate.
- *
- * Re-renders on every subscription, lifetime, code and trial change (and when
- * a trial runs out) so the tab flips between the upsell and the real
- * Marketplace without a reload.
- */
-export function useMarketplaceUnlocked(handle?: string | null): boolean {
-  usePlanEntitlementSync(handle);
-  return hasMarketplaceAccess(handle);
 }
 
 /** Why offline mode is locked, so the UI can say something useful. */

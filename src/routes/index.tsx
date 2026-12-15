@@ -1,7 +1,6 @@
 import { SITE_TITLE, SITE_DESCRIPTION, publicUrl } from "@/lib/siteIdentity";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import {
   Bell,
   ChevronLeft,
@@ -115,8 +114,6 @@ import { InboxSkeleton, ListRowSkeleton, PanelSkeleton } from "@/components/Skel
 import { isBannedAuthor, useBannedHandles, useBlocked } from "@/lib/safety";
 import { fetchRepostAttribution, REPOST_EVENT } from "@/lib/reposts";
 import { useAuth } from "@/hooks/useAuth";
-import { useMarketplaceUnlocked } from "@/lib/subscriptions";
-import { MarketplaceUpsell } from "@/components/MarketplaceUpsell";
 import { useViewerIsUk } from "@/lib/countryTestMode";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -405,9 +402,6 @@ function Index() {
   const auth = useAuth();
   const navigate = useNavigate();
   const me = auth.handle;
-  // The Marketplace is a Plus perk now: Plus, Pro, VIP, redeemed codes and the
-  // 1-year free trials all unlock it. Free accounts get the upsell panel.
-  const marketplaceUnlocked = useMarketplaceUnlocked(me);
   const net = useNetwork();
   const lowData = useLowDataMode();
   const lite = isLiteMode(net);
@@ -567,12 +561,9 @@ function Index() {
   }, [auth.user?.id, followingList]);
   const [query, setQuery] = useState("");
   const [photoOpen, setPhotoOpen] = useState(false);
-  // Start unmuted so viewers hear videos immediately when opening the app.
-  // If a browser blocks unmuted autoplay before the first tap, fall back
-  // temporarily and unlock sound on the viewer's first interaction.
-  const [muted, setMuted] = useState(false);
-  const userMutedRef = useRef(false);
-  const [autoMutedByBrowser, setAutoMutedByBrowser] = useState(false);
+  // Start muted so iPhone Safari & standalone PWA can autoplay immediately;
+  // viewers unmute with one tap on the floating sound button.
+  const [muted, setMuted] = useState(true);
   const [brokenVideoIds, setBrokenVideoIds] = useState<Set<string>>(() => new Set());
   const videosCountRef = useRef(0);
   const shownRef = useRef<Video[]>([]);
@@ -1616,38 +1607,7 @@ function Index() {
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [authUserId]);
-  const handleToggleMute = useCallback(() => {
-    setAutoMutedByBrowser(false);
-    setMuted((m) => {
-      const next = !m;
-      userMutedRef.current = next;
-      return next;
-    });
-  }, []);
-  const handleAutoMute = useCallback(() => {
-    if (userMutedRef.current) return;
-    setMuted(true);
-    setAutoMutedByBrowser(true);
-  }, []);
-  useEffect(() => {
-    if (!autoMutedByBrowser || typeof window === "undefined") return;
-    const unlock = () => {
-      flushSync(() => {
-        setAutoMutedByBrowser(false);
-        if (!userMutedRef.current) setMuted(false);
-      });
-    };
-    window.addEventListener("touchend", unlock, { once: true, passive: true, capture: true });
-    window.addEventListener("mouseup", unlock, { once: true, passive: true, capture: true });
-    window.addEventListener("click", unlock, { once: true, passive: true, capture: true });
-    window.addEventListener("keydown", unlock, { once: true, capture: true });
-    return () => {
-      window.removeEventListener("touchend", unlock, { capture: true });
-      window.removeEventListener("mouseup", unlock, { capture: true });
-      window.removeEventListener("click", unlock, { capture: true });
-      window.removeEventListener("keydown", unlock, { capture: true });
-    };
-  }, [autoMutedByBrowser]);
+  const handleToggleMute = useCallback(() => setMuted((m) => !m), []);
   const handleFollowChange = useCallback((username: string, following: boolean) => {
     setFollowingList((list) =>
       following
@@ -1861,11 +1821,7 @@ function Index() {
           <div className="relative flex min-h-0 flex-1 flex-col bg-background">
             <TopTabs className={topTabsClass} ctx={topTabsCtx} />
             <Suspense fallback={<PanelSkeleton />}>
-              {marketplaceUnlocked ? (
-                <Marketplace />
-              ) : (
-                <MarketplaceUpsell signedIn={Boolean(me)} onSignIn={auth.signIn} />
-              )}
+              <Marketplace />
             </Suspense>
           </div>
         ) : activeTab === "shop" ? (
@@ -2215,7 +2171,6 @@ function Index() {
                         liked={liked.has(v.id)}
                         muted={muted}
                         onToggleMute={handleToggleMute}
-                        onAutoMute={handleAutoMute}
                         onLikeChange={handleLikeChange}
                         isFollowing={followingList.includes(v.username)}
                         onFollowChange={handleFollowChange}
@@ -2432,7 +2387,6 @@ function Index() {
               liked={liked.has(inboxViewer.video.id)}
               muted={muted}
               onToggleMute={handleToggleMute}
-              onAutoMute={handleAutoMute}
               onLikeChange={handleLikeChange}
               isFollowing={followingList.includes(inboxViewer.video.username)}
               onFollowChange={handleFollowChange}

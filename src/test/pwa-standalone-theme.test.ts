@@ -56,7 +56,10 @@ describe("PWA standalone layout, theme-only background & zero tap-flash buttons"
 
   it("configures standalone iOS and viewport-fit=cover meta tags and mounts ThemeSync in __root.tsx", () => {
     const rootTsx = read("src/routes/__root.tsx");
-    expect(rootTsx).toContain('content: "width=device-width, initial-scale=1, viewport-fit=cover"');
+    // Zooming is off on every device, so the viewport also pins the scale.
+    expect(rootTsx).toContain(
+      '"width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"',
+    );
     expect(rootTsx).toContain('{ name: "theme-color", content: "#000000" }');
     expect(rootTsx).toContain('{ name: "apple-mobile-web-app-capable", content: "yes" }');
     expect(rootTsx).toContain(

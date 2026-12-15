@@ -5579,6 +5579,10 @@ export type Database = {
         Args: { p_current_pin: string; p_new_pin: string }
         Returns: boolean
       }
+      personalized_feed_ids: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
+      }
       pexels_claim_run: {
         Args: { p_interval_minutes: number; p_trigger: string }
         Returns: string

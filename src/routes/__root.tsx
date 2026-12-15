@@ -18,6 +18,7 @@ import { reportLovableError } from "../lib/lovable-error-reporting";
 import { pingTikTokSync } from "../lib/tiktokHeartbeat";
 import { restoreTakenDownContent } from "../lib/restoreContent";
 import { scheduleIdle } from "../lib/performance";
+import { installNoZoom } from "../lib/noZoom";
 import { initPWAInstallListener } from "../lib/pwaInstall";
 import { CallProvider } from "../lib/calls";
 import { PhoneAuthDialog } from "../components/PhoneAuthDialog";
@@ -184,7 +185,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     return {
       meta: [
         { charSet: "utf-8" },
-        { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
+        {
+          name: "viewport",
+          content:
+            "width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover",
+        },
         {
           name: "google-site-verification",
           content: "J_3w6vyGOcsOQG9x7ajibFfeVElsQD8rh-oSn4lvZcY",
@@ -402,6 +407,9 @@ function RootComponent() {
     if (typeof window !== "undefined" && !window.isSecureContext) return;
     navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => undefined);
   }, []);
+
+  // The app never zooms: pinch, double-tap and keyboard/scroll zoom are off.
+  useEffect(() => installNoZoom(), []);
 
   // Nudge the TikTok ingestion job and run content-restore checks after boot
   // hydration/first frame settles so the initial feed load gets full bandwidth.

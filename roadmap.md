@@ -110,3 +110,8 @@
 - [x] Stop showing a person's plan badge (Plus/Pro/VIP) on videos.
 - [x] Repost button inside the share sheet.
 - [x] Coolerup mark on downloads is cut off — show the whole logo and @username
+- [x] Show the first video right when the app opens (fast first batch + remembered video links).
+- [x] Move the mute/unmute button into the share menu and start with sound on when the app opens.
+- [x] For You feed favors what each person watches most and searches for.
+- [x] For You feed also pushes up videos that are blowing up right now.
+- [x] Turn off zooming in on every device.

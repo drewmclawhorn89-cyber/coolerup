@@ -186,6 +186,69 @@ const PUBLIC_VIDEOS_MARKER = "/object/public/videos/";
 const signedUrlCache = new Map<string, { promise: Promise<string>; at: number }>();
 const SIGNED_TTL = 60 * 60 * 6;
 
+/**
+ * Signed links are also kept on the device, so reopening the app can start the
+ * cached opening video straight away instead of first asking storage for a new
+ * link. Entries are reused only inside the same window as the in-memory cache
+ * (one hour short of the link's expiry) and dropped as soon as a card reports
+ * that one failed.
+ */
+const SIGNED_STORE_KEY = "coolerup:signed-video-urls:v1";
+const SIGNED_STORE_MAX = 24;
+const SIGNED_REUSE_MS = (SIGNED_TTL - 3600) * 1000;
+type StoredSignedUrls = Record<string, { url: string; at: number }>;
+
+function readSignedStore(): StoredSignedUrls {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(SIGNED_STORE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : null;
+    return parsed && typeof parsed === "object" ? (parsed as StoredSignedUrls) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSignedStore(store: StoredSignedUrls): void {
+  if (typeof window === "undefined") return;
+  try {
+    const now = Date.now();
+    const fresh = Object.entries(store)
+      .filter(([, v]) => v && typeof v.url === "string" && now - v.at < SIGNED_REUSE_MS)
+      .sort((a, b) => b[1].at - a[1].at)
+      .slice(0, SIGNED_STORE_MAX);
+    window.localStorage.setItem(SIGNED_STORE_KEY, JSON.stringify(Object.fromEntries(fresh)));
+  } catch {
+    /* storage full or disabled — the in-memory cache still works */
+  }
+}
+
+function rememberSignedUrl(rawUrl: string, url: string, at: number): void {
+  if (!url) return;
+  const store = readSignedStore();
+  store[rawUrl] = { url, at };
+  writeSignedStore(store);
+}
+
+function forgetSignedUrl(rawUrl: string): void {
+  const store = readSignedStore();
+  if (!(rawUrl in store)) return;
+  delete store[rawUrl];
+  writeSignedStore(store);
+}
+
+let signedStoreLoaded = false;
+function loadRememberedSignedUrls(): void {
+  if (signedStoreLoaded || typeof window === "undefined") return;
+  signedStoreLoaded = true;
+  const now = Date.now();
+  for (const [rawUrl, entry] of Object.entries(readSignedStore())) {
+    if (!entry || typeof entry.url !== "string" || !entry.url) continue;
+    if (now - entry.at >= SIGNED_REUSE_MS || signedUrlCache.has(rawUrl)) continue;
+    signedUrlCache.set(rawUrl, { promise: Promise.resolve(entry.url), at: entry.at });
+  }
+}
+
 function extractVideosBucketPath(url: string): string | null {
   if (!url) return null;
   if (url.startsWith(STORAGE_PREFIX)) {
@@ -243,6 +306,7 @@ export function toRenderableImageUrl(url: string, storagePath: string): string {
 export function invalidateResolvedVideoUrl(url: string): void {
   if (!url) return;
   signedUrlCache.delete(url);
+  forgetSignedUrl(url);
 }
 
 export function resolveVideoUrl(url: string): Promise<string> {
@@ -252,9 +316,11 @@ export function resolveVideoUrl(url: string): Promise<string> {
   const storagePath = extractVideosBucketPath(trimmed);
   if (!storagePath) return Promise.resolve(trimmed);
 
+  loadRememberedSignedUrls();
   const hit = signedUrlCache.get(trimmed);
   // Reuse for up to 5h so the 6h signed link never expires while cached.
   if (hit && Date.now() - hit.at < (SIGNED_TTL - 3600) * 1000) return hit.promise;
+  const signedAt = Date.now();
   const promise = supabase.storage
     .from("videos")
     .createSignedUrl(storagePath, SIGNED_TTL)
@@ -264,13 +330,15 @@ export function resolveVideoUrl(url: string): Promise<string> {
         signedUrlCache.delete(trimmed);
         return "";
       }
-      return toRenderableImageUrl(out, storagePath);
+      const signed = toRenderableImageUrl(out, storagePath);
+      rememberSignedUrl(trimmed, signed, signedAt);
+      return signed;
     })
     .catch(() => {
       signedUrlCache.delete(trimmed);
       return "";
     });
-  signedUrlCache.set(trimmed, { promise, at: Date.now() });
+  signedUrlCache.set(trimmed, { promise, at: signedAt });
   return promise;
 }
 
@@ -292,6 +360,7 @@ export async function prewarmVideoUrls(urls: string[]): Promise<void> {
   };
   if (typeof bucket?.createSignedUrls !== "function") return;
 
+  loadRememberedSignedUrls();
   const now = Date.now();
   const maxAge = (SIGNED_TTL - 3600) * 1000;
   const pending: Array<{ rawUrl: string; storagePath: string }> = [];
@@ -333,7 +402,9 @@ export async function prewarmVideoUrls(urls: string[]): Promise<void> {
         signedUrlCache.delete(entry.rawUrl);
         return resolveVideoUrl(entry.rawUrl);
       }
-      return toRenderableImageUrl(match, entry.storagePath);
+      const signed = toRenderableImageUrl(match, entry.storagePath);
+      rememberSignedUrl(entry.rawUrl, signed, nowAtCall);
+      return signed;
     });
     signedUrlCache.set(entry.rawUrl, {
       promise: itemPromise,
@@ -386,7 +457,31 @@ const ID_PAGE_SIZE = 1000;
  */
 const ID_PAGE_CONCURRENCY = 5;
 
+/**
+ * The personalized order from the database: still a shuffle of every visible
+ * video, but weighted toward creators the viewer watches and likes, their
+ * recent searches, and videos that are blowing up. One request instead of
+ * several id pages. Returns null when unavailable so the plain shuffle below
+ * takes over.
+ */
+async function loadPersonalizedIds(): Promise<string[] | null> {
+  const client = untypedDb as unknown as {
+    rpc?: (fn: string) => PromiseLike<{ data: unknown; error: unknown }>;
+  };
+  if (typeof client.rpc !== "function") return null;
+  try {
+    const { data, error } = await client.rpc("personalized_feed_ids");
+    if (error || !Array.isArray(data) || data.length === 0) return null;
+    return data.filter((id): id is string => typeof id === "string");
+  } catch {
+    return null;
+  }
+}
+
 async function loadVideoIds(): Promise<string[]> {
+  const personalized = await loadPersonalizedIds();
+  if (personalized && personalized.length > 0) return personalized;
+
   const viewerId = await currentViewerId();
   // Private posts are not part of anyone else's feed, so they are left out of
   // the shuffle entirely. If the privacy filter is unsupported by the schema we
@@ -445,6 +540,7 @@ async function getFeedOrder(): Promise<string[]> {
 export function resetFeedOrder() {
   feedOrder = null;
   feedOrderPromise = null;
+  fastStartIds = null;
 }
 
 /** True when `id` is present in the latest live non-hidden public feed order. */
@@ -482,12 +578,97 @@ function persistPreferredFeedSelect(value: string): void {
 
 let preferredFeedSelect: string | null = readPreferredFeedSelect();
 
-export async function fetchVideos(page = 0, pageSize = 20) {
+/**
+ * How many videos the quick opening batch asks for. Small on purpose: it only
+ * has to fill the screen while the full shuffled order loads behind it.
+ */
+const FAST_START_SIZE = 6;
+
+/** Ids already shown by the quick opening batch, so later pages skip them. */
+let fastStartIds: Set<string> | null = null;
+
+function randomUuid(): string {
+  try {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+      return crypto.randomUUID();
+    }
+  } catch {
+    /* fall through */
+  }
+  const hex = (n: number) =>
+    Array.from({ length: n }, () => Math.floor(Math.random() * 16).toString(16)).join("");
+  return `${hex(8)}-${hex(4)}-4${hex(3)}-8${hex(3)}-${hex(12)}`;
+}
+
+type FeedScope =
+  | { kind: "ids"; ids: string[] }
+  | { kind: "cursor"; cursor: string; limit: number; viewerId: string | null };
+
+/**
+ * First page of the feed.
+ *
+ * With `fastStart`, the opening batch is a single request for a few videos
+ * starting at a random point in the library, while the full shuffled order is
+ * built in the background. The first video no longer waits for the whole id
+ * list (several requests) before it can appear. Later pages come from the
+ * shuffled order and skip what the opening batch already showed.
+ */
+export async function fetchVideos(
+  page = 0,
+  pageSize = 20,
+  options: { fastStart?: boolean } = {},
+) {
   const PAGE_SIZE = Math.max(1, Math.min(50, pageSize));
-  const order = await getFeedOrder();
-  const from = page * PAGE_SIZE;
+
+  if (page === 0) fastStartIds = null;
+  if (page === 0 && options.fastStart && !feedOrder) {
+    // Build the full order in the background; a failure here surfaces on the
+    // next page request instead of blocking the opening batch.
+    void getFeedOrder().catch(() => undefined);
+    try {
+      const viewerId = await currentViewerId();
+      const quick = await fetchVideoRows({
+        kind: "cursor",
+        cursor: randomUuid(),
+        limit: Math.min(PAGE_SIZE, FAST_START_SIZE),
+        viewerId,
+      });
+      if (quick.length > 0) {
+        fastStartIds = new Set(quick.map((v) => v.id));
+        return quick;
+      }
+    } catch {
+      /* fall back to the full shuffled order below */
+    }
+  }
+
+  const fullOrder = await getFeedOrder();
+  const shown = fastStartIds;
+  const order = shown ? fullOrder.filter((id) => !shown.has(id)) : fullOrder;
+  // After a quick opening batch, page 1 is the start of the shuffled order.
+  const from = (shown ? Math.max(0, page - 1) : page) * PAGE_SIZE;
   const ids = order.slice(from, from + PAGE_SIZE);
   if (ids.length === 0) return [] as Video[];
+  return fetchVideoRows({ kind: "ids", ids });
+}
+
+async function fetchVideoRows(scope: FeedScope): Promise<Video[]> {
+  type ScopedQuery = PromiseLike<{
+    data: unknown[] | null;
+    error: { message?: string; details?: string } | null;
+  }>;
+  const scoped = (select: string): ScopedQuery => {
+    const base = untypedDb.from("videos").select(select);
+    if (scope.kind === "ids") return base.in("id", scope.ids) as unknown as ScopedQuery;
+    const visible = applyPrivacyFilter(
+      base.eq("hidden", false).is("hidden_at", null),
+      scope.viewerId,
+    );
+    return visible
+      .gte("id", scope.cursor)
+      .order("id", { ascending: true })
+      .limit(scope.limit) as unknown as ScopedQuery;
+  };
 
   // Select only the columns the feed renders (smaller payload, faster parse).
   // The relationship must be named explicitly: `sounds` has two foreign keys to
@@ -532,7 +713,7 @@ export async function fetchVideos(page = 0, pageSize = 20) {
   // the set that worked and try it first, so the wasted round trip happens at
   // most once per browser instead of on every feed page.
   if (preferredFeedSelect) {
-    const cached = await untypedDb.from("videos").select(preferredFeedSelect).in("id", ids);
+    const cached = await scoped(preferredFeedSelect);
     if (!cached.error) {
       rows = (cached.data ?? []) as unknown as FetchedVideoRow[];
       usedSelect = preferredFeedSelect;
@@ -540,7 +721,7 @@ export async function fetchVideos(page = 0, pageSize = 20) {
   }
 
   if (!usedSelect) {
-    const first = await untypedDb.from("videos").select(withSound).in("id", ids);
+    const first = await scoped(withSound);
     rows = (first.data ?? []) as unknown as FetchedVideoRow[];
     error = first.error;
     if (!error) usedSelect = withSound;
@@ -560,7 +741,7 @@ export async function fetchVideos(page = 0, pageSize = 20) {
       .replace(", source_url", "")
       .replace(", has_external_watermark", "")
       .replace(", original_source", "");
-    const compat = await untypedDb.from("videos").select(withSoundCompat).in("id", ids);
+    const compat = await scoped(withSoundCompat);
     rows = (compat.data ?? []) as unknown as FetchedVideoRow[];
     error = compat.error;
     if (!error) usedSelect = withSoundCompat;
@@ -575,7 +756,7 @@ export async function fetchVideos(page = 0, pageSize = 20) {
       .replace(", source_url", "")
       .replace(", has_external_watermark", "")
       .replace(", original_source", "");
-    const retry = await untypedDb.from("videos").select(retryCols).in("id", ids);
+    const retry = await scoped(retryCols);
     rows = (retry.data ?? []) as unknown as FetchedVideoRow[];
     error = retry.error;
     if (!error) usedSelect = retryCols;
@@ -583,7 +764,7 @@ export async function fetchVideos(page = 0, pageSize = 20) {
 
   // Graceful fallback if the per-video privacy column is not present yet.
   if (error && /is_private/i.test(error.message ?? "")) {
-    const noPrivate = await untypedDb.from("videos").select(withoutPrivate).in("id", ids);
+    const noPrivate = await scoped(withoutPrivate);
     rows = (noPrivate.data ?? []) as unknown as FetchedVideoRow[];
     error = noPrivate.error;
     if (!error) usedSelect = withoutPrivate;
@@ -591,10 +772,7 @@ export async function fetchVideos(page = 0, pageSize = 20) {
 
   // Graceful fallback if views_count column is not present yet.
   if (error && /views_count/i.test(error.message ?? "")) {
-    const noViews = await untypedDb
-      .from("videos")
-      .select(withoutViews.replace(", sound_name", "").replace(", source_provider", ""))
-      .in("id", ids);
+    const noViews = await scoped(withoutViews.replace(", sound_name", "").replace(", source_provider", ""));
     rows = (noViews.data ?? []) as unknown as FetchedVideoRow[];
     error = noViews.error;
     if (!error)
@@ -608,7 +786,7 @@ export async function fetchVideos(page = 0, pageSize = 20) {
     error &&
     /is_tiktok|tiktok_id|tiktok_author|is_paid|price_cents|is_mature/i.test(error.message ?? "")
   ) {
-    const legacy = await untypedDb.from("videos").select(LEGACY_COLUMNS).in("id", ids);
+    const legacy = await scoped(LEGACY_COLUMNS);
     rows = (legacy.data ?? []) as unknown as FetchedVideoRow[];
     error = legacy.error;
     if (!error) usedSelect = LEGACY_COLUMNS;
@@ -617,7 +795,7 @@ export async function fetchVideos(page = 0, pageSize = 20) {
   // If `is_mature` itself is missing, no row can be 18+, so the ancient column
   // list is safe and still lets the feed load.
   if (error && /is_mature/i.test(error.message ?? "")) {
-    const ancient = await untypedDb.from("videos").select(ANCIENT_COLUMNS).in("id", ids);
+    const ancient = await scoped(ANCIENT_COLUMNS);
     rows = (ancient.data ?? []) as unknown as FetchedVideoRow[];
     error = ancient.error;
     if (!error) usedSelect = ANCIENT_COLUMNS;
@@ -634,7 +812,8 @@ export async function fetchVideos(page = 0, pageSize = 20) {
   // Skip rows with empty/null video_url (unless they are TikTok embeds) so a
   // broken database row never stalls the feed on a loading screen.
   const byId = new Map(rows.map((v) => [v.id, v]));
-  const mapped = ids
+  const orderedIds = scope.kind === "ids" ? scope.ids : rows.map((v) => v.id);
+  const mapped = orderedIds
     .map((id) => byId.get(id))
     .filter((v): v is FetchedVideoRow => {
       if (!v) return false;

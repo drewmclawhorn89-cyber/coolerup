@@ -393,6 +393,13 @@
       "when": 1797298111615,
       "tag": "0055_faster_visibility_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1797298822397,
+      "tag": "0056_personalized_feed",
+      "breakpoints": true
     }
   ]
 }

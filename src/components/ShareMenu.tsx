@@ -12,6 +12,8 @@ import {
   Repeat2,
   Share2,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -46,6 +48,8 @@ export function ShareMenu({
   reposted,
   repostCount,
   onToggleRepost,
+  muted,
+  onToggleSound,
 }: {
   video: Video;
   onClose: () => void;
@@ -75,6 +79,10 @@ export function ShareMenu({
   repostCount?: number;
   /** Repost / un-repost. Omitted where reposting isn't wired up for this surface. */
   onToggleRepost?: (() => void) | undefined;
+  /** Is the feed's sound currently off? */
+  muted?: boolean | undefined;
+  /** Turn sound on or off. Omitted where there is nothing to hear (e.g. a locked video). */
+  onToggleSound?: (() => void) | undefined;
 }) {
   const [savedSize, setSavedSize] = useState<number | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -261,6 +269,20 @@ export function ShareMenu({
             </div>
             <span className="text-xs text-zinc-300">Share</span>
           </button>
+
+          {onToggleSound && (
+            <button
+              type="button"
+              className="flex flex-col items-center gap-2"
+              aria-pressed={!muted}
+              onClick={onToggleSound}
+            >
+              <div className="w-14 h-14 rounded-full bg-zinc-800 flex items-center justify-center">
+                {muted ? <VolumeX size={22} /> : <Volume2 size={22} />}
+              </div>
+              <span className="text-xs text-zinc-300">{muted ? "Unmute" : "Mute"}</span>
+            </button>
+          )}
 
           <button
             type="button"

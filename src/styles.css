@@ -211,6 +211,11 @@
     overflow-x: hidden !important;
   }
 
+  /* No zooming anywhere: scrolling stays, pinch and double-tap zoom are off. */
+  html {
+    touch-action: pan-x pan-y;
+  }
+
   /* Remove the 300ms tap delay, focus outlines, tap flashes, and visited shifts. */
   button,
   a,

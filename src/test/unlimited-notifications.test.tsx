@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, waitFor } from "@testing-library/react";
 
 const mocks = vi.hoisted(() => ({
+  authUser: null as { id: string } | null,
   insertNotification: vi.fn(),
   sendNotificationPush: vi.fn(),
   getSession: vi.fn(),
@@ -18,10 +19,10 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: null,
+    user: mocks.authUser,
     ready: true,
-    handle: null,
-    name: null,
+    handle: mocks.authUser ? "tester" : null,
+    name: mocks.authUser ? "Tester" : null,
     avatar: null,
     isAdmin: false,
     signIn: vi.fn(),
@@ -70,10 +71,11 @@ import { PushRegistrar } from "@/components/PushRegistrar";
 const root = resolve(__dirname, "../..");
 const read = (p: string) => readFileSync(resolve(root, p), "utf8");
 
-describe("unlimited notifications for everyone", () => {
+describe("unlimited notifications for signed-in accounts", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
+    mocks.authUser = null;
     mocks.insertNotification.mockResolvedValue({ error: null });
     mocks.sendNotificationPush.mockResolvedValue({ sent: 1, configured: true });
     mocks.getSession.mockResolvedValue({ data: { session: null } });
@@ -95,7 +97,7 @@ describe("unlimited notifications for everyone", () => {
     expect(mocks.sendNotificationPush).toHaveBeenCalledTimes(15);
   });
 
-  it("allows signed-out visitors to enable push subscription without hitting server auth errors", async () => {
+  it("requires a signed-in account for push subscription and works for any signed-in user", async () => {
     const subscribe = vi.fn(async () => ({
       endpoint: "https://fcm.googleapis.com/fcm/send/abc",
       toJSON: () => ({
@@ -127,18 +129,24 @@ describe("unlimited notifications for everyone", () => {
       value: function PushManager() {},
     });
 
+    // Signed-out visitor cannot subscribe for push notifications.
     mocks.getSession.mockResolvedValue({ data: { session: null } });
-    const okSignedOut = await ensurePushSubscription();
-    expect(okSignedOut).toBe(true);
+    expect(await ensurePushSubscription()).toBe(false);
     expect(mocks.savePushSubscription).not.toHaveBeenCalled();
 
+    // Signed-in Firebase phone account succeeds without hitting Supabase auth middleware.
+    localStorage.setItem("coolerup:fb-phone-active", "1");
+    expect(await ensurePushSubscription()).toBe(true);
+    expect(mocks.savePushSubscription).not.toHaveBeenCalled();
+    localStorage.removeItem("coolerup:fb-phone-active");
+
+    // Signed-in Supabase account subscribes and persists to server with no limit.
     mocks.getSession.mockResolvedValue({ data: { session: { access_token: "jwt-123" } } });
-    const okSignedIn = await ensurePushSubscription();
-    expect(okSignedIn).toBe(true);
+    expect(await ensurePushSubscription()).toBe(true);
     expect(mocks.savePushSubscription).toHaveBeenCalledTimes(1);
   });
 
-  it("defaults notifications to enabled for everyone unless explicitly turned off", () => {
+  it("defaults notifications to enabled for accounts unless explicitly turned off", () => {
     expect(pushPrefEnabled()).toBe(true);
     localStorage.setItem("settings:notifications", "false");
     expect(pushPrefEnabled()).toBe(false);
@@ -146,8 +154,11 @@ describe("unlimited notifications for everyone", () => {
     expect(pushPrefEnabled()).toBe(true);
   });
 
-  it("mounts PushRegistrar even when signed out and shows foreground push messages", async () => {
+  it("only attaches PushRegistrar when a user is signed in", async () => {
     let swListener: ((e: MessageEvent) => void) | null = null;
+    const addEventListener = vi.fn((event: string, cb: (e: MessageEvent) => void) => {
+      if (event === "message") swListener = cb;
+    });
     Object.defineProperty(navigator, "serviceWorker", {
       configurable: true,
       value: {
@@ -158,14 +169,19 @@ describe("unlimited notifications for everyone", () => {
           pushManager: { getSubscription: async () => null, subscribe: vi.fn() },
         }),
         getRegistration: vi.fn(async () => null),
-        addEventListener: vi.fn((event: string, cb: (e: MessageEvent) => void) => {
-          if (event === "message") swListener = cb;
-        }),
+        addEventListener,
         removeEventListener: vi.fn(),
       },
     });
 
-    render(<PushRegistrar />);
+    // Signed out: no listener registered.
+    mocks.authUser = null;
+    const { rerender } = render(<PushRegistrar />);
+    expect(addEventListener).not.toHaveBeenCalled();
+
+    // Signed in: listener registers and shows foreground push messages.
+    mocks.authUser = { id: "user-1" };
+    rerender(<PushRegistrar />);
 
     await waitFor(() => {
       expect(swListener).not.toBeNull();
@@ -185,14 +201,14 @@ describe("unlimited notifications for everyone", () => {
     });
   });
 
-  it("removes follow-relationship, device-ownership, signed-out Settings, and small Inbox page cutoffs in source & SQL", () => {
+  it("enforces account sign-in in Settings while removing follow, device, and Inbox limits in source & SQL", () => {
     const migration = read("drizzle/migrations/0063_unlimited_notifications.sql");
     expect(migration).toContain("public.can_notify(_target uuid)");
     expect(migration).toContain("select _target is not null and auth.uid() is not null;");
     expect(migration).toContain("notifs insert as actor");
 
     const settingsSrc = read("src/routes/settings.tsx");
-    expect(settingsSrc).toContain("{notificationsCard}");
+    expect(settingsSrc).toContain("Sign in to turn notifications on or off");
     expect(settingsSrc).not.toContain("Couldn't register this device for push. Try again.");
 
     const indexSrc = read("src/routes/index.tsx");

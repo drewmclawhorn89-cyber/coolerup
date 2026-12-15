@@ -88,15 +88,25 @@ async function hasSupabaseSessionToken(): Promise<boolean> {
   }
 }
 
+async function hasSignedInAccount(): Promise<boolean> {
+  if (await hasSupabaseSessionToken()) return true;
+  try {
+    return localStorage.getItem("coolerup:fb-phone-active") === "1";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Ask for permission (if needed), subscribe this device, and persist the
- * subscription when signed in. Safe to call repeatedly — it reuses an existing
- * subscription and has no account or device limit.
+ * subscription for the signed-in account. Safe to call repeatedly — it reuses
+ * an existing subscription and has no follower, plan, or device limit.
  *
- * Returns true when this device is subscribed or notification permission is granted.
+ * Returns true when this device is subscribed for a signed-in user.
  */
 export async function ensurePushSubscription(): Promise<boolean> {
   if (!pushSupported() || !VAPID_PUBLIC_KEY) return false;
+  if (!(await hasSignedInAccount())) return false;
 
   if (Notification.permission === "default") {
     const permission = await Notification.requestPermission();

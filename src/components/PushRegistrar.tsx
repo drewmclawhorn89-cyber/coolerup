@@ -21,7 +21,7 @@ export function PushRegistrar() {
   const { user } = useAuth();
 
   useEffect(() => {
-    if (!pushSupported()) return;
+    if (!user || !pushSupported()) return;
 
     let cancelled = false;
 

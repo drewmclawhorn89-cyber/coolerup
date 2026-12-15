@@ -418,17 +418,13 @@ function Settings() {
   }, [auth.handle]);
 
   useEffect(() => {
+    if (!auth.user) return;
     let cancelled = false;
     pushDiagnostics()
       .then((d) => {
         if (!cancelled) setDeviceHint(d.hint);
       })
       .catch(() => undefined);
-    if (!auth.user) {
-      return () => {
-        cancelled = true;
-      };
-    }
     pushStatus()
       .then((s) => {
         if (!cancelled) setPushState(s);
@@ -534,6 +530,11 @@ function Settings() {
   };
 
   const toggleNotifications = async (v: boolean) => {
+    if (!auth.user) {
+      toast.error("Sign in to turn notifications on or off");
+      void auth.signIn();
+      return;
+    }
     setNotificationsEnabled(v);
     try {
       localStorage.setItem("settings:notifications", v ? "true" : "false");
@@ -550,7 +551,7 @@ function Settings() {
       const ok = await ensurePushSubscription();
       if (pushPermission() === "denied") {
         toast.error("Notifications are blocked in your browser settings");
-      } else if (ok && auth.user) {
+      } else if (ok) {
         toast.success("Notifications enabled — you'll get alerts even when the app is closed");
         pushStatus()
           .then(setPushState)
@@ -610,62 +611,15 @@ function Settings() {
     void saveAccountTheme(auth.user?.id, t);
     toast.success(`Theme: ${t}`);
   };
-  const notificationsCard = (
-    <div className="rounded-2xl border bg-card p-4 text-left">
-      <div className="flex items-center gap-2">
-        <ShieldCheck className="h-4 w-4 text-white" />
-        <h2 className="font-semibold">Notifications</h2>
-      </div>
-      <p className="mt-1 text-sm text-muted-foreground">Turn all notifications on or off.</p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <button
-          onClick={() => void toggleNotifications(true)}
-          className={`rounded-md px-3 py-2 font-medium ${notificationsEnabled ? "bg-white text-black" : "border border-white/25 bg-white/10 text-white"}`}
-        >
-          Enable
-        </button>
-        <button
-          onClick={() => void toggleNotifications(false)}
-          className={`rounded-md px-3 py-2 font-medium ${!notificationsEnabled ? "bg-white text-black" : "border border-white/25 bg-white/10 text-white"}`}
-        >
-          Disable
-        </button>
-        {auth.user && (
-          <button
-            onClick={runPushTest}
-            disabled={testingPush}
-            className="rounded-md border border-white/25 bg-white/10 px-3 py-2 font-medium text-white disabled:opacity-50"
-          >
-            {testingPush ? "Sending…" : "Send test"}
-          </button>
-        )}
-      </div>
-      {pushState && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          {!pushState.configured
-            ? "Out-of-app push is not configured on the server (missing VAPID keys)."
-            : pushState.devices > 0
-              ? `Out-of-app push ready — ${pushState.devices} device${pushState.devices === 1 ? "" : "s"} registered (keys from ${pushState.source ?? "unknown"}).`
-              : "Push is configured, but this device isn't registered yet. Tap Enable."}
-        </p>
-      )}
-      {deviceHint && <p className="mt-1 text-xs text-amber-500">{deviceHint}</p>}
-      {lastTest && (
-        <p className="mt-1 break-words font-mono text-[11px] text-muted-foreground">{lastTest}</p>
-      )}
-    </div>
-  );
-
   if (auth.ready && !auth.user) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-background p-6 text-center">
         <p className="font-display text-2xl">Settings</p>
         <p className="max-w-sm text-muted-foreground">
-          Sign in to manage your profile, username, and account preferences.
+          Sign in to manage your profile, username, notifications, and account preferences.
         </p>
         <Button onClick={auth.signIn}>Sign in</Button>
-        <div className="w-full max-w-sm space-y-4">
-          {notificationsCard}
+        <div className="w-full max-w-sm">
           <DownloadApp />
         </div>
         <Link to="/" className="text-sm text-muted-foreground">
@@ -1159,7 +1113,49 @@ function Settings() {
         </div>
 
         {/* Notifications */}
-        {notificationsCard}
+        <div className="rounded-2xl border bg-card p-4">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="h-4 w-4 text-white" />
+            <h2 className="font-semibold">Notifications</h2>
+          </div>
+          <p className="mt-1 text-sm text-muted-foreground">Turn all notifications on or off.</p>
+          <div className="mt-3 flex gap-2">
+            <button
+              onClick={() => void toggleNotifications(true)}
+              className={`rounded-md px-3 py-2 font-medium ${notificationsEnabled ? "bg-white text-black" : "border border-white/25 bg-white/10 text-white"}`}
+            >
+              Enable
+            </button>
+            <button
+              onClick={() => void toggleNotifications(false)}
+              className={`rounded-md px-3 py-2 font-medium ${!notificationsEnabled ? "bg-white text-black" : "border border-white/25 bg-white/10 text-white"}`}
+            >
+              Disable
+            </button>
+            <button
+              onClick={runPushTest}
+              disabled={testingPush}
+              className="rounded-md border border-white/25 bg-white/10 px-3 py-2 font-medium text-white disabled:opacity-50"
+            >
+              {testingPush ? "Sending…" : "Send test"}
+            </button>
+          </div>
+          {pushState && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              {!pushState.configured
+                ? "Out-of-app push is not configured on the server (missing VAPID keys)."
+                : pushState.devices > 0
+                  ? `Out-of-app push ready — ${pushState.devices} device${pushState.devices === 1 ? "" : "s"} registered (keys from ${pushState.source ?? "unknown"}).`
+                  : "Push is configured, but this device isn't registered yet. Tap Enable."}
+            </p>
+          )}
+          {deviceHint && <p className="mt-1 text-xs text-amber-500">{deviceHint}</p>}
+          {lastTest && (
+            <p className="mt-1 break-words font-mono text-[11px] text-muted-foreground">
+              {lastTest}
+            </p>
+          )}
+        </div>
         <div className="rounded-lg border bg-card p-6">
           <h2 className="font-semibold">Social Links - Add to Your Profile</h2>
           <p className="mt-1 text-sm text-muted-foreground"> add your links </p>

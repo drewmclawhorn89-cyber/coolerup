@@ -60,3 +60,4 @@
 - An approved ID grants 16+ access only; adult gates use useAgeVerification().approved / matureWatchStateForId, never the raw status.
 
 - Apply story highlight SQL through the managed migration tool; source SQL files alone do not create Cloud tables.
+- Row-visibility policies compare each row against per-statement lists from app_private.* helpers and wrap caller-only checks in (select ...); a function call per row made feed reads take seconds.

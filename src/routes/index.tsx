@@ -561,9 +561,9 @@ function Index() {
   }, [auth.user?.id, followingList]);
   const [query, setQuery] = useState("");
   const [photoOpen, setPhotoOpen] = useState(false);
-  // The feed always requests sound on. It never substitutes silent autoplay or
-  // adds a tap-to-unmute step; mute and unmute live only in the share menu.
-  const [muted, setMuted] = useState(false);
+  // Start muted so iPhone Safari & standalone PWA can autoplay immediately;
+  // viewers unmute with one tap on the floating sound button.
+  const [muted, setMuted] = useState(true);
   const [brokenVideoIds, setBrokenVideoIds] = useState<Set<string>>(() => new Set());
   const videosCountRef = useRef(0);
   const shownRef = useRef<Video[]>([]);

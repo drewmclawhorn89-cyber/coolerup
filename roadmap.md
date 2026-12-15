@@ -1,6 +1,6 @@
 # Roadmap
 
-- [x] Make opened content videos start playing with sound without an app-required tap across feed (including Low Data Mode), uploaded/YouTube watch pages, groups, Kids, member posts, paid previews and creator ads; Stories, message viewers, offline and history replay audited as already compliant. Feed and watch verified on a phone-sized browser; playback tests pass, with three unrelated older failures in sign-in/upload/Settings styling.
+- [x] Restore the earlier sound and mute behavior: feed opens muted, the floating Tap for sound/Mute sound control returns, and Share has no sound control. Uploaded feed video mute/unmute, Share and reload verified on a phone-sized preview; other playback surfaces match the earlier version.
 
 - [x] Apply missing story highlight setup; signed-in creation, reload, viewer opening and deletion verified using only a temporary test highlight.
 
@@ -113,7 +113,6 @@
 - [x] Repost button inside the share sheet.
 - [x] Coolerup mark on downloads is cut off — show the whole logo and @username
 - [x] Show the first video right when the app opens (fast first batch + remembered video links).
-- [x] Move the mute/unmute button into the share menu and start with sound on when the app opens.
 - [x] For You feed favors what each person watches most and searches for.
 - [x] For You feed also pushes up videos that are blowing up right now.
 - [x] Turn off zooming in on every device.

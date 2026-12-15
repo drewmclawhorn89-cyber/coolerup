@@ -28,12 +28,7 @@ export function YouTubeEmbed({ videoId, title, onFirstPlay, onWatchThreshold }: 
       if (disposed || !frame.current) return;
       new api.Player(frame.current, {
         videoId,
-        playerVars: { autoplay: 1, mute: 0, playsinline: 1, rel: 0 },
         events: {
-          onReady: ({ target }) => {
-            target.unMute?.();
-            target.playVideo?.();
-          },
           onStateChange: ({ data }) => {
             if (disposed) return;
             playing = data === 1;
@@ -59,7 +54,7 @@ export function YouTubeEmbed({ videoId, title, onFirstPlay, onWatchThreshold }: 
     ref={frame}
     className="h-full w-full"
     title={title}
-    src={`https://www.youtube.com/embed/${encodeURIComponent(videoId)}?enablejsapi=1&autoplay=1&mute=0&rel=0&playsinline=1`}
+    src={`https://www.youtube.com/embed/${encodeURIComponent(videoId)}?enablejsapi=1&rel=0&playsinline=1`}
     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
     referrerPolicy="strict-origin-when-cross-origin"
     allowFullScreen

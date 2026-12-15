@@ -9,7 +9,7 @@ export function CreatorPreRollAd({ adUrl, onDone }: { adUrl: string; onDone: () 
   const [src, setSrc] = useState("");
   const [failed, setFailed] = useState(false);
   const [elapsed, setElapsed] = useState(0);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(true);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   useEffect(() => {
     let alive = true;

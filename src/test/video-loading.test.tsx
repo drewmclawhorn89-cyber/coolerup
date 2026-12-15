@@ -182,10 +182,9 @@ describe("full-screen video playback, loading UI & pagination guardrails", () =>
     expect(src).toContain("autoPlay={isCardActive && autoplay && !matureLocked}");
     expect(src).toContain("muted={muted || hasAnyBorrowedSound}");
     expect(src).toContain("playsInline");
-    expect(src).toContain('preload={shouldLoad ? "auto" : "none"}');
-    expect(src).toContain("const autoplay = true;");
-    expect(src).not.toContain("!lowData && autoplayPref");
+    expect(src).toContain('preload={shouldLoad && (!lowData || manualLoad) ? "auto" : "none"}');
     expect(src).toContain("object-cover");
+    expect(src).toContain("Tap for sound");
     expect(src).toContain("max-w-[calc(100vw-90px)]");
   });
 
@@ -195,7 +194,7 @@ describe("full-screen video playback, loading UI & pagination guardrails", () =>
     expect(soundBarSrc).toContain("truncate");
   });
 
-  it("loads 10 videos at a time, preloads only next 2, starts with sound on, and skips broken videos", () => {
+  it("loads 10 videos at a time, preloads only next 2, defaults muted=true, and skips broken videos", () => {
     expect(FEED_PAGE_SIZE).toBe(10);
     expect(FEED_BATCH_SIZE).toBe(10);
     expect(PRELOAD_AHEAD).toBe(2);
@@ -205,8 +204,7 @@ describe("full-screen video playback, loading UI & pagination guardrails", () =>
     expect(preloadModeFor(3, 0)).toBe("idle");
 
     const indexSrc = read("src/routes/index.tsx");
-    // The feed opens with sound on; mute/unmute lives in the share menu.
-    expect(indexSrc).toContain("const [muted, setMuted] = useState(false);");
+    expect(indexSrc).toContain("const [muted, setMuted] = useState(true);");
     expect(indexSrc).toContain("brokenVideoIds");
     expect(indexSrc).toContain("onBrokenVideo={handleBrokenVideo}");
 

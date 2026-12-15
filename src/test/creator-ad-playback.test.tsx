@@ -8,13 +8,11 @@ describe("creator ad playback", () => {
   it("allows skipping after five seconds of actual playback, not before", async () => {
     const done = vi.fn();
     const { container } = render(<CreatorPreRollAd adUrl="storage:creator/ad.mp4" onDone={done} />);
-    await screen.findByRole("button", { name: "Mute ad" });
+    await screen.findByRole("button", { name: "Unmute ad" });
     // Wait for URL resolution to mount the real media element.
     await waitFor(() => expect(container.querySelector("video")).not.toBeNull());
     const video = container.querySelector("video");
     if (!video) throw new Error("Missing ad player");
-    expect(video.autoplay).toBe(true);
-    expect(video.muted).toBe(false);
     Object.defineProperty(video, "currentTime", { configurable: true, value: 4.9 });
     fireEvent.timeUpdate(video);
     expect(screen.queryByRole("button", { name: "Skip ad" })).toBeNull();

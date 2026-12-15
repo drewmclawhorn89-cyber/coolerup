@@ -9,12 +9,6 @@ function media(container: HTMLElement) {
   return video;
 }
 describe("uploaded video views", () => {
-  it("opens playing automatically with sound on", () => {
-    const { container } = render(<YouTubePlayer src="/upload.mp4" onFirstPlay={vi.fn()} />);
-    expect(media(container).autoplay).toBe(true);
-    expect(media(container).muted).toBe(false);
-  });
-
   it("does not count loading or a play request before playback starts", () => {
     const count = vi.fn();
     const { container } = render(<YouTubePlayer src="/upload.mp4" onFirstPlay={count} />);

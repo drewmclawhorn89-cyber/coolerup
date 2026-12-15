@@ -1896,7 +1896,6 @@ function Profile() {
               <video
                 src={paidPreviewSrc}
                 controls
-                autoPlay
                 playsInline
                 className="h-full w-full object-contain"
               />

@@ -111,21 +111,12 @@ function getErrorName(err: unknown): string {
 }
 
 /**
- * Start media with the viewer's chosen sound setting and never respond to an
- * autoplay rejection by silently muting it. A browser can still refuse audible
- * playback; in that case the rejection reaches the caller with sound left on.
+ * Only browser autoplay-with-sound blocks (`NotAllowedError`) should trigger
+ * the muted-autoplay fallback. Routine `AbortError`s from scrolling or source
+ * swaps must never mute the player.
  */
-export async function playMediaWithChosenSound(
-  media: HTMLMediaElement,
-  muted: boolean,
-  hasBorrowedSound = false,
-): Promise<void> {
-  syncVideoAudioElement(media, muted, hasBorrowedSound);
-  try {
-    await media.play();
-  } finally {
-    syncVideoAudioElement(media, muted, hasBorrowedSound);
-  }
+export function shouldAutoMuteOnPlayError(err: unknown): boolean {
+  return getErrorName(err) === "NotAllowedError";
 }
 
 /**
@@ -146,7 +137,7 @@ export function isUnsupportedAudioError(err: unknown): boolean {
  * imperative fallback set `dom.muted = true` while the React prop stayed false.
  */
 export function syncVideoAudioElement(
-  video: HTMLMediaElement | null,
+  video: HTMLVideoElement | null,
   muted: boolean,
   hasBorrowedSound: boolean,
 ): void {

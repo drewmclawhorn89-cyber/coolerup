@@ -57,7 +57,6 @@ function MemberMedia({ post }: { post: MemberPost }) {
     <video
       src={url}
       controls
-      autoPlay
       playsInline
       preload="metadata"
       className="max-h-[65dvh] w-full bg-background"

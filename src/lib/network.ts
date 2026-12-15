@@ -75,8 +75,8 @@ export function getNetworkInfo(): NetworkInfo {
 }
 
 /**
- * Low Data Mode in Settings: lower quality video first, smaller images, and
- * 0 background preloading. The active video still autoplays.
+ * Low Data Mode in Settings: lower quality video first, no auto-play, smaller
+ * images, and 0 background preloading.
  */
 export function isLowDataMode(): boolean {
   return readBool(LOW_DATA_MODE_PREF, false);

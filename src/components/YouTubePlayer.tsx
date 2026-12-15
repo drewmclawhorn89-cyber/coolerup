@@ -34,11 +34,11 @@ export type YouTubePlayerProps = {
 };
 
 /**
- * A YouTube-style player: automatic playback, a scrub bar with buffered range,
- * a volume slider, a quality menu and a fullscreen toggle.
+ * A YouTube-style player: click-to-play, a scrub bar with buffered range, a
+ * volume slider, a quality menu and a fullscreen toggle.
  *
- * Deliberately not the TikTok player — no swipe. Opening the watch page starts
- * audible playback automatically; controls fade out while playing.
+ * Deliberately not the TikTok player — no autoplay-on-scroll, no swipe. The
+ * controls sit on top of the video and fade out while playing.
  */
 export function YouTubePlayer({
   src,
@@ -339,10 +339,8 @@ export function YouTubePlayer({
           ref={videoRef}
           src={activeSrc}
           poster={poster}
-          autoPlay
-          muted={muted}
           playsInline
-          preload="auto"
+          preload="metadata"
           style={videoStyle}
           className={
             isFullscreen ? "h-full w-full bg-black object-cover" : "aspect-video w-full bg-black"

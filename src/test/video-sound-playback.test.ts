@@ -5,8 +5,8 @@ import {
   isSameAudioSource,
   isUnsupportedAudioError,
   normalizeMediaRef,
-  playMediaWithChosenSound,
   postTikTokPlayerCommand,
+  shouldAutoMuteOnPlayError,
   shouldUseBorrowedSoundOverlay,
   syncVideoAudioElement,
 } from "@/lib/videoAudioSync";
@@ -122,23 +122,16 @@ describe("videoAudioSync", () => {
     ).toBe(true);
   });
 
-  it("falls back only for real audio decode errors, not autoplay rejection or interruption", () => {
+  it("only auto-mutes on NotAllowedError and falls back on non-abort audio decode errors", () => {
+    expect(shouldAutoMuteOnPlayError(new DOMException("Blocked", "NotAllowedError"))).toBe(true);
+    expect(shouldAutoMuteOnPlayError(new DOMException("Interrupted", "AbortError"))).toBe(false);
+    expect(shouldAutoMuteOnPlayError(new DOMException("Bad codec", "NotSupportedError"))).toBe(
+      false,
+    );
     expect(isUnsupportedAudioError(new DOMException("Bad codec", "NotSupportedError"))).toBe(true);
     expect(isUnsupportedAudioError(new DOMException("Decode failed", "EncodingError"))).toBe(true);
     expect(isUnsupportedAudioError(new DOMException("Blocked", "NotAllowedError"))).toBe(false);
     expect(isUnsupportedAudioError(new DOMException("Interrupted", "AbortError"))).toBe(false);
-  });
-
-  it("keeps sound on when the browser rejects audible autoplay", async () => {
-    const play = vi.fn().mockRejectedValue(new DOMException("Blocked", "NotAllowedError"));
-    const fakeVideo = { muted: false, volume: 1, play } as unknown as HTMLVideoElement;
-
-    await expect(playMediaWithChosenSound(fakeVideo, false)).rejects.toMatchObject({
-      name: "NotAllowedError",
-    });
-    expect(play).toHaveBeenCalledTimes(1);
-    expect(fakeVideo.muted).toBe(false);
-    expect(fakeVideo.volume).toBe(1);
   });
 
   it("reconciles desynced DOM video.muted and zero volume back to audible", () => {
@@ -170,8 +163,7 @@ describe("videoAudioSync", () => {
   it("wires audio reconciliation, borrowed sound error fallback, and TikTok volume control in VideoCard", () => {
     const cardSrc = readFileSync(resolve(process.cwd(), "src/components/VideoCard.tsx"), "utf8");
     expect(cardSrc).toContain("syncVideoAudioElement(");
-    expect(cardSrc).toContain("playMediaWithChosenSound(");
-    expect(cardSrc).not.toContain("shouldAutoMuteOnPlayError");
+    expect(cardSrc).toContain("shouldAutoMuteOnPlayError(");
     expect(cardSrc).toContain("shouldUseBorrowedSoundOverlay(");
     expect(cardSrc).toContain("onError={() => setSoundAudioFailed(true)}");
     expect(cardSrc).toContain("volume_control=1");
@@ -180,7 +172,7 @@ describe("videoAudioSync", () => {
   it("keeps photo/borrowed <audio> playback stable without pausing or restarting mid-stream", () => {
     const cardSrc = readFileSync(resolve(process.cwd(), "src/components/VideoCard.tsx"), "utf8");
     expect(cardSrc).toContain("mutedRef.current = muted");
-    expect(cardSrc).toContain("playMediaWithChosenSound(a, isMutedNow)");
+    expect(cardSrc).toContain("onToggleMuteRef.current = onToggleMute");
     expect(cardSrc).toContain("if (!a.paused) return;");
     expect(cardSrc).toContain("e.currentTarget.paused &&");
     expect(cardSrc).not.toContain("a.currentTime = 0;\n          a.play()");

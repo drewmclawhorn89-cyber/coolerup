@@ -158,15 +158,6 @@ export const savePushSubscription = createServerFn({ method: "POST" })
   })
   .handler(async ({ data, context }) => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    // Never let one account take over another account's registered device.
-    const { data: existing } = await supabaseAdmin
-      .from("push_subscriptions")
-      .select("user_id")
-      .eq("endpoint", data.endpoint)
-      .maybeSingle();
-    if (existing && existing.user_id !== context.userId) {
-      throw new Error("This device is registered to another account");
-    }
     const { error } = await pushTable(supabaseAdmin).upsert({
       endpoint: data.endpoint,
       user_id: context.userId,
@@ -199,65 +190,11 @@ export const removePushSubscription = createServerFn({ method: "POST" })
  * sync. The caller must be signed in, and can't notify themselves.
  */
 /**
- * Server-side gate for notification delivery.
- *
- * A signed-in user may only notify themselves, someone they follow (or who
- * follows them), or anyone at all if they are an admin. This is the authority
- * that stops a random account from pushing to a stranger's phone; the database
- * `notifs insert as actor` policy enforces the same rule for the in-app row.
+ * Any signed-in user may notify any recipient when there is a real saved
+ * notification row — no follow-relationship or count limit.
  */
-async function canNotify(
-  client: {
-    rpc: (
-      fn: string,
-      args: Record<string, unknown>,
-    ) => PromiseLike<{ data: unknown; error: unknown }>;
-  },
-  actorId: string,
-  targetId: string,
-): Promise<boolean> {
-  if (!targetId || targetId === actorId) return true;
-
-  try {
-    const { data, error } = await client.rpc("can_notify", { _target: targetId });
-    if (!error && typeof data === "boolean") return data;
-  } catch {
-    // Function not deployed yet — fall through to the query-based check.
-  }
-
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { data: me } = await supabaseAdmin
-    .from("profiles")
-    .select("handle")
-    .eq("id", actorId)
-    .maybeSingle();
-  if (!me) return false;
-  const { data: adminRole } = await supabaseAdmin
-    .from("user_roles")
-    .select("id")
-    .eq("user_id", actorId)
-    .eq("role", "admin")
-    .maybeSingle();
-  if (adminRole) return true;
-
-  const { data: them } = await supabaseAdmin
-    .from("profiles")
-    .select("handle")
-    .eq("id", targetId)
-    .maybeSingle();
-  if (!me.handle || !them?.handle) return false;
-
-  const mine = String(me.handle).toLowerCase();
-  const theirs = String(them.handle).toLowerCase();
-  const { data: follow } = await supabaseAdmin
-    .from("follows")
-    .select("id")
-    .or(
-      `and(follower_username.eq.${mine},following_username.eq.${theirs}),and(follower_username.eq.${theirs},following_username.eq.${mine})`,
-    )
-    .limit(1)
-    .maybeSingle();
-  return Boolean(follow);
+async function canNotify(_client: unknown, actorId: string, targetId: string): Promise<boolean> {
+  return Boolean(actorId && targetId);
 }
 
 export const sendNotificationPush = createServerFn({ method: "POST" })
@@ -287,7 +224,7 @@ export const sendNotificationPush = createServerFn({ method: "POST" })
     if (data.targetUserId === context.userId) return { sent: 0, configured: true };
 
     const allowed = await canNotify(context.supabase as never, context.userId, data.targetUserId);
-    if (!allowed) throw new Error("You can only notify people you follow.");
+    if (!allowed) return { sent: 0, configured: true };
 
     // The push text comes from the in-app notification this user just saved,
     // never from the request, so callers can't send arbitrary messages.

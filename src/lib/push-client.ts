@@ -6,6 +6,7 @@
  * subscription reusable so *any* notification (likes, comments, follows,
  * reposts, story likes, DMs) can reach the device even when Coolerup is closed.
  */
+import { supabase } from "@/integrations/supabase/client";
 import {
   savePushSubscription,
   removePushSubscription,
@@ -78,12 +79,21 @@ async function registerServiceWorker(): Promise<ServiceWorkerRegistration> {
   return reg;
 }
 
+async function hasSupabaseSessionToken(): Promise<boolean> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    return Boolean(data.session?.access_token);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Ask for permission (if needed), subscribe this device, and persist the
- * subscription against the signed-in user. Safe to call repeatedly — it reuses
- * an existing subscription and simply re-saves it.
+ * subscription when signed in. Safe to call repeatedly — it reuses an existing
+ * subscription and has no account or device limit.
  *
- * Returns true when this device is subscribed.
+ * Returns true when this device is subscribed or notification permission is granted.
  */
 export async function ensurePushSubscription(): Promise<boolean> {
   if (!pushSupported() || !VAPID_PUBLIC_KEY) return false;
@@ -109,7 +119,9 @@ export async function ensurePushSubscription(): Promise<boolean> {
     const auth = json.keys?.["auth"];
     if (!json.endpoint || !p256dh || !auth) return false;
 
-    await savePushSubscription({ data: { endpoint: json.endpoint, p256dh, auth } });
+    if (await hasSupabaseSessionToken()) {
+      await savePushSubscription({ data: { endpoint: json.endpoint, p256dh, auth } });
+    }
     return true;
   } catch {
     return false;
@@ -117,8 +129,8 @@ export async function ensurePushSubscription(): Promise<boolean> {
 }
 
 /**
- * Unsubscribe this device and forget it on the server. Other devices the user
- * has signed in on keep their own subscriptions.
+ * Unsubscribe this device and forget it on the server when signed in. Other
+ * devices the user has signed in on keep their own subscriptions.
  */
 export async function disablePushSubscription(): Promise<void> {
   if (!pushSupported()) return;
@@ -128,7 +140,9 @@ export async function disablePushSubscription(): Promise<void> {
     if (!sub) return;
     const endpoint = sub.endpoint;
     await sub.unsubscribe();
-    await removePushSubscription({ data: { endpoint } }).catch(() => undefined);
+    if (await hasSupabaseSessionToken()) {
+      await removePushSubscription({ data: { endpoint } }).catch(() => undefined);
+    }
   } catch {
     // Best effort: the browser may already have dropped the subscription.
   }

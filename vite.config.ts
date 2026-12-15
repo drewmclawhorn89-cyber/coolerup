@@ -92,6 +92,23 @@ const BUILD_ID =
   process.env["GITHUB_SHA"]?.slice(0, 12) ||
   `${Date.now().toString(36)}`;
 
+function appBuildDefine() {
+  return {
+    name: "coolerup:app-build-define",
+    config(_config: unknown, env: { command: "serve" | "build" }) {
+      const id =
+        env.command === "serve" && !process.env["BUILD_ID"] && !process.env["GITHUB_SHA"]
+          ? "dev"
+          : BUILD_ID;
+      return {
+        define: {
+          __APP_BUILD__: JSON.stringify(id),
+        },
+      };
+    },
+  };
+}
+
 function loadServerEnv() {
   return {
     name: "coolerup:server-dotenv",
@@ -113,15 +130,18 @@ export default defineConfig({
     server: { entry: "server" },
   },
   vite: {
-    plugins: [loadServerEnv(), warnOnMissingSupabaseEnv(), liveVoiceDev(), workflowsPlugin()],
+    plugins: [
+      appBuildDefine(),
+      loadServerEnv(),
+      warnOnMissingSupabaseEnv(),
+      liveVoiceDev(),
+      workflowsPlugin(),
+    ],
     resolve: {
       alias: [
         ...entitiesAliases(),
         { find: /^entities$/, replacement: path.resolve("node_modules/entities") },
       ],
-    },
-    define: {
-      __APP_BUILD__: JSON.stringify(BUILD_ID),
     },
     build: {
       // Broad support for older phones while keeping modern output small.

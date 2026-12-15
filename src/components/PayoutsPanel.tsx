@@ -139,7 +139,7 @@ export function PayoutsPanel() {
     try {
       const result = await adminSendStripeConnectPayout({ data: { payoutId: row.id } });
       if (!result.ok) {
-        toast.error(result.error);
+        toast.error(result.message);
         return;
       }
       setStripeConfirming(null);

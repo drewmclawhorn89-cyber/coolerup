@@ -463,6 +463,7 @@ function PostsTab({
                 <video
                   src={media.previewUrl}
                   controls
+                  autoPlay
                   playsInline
                   className="max-h-64 w-full object-cover"
                 />

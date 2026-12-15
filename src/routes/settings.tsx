@@ -144,7 +144,7 @@ function Settings() {
   } = useAgeVerification(Boolean(auth.user));
   // Playback quality is a device preference (localStorage `video_quality`).
   const { quality: videoQuality, setQuality: setVideoQuality } = useVideoQuality();
-  // Low Data Mode: lower quality video first, no auto-play, smaller images.
+  // Low Data Mode: lower quality video first, smaller images, no background preloading.
   const lowDataMode = useLowDataMode();
   const autoNext = useAutoNext();
   const avatarThumb = useCompressedThumbnail(auth.avatar, { maxDim: 160 });
@@ -1526,8 +1526,8 @@ function Settings() {
             <div className="min-w-0">
               <h2 className="font-semibold text-white">Low Data Mode</h2>
               <p className="mt-1 text-xs text-white/70">
-                For slow Wi-Fi or low phones: starts videos in lower quality (360p), turns off
-                auto-play, loads smaller images, and skips background preloading.
+                For slow Wi-Fi or low phones: starts videos in lower quality (360p), loads smaller
+                images, and skips background preloading. The on-screen video still plays automatically.
               </p>
             </div>
             <button

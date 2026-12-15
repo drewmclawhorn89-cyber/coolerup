@@ -4,25 +4,40 @@ import { YouTubeEmbed } from "@/components/YouTubeEmbed";
 
 const mocks = vi.hoisted(() => ({
   state: undefined as undefined | ((event: { data: number }) => void),
-  start: vi.fn(), pause: vi.fn(), dispose: vi.fn(),
+  ready: undefined as undefined | ((event: { target: { unMute: () => void; playVideo: () => void } }) => void),
+  start: vi.fn(), pause: vi.fn(), dispose: vi.fn(), unMute: vi.fn(), playVideo: vi.fn(),
 }));
 vi.mock("@/lib/youtubeDurationProbe", () => ({
   loadPlayerApi: async () => ({ Player: class {
-    constructor(_element: HTMLElement, options: { events: { onStateChange: (event: { data: number }) => void } }) {
+    constructor(_element: HTMLElement, options: { events: {
+      onReady: (event: { target: { unMute: () => void; playVideo: () => void } }) => void;
+      onStateChange: (event: { data: number }) => void;
+    } }) {
       mocks.state = options.events.onStateChange;
+      mocks.ready = options.events.onReady;
     }
   } }),
 }));
 vi.mock("@/lib/watchHistory", () => ({
   createWatchDurationTracker: () => ({ start: mocks.start, pause: mocks.pause, dispose: mocks.dispose }),
 }));
-afterEach(() => { cleanup(); vi.clearAllMocks(); mocks.state = undefined; });
+afterEach(() => { cleanup(); vi.clearAllMocks(); mocks.state = undefined; mocks.ready = undefined; });
 async function mount() {
   const firstPlay = vi.fn();
   await act(async () => { render(<YouTubeEmbed videoId="jNQXAC9IVRw" title="Video" onFirstPlay={firstPlay} onWatchThreshold={vi.fn()} />); });
   return firstPlay;
 }
 describe("YouTube views", () => {
+  it("requests audible autoplay as soon as the player is ready", async () => {
+    await mount();
+    const frame = document.querySelector("iframe");
+    expect(frame?.src).toContain("autoplay=1");
+    expect(frame?.src).toContain("mute=0");
+    act(() => mocks.ready?.({ target: { unMute: mocks.unMute, playVideo: mocks.playVideo } }));
+    expect(mocks.unMute).toHaveBeenCalledTimes(1);
+    expect(mocks.playVideo).toHaveBeenCalledTimes(1);
+  });
+
   it("does not count loading, buffering, paused or ended embeds", async () => {
     const firstPlay = await mount();
     for (const data of [-1, 0, 2, 3, 5]) act(() => mocks.state?.({ data }));

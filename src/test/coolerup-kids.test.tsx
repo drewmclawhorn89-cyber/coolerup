@@ -276,10 +276,15 @@ describe("Coolerup Kids", () => {
       }),
     ];
 
-    render(<KidsModeHome initialVideos={videos} />);
+    const { container } = render(<KidsModeHome initialVideos={videos} />);
 
-    // Only safe-1 is shown
+    // Only safe-1 is shown, and it starts automatically with sound on.
     expect(screen.getAllByText(/Paper airplane folding tutorial/i).length).toBeGreaterThan(0);
+    await waitFor(() => expect(container.querySelector("video")).not.toBeNull());
+    const activePlayer = container.querySelector("video");
+    if (!activePlayer) throw new Error("Missing Kids video player");
+    expect(activePlayer.autoplay).toBe(true);
+    expect(activePlayer.muted).toBe(false);
     expect(screen.queryByText(/Regular vlog not approved/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Club party/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Check link in bio/i)).not.toBeInTheDocument();

@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Make opened content videos start playing with sound without an app-required tap across feed (including Low Data Mode), uploaded/YouTube watch pages, groups, Kids, member posts, paid previews and creator ads; Stories, message viewers, offline and history replay audited as already compliant. Feed and watch verified on a phone-sized browser; playback tests pass, with three unrelated older failures in sign-in/upload/Settings styling.
+
 - [x] Apply missing story highlight setup; signed-in creation, reload, viewer opening and deletion verified using only a temporary test highlight.
 
 - [x] Require account ID worldwide with no location bypasses; 44 tests pass and signed-in Home, Settings and Messages show the ID lock. Adult checks, valid approvals and owner/bot exemptions unchanged. Supersedes both UK-only tasks below.

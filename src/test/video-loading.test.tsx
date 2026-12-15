@@ -182,7 +182,9 @@ describe("full-screen video playback, loading UI & pagination guardrails", () =>
     expect(src).toContain("autoPlay={isCardActive && autoplay && !matureLocked}");
     expect(src).toContain("muted={muted || hasAnyBorrowedSound}");
     expect(src).toContain("playsInline");
-    expect(src).toContain('preload={shouldLoad && (!lowData || manualLoad) ? "auto" : "none"}');
+    expect(src).toContain('preload={shouldLoad ? "auto" : "none"}');
+    expect(src).toContain("const autoplay = true;");
+    expect(src).not.toContain("!lowData && autoplayPref");
     expect(src).toContain("object-cover");
     expect(src).toContain("max-w-[calc(100vw-90px)]");
   });

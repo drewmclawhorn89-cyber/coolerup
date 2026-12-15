@@ -56,7 +56,7 @@ export function KidsModeHome({ initialVideos }: KidsModeHomeProps) {
   const [feedError, setFeedError] = useState<string | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [playing, setPlaying] = useState(true);
-  const [muted, setMuted] = useState(true);
+  const [muted, setMuted] = useState(false);
   const [resolvedSrc, setResolvedSrc] = useState("");
   const [resolvingSrc, setResolvingSrc] = useState(false);
   const [videoError, setVideoError] = useState(false);

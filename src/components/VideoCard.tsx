@@ -53,7 +53,7 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { recordVideoViewResult } from "@/lib/creatorFund";
 import { requireOnboarding } from "@/lib/auth";
-import { haptic, readBool } from "@/lib/prefs";
+import { haptic } from "@/lib/prefs";
 import { isLiteMode, useLowDataMode, useNetwork } from "@/lib/network";
 import { observeIntersection } from "@/lib/observer";
 import { useCompressedThumbnail } from "@/lib/thumbnailCache";
@@ -545,8 +545,9 @@ function VideoCardImpl({
         ? "Low Data (360p)"
         : "Auto"
       : (QUALITY_OPTIONS.find((o) => o.id === quality)?.label ?? "Auto");
-  const [autoplayPref] = useState(() => readBool("autoplay", true));
-  const autoplay = !lowData && autoplayPref;
+  // The on-screen card always starts automatically. Low Data Mode still lowers
+  // quality and stops background preloading, but never adds a tap-to-play step.
+  const autoplay = true;
 
   useEffect(() => {
     const username = video.username;
@@ -1799,7 +1800,7 @@ function VideoCardImpl({
                   controls={full}
                   muted={muted || hasAnyBorrowedSound}
                   playsInline
-                  preload={shouldLoad && (!lowData || manualLoad) ? "auto" : "none"}
+                  preload={shouldLoad ? "auto" : "none"}
                   disableRemotePlayback
                   onClick={togglePlay}
                   onDoubleClick={() => !liked && toggleLike()}
@@ -2070,22 +2071,6 @@ function VideoCardImpl({
                 <VolumeX className="h-4 w-4" aria-hidden />
                 <span>Sound unavailable</span>
               </div>
-            )}
-
-            {!isImage && lowData && loadState === "ready" && !playing && !matureLocked && (
-              <button
-                type="button"
-                aria-label="Play video"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  syncVideoAudioElement(ref.current, muted, hasAnyBorrowedSound);
-                  void ref.current?.play().catch(() => {});
-                  if (hasBorrowedSound) syncSound(true);
-                }}
-                className="absolute left-1/2 top-1/2 z-[6] flex h-16 w-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur"
-              >
-                <Play className="h-8 w-8 fill-current" />
-              </button>
             )}
 
             {!isImage && !isTikTok && (loadState !== "ready" || showRetryPrompt) && (

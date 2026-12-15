@@ -14,6 +14,8 @@
 type YouTubePlayer = {
   getDuration?: () => number;
   destroy?: () => void;
+  unMute?: () => void;
+  playVideo?: () => void;
 };
 
 type YouTubeApi = {
@@ -25,7 +27,7 @@ type YouTubeApi = {
       height?: number | string;
       playerVars?: Record<string, string | number>;
       events?: {
-        onReady?: () => void;
+        onReady?: (event: { target: YouTubePlayer }) => void;
         onError?: () => void;
         onStateChange?: (event: { data: number }) => void;
       };

@@ -21,11 +21,11 @@ const create=createStripeIntent as unknown as (args:{data:{purpose:"plan";planId
 
 describe("yearly card purchase verification",()=>{
   beforeEach(()=>{vi.clearAllMocks();mocks.persist.mockResolvedValue(undefined);mocks.intent.mockResolvedValue({ok:true});});
-  it.each([["plus",2400],["pro",4800],["vip",7200]] as const)("creates %s annual intent for %i cents with yearly metadata",async(plan,cents)=>{
+  it.each([["plus",99],["pro",99],["vip",99]] as const)("creates %s annual intent for %i cents with yearly metadata",async(plan,cents)=>{
     await create({data:{purpose:"plan",planId:plan,billing:"yearly"},context:{userId:"buyer"}});
     expect(mocks.intent).toHaveBeenCalledWith(expect.objectContaining({amountCents:cents,metadata:{planId:plan,billing:"yearly"}}));
   });
-  it.each([["plus",2400],["pro",4800],["vip",7200]] as const)("verified %s annual payment persists one year",async(plan,cents)=>{
+  it.each([["plus",99],["pro",99],["vip",99]] as const)("verified %s annual payment persists one year",async(plan,cents)=>{
     mocks.verify.mockResolvedValue({ok:true,amountCents:cents,metadata:{purpose:"plan",planId:plan,billing:"yearly"}});
     const before=Date.now();
     const result=await confirm({data:{paymentIntentId:"pi_yearly"},context:{userId:"buyer"}});

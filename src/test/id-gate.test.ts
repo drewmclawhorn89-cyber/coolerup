@@ -8,7 +8,10 @@ describe("UK-only 16+ account ID lock", () => {
     expect(accountAccess({ ...account, status: "none", idRequired: true })).toBe("submit");
   });
   it("locks a UK account that never sent an ID", () => {
-    expect(accountAccess({ ...account, status: "none" })).toBe("submit");
+    expect(accountAccess({ ...account, status: "none", idRequired: true })).toBe("submit");
+  });
+  it("does not lock an account when location is unavailable", () => {
+    expect(accountAccess({ ...account, status: "none" })).toBe("open");
   });
   it("never locks an account outside the UK", () => {
     expect(accountAccess({ ...account, status: "none", idRequired: false })).toBe("open");

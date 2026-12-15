@@ -27,14 +27,19 @@ export const syncAccountRegion = createServerFn({ method: "POST" })
   .handler(async ({ context }): Promise<AccountRegionSyncResult> => {
     const request = getRequest() as Request & { cf?: unknown };
     const realCountry = trustedRequestCountry(request);
+    let regionUpserted = false;
     if (realCountry) {
-      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const { error } = await supabaseAdmin.from("account_access_regions").upsert({
-        user_id: context.userId,
-        country_code: realCountry,
-        checked_at: new Date().toISOString(),
-      });
-      if (error) throw new Error("Unable to check your account location. Please try again.");
+      try {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const { error } = await supabaseAdmin.from("account_access_regions").upsert({
+          user_id: context.userId,
+          country_code: realCountry,
+          checked_at: new Date().toISOString(),
+        });
+        regionUpserted = !error;
+      } catch {
+        regionUpserted = false;
+      }
     }
 
     let testMode: CountryTestMode = "off";
@@ -54,6 +59,16 @@ export const syncAccountRegion = createServerFn({ method: "POST" })
         idRequired: requiresAccountId(overrideCountry),
         country: overrideCountry,
         testMode,
+      };
+    }
+
+    // If this request came with an authoritative edge country and the DB write
+    // failed, trust the live edge country instead of reading a stale DB row.
+    if (realCountry && !regionUpserted) {
+      return {
+        idRequired: requiresAccountId(realCountry),
+        country: realCountry,
+        testMode: "off",
       };
     }
 

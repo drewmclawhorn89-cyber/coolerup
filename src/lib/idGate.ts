@@ -26,8 +26,9 @@ export function accountAccess(input: {
 }): AccountAccess {
   if (!input.signedIn) return "open";
   if (!input.checked) return "checking";
-  // Outside the UK the account check is not required, so nothing is locked.
-  if (input.idRequired === false) return "open";
+  // Outside the UK — or when location cannot be established — the 16+ account
+  // check does not apply, so nothing is locked.
+  if (input.idRequired !== true) return "open";
   if (input.exempt || input.status === "approved") return "open";
   if (input.status === "pending") return "pending";
   if (input.status === "rejected") return "rejected";

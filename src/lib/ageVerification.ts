@@ -126,7 +126,7 @@ const EMPTY: AgeVerification = {
   adultRejectionReason: null,
   isAdult: false,
   exempt: false,
-  idRequired: true,
+  idRequired: false,
 };
 
 function normaliseStatus(value: unknown): AgeVerificationStatus {
@@ -160,18 +160,25 @@ async function withTimeout<T>(
   }
 }
 
+type RegionResolution = {
+  resolved: boolean;
+  idRequired: boolean;
+};
+
 async function loadAgeVerificationUncached(): Promise<AgeVerification> {
   // The 16+ account check is UK-only. Asking the server also records where the
   // caller was seen, which is the only thing that decides whether the check
-  // applies. Run the location sync and the account access RPC in parallel with
-  // timeouts so a slow/stalled endpoint never traps the app on a black screen.
-  const regionPromise = (async () => {
+  // applies. Only a confirmed GB location (or owner UK test mode) requires the
+  // 16+ check; unavailable/unestablished locations must never be treated as UK.
+  const regionPromise: Promise<RegionResolution> = (async () => {
     try {
-      const res = await withTimeout(syncAccountRegion(), 2500, { idRequired: true, country: null, testMode: "off" });
-      return typeof res?.idRequired === "boolean" ? res.idRequired : true;
+      const res = await withTimeout(syncAccountRegion(), 2500, null);
+      if (!res || typeof res.idRequired !== "boolean") {
+        return { resolved: false, idRequired: false };
+      }
+      return { resolved: true, idRequired: res.idRequired };
     } catch {
-      // An unavailable location must never be read as "outside the UK".
-      return true;
+      return { resolved: false, idRequired: false };
     }
   })();
 
@@ -220,9 +227,10 @@ async function loadAgeVerificationUncached(): Promise<AgeVerification> {
     const status = normaliseStatus(row.status);
     const exempt = row.exempt === true;
     const hasDbRequirement = typeof row.id_required === "boolean";
-    // When the database already gave an authoritative status/requirement, keep
-    // region sync running in the background instead of stalling app launch.
-    if (exempt || status === "approved" || hasDbRequirement) {
+    // When the database already confirmed the account is approved, exempt, or
+    // outside the UK (`id_required: false`), keep region sync running in the
+    // background instead of stalling app launch.
+    if (exempt || status === "approved" || (hasDbRequirement && row.id_required === false)) {
       void regionPromise;
       return {
         status,
@@ -237,17 +245,19 @@ async function loadAgeVerificationUncached(): Promise<AgeVerification> {
         adultRejectionReason: row.adult_rejection_reason ?? null,
         isAdult: row.is_adult === true,
         exempt,
-        idRequired: hasDbRequirement ? Boolean(row.id_required) : false,
+        idRequired: false,
       };
     }
   }
 
-  const idRequired = await regionPromise;
+  const region = await regionPromise;
   if (error || !row) {
-    // The migration may not be applied yet. Treat that as "nothing approved"
-    // rather than throwing: both gates must fail closed, not crash the feed.
-    return { ...EMPTY, idRequired };
+    // The migration or Supabase session may not be active (e.g. preview or
+    // Firebase phone auth). Keep 18+ adult access locked, and only require the
+    // 16+ UK check if the server explicitly confirmed the caller is in GB.
+    return { ...EMPTY, idRequired: region.resolved ? region.idRequired : false };
   }
+  const dbRequiresId = typeof row.id_required === "boolean" ? row.id_required : null;
   return {
     status: normaliseStatus(row.status),
     documentType: row.document_type ?? null,
@@ -261,8 +271,9 @@ async function loadAgeVerificationUncached(): Promise<AgeVerification> {
     adultRejectionReason: row.adult_rejection_reason ?? null,
     isAdult: row.is_adult === true,
     exempt: row.exempt === true,
-    // The database is authoritative; the location lookup is only a fallback.
-    idRequired: typeof row.id_required === "boolean" ? row.id_required : idRequired,
+    // If syncAccountRegion just updated the caller's region (e.g. GB -> US),
+    // prefer the fresh sync result; otherwise keep any explicit DB requirement.
+    idRequired: region.resolved ? region.idRequired : (dbRequiresId ?? false),
   };
 }
 
@@ -386,7 +397,7 @@ export function useAgeVerification(enabled = true) {
      * Whether the 16+ account check applies to this account. UK-only: false
      * everywhere else, and never affects 18+ videos or Dating.
      */
-    idRequired: verification.idRequired !== false,
+    idRequired: verification.idRequired === true,
     exempt: verification.exempt,
     /** Account check states. */
     pending: accountStatus === "pending",

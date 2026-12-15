@@ -26,7 +26,7 @@ const FALLBACK_DENIED: AgeVerification = {
   adultRejectionReason: null,
   isAdult: false,
   exempt: false,
-  idRequired: true,
+  idRequired: false,
 };
 
 /**
@@ -136,7 +136,7 @@ export function IdGate({ children }: { children: React.ReactNode }) {
     countryTest.allowed && (countryTest.mode === "us" || countryTest.mode === "everywhere");
   const mine = answer && answer.userId === userId ? answer.value : null;
   const effectiveExempt = testingUk ? false : auth.isAdmin || mine?.exempt === true;
-  const effectiveIdRequired = testingUk ? true : testingNonUk ? false : mine?.idRequired !== false;
+  const effectiveIdRequired = testingUk ? true : testingNonUk ? false : mine?.idRequired === true;
   const access = accountAccess({
     signedIn: Boolean(userId),
     checked: testingUk ? mine !== null : mine !== null || auth.isAdmin,

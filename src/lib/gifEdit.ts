@@ -6,9 +6,15 @@
  * reversed/boomeranged, text/sticker-overlaid frames under 5 MB.
  */
 
-import { GIFEncoder, applyPalette, quantize } from "gifenc";
+import * as gifencPkg from "gifenc";
 import { GifReader } from "omggif";
 import { MAX_GIF_BYTES, type GifResult, type GifSpeed } from "@/lib/gif";
+
+const { GIFEncoder, applyPalette, quantize } = (
+  typeof (gifencPkg as { GIFEncoder?: unknown }).GIFEncoder === "function"
+    ? gifencPkg
+    : (gifencPkg as unknown as { default: typeof gifencPkg }).default
+) as typeof gifencPkg;
 
 export type GifFilter = "none" | "vivid" | "bw" | "warm" | "cool" | "vintage";
 export type GifDirection = "normal" | "reverse" | "boomerang";

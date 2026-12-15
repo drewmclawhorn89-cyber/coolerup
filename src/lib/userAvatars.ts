@@ -111,8 +111,8 @@ export async function safeResolveAvatarUrl(
  * `username`, resolving `avatars:` storage refs and deduplicating requests.
  */
 export async function loadUserAvatar(opts: {
-  userId?: string | null;
-  username?: string | null;
+  userId?: string | null | undefined;
+  username?: string | null | undefined;
 }): Promise<string | null> {
   ensureProfileChangeListener();
   const cleanId = opts.userId?.trim() || "";

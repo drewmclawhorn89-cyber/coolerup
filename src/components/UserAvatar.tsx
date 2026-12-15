@@ -13,10 +13,10 @@ export function UserAvatar({
   imgClassName,
   maxDim = 120,
 }: {
-  username?: string | null;
-  userId?: string | null;
+  username?: string | null | undefined;
+  userId?: string | null | undefined;
   /** Optional already-fetched `avatar_url` (plain URL or `avatars:` storage ref). */
-  avatarUrl?: string | null;
+  avatarUrl?: string | null | undefined;
   alt?: string;
   fallback?: string;
   className?: string;

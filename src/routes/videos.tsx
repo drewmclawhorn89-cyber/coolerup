@@ -548,7 +548,7 @@ function VideosPage() {
             if (!rawId) return;
             const id = decodeURIComponent(rawId);
             const clickedVideo = videos.find((v) => v.id === id || v.id === rawId);
-            if (anchor.dataset.youtube === "1" || isYouTubeFullVideo(clickedVideo)) {
+            if (anchor.dataset["youtube"] === "1" || isYouTubeFullVideo(clickedVideo)) {
               return;
             }
             // Free accounts see YouTube-style ads on Coolerup-posted videos here.

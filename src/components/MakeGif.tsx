@@ -783,7 +783,7 @@ export function MakeGif({
                   <input
                     value={title}
                     onChange={(e) => setTitle(e.target.value.slice(0, 80))}
-                    placeholder="GIF title"
+                    placeholder="GIF name"
                     className="w-full rounded-full bg-secondary px-4 py-2 text-sm outline-none"
                   />
                   {source.kind === "upload" && (

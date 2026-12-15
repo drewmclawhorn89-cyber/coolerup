@@ -272,7 +272,7 @@ export function EditGifStudio({
           <p className="truncate text-[11px] text-muted-foreground">
             {decoded
               ? `${sequence.length} frames · ${outputDurationSec.toFixed(1)}s · ${previewDims.width}×${previewDims.height}`
-              : "Title, visibility, trim, text & style"}
+              : "Name, visibility, trim, text & style"}
           </p>
         </div>
         {decoded && (
@@ -342,9 +342,24 @@ export function EditGifStudio({
 
         {loadError && (
           <p className="mt-2 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
-            {loadError} You can still edit the title, visibility, or upload a replacement GIF file.
+            {loadError} You can still edit the name, visibility, or upload a replacement GIF file.
           </p>
         )}
+
+        {/* GIF Name — always visible so renaming works from any tab */}
+        <div className="mt-3">
+          <label htmlFor="gif-edit-title" className="text-xs font-semibold text-muted-foreground">
+            GIF name
+          </label>
+          <input
+            id="gif-edit-title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value.slice(0, 80))}
+            placeholder="Name your GIF"
+            maxLength={80}
+            className="mt-1 w-full rounded-xl border border-border bg-secondary/60 px-3.5 py-2 text-sm outline-none focus:border-primary"
+          />
+        </div>
 
         {/* Editor Tool Tabs */}
         <div className="mt-3 grid grid-cols-4 gap-1 rounded-xl bg-secondary/70 p-1 text-xs font-semibold">
@@ -675,25 +690,9 @@ export function EditGifStudio({
           </div>
         )}
 
-        {/* Tab 4: Title, Visibility & Replace GIF */}
+        {/* Tab 4: Visibility & Replace GIF */}
         {tab === "details" && (
           <div className="mt-3 space-y-3">
-            <div>
-              <label
-                htmlFor="gif-edit-title"
-                className="text-xs font-semibold text-muted-foreground"
-              >
-                GIF title
-              </label>
-              <input
-                id="gif-edit-title"
-                value={title}
-                onChange={(e) => setTitle(e.target.value.slice(0, 80))}
-                placeholder="Name your GIF"
-                className="mt-1 w-full rounded-xl border border-border bg-secondary/60 px-3.5 py-2.5 text-sm outline-none focus:border-primary"
-              />
-            </div>
-
             <div>
               <p className="mb-1.5 text-xs font-semibold text-muted-foreground">
                 Who can see &amp; use this GIF

@@ -578,7 +578,11 @@ export function GifPicker({
                       <span className="flex items-center gap-1 truncate rounded-b bg-black/65 px-1 py-0.5 text-left text-[9px] font-semibold text-white">
                         {!g.is_public && <Lock className="h-2.5 w-2.5 shrink-0" />}
                         <span className="truncate">
-                          {g.username ? `Made by @${g.username}` : g.title}
+                          {tab === "mine"
+                            ? g.title || "Untitled GIF"
+                            : g.username
+                              ? `Made by @${g.username}`
+                              : g.title}
                         </span>
                       </span>
                     </button>

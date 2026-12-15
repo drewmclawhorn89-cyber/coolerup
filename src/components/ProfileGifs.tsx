@@ -205,7 +205,23 @@ export function ProfileGifs({ authorId }: { authorId: string }) {
               <EditGifStudio
                 gif={editing}
                 expand
-                onSaved={() => {
+                onSaved={(updated, mode) => {
+                  queryClient.setQueriesData<{ pages: GifRow[][]; pageParams: number[] }>(
+                    { queryKey: ["profile-public-gifs", authorId] },
+                    (prev) => {
+                      if (!prev) return prev;
+                      if (mode === "copy") {
+                        const [first = [], ...rest] = prev.pages;
+                        return { ...prev, pages: [[updated, ...first], ...rest] };
+                      }
+                      return {
+                        ...prev,
+                        pages: prev.pages.map((page) =>
+                          page.map((item) => (item.id === updated.id ? updated : item)),
+                        ),
+                      };
+                    },
+                  );
                   setEditing(null);
                   void refreshProfileGifs();
                 }}

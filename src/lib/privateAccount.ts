@@ -2,6 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { resolveAvatarUrl } from "@/components/EditProfileDialog";
 import { notifyUser } from "@/lib/notify";
 import { sendNotificationPush } from "@/lib/push.functions";
+import { applyOwnerFollowerFloor } from "@/lib/followerRequirement";
 
 export const PRIVATE_ACCOUNT_CHANGED_EVENT = "coolerup:private-account-changed";
 export const FOLLOW_REQUESTS_CHANGED_EVENT = "coolerup:follow-requests-changed";
@@ -622,12 +623,12 @@ export async function fetchLockedPrivateFollowerCount(username: string): Promise
     );
     if (!error && data && typeof data === "object") {
       const n = Number((data as { followers?: unknown }).followers);
-      if (Number.isFinite(n) && n >= 0) return n;
+      if (Number.isFinite(n) && n >= 0) return applyOwnerFollowerFloor(clean, n);
     }
   } catch {
     /* ignore */
   }
-  return 0;
+  return applyOwnerFollowerFloor(clean, 0);
 }
 
 /**

@@ -52,7 +52,7 @@ export const Route = createFileRoute("/creator")({
 
 function CreatorPage() {
   const auth = useAuth();
-  const fund = useCreatorFund(auth.user?.id);
+  const fund = useCreatorFund(auth.user?.id, auth.handle);
   const [checking, setChecking] = useState(false);
 
   const runCheck = useCallback(
@@ -60,7 +60,7 @@ function CreatorPage() {
       if (!auth.user) return;
       setChecking(true);
       const before = fund.earned;
-      const next = await checkCreatorFund(auth.user.id);
+      const next = await checkCreatorFund(auth.user.id, auth.handle);
       setChecking(false);
       await fund.refresh();
       if (!announce) return;
@@ -75,7 +75,7 @@ function CreatorPage() {
         });
       }
     },
-    [auth.user, fund],
+    [auth.user, auth.handle, fund],
   );
 
   // Run the milestone check once on load: it is idempotent, so this is how a

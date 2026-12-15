@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   Check,
   Circle,
   Film,
   Loader2,
+  Pencil,
   Square,
   Upload,
   Video,
@@ -21,9 +22,14 @@ import {
   createGif,
   fetchVideoFile,
   formatGifSize,
+  listMyGifs,
   type GifRow,
   type GifSpeed,
 } from "@/lib/gif";
+
+const EditGifStudio = lazy(() =>
+  import("@/components/EditGifStudio").then((m) => ({ default: m.EditGifStudio })),
+);
 
 type Step = "source" | "trim" | "edit" | "done";
 
@@ -132,6 +138,8 @@ export function MakeGif({
   const [stage, setStage] = useState("");
   const [result, setResult] = useState<GifRow | null>(null);
   const [resultSize, setResultSize] = useState(0);
+  const [myGifs, setMyGifs] = useState<GifRow[]>([]);
+  const [editingExisting, setEditingExisting] = useState<GifRow | null>(null);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const uploadRef = useRef<HTMLInputElement | null>(null);
@@ -170,6 +178,12 @@ export function MakeGif({
         }
         setMyVideos((data ?? []) as MyVideo[]);
       });
+    void listMyGifs(user.id, 12, 0).then(
+      (rows) => {
+        if (alive) setMyGifs(rows);
+      },
+      () => undefined,
+    );
     return () => {
       alive = false;
     };
@@ -459,6 +473,33 @@ export function MakeGif({
     </div>
   );
 
+  if (editingExisting) {
+    return (
+      <Suspense
+        fallback={
+          <div className="p-6 text-center text-xs text-muted-foreground">Loading GIF editor…</div>
+        }
+      >
+        <EditGifStudio
+          gif={editingExisting}
+          expand={expand}
+          className={className}
+          onSaved={(updated, mode) => {
+            setMyGifs((prev) =>
+              mode === "copy"
+                ? [updated, ...prev]
+                : prev.map((g) => (g.id === updated.id ? updated : g)),
+            );
+            if (result && result.id === updated.id) setResult(updated);
+            setEditingExisting(null);
+            onCreated?.(updated);
+          }}
+          onClose={() => setEditingExisting(null)}
+        />
+      </Suspense>
+    );
+  }
+
   return (
     <div
       className={`flex min-h-0 flex-col border-t ${
@@ -522,6 +563,38 @@ export function MakeGif({
               <p className="rounded-lg bg-red-500/10 px-3 py-2 text-[11px] font-semibold text-red-500">
                 Recording… keep it under 3 seconds. Camera preview stays on your device.
               </p>
+            )}
+
+            {myGifs.length > 0 && (
+              <div>
+                <p className="mb-1 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
+                  <Pencil className="h-3 w-3" /> Edit your existing GIFs
+                </p>
+                <div className="flex gap-1.5 overflow-x-auto pb-1">
+                  {myGifs.map((g) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => setEditingExisting(g)}
+                      aria-label={`Edit ${g.title}`}
+                      className="relative w-20 shrink-0 overflow-hidden rounded-lg border bg-black text-left"
+                    >
+                      <img
+                        src={g.gif_url}
+                        alt={g.title}
+                        loading="lazy"
+                        className="h-20 w-20 object-cover"
+                      />
+                      <span className="absolute right-1 top-1 rounded-full bg-black/70 p-1 text-white">
+                        <Pencil className="h-2.5 w-2.5" />
+                      </span>
+                      <span className="block truncate bg-black/75 px-1 py-0.5 text-[9px] text-white">
+                        {g.title}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
 
             <div>
@@ -781,6 +854,13 @@ export function MakeGif({
               </p>
             </div>
             <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingExisting(result)}
+                className="flex items-center justify-center gap-1 rounded-full bg-secondary px-4 py-2 text-xs font-bold"
+              >
+                <Pencil className="h-3.5 w-3.5" /> Edit
+              </button>
               <button
                 type="button"
                 onClick={reset}

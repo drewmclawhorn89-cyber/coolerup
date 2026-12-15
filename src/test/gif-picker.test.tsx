@@ -12,11 +12,24 @@ const mockSearchGiphy = vi.fn();
 vi.mock("@/lib/gif", () => ({
   bumpGifUse: vi.fn(),
   countMyGifs: (...args: unknown[]) => mockCountMyGifs(...args),
+  createGif: vi.fn(),
   deleteGif: vi.fn(),
   listMyGifs: (...args: unknown[]) => mockListMyGifs(...args),
   listTrendingGifs: (...args: unknown[]) => mockListTrendingGifs(...args),
   reportGif: vi.fn(),
   searchGifs: (...args: unknown[]) => mockSearchGifs(...args),
+  updateGif: vi.fn(),
+}));
+
+vi.mock("@/components/EditGifStudio", () => ({
+  EditGifStudio: ({ gif, onClose }: { gif: GifRow; onClose: () => void }) => (
+    <div data-testid="edit-gif-studio">
+      <span>Editing {gif.title}</span>
+      <button type="button" onClick={onClose}>
+        Close editor
+      </button>
+    </div>
+  ),
 }));
 
 vi.mock("@/lib/giphy.functions", () => ({
@@ -89,7 +102,7 @@ describe("GifPicker", () => {
     expect(await screen.findByAltText("Funny Clip 11")).toBeInTheDocument();
   });
 
-  it("switches to My GIFs tab and shows count and scrollable grid", async () => {
+  it("switches to My GIFs tab, shows Edit button on own GIFs, and opens the editor", async () => {
     mockListTrendingGifs.mockResolvedValue(makeGifs(1, 3));
 
     render(<GifPicker fill onPick={() => {}} onClose={() => {}} />);
@@ -100,5 +113,11 @@ describe("GifPicker", () => {
     await waitFor(() => {
       expect(screen.getByAltText("Funny Clip 100")).toBeInTheDocument();
     });
+
+    const editBtn = screen.getByRole("button", { name: "Edit Funny Clip 100" });
+    fireEvent.click(editBtn);
+
+    expect(await screen.findByTestId("edit-gif-studio")).toBeInTheDocument();
+    expect(screen.getByText("Editing Funny Clip 100")).toBeInTheDocument();
   });
 });

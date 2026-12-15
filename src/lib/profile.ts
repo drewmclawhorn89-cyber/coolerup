@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Video } from "@/lib/loop";
 import { currentViewerId } from "@/lib/videoPrivacy";
+import { applyOwnerFollowerFloor } from "@/lib/followerRequirement";
 
 /**
  * Profile data layer.
@@ -138,7 +139,7 @@ export async function fetchProfileCounts(
   username: string,
 ): Promise<ProfileCounts> {
   const isOwnProfile = Boolean(profileId) && (await currentViewerId()) === profileId;
-  const [videos, privateVideos, likes, reposts, saved, followers, following, likesReceived] =
+  const [videos, privateVideos, likes, reposts, saved, rawFollowers, following, likesReceived] =
     await Promise.all([
       // Same predicate as `fetchProfileVideosPage` — one source for top + tab.
       // Private posts are only counted for their owner, so the header number
@@ -159,6 +160,7 @@ export async function fetchProfileCounts(
       headCount("follows", "follower_username", username),
       fetchLikesReceived(username),
     ]);
+  const followers = applyOwnerFollowerFloor(username, rawFollowers);
   return { videos, privateVideos, likes, reposts, saved, followers, following, likesReceived };
 }
 

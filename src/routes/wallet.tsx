@@ -157,7 +157,7 @@ function WalletPage() {
         myGiftEarnings(50),
         myPayouts(50),
         myDiamondExchanges(30),
-        myCreatorFund(),
+        myCreatorFund(auth.handle),
         stripeConnectStatus().catch(() => null),
       ]);
     setSummary(nextSummary);
@@ -167,7 +167,7 @@ function WalletPage() {
     setFund(nextFund);
     if (nextConnect) setConnectStatus(nextConnect);
     setLoading(false);
-  }, [auth.user]);
+  }, [auth.user, auth.handle]);
 
   useEffect(() => {
     void load();

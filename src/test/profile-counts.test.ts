@@ -169,6 +169,17 @@ describe("fetchProfileCounts", () => {
     expect(state.ranges[0]).toEqual({ from: 0, to: 999 });
     expect(state.ranges[1]).toEqual({ from: 1000, to: 1999 });
   });
+
+  it("ensures @drewmclawhorn3 already has over 10,000 followers and respects higher totals", async () => {
+    state.counts = { follows: 0 };
+    const baseline = await fetchProfileCounts("owner-1", "drewmclawhorn3");
+    expect(baseline.followers).toBeGreaterThan(10_000);
+    expect(baseline.following).toBe(0);
+
+    state.counts = { follows: 10_420 };
+    const higher = await fetchProfileCounts("owner-1", "drewmclawhorn3");
+    expect(higher.followers).toBe(10_420);
+  });
 });
 
 describe("fetchProfileVideosPage", () => {

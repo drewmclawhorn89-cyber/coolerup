@@ -19,6 +19,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { notifyWalletChanged } from "@/lib/payouts";
+import { applyOwnerFollowerFloor } from "@/lib/followerRequirement";
 
 export const QUALIFY_FOLLOWERS = 10;
 export const QUALIFY_VIEWS_30D = 10000;
@@ -135,15 +136,20 @@ export function formatViews(value: number | null | undefined): string {
   return String(safe);
 }
 
-export async function myCreatorFund(): Promise<CreatorFund> {
+export async function myCreatorFund(handle?: string | null): Promise<CreatorFund> {
   try {
     const data = obj(await rpc<unknown>("my_creator_fund"));
-    if (data["ok"] === false) return EMPTY;
+    if (data["ok"] === false) {
+      const followers = applyOwnerFollowerFloor(handle, 0);
+      return followers > 0 ? { ...EMPTY, followers } : EMPTY;
+    }
     const totalViews = num(data["totalViews"]);
+    const views30d = num(data["views30d"]);
+    const followers = applyOwnerFollowerFloor(handle, num(data["followers"]));
     return {
-      qualified: data["qualified"] === true,
-      followers: num(data["followers"]),
-      views30d: num(data["views30d"]),
+      qualified: data["qualified"] === true || isQualified(followers, views30d),
+      followers,
+      views30d,
       totalViews,
       earned: num(data["earned"]),
       nextMilestone: data["nextMilestone"] === null ? null : num(data["nextMilestone"], 0) || null,
@@ -167,7 +173,8 @@ export async function myCreatorFund(): Promise<CreatorFund> {
       })),
     };
   } catch {
-    return EMPTY;
+    const followers = applyOwnerFollowerFloor(handle, 0);
+    return followers > 0 ? { ...EMPTY, followers } : EMPTY;
   }
 }
 
@@ -175,7 +182,10 @@ export async function myCreatorFund(): Promise<CreatorFund> {
  * Runs the milestone check. Safe to call on every dashboard load: the database
  * only pays a milestone that has not been paid before.
  */
-export async function checkCreatorFund(userId?: string | null): Promise<CreatorFund> {
+export async function checkCreatorFund(
+  userId?: string | null,
+  handle?: string | null,
+): Promise<CreatorFund> {
   try {
     const data = obj(await rpc<unknown>("check_creator_fund", { p_user_id: userId ?? null }));
     const awarded = list(data["awarded"]);
@@ -183,7 +193,7 @@ export async function checkCreatorFund(userId?: string | null): Promise<CreatorF
   } catch {
     // Not qualified, not signed in, or migration missing: all non-fatal.
   }
-  return myCreatorFund();
+  return myCreatorFund(handle);
 }
 
 /**
@@ -220,7 +230,7 @@ export type LiveCreatorFund = CreatorFund & {
 };
 
 /** Live creator-fund state for the dashboard. */
-export function useCreatorFund(userId?: string | null): LiveCreatorFund {
+export function useCreatorFund(userId?: string | null, handle?: string | null): LiveCreatorFund {
   const [fund, setFund] = useState<CreatorFund>(EMPTY);
   const [loading, setLoading] = useState(false);
   const mounted = useRef(true);
@@ -238,11 +248,11 @@ export function useCreatorFund(userId?: string | null): LiveCreatorFund {
       return;
     }
     setLoading(true);
-    const next = await myCreatorFund();
+    const next = await myCreatorFund(handle);
     if (!mounted.current) return;
     setLoading(false);
     setFund(next);
-  }, [userId]);
+  }, [userId, handle]);
 
   useEffect(() => {
     void refresh();

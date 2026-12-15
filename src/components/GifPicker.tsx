@@ -7,7 +7,7 @@ import {
   useState,
   type TouchEvent as ReactTouchEvent,
 } from "react";
-import { ArrowDown, Flag, Loader2, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import { ArrowDown, Flag, Loader2, Lock, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { searchGiphy } from "@/lib/giphy.functions";
 import { useAuth } from "@/hooks/useAuth";
@@ -25,6 +25,9 @@ import {
 } from "@/lib/gif";
 
 const MakeGif = lazy(() => import("@/components/MakeGif").then((m) => ({ default: m.MakeGif })));
+const EditGifStudio = lazy(() =>
+  import("@/components/EditGifStudio").then((m) => ({ default: m.EditGifStudio })),
+);
 
 type Gif = { id: string; url: string; preview: string };
 type Failure = { kind: "missing-key" | "bad-key" | "network"; detail?: string | undefined };
@@ -97,6 +100,7 @@ export function GifPicker({
   const [customError, setCustomError] = useState<string | null>(null);
 
   const [showMaker, setShowMaker] = useState(false);
+  const [editingGif, setEditingGif] = useState<GifRow | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pullDistance, setPullDistance] = useState(0);
 
@@ -138,9 +142,9 @@ export function GifPicker({
   // The Giphy key lives on the server now: `searchGiphy` proxies the request and
   // returns only URLs, so no credential ever reaches the browser.
   useEffect(() => {
-    if (showMaker) return;
+    if (showMaker || editingGif) return;
     void loadGiphy(debouncedQ);
-  }, [debouncedQ, loadGiphy, showMaker]);
+  }, [debouncedQ, loadGiphy, showMaker, editingGif]);
 
   const loadCustom = useCallback(
     async ({ isRefresh = false } = {}) => {
@@ -192,9 +196,9 @@ export function GifPicker({
   );
 
   useEffect(() => {
-    if (showMaker) return;
+    if (showMaker || editingGif) return;
     void loadCustom();
-  }, [loadCustom, showMaker]);
+  }, [loadCustom, showMaker, editingGif]);
 
   const activeHasMore = tab === "mine" ? mineHasMore : customHasMore || giphyHasMore;
 
@@ -372,6 +376,39 @@ export function GifPicker({
     }
   };
 
+  if (editingGif) {
+    return (
+      <div className={`flex min-h-0 flex-col border-t p-0 ${fill ? "flex-1" : ""} ${className}`}>
+        <Suspense fallback={<PanelSkeleton />}>
+          <EditGifStudio
+            gif={editingGif}
+            expand={fill}
+            className="min-h-0 border-t-0"
+            onSaved={(updated, mode) => {
+              setEditingGif(null);
+              if (mode === "copy") {
+                setMine((rows) => [updated, ...rows]);
+                setMineCount((c) => c + 1);
+                if (updated.is_public) {
+                  setCustom((rows) => [updated, ...rows]);
+                }
+                setTab("mine");
+              } else {
+                setMine((rows) => rows.map((r) => (r.id === updated.id ? updated : r)));
+                setCustom((rows) =>
+                  updated.is_public
+                    ? rows.map((r) => (r.id === updated.id ? updated : r))
+                    : rows.filter((r) => r.id !== updated.id),
+                );
+              }
+            }}
+            onClose={() => setEditingGif(null)}
+          />
+        </Suspense>
+      </div>
+    );
+  }
+
   if (showMaker) {
     return (
       <div className={`flex min-h-0 flex-col border-t p-0 ${fill ? "flex-1" : ""} ${className}`}>
@@ -538,25 +575,41 @@ export function GifPicker({
                         referrerPolicy="no-referrer"
                         className="h-24 w-full rounded object-cover"
                       />
-                      <span className="absolute inset-x-0 bottom-0 truncate rounded-b bg-black/65 px-1 py-0.5 text-left text-[9px] font-semibold text-white">
-                        {g.username ? `Made by @${g.username}` : g.title}
+                      <span className="flex items-center gap-1 truncate rounded-b bg-black/65 px-1 py-0.5 text-left text-[9px] font-semibold text-white">
+                        {!g.is_public && <Lock className="h-2.5 w-2.5 shrink-0" />}
+                        <span className="truncate">
+                          {g.username ? `Made by @${g.username}` : g.title}
+                        </span>
                       </span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => (isOwn ? void remove(g) : void report(g))}
-                      disabled={busyId === g.id}
-                      aria-label={isOwn ? `Delete ${g.title}` : `Report ${g.title}`}
-                      className="absolute right-1 top-1 rounded-full bg-black/60 p-1 text-white opacity-0 transition group-hover:opacity-100 focus:opacity-100 disabled:opacity-50"
-                    >
-                      {busyId === g.id ? (
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                      ) : isOwn ? (
-                        <Trash2 className="h-3 w-3" />
-                      ) : (
-                        <Flag className="h-3 w-3" />
+                    <div className="absolute right-1 top-1 flex items-center gap-1 opacity-90 transition sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+                      {isOwn && (
+                        <button
+                          type="button"
+                          onClick={() => setEditingGif(g)}
+                          disabled={busyId === g.id}
+                          aria-label={`Edit ${g.title}`}
+                          className="rounded-full bg-black/70 p-1.5 text-white hover:bg-black disabled:opacity-50"
+                        >
+                          <Pencil className="h-3 w-3" />
+                        </button>
                       )}
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => (isOwn ? void remove(g) : void report(g))}
+                        disabled={busyId === g.id}
+                        aria-label={isOwn ? `Delete ${g.title}` : `Report ${g.title}`}
+                        className="rounded-full bg-black/70 p-1.5 text-white hover:bg-black disabled:opacity-50"
+                      >
+                        {busyId === g.id ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : isOwn ? (
+                          <Trash2 className="h-3 w-3" />
+                        ) : (
+                          <Flag className="h-3 w-3" />
+                        )}
+                      </button>
+                    </div>
                   </div>
                 );
               })}

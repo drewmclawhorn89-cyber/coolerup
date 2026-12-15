@@ -241,6 +241,102 @@ export async function createGif({
       .catch(() => undefined);
     throw error;
   }
+  shuffledGifs = null;
+  shuffledSearch = null;
+  return { ...(data as GifRow), username };
+}
+
+/** Fetch one GIF row with creator handle attached. */
+export async function getGifById(id: string): Promise<GifRow | null> {
+  const { data, error } = await supabase.from("gifs").select(GIF_COLS).eq("id", id).maybeSingle();
+  if (error || !data) return null;
+  const [withHandle] = await attachHandles([data as GifRow]);
+  return withHandle ?? null;
+}
+
+/** Fetch all of an owner's GIFs (public and private) for their own Profile GIF tab. */
+export async function listOwnProfileGifs(
+  userId: string,
+  limit = 12,
+  offset = 0,
+): Promise<GifRow[]> {
+  return listMyGifs(userId, limit, offset, "");
+}
+
+/**
+ * Edit a GIF owned by the signed-in user: update title, visibility (`is_public`),
+ * and optionally replace the `.gif` image in storage cleanly.
+ */
+export async function updateGif({
+  gif,
+  userId,
+  username,
+  title,
+  isPublic,
+  blob,
+}: {
+  gif: Pick<GifRow, "id" | "gif_url" | "title" | "is_public">;
+  userId: string;
+  username: string | null;
+  title?: string;
+  isPublic?: boolean;
+  blob?: Blob | null;
+}): Promise<GifRow> {
+  let nextUrl = gif.gif_url;
+  let uploadedPath: string | null = null;
+
+  if (blob) {
+    if (blob.size > MAX_GIF_BYTES) {
+      throw new Error("GIF is over 5 MB. Try trimming a shorter loop.");
+    }
+    const path = `${userId}/${safeRandomUUID()}.gif`;
+    const { error: upErr } = await supabase.storage.from(GIF_BUCKET).upload(path, blob, {
+      contentType: "image/gif",
+      cacheControl: "31536000",
+      upsert: false,
+    });
+    if (upErr) throw upErr;
+    uploadedPath = path;
+    nextUrl = gifPublicUrl(path);
+  }
+
+  const cleanTitle = (title ?? gif.title).trim().slice(0, 80) || "Untitled GIF";
+  const nextPublic = isPublic ?? gif.is_public;
+
+  const { data, error } = await supabase
+    .from("gifs")
+    .update({
+      gif_url: nextUrl,
+      title: cleanTitle,
+      is_public: nextPublic,
+    })
+    .eq("id", gif.id)
+    .eq("user_id", userId)
+    .select(GIF_COLS)
+    .single();
+
+  if (error) {
+    if (uploadedPath) {
+      await supabase.storage
+        .from(GIF_BUCKET)
+        .remove([uploadedPath])
+        .catch(() => undefined);
+    }
+    throw error;
+  }
+
+  if (uploadedPath) {
+    const oldPath = gifObjectPath(gif.gif_url);
+    if (oldPath && oldPath !== uploadedPath) {
+      await supabase.storage
+        .from(GIF_BUCKET)
+        .remove([oldPath])
+        .catch(() => undefined);
+    }
+  }
+
+  shuffledGifs = null;
+  shuffledSearch = null;
   return { ...(data as GifRow), username };
 }
 
@@ -250,6 +346,8 @@ export async function deleteGif(gif: Pick<GifRow, "id" | "gif_url">): Promise<vo
   if (path) await supabase.storage.from(GIF_BUCKET).remove([path]);
   const { error } = await supabase.from("gifs").delete().eq("id", gif.id);
   if (error) throw error;
+  shuffledGifs = null;
+  shuffledSearch = null;
 }
 
 /** Flag a GIF that was copied from someone else. */

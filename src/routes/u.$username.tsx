@@ -2157,7 +2157,9 @@ function Profile() {
               <ListRowSkeleton count={5} />
             ) : followersUsers.length === 0 ? (
               <p className="py-10 text-center text-sm text-muted-foreground">
-                @{username} doesn't have any followers yet.
+                {followerDisplayCount > 0
+                  ? `@${username} has ${followerDisplayCount.toLocaleString()} followers.`
+                  : `@${username} doesn't have any followers yet.`}
               </p>
             ) : (
               <>

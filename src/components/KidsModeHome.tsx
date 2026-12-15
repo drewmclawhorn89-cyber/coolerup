@@ -56,7 +56,7 @@ export function KidsModeHome({ initialVideos }: KidsModeHomeProps) {
   const [feedError, setFeedError] = useState<string | null>(null);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [playing, setPlaying] = useState(true);
-  const [muted, setMuted] = useState(true);
+  const [muted, setMuted] = useState(false);
   const [resolvedSrc, setResolvedSrc] = useState("");
   const [resolvingSrc, setResolvingSrc] = useState(false);
   const [videoError, setVideoError] = useState(false);
@@ -193,7 +193,16 @@ export function KidsModeHome({ initialVideos }: KidsModeHomeProps) {
         /* ignore */
       }
     } else {
-      void el.play()?.catch?.(() => {});
+      const p = el.play();
+      if (p && typeof p.catch === "function") {
+        void p.catch((err: unknown) => {
+          if (!el.muted && err instanceof DOMException && err.name === "NotAllowedError") {
+            el.muted = true;
+            setMuted(true);
+            void el.play()?.catch?.(() => {});
+          }
+        });
+      }
     }
   }, [timeLimitExpired, playing, resolvedSrc]);
 

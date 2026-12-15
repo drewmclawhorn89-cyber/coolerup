@@ -12,8 +12,6 @@ import {
   Repeat2,
   Share2,
   Trash2,
-  Volume2,
-  VolumeX,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -48,8 +46,6 @@ export function ShareMenu({
   reposted,
   repostCount,
   onToggleRepost,
-  muted,
-  onToggleMute,
 }: {
   video: Video;
   onClose: () => void;
@@ -79,10 +75,6 @@ export function ShareMenu({
   repostCount?: number;
   /** Repost / un-repost. Omitted where reposting isn't wired up for this surface. */
   onToggleRepost?: (() => void) | undefined;
-  /** Current mute state of the video/feed. */
-  muted?: boolean;
-  /** Toggle mute/unmute for the video/feed. */
-  onToggleMute?: (() => void) | undefined;
 }) {
   const [savedSize, setSavedSize] = useState<number | null>(null);
   const [progress, setProgress] = useState<number | null>(null);
@@ -283,30 +275,6 @@ export function ShareMenu({
             </div>
             <span className="text-xs text-zinc-300 text-center leading-tight">Add to story</span>
           </button>
-
-          {/* MUTE / UNMUTE — moved off the video picture and into Share */}
-          {onToggleMute && (
-            <button
-              type="button"
-              className="flex flex-col items-center gap-2"
-              aria-pressed={!!muted}
-              aria-label={muted ? "Unmute" : "Mute"}
-              onClick={onToggleMute}
-            >
-              <div
-                className={`w-14 h-14 rounded-full flex items-center justify-center ${
-                  muted ? "bg-yellow-400/20" : "bg-zinc-800"
-                }`}
-              >
-                {muted ? (
-                  <VolumeX size={22} className="text-yellow-400" />
-                ) : (
-                  <Volume2 size={22} className="text-white" />
-                )}
-              </div>
-              <span className="text-xs text-zinc-300">{muted ? "Unmute" : "Mute"}</span>
-            </button>
-          )}
 
           {/* REPOST — the same action the ❤️ long-press sheet offers, now
               reachable straight from Share. Yellow once it's posted. */}

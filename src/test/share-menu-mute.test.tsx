@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { FullVideoShareMenu } from "@/components/FullVideoShareMenu";
+import { GroupVideo } from "@/components/GroupVideo";
 import { ShareMenu } from "@/components/ShareMenu";
 import type { FullVideo } from "@/lib/fullVideos";
 import type { Video } from "@/lib/loop";
@@ -78,94 +79,40 @@ const sampleFullVideo: FullVideo = {
   created_at: "2026-11-26T00:00:00Z",
 };
 
-describe("Mute and Unmute inside Share menus", () => {
-  it("shows Unmute when muted and fires onToggleMute without closing ShareMenu", () => {
-    const onToggleMute = vi.fn();
-    const onClose = vi.fn();
-
-    render(
-      <ShareMenu
-        video={sampleVideo}
-        muted
-        onToggleMute={onToggleMute}
-        onClose={onClose}
-        onShared={() => {}}
-      />,
-    );
-
-    const unmuteBtn = screen.getByRole("button", { name: "Unmute" });
-    expect(unmuteBtn).toHaveAttribute("aria-pressed", "true");
-    expect(screen.queryByRole("button", { name: "Mute" })).toBeNull();
-
-    fireEvent.click(unmuteBtn);
-
-    expect(onToggleMute).toHaveBeenCalledTimes(1);
-    expect(onClose).not.toHaveBeenCalled();
-  });
-
-  it("shows Mute when unmuted and fires onToggleMute", () => {
-    const onToggleMute = vi.fn();
-
-    render(
-      <ShareMenu
-        video={sampleVideo}
-        muted={false}
-        onToggleMute={onToggleMute}
-        onClose={() => {}}
-        onShared={() => {}}
-      />,
-    );
-
-    const muteBtn = screen.getByRole("button", { name: "Mute" });
-    expect(muteBtn).toHaveAttribute("aria-pressed", "false");
-    expect(screen.queryByRole("button", { name: "Unmute" })).toBeNull();
-
-    fireEvent.click(muteBtn);
-
-    expect(onToggleMute).toHaveBeenCalledTimes(1);
-  });
-
-  it("omits the mute button when onToggleMute is not provided", () => {
+describe("No mute button on feed videos or Share menus", () => {
+  it("renders ShareMenu without any Mute or Unmute button", () => {
     render(<ShareMenu video={sampleVideo} onClose={() => {}} onShared={() => {}} />);
 
-    expect(screen.queryByRole("button", { name: /^(Mute|Unmute)$/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^(Mute|Unmute)$/i })).toBeNull();
   });
 
-  it("supports Mute / Unmute inside FullVideoShareMenu", () => {
-    const onToggleMute = vi.fn();
+  it("renders FullVideoShareMenu without any Mute or Unmute button", () => {
+    render(<FullVideoShareMenu video={sampleFullVideo} onClose={() => {}} />);
 
-    const { rerender } = render(
-      <FullVideoShareMenu
-        video={sampleFullVideo}
-        muted
-        onToggleMute={onToggleMute}
-        onClose={() => {}}
-      />,
-    );
-
-    const unmuteBtn = screen.getByRole("button", { name: "Unmute" });
-    expect(unmuteBtn).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(unmuteBtn);
-    expect(onToggleMute).toHaveBeenCalledTimes(1);
-
-    rerender(
-      <FullVideoShareMenu
-        video={sampleFullVideo}
-        muted={false}
-        onToggleMute={onToggleMute}
-        onClose={() => {}}
-      />,
-    );
-
-    const muteBtn = screen.getByRole("button", { name: "Mute" });
-    expect(muteBtn).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("button", { name: /^(Mute|Unmute)$/i })).toBeNull();
   });
 
-  it("moves the mute/unmute button off the VideoCard overlay into ShareMenu", () => {
+  it("renders GroupVideo unmuted without a floating mute button", () => {
+    const { container } = render(<GroupVideo src="https://cdn.example.com/group.mp4" />);
+
+    const videoEl = container.querySelector("video") as HTMLVideoElement | null;
+    expect(videoEl).not.toBeNull();
+    expect(videoEl?.muted).toBe(false);
+    expect(screen.queryByRole("button", { name: /mute video/i })).toBeNull();
+  });
+
+  it("keeps the mute/unmute button off VideoCard and ShareMenu", () => {
     const cardSrc = readFileSync(resolve(process.cwd(), "src/components/VideoCard.tsx"), "utf8");
+    const shareSrc = readFileSync(resolve(process.cwd(), "src/components/ShareMenu.tsx"), "utf8");
+    const fullShareSrc = readFileSync(
+      resolve(process.cwd(), "src/components/FullVideoShareMenu.tsx"),
+      "utf8",
+    );
+
     expect(cardSrc).not.toContain("Tap for sound");
     expect(cardSrc).not.toContain("Mute sound");
-    expect(cardSrc).toContain("muted={muted}");
-    expect(cardSrc).toContain("onToggleMute={!matureLocked ? handleMuteToggle : undefined}");
+    expect(cardSrc).not.toContain("handleMuteToggle");
+    expect(shareSrc).not.toContain("onToggleMute");
+    expect(fullShareSrc).not.toContain("onToggleMute");
   });
 });

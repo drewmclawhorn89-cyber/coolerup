@@ -98,7 +98,6 @@ import { youtubeClipStart, youtubeSongId } from "@/lib/youtubeSongs";
 import {
   pauseYouTubeSoundOverlay,
   playYouTubeSoundOverlay,
-  setYouTubeSoundOverlayMuted,
   setYouTubeSoundOverlayVisible,
   stopYouTubeSoundOverlay,
   useYouTubeSoundOverlay,
@@ -169,6 +168,8 @@ export type VideoCardProps = {
   liked: boolean;
   muted: boolean;
   onToggleMute: () => void;
+  /** Called when the browser's autoplay policy forces an initial mute fallback. */
+  onAutoMute?: () => void;
   onLikeChange: (videoId: string, liked: boolean) => void;
   /** Batched from the feed when available; falls back to a per-card query. */
   isFollowing?: boolean;
@@ -205,6 +206,7 @@ function VideoCardImpl({
   liked,
   muted,
   onToggleMute,
+  onAutoMute,
   onLikeChange,
   isFollowing: isFollowingProp,
   onFollowChange,
@@ -622,6 +624,8 @@ function VideoCardImpl({
   hasAnyBorrowedSoundRef.current = hasAnyBorrowedSound;
   const onToggleMuteRef = useRef(onToggleMute);
   onToggleMuteRef.current = onToggleMute;
+  const onAutoMuteRef = useRef(onAutoMute);
+  onAutoMuteRef.current = onAutoMute;
 
   const setVideoRef = useCallback((el: HTMLVideoElement | null) => {
     ref.current = el;
@@ -664,7 +668,7 @@ function VideoCardImpl({
               a.muted = true;
               if (Date.now() - lastAutoMuteAt > 300) {
                 lastAutoMuteAt = Date.now();
-                onToggleMuteRef.current();
+                (onAutoMuteRef.current ?? onToggleMuteRef.current)();
               }
               void a.play().catch(() => {});
             }
@@ -974,60 +978,15 @@ function VideoCardImpl({
             el.muted = true;
             if (!desiredMuted && Date.now() - lastAutoMuteAt > 300) {
               lastAutoMuteAt = Date.now();
-              onToggleMute();
+              (onAutoMuteRef.current ?? onToggleMuteRef.current)();
             }
             el.play().catch(() => {});
           }
         });
       }
     },
-    [hasAnyBorrowedSound, isImage, matureLocked, muted, onToggleMute],
+    [hasAnyBorrowedSound, isImage, matureLocked, muted],
   );
-
-  const handleMuteToggle = useCallback(() => {
-    const nextMuted = !muted;
-    onToggleMute();
-    const v = ref.current;
-    if (v) {
-      syncVideoAudioElement(v, nextMuted, hasAnyBorrowedSound);
-      if (isCardActive && v.paused) playVideoSafely(v, nextMuted);
-    }
-    const sa = soundAudioRef.current;
-    if (sa && hasBorrowedSound) {
-      sa.muted = nextMuted;
-      if (!nextMuted) {
-        if (sa.volume === 0) sa.volume = 1;
-        if (isCardActive && (isImage || (v && !v.paused))) {
-          void sa.play().catch(() => {});
-        }
-      }
-    }
-    const songEl = songRef.current;
-    if (songEl && song) {
-      songEl.muted = nextMuted;
-      if (!nextMuted && isCardActive) {
-        if (songEl.volume === 0) songEl.volume = 1;
-        void songEl.play().catch(() => {});
-      }
-    }
-    if (borrowedYouTubeId && isCardActive) {
-      setYouTubeSoundOverlayMuted(nextMuted, overlayOwnerRef.current);
-    }
-    if (isTikTok && isCardActive) {
-      postTikTokPlayerCommand(tiktokIframeRef.current, nextMuted ? "mute" : "unMute");
-    }
-  }, [
-    borrowedYouTubeId,
-    hasAnyBorrowedSound,
-    hasBorrowedSound,
-    isCardActive,
-    isImage,
-    isTikTok,
-    muted,
-    onToggleMute,
-    playVideoSafely,
-    song,
-  ]);
 
   // Strictly reconcile DOM muted/volume with React state so an earlier
   // autoplay fallback or borrowed-sound transition can never leave a card muted
@@ -1901,7 +1860,7 @@ function VideoCardImpl({
                         v.muted = true;
                         if (Date.now() - lastAutoMuteAt > 300) {
                           lastAutoMuteAt = Date.now();
-                          onToggleMute();
+                          (onAutoMuteRef.current ?? onToggleMuteRef.current)();
                         }
                         void v.play().catch(() => {});
                       }
@@ -2189,8 +2148,6 @@ function VideoCardImpl({
               </button>
             )}
 
-            {/* Mute / Unmute lives inside the Share sheet now, not on the video overlay */}
-
             {!isImage && !isTikTok && (loadState !== "ready" || showRetryPrompt) && (
               <div className="absolute inset-0 z-[5] flex flex-col items-center justify-center bg-black">
                 {posterSrc && (
@@ -2456,7 +2413,7 @@ function VideoCardImpl({
             />
           </RailButton>
 
-          {/* SHARE — Quality & Mute/Unmute live inside this sheet */}
+          {/* SHARE — Quality lives inside this sheet */}
           <RailButton label="Share" onClick={() => setShowShare(true)}>
             <Share2 className="h-7 w-7 text-white drop-shadow-lg" />
           </RailButton>
@@ -2602,8 +2559,6 @@ function VideoCardImpl({
             reposted={reposted}
             repostCount={Math.max(repostCount ?? 0, reposted ? 1 : 0)}
             onToggleRepost={() => void toggleRepost()}
-            muted={muted}
-            onToggleMute={!matureLocked ? handleMuteToggle : undefined}
             onOpenQuality={() => {
               setShowShare(false);
               setShowQuality(true);

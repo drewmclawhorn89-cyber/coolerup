@@ -30,8 +30,6 @@ export type YouTubePlayerProps = {
   onFirstPlay?: () => void;
   /** Called once after >3 seconds of active playback. */
   onWatchThreshold?: () => void;
-  /** Notifies the parent when the player's muted state changes. */
-  onMutedChange?: (muted: boolean) => void;
   className?: string;
 };
 
@@ -48,7 +46,6 @@ export function YouTubePlayer({
   poster,
   onFirstPlay,
   onWatchThreshold,
-  onMutedChange,
   className = "",
 }: YouTubePlayerProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -118,7 +115,6 @@ export function YouTubePlayer({
     if (!el) return;
     el.muted = !el.muted;
     setMuted(el.muted);
-    onMutedChange?.(el.muted);
   };
 
   const toggleFullscreen = useCallback(async () => {
@@ -381,7 +377,6 @@ export function YouTubePlayer({
           onVolumeChange={(e) => {
             setVolume(e.currentTarget.volume);
             setMuted(e.currentTarget.muted);
-            onMutedChange?.(e.currentTarget.muted);
           }}
           onEnded={() => {
             setPlaying(false);

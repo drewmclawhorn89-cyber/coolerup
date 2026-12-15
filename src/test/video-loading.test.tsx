@@ -193,7 +193,7 @@ describe("full-screen video playback, loading UI & pagination guardrails", () =>
     expect(soundBarSrc).toContain("truncate");
   });
 
-  it("loads 10 videos at a time, preloads only next 2, defaults muted=true, and skips broken videos", () => {
+  it("loads 10 videos at a time, preloads only next 2, starts with sound on, and skips broken videos", () => {
     expect(FEED_PAGE_SIZE).toBe(10);
     expect(FEED_BATCH_SIZE).toBe(10);
     expect(PRELOAD_AHEAD).toBe(2);

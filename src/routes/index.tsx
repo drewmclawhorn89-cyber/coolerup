@@ -1,8 +1,6 @@
 import { SITE_TITLE, SITE_DESCRIPTION, publicUrl } from "@/lib/siteIdentity";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
-import { shouldUnmuteOnFirstTap, userChoseSound } from "@/lib/soundChoice";
 import {
   Bell,
   ChevronLeft,
@@ -563,26 +561,9 @@ function Index() {
   }, [auth.user?.id, followingList]);
   const [query, setQuery] = useState("");
   const [photoOpen, setPhotoOpen] = useState(false);
-  // The feed opens with sound on. Where a phone or browser refuses to start a
-  // video with sound, the card falls back to silent playback (so it still
-  // starts right away) and the viewer's first tap turns the sound on. Mute and
-  // unmute live in the share menu.
+  // The feed always requests sound on. It never substitutes silent autoplay or
+  // adds a tap-to-unmute step; mute and unmute live only in the share menu.
   const [muted, setMuted] = useState(false);
-  useEffect(() => {
-    if (!shouldUnmuteOnFirstTap(muted, userChoseSound())) return;
-    const onFirstTap = (e: MouseEvent) => {
-      if (!shouldUnmuteOnFirstTap(true, userChoseSound())) return;
-      // A tap on the picture would also pause it; this tap is only for sound.
-      if (e.target instanceof HTMLVideoElement) {
-        e.stopPropagation();
-        e.preventDefault();
-      }
-      // Synchronous so the sound starts inside the tap, as phones require.
-      flushSync(() => setMuted(false));
-    };
-    window.addEventListener("click", onFirstTap, { capture: true, once: true });
-    return () => window.removeEventListener("click", onFirstTap, { capture: true });
-  }, [muted]);
   const [brokenVideoIds, setBrokenVideoIds] = useState<Set<string>>(() => new Set());
   const videosCountRef = useRef(0);
   const shownRef = useRef<Video[]>([]);

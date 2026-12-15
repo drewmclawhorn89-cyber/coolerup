@@ -9,4 +9,4 @@
 - Resolve app purchase price and duration through subscriptionBilling.ts on the server; carry billing in verified payment metadata and default historical purchases to monthly, so a yearly checkout cannot receive only monthly access.
 - The download mark is two lines (logo + app name, @username beneath, shrunk to fit) placed via watermarkInsets in both encoders, because phones crop the sides of a video that fills the screen and edge-hugging or one-line marks got cut off.
 - A feed open with no cached videos asks for a small random-cursor batch first (fetchVideos fastStart) so the first video never waits on the full id list; later pages skip those ids.
-- Feed sound is toggled only from ShareMenu via VideoCard.toggleSound; browsers that block sound start silent and the first tap unmutes unless soundChoice.ts records a user mute.
+- Feed sound is toggled only from ShareMenu via VideoCard.toggleSound; playback requests keep the chosen sound setting after autoplay errors, with no automatic muted fallback or app-added first-tap unmute handler.

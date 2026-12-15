@@ -19,7 +19,6 @@ import {
   Play,
   Repeat2,
   Share2,
-  Volume2,
   VolumeX,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -88,8 +87,8 @@ import { MATURE_LABEL, useMatureGate } from "@/lib/matureVideos";
 import type { HighlightCommentTarget } from "@/lib/inboxNotifications";
 import {
   isUnsupportedAudioError,
+  playMediaWithChosenSound,
   postTikTokPlayerCommand,
-  shouldAutoMuteOnPlayError,
   shouldUseBorrowedSoundOverlay,
   shouldUseBorrowedYouTubeSound,
   syncVideoAudioElement,
@@ -99,13 +98,11 @@ import {
   pauseYouTubeSoundOverlay,
   playYouTubeSoundOverlay,
   setYouTubeSoundOverlayMuted,
-  setYouTubeSoundOverlayVisible,
   stopYouTubeSoundOverlay,
   useYouTubeSoundOverlay,
 } from "@/lib/youtubeSoundOverlay";
 
 const Comments = lazy(() => import("./Comments").then((m) => ({ default: m.Comments })));
-import { markUserSoundChoice } from "@/lib/soundChoice";
 const ShareMenu = lazy(() => import("./ShareMenu").then((m) => ({ default: m.ShareMenu })));
 const ChristmasGiftSheet = lazy(() =>
   import("./ChristmasGiftSheet").then((m) => ({ default: m.ChristmasGiftSheet })),
@@ -118,9 +115,6 @@ const AgeVerificationDialog = lazy(() =>
 const videoPosterCache = new Map<string, string>();
 /** Ensures strictly 1 feed video plays at a time across swipes/views. */
 let currentlyPlayingVideo: HTMLVideoElement | null = null;
-/** Debounces autoplay-blocked mute fallbacks so concurrent rejections never double-toggle. */
-let lastAutoMuteAt = 0;
-
 function claimActivePlayback(el: HTMLVideoElement) {
   if (currentlyPlayingVideo && currentlyPlayingVideo !== el) {
     try {
@@ -460,8 +454,6 @@ function VideoCardImpl({
   // video that borrowed a YouTube sound played silently.
   const ytOverlay = useYouTubeSoundOverlay();
   const ytOverlayMine = Boolean(borrowedYouTubeId) && ytOverlay.videoId === borrowedYouTubeId;
-  /** The player refused to start with sound (iOS / strict autoplay). */
-  const ytOverlayBlocked = ytOverlayMine && ytOverlay.status === "blocked";
   /** YouTube can't play this one at all: fall back to the file's own audio. */
   const ytOverlayFailed = ytOverlayMine && ytOverlay.status === "error";
   const hasAnyBorrowedSound = hasBorrowedSound || (Boolean(borrowedYouTubeId) && !ytOverlayFailed);
@@ -621,8 +613,6 @@ function VideoCardImpl({
   mutedRef.current = muted;
   const hasAnyBorrowedSoundRef = useRef(hasAnyBorrowedSound);
   hasAnyBorrowedSoundRef.current = hasAnyBorrowedSound;
-  const onToggleMuteRef = useRef(onToggleMute);
-  onToggleMuteRef.current = onToggleMute;
 
   const setVideoRef = useCallback((el: HTMLVideoElement | null) => {
     ref.current = el;
@@ -654,23 +644,9 @@ function VideoCardImpl({
         if (a.muted !== isMutedNow) a.muted = isMutedNow;
         if (!isMutedNow && a.volume === 0) a.volume = 1;
         if (!a.paused) return;
-        const p = a.play();
-        if (p && typeof p.catch === "function") {
-          p.catch((err: unknown) => {
-            if (isUnsupportedAudioError(err)) {
-              setSoundAudioFailed(true);
-              return;
-            }
-            if (!mutedRef.current && shouldAutoMuteOnPlayError(err)) {
-              a.muted = true;
-              if (Date.now() - lastAutoMuteAt > 300) {
-                lastAutoMuteAt = Date.now();
-                onToggleMuteRef.current();
-              }
-              void a.play().catch(() => {});
-            }
-          });
-        }
+        void playMediaWithChosenSound(a, isMutedNow).catch((err: unknown) => {
+          if (isUnsupportedAudioError(err)) setSoundAudioFailed(true);
+        });
       } catch {
         /* audio element not ready yet */
       }
@@ -966,30 +942,16 @@ function VideoCardImpl({
       const desiredMuted = overrideMuted ?? muted;
       syncVideoAudioElement(el, desiredMuted, hasAnyBorrowedSound);
       claimActivePlayback(el);
-      const p = el.play();
-      if (p && typeof p.catch === "function") {
-        p.catch((err: unknown) => {
-          // Only fall back to muted autoplay on an actual browser autoplay
-          // policy block (`NotAllowedError`), never on routine `AbortError`s.
-          if (!el.muted && el.paused && shouldAutoMuteOnPlayError(err)) {
-            el.muted = true;
-            if (!desiredMuted && Date.now() - lastAutoMuteAt > 300) {
-              lastAutoMuteAt = Date.now();
-              onToggleMute();
-            }
-            el.play().catch(() => {});
-          }
-        });
-      }
+      void playMediaWithChosenSound(el, desiredMuted, hasAnyBorrowedSound).catch(() => {
+        // Never turn a browser's audible-autoplay rejection into silent playback.
+      });
     },
-    [hasAnyBorrowedSound, isImage, matureLocked, muted, onToggleMute],
+    [hasAnyBorrowedSound, isImage, matureLocked, muted],
   );
 
-  // Sound on/off lives in the share menu. The DOM is updated inside the tap
-  // itself (not only through state) because phones only allow sound to start
-  // from a direct user action.
+  // Sound on/off lives in the share menu. Apply the choice to the DOM at once
+  // so both the current playback and the next play request use that setting.
   const toggleSound = () => {
-    markUserSoundChoice();
     const nextMuted = !muted;
     onToggleMute();
     const v = ref.current;
@@ -1025,9 +987,8 @@ function VideoCardImpl({
   const canToggleSound =
     (!isImage || hasAnyBorrowedSound || Boolean(song) || isTikTok) && !matureLocked;
 
-  // Strictly reconcile DOM muted/volume with React state so an earlier
-  // autoplay fallback or borrowed-sound transition can never leave a card muted
-  // while the speaker button shows unmuted.
+  // Strictly reconcile DOM muted/volume with React state so a borrowed-sound
+  // transition can never leave a card muted while the app says sound is on.
   useEffect(() => {
     const v = ref.current;
     syncVideoAudioElement(v, muted, hasAnyBorrowedSound);
@@ -1888,19 +1849,8 @@ function VideoCardImpl({
                     if (hasBorrowedSound) syncSound(true);
                   }}
                   onVolumeChange={(e) => {
-                    const v = e.currentTarget;
-                    if (muted || hasAnyBorrowedSound) return;
-                    if (v.volume === 0) v.volume = 1;
-                    if (v.muted && !v.paused) {
-                      v.muted = false;
-                      if (v.paused) {
-                        v.muted = true;
-                        if (Date.now() - lastAutoMuteAt > 300) {
-                          lastAutoMuteAt = Date.now();
-                          onToggleMute();
-                        }
-                        void v.play().catch(() => {});
-                      }
+                    if (!muted && !hasAnyBorrowedSound) {
+                      syncVideoAudioElement(e.currentTarget, false, false);
                     }
                   }}
                   onWaiting={() => {
@@ -2106,53 +2056,6 @@ function VideoCardImpl({
                 onError={() => setSoundAudioFailed(true)}
                 aria-hidden
               />
-            )}
-
-            {/*
-              Escape hatch for browsers that will not let a page start a
-              cross-origin YouTube player with sound (iOS Safari, strict
-              autoplay). The shared player is normally off-screen; this grows it
-              into a small on-screen player so the viewer's tap lands inside
-              YouTube's own frame, which is the one gesture YouTube always
-              honours.
-            */}
-            {ytOverlayMine && (ytOverlayBlocked || ytOverlay.visible) && !matureLocked && (
-              <button
-                type="button"
-                aria-label={ytOverlay.visible ? "Hide sound player" : "Tap to hear the sound"}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (ytOverlay.visible) {
-                    setYouTubeSoundOverlayVisible(false);
-                    return;
-                  }
-                  if (muted) onToggleMute();
-                  setYouTubeSoundOverlayVisible(true);
-                  if (borrowedYouTubeId) {
-                    void playYouTubeSoundOverlay({
-                      videoId: borrowedYouTubeId,
-                      owner: overlayOwnerRef.current,
-                      start: youtubeClipStart(sound?.id ?? borrowedYouTubeId),
-                      muted: false,
-                      volume: 100,
-                    });
-                  }
-                }}
-                className="absolute right-3 top-[calc(env(safe-area-inset-top)+6.5rem)] z-20 flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1.5 text-xs font-semibold text-white backdrop-blur-sm md:top-[3.25rem]"
-              >
-                {ytOverlay.visible ? (
-                  <>
-                    <VolumeX className="h-4 w-4" aria-hidden />
-                    <span>Hide sound player</span>
-                  </>
-                ) : (
-                  <>
-                    <Volume2 className="h-4 w-4" aria-hidden />
-                    <span>Tap to hear the sound</span>
-                  </>
-                )}
-              </button>
             )}
 
             {/*

@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-const { mockGetUser, mockOnAuthStateChange } = vi.hoisted(() => ({
+const { mockGetUser, mockOnAuthStateChange, mockLovableSignInWithOAuth } = vi.hoisted(() => ({
   mockGetUser: vi.fn(),
   mockOnAuthStateChange: vi.fn(),
+  mockLovableSignInWithOAuth: vi.fn(),
 }));
 
 vi.mock("@/integrations/supabase/client", () => ({
@@ -14,6 +15,22 @@ vi.mock("@/integrations/supabase/client", () => ({
       signInWithPassword: vi.fn(),
       signUp: vi.fn(),
       updateUser: vi.fn(),
+    },
+  },
+}));
+
+vi.mock("@/integrations/lovable/index", () => ({
+  lovable: {
+    auth: {
+      signInWithOAuth: (...args: unknown[]) => mockLovableSignInWithOAuth(...args),
+    },
+  },
+}));
+
+vi.mock("@/integrations/lovable", () => ({
+  lovable: {
+    auth: {
+      signInWithOAuth: (...args: unknown[]) => mockLovableSignInWithOAuth(...args),
     },
   },
 }));
@@ -54,9 +71,10 @@ vi.mock("@/components/KidsPinModal", () => ({
 import { PhoneAuthDialog } from "@/components/PhoneAuthDialog";
 import { LoginMethods } from "@/components/LoginMethods";
 
-describe("email-only login visibility", () => {
+describe("all login methods visibility", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockLovableSignInWithOAuth.mockResolvedValue({ redirected: true });
     mockGetUser.mockResolvedValue({
       data: {
         user: {
@@ -71,27 +89,34 @@ describe("email-only login visibility", () => {
     });
   });
 
-  it("shows only email sign-in in the auth dialog and hides phone, Apple, Google, and Microsoft", () => {
+  it("shows Phone, Email, Google, Apple, and Microsoft sign-in options in the auth dialog", async () => {
     render(<PhoneAuthDialog />);
 
-    expect(screen.getByLabelText(/^Email$/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/^Password$/i)).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Phone/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Email/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Phone number/i)).toBeInTheDocument();
 
-    expect(screen.queryByRole("tab", { name: /Phone/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Continue with Apple/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Continue with Google/i })).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: /Continue with Microsoft/i }),
-    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Continue with Google/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Continue with Apple/i })).toBeInTheDocument();
+    const microsoft = screen.getByRole("button", { name: /Continue with Microsoft/i });
+    expect(microsoft).toBeInTheDocument();
+
+    fireEvent.click(microsoft);
+    await waitFor(() => {
+      expect(mockLovableSignInWithOAuth).toHaveBeenCalledWith("microsoft", {
+        redirect_uri: window.location.origin,
+      });
+    });
   });
 
-  it("shows only email in account Ways to log in", async () => {
+  it("shows Phone, Email, Google, Apple, and Microsoft in account Ways to log in", async () => {
     render(<LoginMethods />);
 
     expect(await screen.findByText("drew@example.com")).toBeInTheDocument();
-    expect(screen.queryByText(/Phone/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/^google$/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/^apple$/i)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Connect$/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/^Phone$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Google$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Apple$/i)).toBeInTheDocument();
+    expect(screen.getByText(/^Microsoft$/i)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Connect$/i })).toHaveLength(3);
   });
 });

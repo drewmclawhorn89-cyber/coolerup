@@ -1,27 +1,16 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Film, Play, Plus, Search, Upload, WifiOff, X } from "lucide-react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Film, Play, Plus, Search, Upload, WifiOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useYouTubeDurations, withYouTubeDurations } from "@/lib/useYouTubeDurations";
 import { FullVideoCard } from "@/components/FullVideoCard";
 import { FullVideoGridSkeleton } from "@/components/Skeletons";
 import { FeedLoadingSpinner } from "@/components/FeedLoadingSpinner";
-import { VerifiedBadge } from "@/components/VerifiedBadge";
 import { useAuth } from "@/hooks/useAuth";
 import { hasAdFreeAccess, useOfflineUnlocked, usePlanEntitlementSync } from "@/lib/subscriptions";
-import { FULL_VIDEO_CATEGORIES, listFullVideos, type FullVideo } from "@/lib/fullVideos";
-import { isMatureVideo, showMatureVideos } from "@/lib/matureVideos";
-import {
-  fetchMyLikes,
-  formatCount,
-  formatPostedTime,
-  listUploadedShortVideos,
-  parseCaption,
-  resolveVideoUrl,
-  type Video,
-} from "@/lib/loop";
-import { isLiteMode, useNetwork } from "@/lib/network";
-import { preloadModeFor } from "@/lib/feedPaging";
+import { FULL_VIDEO_CATEGORIES, listFullVideosPage, type FullVideo } from "@/lib/fullVideos";
+import { showMatureVideos } from "@/lib/matureVideos";
+import { type Video } from "@/lib/loop";
 import {
   MAX_OFFLINE_VIDEOS,
   clearAllDownloads,
@@ -52,14 +41,6 @@ const EditFullVideoDialog = lazy(() =>
 const OfflinePaywallDialog = lazy(() =>
   import("@/components/OfflinePaywallDialog").then((m) => ({ default: m.OfflinePaywallDialog })),
 );
-const UploadDialog = lazy(() =>
-  import("@/components/UploadDialog").then((m) => ({ default: m.UploadDialog })),
-);
-const VideoCard = lazy(() =>
-  import("@/components/VideoCard").then((m) => ({ default: m.VideoCard })),
-);
-
-const SHORTS_PAGE_SIZE = 12;
 
 /**
  * Load 10 videos at a time and fetch the next 10 when scrolling to the bottom.
@@ -97,9 +78,6 @@ function VideosPage() {
   const online = useIsOnline();
   const navigate = useNavigate();
 
-  const net = useNetwork();
-  const lite = isLiteMode(net);
-
   const [activeTab, setActiveTab] = useState<"full" | "shorts">("full");
   const [category, setCategory] = useState<string>("All");
   const [searchInput, setSearchInput] = useState("");
@@ -108,18 +86,14 @@ function VideosPage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
+  const [nextOffset, setNextOffset] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [shortVideos, setShortVideos] = useState<Video[]>([]);
+  const [shortVideos, setShortVideos] = useState<FullVideo[]>([]);
   const [shortsLoading, setShortsLoading] = useState(false);
   const [shortsLoadingMore, setShortsLoadingMore] = useState(false);
   const [shortsHasMore, setShortsHasMore] = useState(false);
   const [shortsOffset, setShortsOffset] = useState(0);
   const [shortsError, setShortsError] = useState<string | null>(null);
-  const [uploadingShort, setUploadingShort] = useState(false);
-  const [shortViewIndex, setShortViewIndex] = useState<number | null>(null);
-  const [activeShortViewIndex, setActiveShortViewIndex] = useState(0);
-  const [likedShortIds, setLikedShortIds] = useState<Set<string>>(new Set());
-  const [shortMuted, setShortMuted] = useState(false);
   const [editing, setEditing] = useState<FullVideo | null>(null);
   const [addingFacebook, setAddingFacebook] = useState(false);
   const [addingYouTube, setAddingYouTube] = useState(false);
@@ -145,17 +119,17 @@ function VideosPage() {
    */
   const applyYouTubeDurations = useCallback((durations: Record<string, number>) => {
     setVideos((list) => withYouTubeDurations(list, durations));
+    setShortVideos((list) => withYouTubeDurations(list, durations));
     setSavedVideos((list) => withYouTubeDurations(list, durations));
   }, []);
-  useYouTubeDurations(videos, applyYouTubeDurations);
+  const allShownFullVideos = useMemo(() => [...videos, ...shortVideos], [videos, shortVideos]);
+  useYouTubeDurations(allShownFullVideos, applyYouTubeDurations);
 
   /** Guards against a stale page landing after the filters changed. */
   const requestRef = useRef(0);
   const shortsRequestRef = useRef(0);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const shortsSentinelRef = useRef<HTMLDivElement | null>(null);
-  const shortViewerRef = useRef<HTMLDivElement | null>(null);
-  const shortScrollTimerRef = useRef<number | null>(null);
 
   // Debounce typing so we don't hit the API on every keystroke.
   useEffect(() => {
@@ -163,7 +137,7 @@ function VideosPage() {
     return () => window.clearTimeout(t);
   }, [searchInput]);
 
-  /** First page for the current filters. */
+  /** First page of enabled long-form videos for the current filters. */
   const load = useCallback(async () => {
     // The offline shelf is read from IndexedDB, not the network.
     if (offlineOnly || activeTab !== "full") return;
@@ -171,24 +145,27 @@ function VideosPage() {
     setLoading(true);
     setError(null);
     try {
+      const includeMature = showMatureVideos();
       // `viewerId` keeps in-flight uploads visible to their owner only.
-      const page = await listFullVideos({
+      const page = await listFullVideosPage({
         category,
         search,
         limit: PAGE_SIZE,
         offset: 0,
         viewerId: auth.user?.id ?? null,
+        lengthFilter: "long",
+        includeMature,
       });
       if (token !== requestRef.current) return;
-      const shown = showMatureVideos() ? page : page.filter((v) => !v.is_mature);
       // Mix the order so the tab feels fresh each visit; search keeps relevance order.
-      setVideos(search ? shown : shuffle(shown));
-      // A short page means there is nothing after it.
-      setHasMore(page.length === PAGE_SIZE);
+      setVideos(search ? page.videos : shuffle(page.videos));
+      setNextOffset(page.nextOffset);
+      setHasMore(page.hasMore);
     } catch (err) {
       if (token !== requestRef.current) return;
       setError(err instanceof Error ? err.message : "Could not load videos.");
       setVideos([]);
+      setNextOffset(0);
       setHasMore(false);
     } finally {
       if (token === requestRef.current) setLoading(false);
@@ -199,22 +176,25 @@ function VideosPage() {
     void load();
   }, [load]);
 
-  /** First page of uploaded short-form videos for the Shorts tab. */
+  /** First page of enabled short-form videos inside the Full Videos library. */
   const loadShorts = useCallback(async () => {
     if (offlineOnly || activeTab !== "shorts") return;
     const token = ++shortsRequestRef.current;
     setShortsLoading(true);
     setShortsError(null);
     try {
-      const page = await listUploadedShortVideos({
+      const includeMature = showMatureVideos();
+      const page = await listFullVideosPage({
+        category,
         search,
-        limit: SHORTS_PAGE_SIZE,
+        limit: PAGE_SIZE,
         offset: 0,
         viewerId: auth.user?.id ?? null,
+        lengthFilter: "short",
+        includeMature,
       });
       if (token !== shortsRequestRef.current) return;
-      const shown = showMatureVideos() ? page.videos : page.videos.filter((v) => !v.is_mature);
-      setShortVideos(shown);
+      setShortVideos(search ? page.videos : shuffle(page.videos));
       setShortsOffset(page.nextOffset);
       setShortsHasMore(page.hasMore);
     } catch (err) {
@@ -226,39 +206,11 @@ function VideosPage() {
     } finally {
       if (token === shortsRequestRef.current) setShortsLoading(false);
     }
-  }, [search, auth.user?.id, offlineOnly, activeTab]);
+  }, [category, search, auth.user?.id, offlineOnly, activeTab]);
 
   useEffect(() => {
     void loadShorts();
   }, [loadShorts]);
-
-  const shortViewerOpen = shortViewIndex !== null;
-  const authUserId = auth.user?.id ?? null;
-  useEffect(() => {
-    if (!shortViewerOpen || !authUserId) return;
-    void fetchMyLikes()
-      .then(setLikedShortIds)
-      .catch(() => {});
-  }, [shortViewerOpen, authUserId]);
-
-  useEffect(() => {
-    if (shortViewIndex === null) return;
-    setActiveShortViewIndex(shortViewIndex);
-    const el = shortViewerRef.current;
-    const child = el?.children[shortViewIndex] as HTMLElement | undefined;
-    if (el && child) el.scrollTop = child.offsetTop;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setShortViewIndex(null);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      if (shortScrollTimerRef.current !== null) {
-        window.clearTimeout(shortScrollTimerRef.current);
-        shortScrollTimerRef.current = null;
-      }
-    };
-  }, [shortViewIndex]);
 
   /** Read the offline shelf, and keep it fresh as downloads are added/removed. */
   useEffect(() => {
@@ -335,28 +287,31 @@ function VideosPage() {
     }
   }, [clearing]);
 
-  /** Append the next page. Safe to call repeatedly; the guard prevents doubles. */
+  /** Append the next page of long-form videos. */
   const loadMore = useCallback(async () => {
     if (offlineOnly || activeTab !== "full" || loadingMore || loading || !hasMore) return;
     const token = requestRef.current;
     setLoadingMore(true);
     try {
-      const page = await listFullVideos({
+      const includeMature = showMatureVideos();
+      const page = await listFullVideosPage({
         category,
         search,
         limit: PAGE_SIZE,
-        offset: videos.length,
+        offset: nextOffset,
         viewerId: auth.user?.id ?? null,
+        lengthFilter: "long",
+        includeMature,
       });
       if (token !== requestRef.current) return;
       setVideos((prev) => {
         // Dedupe: a video created between pages would otherwise appear twice.
         const seen = new Set(prev.map((v) => v.id));
-        const visible = showMatureVideos() ? page : page.filter((v) => !v.is_mature);
-        const fresh = visible.filter((v) => !seen.has(v.id));
+        const fresh = page.videos.filter((v) => !seen.has(v.id));
         return [...prev, ...(search ? fresh : shuffle(fresh))];
       });
-      setHasMore(page.length === PAGE_SIZE);
+      setNextOffset(page.nextOffset);
+      setHasMore(page.hasMore);
     } catch {
       // Leave `hasMore` alone so scrolling again retries.
     } finally {
@@ -368,12 +323,13 @@ function VideosPage() {
     loadingMore,
     loading,
     hasMore,
-    videos.length,
+    nextOffset,
     category,
     search,
     auth.user?.id,
   ]);
 
+  /** Append the next page of short-form videos inside Full Videos. */
   const loadMoreShorts = useCallback(async () => {
     if (
       offlineOnly ||
@@ -387,17 +343,21 @@ function VideosPage() {
     const token = shortsRequestRef.current;
     setShortsLoadingMore(true);
     try {
-      const page = await listUploadedShortVideos({
+      const includeMature = showMatureVideos();
+      const page = await listFullVideosPage({
+        category,
         search,
-        limit: SHORTS_PAGE_SIZE,
+        limit: PAGE_SIZE,
         offset: shortsOffset,
         viewerId: auth.user?.id ?? null,
+        lengthFilter: "short",
+        includeMature,
       });
       if (token !== shortsRequestRef.current) return;
       setShortVideos((prev) => {
         const seen = new Set(prev.map((v) => v.id));
-        const visible = showMatureVideos() ? page.videos : page.videos.filter((v) => !v.is_mature);
-        return [...prev, ...visible.filter((v) => !seen.has(v.id))];
+        const fresh = page.videos.filter((v) => !seen.has(v.id));
+        return [...prev, ...(search ? fresh : shuffle(fresh))];
       });
       setShortsOffset(page.nextOffset);
       setShortsHasMore(page.hasMore);
@@ -413,6 +373,7 @@ function VideosPage() {
     shortsLoading,
     shortsHasMore,
     shortsOffset,
+    category,
     search,
     auth.user?.id,
   ]);
@@ -469,11 +430,39 @@ function VideosPage() {
       void auth.signIn();
       return;
     }
-    if (activeTab === "shorts" && !offlineOnly) {
-      setUploadingShort(true);
+    void navigate({ to: "/upload-full" });
+  };
+
+  const handleCardWatchCapture = (e: React.MouseEvent<HTMLDivElement>, list: FullVideo[]) => {
+    // Count the video being opened; on every 5th one, stop the
+    // navigation before the card's link can run and make the ad play
+    // first. Capture phase matters: the link decides to navigate in its
+    // own handler, so this has to speak before it does.
+    const anchor = (e.target as HTMLElement)?.closest?.(
+      "a[href*='/watch/']",
+    ) as HTMLAnchorElement | null;
+    if (!anchor) return;
+    const rawId = (anchor.getAttribute("href") ?? "").split("/watch/")[1];
+    if (!rawId) return;
+    const id = decodeURIComponent(rawId);
+    const clickedVideo = list.find((v) => v.id === id || v.id === rawId);
+    if (
+      anchor.dataset["youtube"] === "1" ||
+      anchor.dataset["facebook"] === "1" ||
+      isYouTubeFullVideo(clickedVideo) ||
+      isFacebookFullVideo(clickedVideo)
+    ) {
       return;
     }
-    void navigate({ to: "/upload-full" });
+    // Free accounts see YouTube-style ads on Coolerup-posted videos here.
+    // Plus and higher, including free trials, skip the pre-roll and every-5 break.
+    if (!adFree) {
+      markPreRoll(id);
+      if (recordVideoWatch()) {
+        e.preventDefault();
+        setPendingWatch(id);
+      }
+    }
   };
 
   return (
@@ -545,11 +534,7 @@ function VideosPage() {
           <button
             type="button"
             onClick={startUpload}
-            aria-label={
-              activeTab === "shorts" && !offlineOnly
-                ? "Upload a short video"
-                : "Upload a full video"
-            }
+            aria-label="Upload a video"
             className="flex shrink-0 items-center gap-1 rounded-full create-pink px-3 py-2 text-sm font-semibold"
           >
             <Upload className="h-4 w-4" />
@@ -557,7 +542,7 @@ function VideosPage() {
           </button>
         </form>
 
-        {/* Sub-tabs inside Full Videos: Long-form videos, uploaded Shorts, and Offline */}
+        {/* Sub-tabs inside Full Videos: Long-form videos, short-form videos, and Offline */}
         <div className="-mx-3 mt-2 flex items-center gap-2 overflow-x-auto px-3 pb-1 no-scrollbar">
           <div role="tablist" aria-label="Video sections" className="flex items-center gap-2">
             <button
@@ -622,8 +607,8 @@ function VideosPage() {
           </button>
         </div>
 
-        {/* Category chips for Full videos */}
-        {!offlineOnly && activeTab === "full" && (
+        {/* Category chips for Full videos and Shorts */}
+        {!offlineOnly && (
           <div className="-mx-3 mt-1.5 flex gap-2 overflow-x-auto px-3 pb-1 no-scrollbar">
             {FULL_VIDEO_CATEGORIES.map((c) => (
               <button
@@ -770,38 +755,40 @@ function VideosPage() {
         )
       ) : activeTab === "shorts" ? (
         shortsLoading ? (
-          <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
-            {Array.from({ length: 12 }).map((_, i) => (
-              <div key={i} className="space-y-1.5">
-                <div className="aspect-[9/16] w-full animate-pulse rounded-xl bg-zinc-800" />
-                <div className="h-3 w-4/5 animate-pulse rounded bg-zinc-800" />
-                <div className="h-2.5 w-1/2 animate-pulse rounded bg-zinc-800" />
-              </div>
-            ))}
+          <div className="mt-3">
+            <FullVideoGridSkeleton count={6} />
           </div>
         ) : shortVideos.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
             <p className="text-base font-semibold">No short videos yet</p>
             <p className="mt-1 max-w-xs text-sm text-muted-foreground">
               {search
-                ? `No uploaded short videos matched "${search}".`
-                : "Uploaded short-form videos will appear here."}
+                ? `No short videos matched "${search}".`
+                : "Short-form videos (60s or less, YouTube Shorts, and Facebook Reels) added here will appear in this tab."}
             </p>
             <button
               type="button"
               onClick={startUpload}
               className="mt-4 rounded-full create-pink px-4 py-2 text-sm font-semibold"
             >
-              Upload a short video
+              Upload a video
             </button>
           </div>
         ) : (
           <div
-            aria-label="Uploaded short videos"
-            className="mt-3 grid grid-cols-3 gap-x-2 gap-y-4 sm:grid-cols-4 lg:grid-cols-6"
+            aria-label="Short-form videos"
+            className="mt-3 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-4"
+            onClickCapture={(e) => handleCardWatchCapture(e, shortVideos)}
           >
             {shortVideos.map((v, i) => (
-              <ShortVideoTile key={v.id} video={v} onOpen={() => setShortViewIndex(i)} />
+              <Fragment key={v.id}>
+                <FullVideoCard
+                  video={v}
+                  showBadge={false}
+                  onEdit={auth.user && v.user_id === auth.user.id ? setEditing : undefined}
+                />
+                {!adFree && i === 2 && <AdTile />}
+              </Fragment>
             ))}
           </div>
         )
@@ -829,37 +816,7 @@ function VideosPage() {
         /* Two columns on phones, more as the screen grows — like YouTube's grid. */
         <div
           className="mt-3 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-4"
-          onClickCapture={(e) => {
-            // Count the video being opened; on every 5th one, stop the
-            // navigation before the card's link can run and make the ad play
-            // first. Capture phase matters: the link decides to navigate in its
-            // own handler, so this has to speak before it does.
-            const anchor = (e.target as HTMLElement)?.closest?.(
-              "a[href*='/watch/']",
-            ) as HTMLAnchorElement | null;
-            if (!anchor) return;
-            const rawId = (anchor.getAttribute("href") ?? "").split("/watch/")[1];
-            if (!rawId) return;
-            const id = decodeURIComponent(rawId);
-            const clickedVideo = videos.find((v) => v.id === id || v.id === rawId);
-            if (
-              anchor.dataset["youtube"] === "1" ||
-              anchor.dataset["facebook"] === "1" ||
-              isYouTubeFullVideo(clickedVideo) ||
-              isFacebookFullVideo(clickedVideo)
-            ) {
-              return;
-            }
-            // Free accounts see YouTube-style ads on Coolerup-posted videos here.
-            // Plus and higher, including free trials, skip the pre-roll and every-5 break.
-            if (!adFree) {
-              markPreRoll(id);
-              if (recordVideoWatch()) {
-                e.preventDefault();
-                setPendingWatch(id);
-              }
-            }
-          }}
+          onClickCapture={(e) => handleCardWatchCapture(e, videos)}
         >
           {videos.map((v, i) => (
             <Fragment key={v.id}>
@@ -908,80 +865,6 @@ function VideosPage() {
         </div>
       )}
 
-      {shortViewIndex !== null && shortVideos.length > 0 && (
-        <div className="fixed inset-0 z-40 bg-black">
-          <button
-            type="button"
-            onClick={() => setShortViewIndex(null)}
-            aria-label="Close short video viewer"
-            className="absolute left-3 top-[calc(env(safe-area-inset-top)+0.75rem)] z-50 flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
-          <div
-            ref={shortViewerRef}
-            onScroll={(e) => {
-              const el = e.currentTarget;
-              const vh = el.clientHeight || window.innerHeight || 1;
-              const nextIdx = Math.max(0, Math.round(el.scrollTop / vh));
-              const commit = () => {
-                shortScrollTimerRef.current = null;
-                const h = el.clientHeight || window.innerHeight || 1;
-                const settled = Math.max(0, Math.round(el.scrollTop / h));
-                setActiveShortViewIndex((cur) => (cur === settled ? cur : settled));
-              };
-              if (shortScrollTimerRef.current !== null) {
-                window.clearTimeout(shortScrollTimerRef.current);
-                shortScrollTimerRef.current = null;
-              }
-              if (Math.abs(el.scrollTop - nextIdx * vh) <= 2) {
-                commit();
-              } else {
-                shortScrollTimerRef.current = window.setTimeout(commit, 140);
-              }
-              if (
-                shortsHasMore &&
-                el.scrollHeight - el.scrollTop - el.clientHeight < el.clientHeight * 2
-              ) {
-                void loadMoreShorts();
-              }
-            }}
-            className="h-dvh snap-y snap-mandatory overflow-y-scroll overscroll-contain [overflow-anchor:none]"
-          >
-            <Suspense fallback={<FeedLoadingSpinner />}>
-              {shortVideos.map((video, idx) => {
-                const preloadMode = preloadModeFor(idx, activeShortViewIndex, { lite });
-                return (
-                  <div
-                    key={video.id}
-                    data-feed-slot="true"
-                    className="h-dvh snap-start snap-always"
-                  >
-                    <VideoCard
-                      video={video}
-                      liked={likedShortIds.has(video.id)}
-                      muted={shortMuted}
-                      preloadMode={preloadMode}
-                      nestedSnap
-                      onToggleMute={() => setShortMuted((value) => !value)}
-                      onAutoMute={() => setShortMuted(true)}
-                      onLikeChange={(videoId, on) =>
-                        setLikedShortIds((prev) => {
-                          const next = new Set(prev);
-                          if (on) next.add(videoId);
-                          else next.delete(videoId);
-                          return next;
-                        })
-                      }
-                    />
-                  </div>
-                );
-              })}
-            </Suspense>
-          </div>
-        </div>
-      )}
-
       {/* Owner-only editor, opened from the pencil on a card. */}
       {addingFacebook && (
         <Suspense fallback={null}>
@@ -990,11 +873,11 @@ function VideosPage() {
             onClose={() => setAddingFacebook(false)}
             onAdded={() => {
               setOfflineOnly(false);
-              setActiveTab("full");
               setCategory("All");
               setSearchInput("");
               setSearch("");
-              void load();
+              if (activeTab === "shorts") void loadShorts();
+              else void load();
             }}
           />
         </Suspense>
@@ -1006,25 +889,11 @@ function VideosPage() {
             onClose={() => setAddingYouTube(false)}
             onAdded={() => {
               setOfflineOnly(false);
-              setActiveTab("full");
               setCategory("All");
               setSearchInput("");
               setSearch("");
-              void load();
-            }}
-          />
-        </Suspense>
-      )}
-      {uploadingShort && auth.user && (
-        <Suspense fallback={null}>
-          <UploadDialog
-            defaultUsername={auth.handle ?? auth.onboarding.username ?? "user"}
-            onClose={() => setUploadingShort(false)}
-            onDone={() => {
-              setUploadingShort(false);
-              setOfflineOnly(false);
-              setActiveTab("shorts");
-              void loadShorts();
+              if (activeTab === "shorts") void loadShorts();
+              else void load();
             }}
           />
         </Suspense>
@@ -1036,8 +905,14 @@ function VideosPage() {
             userId={auth.user.id}
             open
             onClose={() => setEditing(null)}
-            onSaved={(next) => setVideos((prev) => prev.map((v) => (v.id === next.id ? next : v)))}
-            onDeleted={(id) => setVideos((prev) => prev.filter((v) => v.id !== id))}
+            onSaved={(next) => {
+              setVideos((prev) => prev.map((v) => (v.id === next.id ? next : v)));
+              setShortVideos((prev) => prev.map((v) => (v.id === next.id ? next : v)));
+            }}
+            onDeleted={(id) => {
+              setVideos((prev) => prev.filter((v) => v.id !== id));
+              setShortVideos((prev) => prev.filter((v) => v.id !== id));
+            }}
           />
         </Suspense>
       )}
@@ -1060,94 +935,6 @@ function VideosPage() {
         </Suspense>
       )}
     </div>
-  );
-}
-
-function ShortVideoTile({ video, onOpen }: { video: Video; onOpen: () => void }) {
-  const boxRef = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(false);
-  const [src, setSrc] = useState("");
-  const caption = parseCaption(video.caption || "").text;
-  const mature = isMatureVideo(video);
-  const handle = video.poster_username || video.username;
-
-  useEffect(() => {
-    const el = boxRef.current;
-    if (!el) return;
-    if (typeof IntersectionObserver === "undefined") {
-      setNear(true);
-      return;
-    }
-    const obs = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) {
-          setNear(true);
-          obs.disconnect();
-        }
-      },
-      { rootMargin: "300px" },
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!near) return;
-    let alive = true;
-    void resolveVideoUrl(video.video_url)
-      .then((url) => {
-        if (alive) setSrc(url);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [near, video.video_url]);
-
-  const posted = formatPostedTime(video.created_at);
-
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      aria-label={caption ? `${caption} by @${handle}` : `Open short video by @${handle}`}
-      className="group block min-w-0 text-left focus-visible:outline-none"
-    >
-      <div
-        ref={boxRef}
-        className="relative aspect-[9/16] w-full overflow-hidden rounded-xl bg-zinc-900"
-      >
-        {src ? (
-          <video
-            src={`${src}#t=0.5`}
-            muted
-            playsInline
-            preload="metadata"
-            className={`h-full w-full object-cover transition duration-200 group-hover:scale-[1.02] ${
-              mature ? "scale-110 blur-xl" : ""
-            }`}
-          />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center bg-zinc-900 text-muted-foreground">
-            <Play className="h-6 w-6" />
-          </div>
-        )}
-      </div>
-      <div className="mt-1.5 min-w-0">
-        {caption ? (
-          <p className="line-clamp-2 text-[12px] font-semibold leading-snug text-foreground">
-            {caption}
-          </p>
-        ) : null}
-        <p className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-          <span className="truncate">@{handle}</span>
-          <VerifiedBadge username={handle} showPlan={false} />
-        </p>
-        <p className="truncate text-[11px] text-muted-foreground">
-          {formatCount(video.views_count ?? 0)} views{posted ? ` · ${posted}` : ""}
-        </p>
-      </div>
-    </button>
   );
 }
 

@@ -4,12 +4,7 @@ import type { ReactNode } from "react";
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
-  listFullVideos: vi.fn(),
-  listUploadedShortVideos: vi.fn(),
-  fetchMyLikes: vi.fn(),
-  resolveVideoUrl: vi.fn(),
   loadBannedHandles: vi.fn(),
-  prewarmVideoUrls: vi.fn(),
   filterVideosForPrivacy: vi.fn(),
   dbRows: [] as Record<string, unknown>[],
   authState: {
@@ -37,6 +32,19 @@ vi.mock("@/integrations/supabase/client", () => ({
       getSession: async () => ({ data: { session: { user: { id: "viewer-1" } } } }),
       getUser: async () => ({ data: { user: { id: "viewer-1" } } }),
     },
+    storage: {
+      from: () => ({
+        createSignedUrl: async (path: string) => ({
+          data: { signedUrl: `https://cdn.example/${path}` },
+          error: null,
+        }),
+      }),
+    },
+  },
+}));
+
+vi.mock("@/lib/untypedDb", () => ({
+  untypedDb: {
     from: () => {
       const builder: Record<string, unknown> = {
         select: () => builder,
@@ -44,19 +52,11 @@ vi.mock("@/integrations/supabase/client", () => ({
         is: () => builder,
         or: () => builder,
         order: () => builder,
-        range: () => Promise.resolve({ data: mocks.dbRows, error: null }),
+        range: () => builder,
+        then: (resolve: (val: unknown) => unknown) =>
+          Promise.resolve({ data: mocks.dbRows, error: null }).then(resolve),
       };
       return builder;
-    },
-    rpc: () => Promise.resolve({ data: [], error: null }),
-    storage: {
-      from: () => ({
-        createSignedUrl: async (path: string) => ({
-          data: { signedUrl: `https://cdn.example/${path}` },
-          error: null,
-        }),
-        createSignedUrls: async () => ({ data: [], error: null }),
-      }),
     },
   },
 }));
@@ -69,10 +69,6 @@ vi.mock("@/lib/safety", async (importOriginal) => ({
 vi.mock("@/lib/privateAccount", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/privateAccount")>()),
   filterVideosForPrivacy: (rows: unknown[]) => mocks.filterVideosForPrivacy(rows),
-}));
-vi.mock("@/lib/fullVideos", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/fullVideos")>()),
-  listFullVideos: (...args: unknown[]) => mocks.listFullVideos(...args),
 }));
 vi.mock("@/lib/subscriptions", () => ({
   hasAdFreeAccess: () => true,
@@ -90,207 +86,250 @@ vi.mock("@/components/FullVideoCard", () => ({
   ),
 }));
 vi.mock("@/components/VerifiedBadge", () => ({ VerifiedBadge: () => null }));
-vi.mock("@/components/VideoCard", () => ({
-  VideoCard: ({ video }: { video: { id: string; caption: string } }) => (
-    <div data-testid={`short-player-${video.id}`}>{video.caption}</div>
-  ),
-}));
-vi.mock("@/components/UploadDialog", () => ({
-  UploadDialog: ({ onClose, onDone }: { onClose: () => void; onDone: () => void }) => (
-    <div data-testid="short-upload-dialog">
-      <button type="button" onClick={onDone}>
-        Finish upload
-      </button>
-      <button type="button" onClick={onClose}>
-        Cancel upload
-      </button>
-    </div>
-  ),
-}));
 
-import * as loopModule from "@/lib/loop";
+import * as fullVideosModule from "@/lib/fullVideos";
 import { Route as VideosRoute } from "@/routes/videos";
 
 beforeEach(() => {
   mocks.navigate.mockReset();
-  mocks.listFullVideos.mockReset().mockResolvedValue([
-    {
-      id: "full-1",
-      user_id: "u1",
-      username: "alex",
-      title: "Full Concert",
-      description: "",
-      video_url: "storage:full.mp4",
-      thumbnail_url: null,
-      duration: 600,
-      views: 12,
-      category: "Music",
-      tags: [],
-      created_at: new Date().toISOString(),
-    },
-  ]);
   mocks.loadBannedHandles.mockReset().mockResolvedValue(new Set(["banneduser"]));
   mocks.filterVideosForPrivacy.mockReset().mockImplementation(async (rows: unknown[]) => rows);
   mocks.dbRows = [];
 });
 
-describe("isUploadedShortVideo & listUploadedShortVideos", () => {
-  it("keeps uploaded short videos and excludes synced TikTok, Pexels, hidden, and photo rows", () => {
+describe("isShortFormFullVideo & listFullVideosPage", () => {
+  it("detects short-form full_videos by <=60s duration, YouTube Shorts URL, or Facebook Reel URL", () => {
     expect(
-      loopModule.isUploadedShortVideo({
-        video_url: "storage:user-1/clip.mp4",
-        is_tiktok: false,
-        tiktok_id: null,
-        source_provider: null,
-        hidden: false,
-        hidden_at: null,
+      fullVideosModule.isShortFormFullVideo({
+        duration: 45,
+        video_url: "storage:u1/full/clip.mp4",
       }),
     ).toBe(true);
 
     expect(
-      loopModule.isUploadedShortVideo({
-        video_url: "https://www.tiktok.com/@x/video/123",
-        is_tiktok: true,
-        tiktok_id: "123",
-        source_provider: null,
-        hidden: false,
-        hidden_at: null,
+      fullVideosModule.isShortFormFullVideo({
+        duration: 0,
+        video_url: "https://www.youtube.com/shorts/abc123",
+      }),
+    ).toBe(true);
+
+    expect(
+      fullVideosModule.isShortFormFullVideo({
+        duration: 0,
+        video_url: "https://www.facebook.com/reel/987654321",
+      }),
+    ).toBe(true);
+
+    expect(
+      fullVideosModule.isShortFormFullVideo({
+        duration: 185,
+        video_url: "storage:u1/full/concert.mp4",
       }),
     ).toBe(false);
 
     expect(
-      loopModule.isUploadedShortVideo({
-        video_url: "storage:pexels/456.mp4",
-        is_tiktok: false,
-        tiktok_id: null,
-        source_provider: "pexels",
-        hidden: false,
-        hidden_at: null,
-      }),
-    ).toBe(false);
-
-    expect(
-      loopModule.isUploadedShortVideo({
-        video_url: "storage:user-1/photo.jpg",
-        is_tiktok: false,
-        tiktok_id: null,
-        source_provider: null,
-        hidden: false,
-        hidden_at: null,
-      }),
-    ).toBe(false);
-
-    expect(
-      loopModule.isUploadedShortVideo({
-        video_url: "storage:user-1/hidden.mp4",
-        is_tiktok: false,
-        tiktok_id: null,
-        source_provider: null,
-        hidden: true,
-        hidden_at: null,
+      fullVideosModule.isShortFormFullVideo({
+        duration: 0,
+        video_url: "https://www.youtube.com/watch?v=long123",
       }),
     ).toBe(false);
   });
 
-  it("filters banned authors and private posts when listing uploaded short videos", async () => {
+  it("partitions enabled short-form and long-form videos inside full_videos while dropping disabled rows", async () => {
+    const now = new Date().toISOString();
     mocks.dbRows = [
       {
-        id: "short-ok",
-        user_id: "creator-1",
-        username: "creator",
-        caption: "Skate clip #fyp",
-        video_url: "storage:creator-1/skate.mp4",
-        likes_count: 5,
-        comments_count: 1,
-        shares_count: 0,
-        views_count: 42,
-        created_at: new Date().toISOString(),
-        is_tiktok: false,
-        source_provider: null,
-        is_private: false,
+        id: "long-1",
+        user_id: "u1",
+        username: "alex",
+        title: "Full Concert",
+        description: "",
+        video_url: "storage:u1/full/concert.mp4",
+        thumbnail_url: null,
+        duration: 600,
+        views: 12,
+        category: "Music",
+        tags: [],
+        status: "ready",
         hidden: false,
-        hidden_at: null,
+        created_at: now,
+      },
+      {
+        id: "short-upload",
+        user_id: "u2",
+        username: "maya",
+        title: "Quick Skate Trick",
+        description: "",
+        video_url: "storage:u2/full/trick.mp4",
+        thumbnail_url: null,
+        duration: 32,
+        views: 99,
+        category: "All",
+        tags: [],
+        status: "ready",
+        hidden: false,
+        created_at: now,
+      },
+      {
+        id: "short-yt",
+        user_id: "u3",
+        username: "sam",
+        title: "YT Short",
+        description: "",
+        video_url: "https://www.youtube.com/shorts/xyz999",
+        thumbnail_url: null,
+        is_youtube: true,
+        youtube_id: "xyz999",
+        duration: 0,
+        views: 5,
+        category: "All",
+        tags: [],
+        status: "ready",
+        hidden: false,
+        created_at: now,
+      },
+      {
+        id: "short-disabled-hidden",
+        user_id: "u4",
+        username: "mod",
+        title: "Hidden Short",
+        description: "",
+        video_url: "storage:u4/full/hidden.mp4",
+        thumbnail_url: null,
+        duration: 15,
+        views: 0,
+        category: "All",
+        tags: [],
+        status: "ready",
+        hidden: true,
+        created_at: now,
+      },
+      {
+        id: "short-disabled-failed",
+        user_id: "u4",
+        username: "mod",
+        title: "Failed Short",
+        description: "",
+        video_url: "storage:u4/full/failed.mp4",
+        thumbnail_url: null,
+        duration: 15,
+        views: 0,
+        category: "All",
+        tags: [],
+        status: "failed",
+        hidden: false,
+        created_at: now,
       },
       {
         id: "short-banned",
-        user_id: "creator-2",
+        user_id: "u5",
         username: "banneduser",
-        caption: "Bad clip",
-        video_url: "storage:creator-2/bad.mp4",
-        likes_count: 0,
-        comments_count: 0,
-        shares_count: 0,
-        created_at: new Date().toISOString(),
-        is_tiktok: false,
+        title: "Banned Short",
+        description: "",
+        video_url: "storage:u5/full/bad.mp4",
+        thumbnail_url: null,
+        duration: 20,
+        views: 0,
+        category: "All",
+        tags: [],
+        status: "ready",
         hidden: false,
-      },
-      {
-        id: "short-private-other",
-        user_id: "other-user",
-        username: "secret",
-        caption: "Private clip",
-        video_url: "storage:other-user/priv.mp4",
-        likes_count: 0,
-        comments_count: 0,
-        shares_count: 0,
-        created_at: new Date().toISOString(),
-        is_private: true,
-        hidden: false,
+        created_at: now,
       },
     ];
 
-    const page = await loopModule.listUploadedShortVideos({ viewerId: "viewer-1", limit: 12 });
-    expect(page.videos.map((v) => v.id)).toEqual(["short-ok"]);
-    expect(page.nextOffset).toBe(3);
-    expect(page.hasMore).toBe(false);
+    const longPage = await fullVideosModule.listFullVideosPage({
+      lengthFilter: "long",
+      viewerId: "viewer-1",
+    });
+    expect(longPage.videos.map((v) => v.id)).toEqual(["long-1"]);
+
+    const shortPage = await fullVideosModule.listFullVideosPage({
+      lengthFilter: "short",
+      viewerId: "viewer-1",
+    });
+    expect(shortPage.videos.map((v) => v.id)).toEqual(["short-upload", "short-yt"]);
   });
 });
 
-describe("Videos page > Shorts tab", () => {
-  it("switches to Shorts tab inside Full Videos, renders uploaded shorts, opens player, and supports upload", async () => {
+describe("Videos page > Shorts sub-tab", () => {
+  it("shows long-form videos in Full videos tab and enabled short-form full_videos in Shorts tab", async () => {
+    const now = new Date().toISOString();
     mocks.dbRows = [
       {
-        id: "short-1",
-        user_id: "creator-1",
-        username: "maya",
-        caption: "Backflip at sunset",
-        video_url: "storage:creator-1/flip.mp4",
-        likes_count: 10,
-        comments_count: 2,
-        shares_count: 1,
-        views_count: 120,
-        created_at: new Date().toISOString(),
-        is_tiktok: false,
-        source_provider: null,
+        id: "long-1",
+        user_id: "u1",
+        username: "alex",
+        title: "Full Concert",
+        description: "",
+        video_url: "storage:u1/full/concert.mp4",
+        thumbnail_url: null,
+        duration: 600,
+        views: 12,
+        category: "Music",
+        tags: [],
+        status: "ready",
         hidden: false,
-        hidden_at: null,
+        created_at: now,
+      },
+      {
+        id: "short-1",
+        user_id: "u2",
+        username: "maya",
+        title: "Backflip at Sunset",
+        description: "",
+        video_url: "storage:u2/full/flip.mp4",
+        thumbnail_url: null,
+        duration: 25,
+        views: 120,
+        category: "Funny",
+        tags: [],
+        status: "ready",
+        hidden: false,
+        created_at: now,
+      },
+      {
+        id: "short-hidden",
+        user_id: "u3",
+        username: "hidden_user",
+        title: "Disabled Short",
+        description: "",
+        video_url: "storage:u3/full/off.mp4",
+        thumbnail_url: null,
+        duration: 18,
+        views: 0,
+        category: "Funny",
+        tags: [],
+        status: "ready",
+        hidden: true,
+        created_at: now,
       },
     ];
 
     const VideosPage = VideosRoute.options.component as () => ReactNode;
     render(<VideosPage />);
 
-    expect(await screen.findByTestId("full-card-full-1")).toBeInTheDocument();
+    // Full videos tab renders only long-form videos
+    expect(await screen.findByTestId("full-card-long-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("full-card-short-1")).toBeNull();
+    expect(screen.queryByTestId("full-card-short-hidden")).toBeNull();
 
+    // Switch to Shorts sub-tab inside Full Videos
     const shortsTab = screen.getByRole("tab", { name: /^Shorts$/i });
     fireEvent.click(shortsTab);
-
     expect(shortsTab).toHaveAttribute("aria-selected", "true");
     expect(screen.getByLabelText("Search short videos")).toBeInTheDocument();
 
-    const tile = await screen.findByRole("button", { name: /Backflip at sunset by @maya/i });
-    fireEvent.click(tile);
+    expect(await screen.findByTestId("full-card-short-1")).toBeInTheDocument();
+    expect(screen.queryByTestId("full-card-long-1")).toBeNull();
+    expect(screen.queryByTestId("full-card-short-hidden")).toBeNull();
 
-    expect(await screen.findByTestId("short-player-short-1")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Close short video viewer" }));
-    await waitFor(() => expect(screen.queryByTestId("short-player-short-1")).toBeNull());
-
-    fireEvent.click(screen.getByRole("button", { name: "Upload a short video" }));
-    expect(await screen.findByTestId("short-upload-dialog")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel upload" }));
-
-    fireEvent.click(screen.getByRole("tab", { name: /^Full videos$/i }));
-    fireEvent.click(screen.getByRole("button", { name: "Upload a full video" }));
+    // Upload opens the full-videos uploader
+    fireEvent.click(screen.getByRole("button", { name: "Upload a video" }));
     expect(mocks.navigate).toHaveBeenCalledWith({ to: "/upload-full" });
+
+    // Switch back to Full videos
+    fireEvent.click(screen.getByRole("tab", { name: /^Full videos$/i }));
+    await waitFor(() => expect(screen.getByTestId("full-card-long-1")).toBeInTheDocument());
   });
 });

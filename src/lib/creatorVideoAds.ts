@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { safeRandomUUID } from "@/lib/browserSafe";
+import { isFacebookVideoUrl } from "@/lib/facebook";
 import { FULL_VIDEO_BUCKET, probeVideo, uploadWithProgress } from "@/lib/fullVideos";
 
 export const MAX_AD_BYTES = 50 * 1024 * 1024;
@@ -20,6 +21,41 @@ export function isYouTubeFullVideo(
   return Boolean(video?.is_youtube || video?.youtube_id || video?.original_source === "youtube");
 }
 
+export function isFacebookFullVideo(
+  video?: {
+    is_facebook?: boolean | null;
+    facebook_url?: string | null;
+    source_provider?: string | null;
+    original_source?: string | null;
+    video_url?: string | null;
+  } | null,
+): boolean {
+  if (!video) return false;
+  if (
+    video.is_facebook ||
+    video.facebook_url ||
+    video.original_source === "facebook" ||
+    video.source_provider === "facebook"
+  ) {
+    return true;
+  }
+  return isFacebookVideoUrl(video.video_url);
+}
+
+export function isExternalEmbedFullVideo(
+  video?: {
+    is_youtube?: boolean | null;
+    youtube_id?: string | null;
+    is_facebook?: boolean | null;
+    facebook_url?: string | null;
+    source_provider?: string | null;
+    original_source?: string | null;
+    video_url?: string | null;
+  } | null,
+): boolean {
+  return isYouTubeFullVideo(video) || isFacebookFullVideo(video);
+}
+
 export function validateCreatorAd(file: File): string | null {
   if (!AD_FORMATS[file.type]) return "Choose an MP4, WebM or Ogg video.";
   if (!file.size) return "This video file is empty.";
@@ -31,9 +67,9 @@ export function videoPreRollKind(
   fromVideos: boolean,
   adFree: boolean,
   adUrl?: string | null,
-  isYouTube = false,
+  isExternalEmbed = false,
 ): "creator" | "app" | "none" {
-  if (!fromVideos || adFree || isYouTube) return "none";
+  if (!fromVideos || adFree || isExternalEmbed) return "none";
   return adUrl ? "creator" : "app";
 }
 

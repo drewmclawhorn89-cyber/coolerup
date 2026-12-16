@@ -5,7 +5,7 @@ import { PaidVideoGate } from "@/components/PaidVideoGate";
 import { useVideoOwnership } from "@/lib/paidVideos";
 import { isMatureVideo } from "@/lib/matureVideos";
 import { useCompressedThumbnail } from "@/lib/thumbnailCache";
-import { isYouTubeFullVideo } from "@/lib/creatorVideoAds";
+import { isFacebookFullVideo, isYouTubeFullVideo } from "@/lib/creatorVideoAds";
 import { UserAvatar } from "@/components/UserAvatar";
 import { VerifiedBadge } from "@/components/VerifiedBadge";
 import {
@@ -112,6 +112,11 @@ export function FullVideoCard({
                 <Play className="size-3 fill-current" /> YouTube
               </span>
             )}
+            {!video.is_youtube && isFacebookFullVideo(video) && showBadge && (
+              <span className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded bg-[#1877F2] px-1.5 py-1 text-[11px] font-semibold leading-none text-white">
+                <Play className="size-3 fill-current" /> Facebook
+              </span>
+            )}
 
             {video.status === "processing" && (
               <span className="absolute left-1.5 top-1.5 flex items-center gap-1 rounded bg-amber-500/90 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-black">
@@ -146,6 +151,7 @@ export function FullVideoCard({
           to="/watch/$id"
           params={{ id: video.id }}
           data-youtube={isYouTubeFullVideo(video) ? "1" : undefined}
+          data-facebook={isFacebookFullVideo(video) ? "1" : undefined}
           className="block min-w-0 focus-visible:outline-none"
           aria-label={`${video.title} by ${video.username}`}
         >
@@ -184,6 +190,11 @@ export function FullVideoCard({
             {video.is_youtube && showBadge && (
               <span className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded bg-youtube px-1.5 py-1 text-[11px] font-semibold leading-none text-youtube-foreground">
                 <Play className="size-3 fill-current" /> YouTube
+              </span>
+            )}
+            {!video.is_youtube && isFacebookFullVideo(video) && showBadge && (
+              <span className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded bg-[#1877F2] px-1.5 py-1 text-[11px] font-semibold leading-none text-white">
+                <Play className="size-3 fill-current" /> Facebook
               </span>
             )}
 

@@ -27,8 +27,11 @@ import { useIsOnline } from "@/lib/offlineMode";
 import { VideoAdBreak } from "@/components/VideoAdBreak";
 import { AdTile } from "@/components/AdTile";
 import { markPreRoll, recordVideoWatch, resetAdCounter } from "@/lib/adBreaks";
-import { isYouTubeFullVideo } from "@/lib/creatorVideoAds";
+import { isFacebookFullVideo, isYouTubeFullVideo } from "@/lib/creatorVideoAds";
 
+const AddFacebookModal = lazy(() =>
+  import("@/components/AddFacebookModal").then((m) => ({ default: m.AddFacebookModal })),
+);
 const AddYouTubeModal = lazy(() =>
   import("@/components/AddYouTubeModal").then((m) => ({ default: m.AddYouTubeModal })),
 );
@@ -84,6 +87,7 @@ function VideosPage() {
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<FullVideo | null>(null);
+  const [addingFacebook, setAddingFacebook] = useState(false);
   const [addingYouTube, setAddingYouTube] = useState(false);
   // The video waiting behind an ad break: every 5 videos opened here, one ad
   // has to be watched before the next one plays.
@@ -291,18 +295,32 @@ function VideosPage() {
     <div className="mx-auto w-full max-w-6xl px-3 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-[calc(env(safe-area-inset-top)+0.75rem)]">
       <div className="mb-3 flex items-center justify-between gap-3">
         <h1 className="text-xl font-bold">Videos</h1>
-        <Button
-          variant="outline"
-          onClick={() => {
-            if (!auth.user) {
-              void auth.signIn();
-              return;
-            }
-            setAddingYouTube(true);
-          }}
-        >
-          <Plus /> Add YouTube
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            onClick={() => {
+              if (!auth.user) {
+                void auth.signIn();
+                return;
+              }
+              setAddingFacebook(true);
+            }}
+          >
+            <Plus /> Add Facebook
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() => {
+              if (!auth.user) {
+                void auth.signIn();
+                return;
+              }
+              setAddingYouTube(true);
+            }}
+          >
+            <Plus /> Add YouTube
+          </Button>
+        </div>
       </div>
       {/* Search bar, YouTube style: a wide rounded field with the icon inside. */}
       <div className="sticky top-0 z-20 -mx-3 bg-background/95 px-3 pb-2 pt-[max(0.25rem,env(safe-area-inset-top))] backdrop-blur">
@@ -548,7 +566,12 @@ function VideosPage() {
             if (!rawId) return;
             const id = decodeURIComponent(rawId);
             const clickedVideo = videos.find((v) => v.id === id || v.id === rawId);
-            if (anchor.dataset["youtube"] === "1" || isYouTubeFullVideo(clickedVideo)) {
+            if (
+              anchor.dataset["youtube"] === "1" ||
+              anchor.dataset["facebook"] === "1" ||
+              isYouTubeFullVideo(clickedVideo) ||
+              isFacebookFullVideo(clickedVideo)
+            ) {
               return;
             }
             // Free accounts see YouTube-style ads on Coolerup-posted videos here.
@@ -594,6 +617,21 @@ function VideosPage() {
       )}
 
       {/* Owner-only editor, opened from the pencil on a card. */}
+      {addingFacebook && (
+        <Suspense fallback={null}>
+          <AddFacebookModal
+            open
+            onClose={() => setAddingFacebook(false)}
+            onAdded={() => {
+              setOfflineOnly(false);
+              setCategory("All");
+              setSearchInput("");
+              setSearch("");
+              void load();
+            }}
+          />
+        </Suspense>
+      )}
       {addingYouTube && (
         <Suspense fallback={null}>
           <AddYouTubeModal

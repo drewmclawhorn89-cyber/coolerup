@@ -21,6 +21,8 @@ import { toast } from "sonner";
 import { OfflinePaywallDialog } from "@/components/OfflinePaywallDialog";
 import { YouTubePlayer } from "@/components/YouTubePlayer";
 import { YouTubeEmbed } from "@/components/YouTubeEmbed";
+import { FacebookPlayer } from "@/components/FacebookPlayer";
+import { normalizeFacebookVideoUrl } from "@/lib/facebook";
 import { ReportButton } from "@/components/ReportButton";
 import { UserAvatar } from "@/components/UserAvatar";
 import { captureVideoScreenshot, resolveSafeHttpUrl } from "@/lib/reportScreenshot";
@@ -30,7 +32,7 @@ import { useVideoOwnership } from "@/lib/paidVideos";
 import { MATURE_LABEL, useMatureGate } from "@/lib/matureVideos";
 import { PreRollAd } from "@/components/PreRollAd";
 import { CreatorPreRollAd } from "@/components/CreatorPreRollAd";
-import { isYouTubeFullVideo, videoPreRollKind } from "@/lib/creatorVideoAds";
+import { isFacebookFullVideo, isYouTubeFullVideo, videoPreRollKind } from "@/lib/creatorVideoAds";
 import { takePreRoll } from "@/lib/adBreaks";
 import { hasAdFreeAccess, usePlanEntitlementSync } from "@/lib/subscriptions";
 import { GifGridSkeleton, ListRowSkeleton } from "@/components/Skeletons";
@@ -368,6 +370,7 @@ function WatchPage() {
     if (!auth.user?.id || !video) return;
     const isYt = Boolean(video.is_youtube && video.youtube_id);
     const isTt = Boolean(video.is_tiktok && video.tiktok_id);
+    const isFb = isFacebookFullVideo(video);
     const ytThumb = isYt
       ? `https://i.ytimg.com/vi/${encodeURIComponent(video.youtube_id!)}/hqdefault.jpg`
       : "";
@@ -380,7 +383,7 @@ function WatchPage() {
       videoUrl: video.video_url,
       sourceUrl: isYt
         ? `https://www.youtube.com/watch?v=${encodeURIComponent(video.youtube_id!)}`
-        : isTt
+        : isTt || isFb
           ? video.video_url
           : "",
       watchRouteId: video.id,
@@ -647,11 +650,15 @@ function WatchPage() {
     );
   }
 
+  const isFacebook = isFacebookFullVideo(video);
+  const facebookUrl = isFacebook
+    ? (normalizeFacebookVideoUrl(video.facebook_url ?? video.video_url) ?? video.video_url)
+    : null;
   const preRollKind = videoPreRollKind(
     preRoll,
     adFree,
     video.ad_video_url,
-    isYouTubeFullVideo(video),
+    isYouTubeFullVideo(video) || isFacebook,
   );
 
   return (
@@ -872,6 +879,28 @@ function WatchPage() {
                   onWatchThreshold={recordWatchedVideo}
                 />
               </div>
+            ) : isFacebook && facebookUrl ? (
+              <div className="mx-3 mt-2 sm:mx-0">
+                <div className="overflow-hidden bg-black sm:rounded-xl">
+                  <FacebookPlayer
+                    key={video.id}
+                    url={facebookUrl}
+                    title={video.title}
+                    onFirstPlay={countView}
+                    onWatchThreshold={recordWatchedVideo}
+                  />
+                </div>
+                <a
+                  href={facebookUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-secondary px-4 py-2 text-sm font-semibold text-secondary-foreground transition hover:opacity-90"
+                >
+                  <Play className="size-4 fill-current" />
+                  Watch on Facebook
+                  <ExternalLink className="size-3.5" />
+                </a>
+              </div>
             ) : (
               <YouTubePlayer
                 key={video.id}
@@ -1030,7 +1059,9 @@ function WatchPage() {
               <button
                 type="button"
                 onClick={() => void offline.toggle()}
-                disabled={offline.progress !== null || video.is_youtube || video.is_tiktok}
+                disabled={
+                  offline.progress !== null || video.is_youtube || video.is_tiktok || isFacebook
+                }
                 aria-pressed={offline.isSaved}
                 aria-label={
                   offline.isSaved
@@ -1255,6 +1286,7 @@ function WatchPage() {
             onToggleMute={
               !video.is_youtube &&
               !video.is_tiktok &&
+              !isFacebook &&
               !privateLocked &&
               !matureLocked &&
               !waitingForUpload &&

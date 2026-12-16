@@ -38,8 +38,13 @@ export const claimFreeSubscription = createServerFn({ method: "POST" })
       return { ok: false, message: "Choose a valid subscription plan." };
     }
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const admin = supabaseAdmin as unknown as {
+    const hasServerSupabase = Boolean(
+      process.env["SUPABASE_SERVICE_ROLE_KEY"] && process.env["SUPABASE_URL"],
+    );
+    const dbClient = hasServerSupabase
+      ? (await import("@/integrations/supabase/client.server")).supabaseAdmin
+      : context.supabase;
+    const admin = dbClient as unknown as {
       from: (table: string) => {
         select: (cols: string) => {
           eq: (
@@ -96,6 +101,7 @@ export const claimFreeSubscription = createServerFn({ method: "POST" })
       autoRenew: false,
       source: "free",
       billing: "monthly",
+      client: dbClient,
     });
 
     return {

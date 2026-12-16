@@ -7,6 +7,7 @@ import { isBannedAuthor, loadBannedHandles } from "@/lib/safety";
 import { filterVideosForPrivacy } from "@/lib/privateAccount";
 import { filterPrivateVideos } from "@/lib/videoPrivacy";
 import { videoSourceColumns, type VideoSourceChoice } from "@/lib/videoSource";
+import { isFacebookVideoUrl } from "@/lib/facebook";
 
 /**
  * Long-form ("YouTube style") videos.
@@ -64,6 +65,8 @@ export type FullVideo = {
   thumbnail_url: string | null;
   is_youtube?: boolean;
   youtube_id?: string | null;
+  is_facebook?: boolean;
+  facebook_url?: string | null;
   duration: number;
   views: number;
   category: string;
@@ -633,16 +636,32 @@ export async function updateFullVideo(
       };
       if (typeof table?.select === "function") {
         const existing = await table
-          .select("is_youtube, youtube_id, original_source")
+          .select("is_youtube, youtube_id, original_source, source_provider, video_url")
           .eq?.("id", id)
           ?.maybeSingle?.();
+        const rowData = existing?.data as
+          | {
+              is_youtube?: boolean | null;
+              youtube_id?: string | null;
+              original_source?: string | null;
+              source_provider?: string | null;
+              video_url?: string | null;
+            }
+          | null
+          | undefined;
         if (
-          existing?.data &&
-          (existing.data.is_youtube ||
-            existing.data.youtube_id ||
-            existing.data.original_source === "youtube")
+          rowData &&
+          (rowData.is_youtube || rowData.youtube_id || rowData.original_source === "youtube")
         ) {
           throw new Error("Ads cannot be added to YouTube videos.");
+        }
+        if (
+          rowData &&
+          (rowData.original_source === "facebook" ||
+            rowData.source_provider === "facebook" ||
+            isFacebookVideoUrl(rowData.video_url))
+        ) {
+          throw new Error("Ads cannot be added to Facebook videos.");
         }
       }
     }
@@ -1259,6 +1278,9 @@ const OPTIONAL_COLUMNS = [
   "is_mature",
   "is_private",
   "sound_name",
+  "is_facebook",
+  "facebook_url",
+  "source_provider",
 ] as const;
 
 type PgError = { message?: string; details?: string; hint?: string; code?: string } | null;

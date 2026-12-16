@@ -6,6 +6,10 @@
 type FbSdk = {
   XFBML: { parse: (el?: Element) => void };
   init: (opts: Record<string, unknown>) => void;
+  Event?: {
+    subscribe: (event: string, cb: (payload: unknown) => void) => void;
+    unsubscribe?: (event: string, cb: (payload: unknown) => void) => void;
+  };
 };
 declare global {
   interface Window {

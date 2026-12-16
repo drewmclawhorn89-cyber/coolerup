@@ -1,15 +1,11 @@
 import { useEffect, useState } from "react";
-import { KeyRound, Mail, Phone } from "lucide-react";
+import { KeyRound, Mail } from "lucide-react";
 import { toast } from "sonner";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
-import { lovable } from "@/integrations/lovable";
-import { signInWithCoolerupGoogle } from "@/lib/googleAuth";
 
 /**
- * "Ways to log in" — like TikTok's Manage account: see which sign-in methods
- * this account has and add an email + password or Google/Apple.
- * Google/Apple join this account when they use the same email address.
+ * "Ways to log in" — manage your account's email and password login.
  */
 export function LoginMethods() {
   const [user, setUser] = useState<User | null>(null);
@@ -24,7 +20,6 @@ export function LoginMethods() {
   }, []);
 
   if (!user) return null;
-  const providers = new Set((user.identities ?? []).map((i) => i.provider));
   const hasEmail = !!user.email;
 
   const saveEmail = async () => {
@@ -60,22 +55,6 @@ export function LoginMethods() {
     setPw("");
   };
 
-  const connect = async (provider: "google" | "apple") => {
-    if (!hasEmail) {
-      toast.error("Add an email first so we can match your account");
-      return;
-    }
-    if (provider === "google") {
-      const res = await signInWithCoolerupGoogle(window.location.origin);
-      if (res.error) toast.error("Couldn't connect. Try again.");
-      return;
-    }
-    const res = await lovable.auth.signInWithOAuth(provider, {
-      redirect_uri: window.location.origin,
-    });
-    if ("error" in res && res.error) toast.error("Couldn't connect. Try again.");
-  };
-
   const row = "flex items-center justify-between gap-3 rounded-xl border border-white/15 px-3 py-2";
   const on = <span className="shrink-0 text-xs font-semibold text-[#25F4EE]">Connected</span>;
 
@@ -85,7 +64,7 @@ export function LoginMethods() {
         <KeyRound className="h-4 w-4" /> Ways to log in
       </h2>
       <p className="mt-1 text-xs text-white/70">
-        Add more ways to get into your account, like TikTok.
+        Manage the email and password you use to sign in.
       </p>
       <div className="mt-3 flex flex-col gap-2">
         <div className={row}>
@@ -135,28 +114,6 @@ export function LoginMethods() {
             </button>
           </div>
         )}
-        <div className={row}>
-          <span className="flex items-center gap-2 text-sm">
-            <Phone className="h-4 w-4" /> {user.phone ? `+${user.phone}` : "Phone (add it below)"}
-          </span>
-          {user.phone ? on : null}
-        </div>
-        {(["google", "apple"] as const).map((p) => (
-          <div key={p} className={row}>
-            <span className="text-sm capitalize">{p}</span>
-            {providers.has(p) ? (
-              on
-            ) : (
-              <button
-                type="button"
-                onClick={() => void connect(p)}
-                className="shrink-0 rounded-full border border-white/30 px-3 py-1 text-xs font-semibold"
-              >
-                Connect
-              </button>
-            )}
-          </div>
-        ))}
       </div>
     </div>
   );

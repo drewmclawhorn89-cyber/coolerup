@@ -2,6 +2,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { safeRandomUUID } from "@/lib/browserSafe";
 import { notifyUser } from "@/lib/notify";
 import { isImageUrl, resolveVideoUrl } from "@/lib/loop";
+import { isFacebookVideoUrl } from "@/lib/facebook";
 import { untypedDb } from "@/lib/untypedDb";
 
 import {
@@ -70,6 +71,10 @@ export type ShareablePostToStory = {
   is_paid?: boolean | null;
   is_mature?: boolean | null;
   is_youtube?: boolean | null;
+  is_facebook?: boolean | null;
+  facebook_url?: string | null;
+  source_provider?: string | null;
+  original_source?: string | null;
   is_tiktok?: boolean | null;
   tiktok_id?: string | null;
   is_live?: boolean | null;
@@ -144,6 +149,15 @@ export function validatePostForStory(
   }
   if (post.is_youtube) {
     return { ok: false, reason: "YouTube videos can't be shared to your story" };
+  }
+  if (
+    post.is_facebook ||
+    post.facebook_url ||
+    post.original_source === "facebook" ||
+    post.source_provider === "facebook" ||
+    isFacebookVideoUrl(post.video_url)
+  ) {
+    return { ok: false, reason: "Facebook videos can't be shared to your story" };
   }
   if (post.is_live) {
     return { ok: false, reason: "Live streams can't be shared to your story" };

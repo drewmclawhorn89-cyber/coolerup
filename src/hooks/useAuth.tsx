@@ -75,6 +75,7 @@ export type AuthValue = {
 };
 
 function mapFirebaseUserToSessionUser(fb: FirebaseUser): User {
+  const providerId = fb.providerData?.[0]?.providerId || (fb.phoneNumber ? "phone" : "google");
   return {
     id: fb.uid,
     aud: "authenticated",
@@ -84,10 +85,11 @@ function mapFirebaseUserToSessionUser(fb: FirebaseUser): User {
     created_at: fb.metadata.creationTime
       ? new Date(fb.metadata.creationTime).toISOString()
       : new Date().toISOString(),
-    app_metadata: { provider: "phone", providers: ["phone"] },
+    app_metadata: { provider: providerId, providers: [providerId] },
     user_metadata: {
       phone_number: fb.phoneNumber ?? undefined,
       full_name: fb.displayName ?? undefined,
+      name: fb.displayName ?? undefined,
       avatar_url: fb.photoURL ?? undefined,
     },
   } as User;
@@ -228,15 +230,29 @@ function useAuthState(): AuthValue {
 
         let row = await readMine();
         if (!row && derivedHandle) {
+          const initialAvatar =
+            typeof user.user_metadata?.["avatar_url"] === "string"
+              ? user.user_metadata["avatar_url"]
+              : null;
           let res = await supabase
             .from("profiles")
-            .insert({ id: user.id, handle: derivedHandle })
+            .insert({
+              id: user.id,
+              handle: derivedHandle,
+              display_name: googleName,
+              avatar_url: initialAvatar,
+            })
             .select("id")
             .single();
           if (res.error?.code === "23505" && !googleName) {
             res = await supabase
               .from("profiles")
-              .insert({ id: user.id, handle: `${derivedHandle}_${user.id.slice(0, 4)}` })
+              .insert({
+                id: user.id,
+                handle: `${derivedHandle}_${user.id.slice(0, 4)}`,
+                display_name: googleName,
+                avatar_url: initialAvatar,
+              })
               .select("id")
               .single();
           }

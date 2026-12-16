@@ -20,6 +20,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { safeCopyText } from "@/lib/browserSafe";
 import { formatBytes } from "@/lib/offline";
 import { useFullVideoOffline } from "@/lib/useFullVideoOffline";
+import { isFacebookFullVideo, isYouTubeFullVideo } from "@/lib/creatorVideoAds";
 import { resolveFullVideoUrl, type FullVideo } from "@/lib/fullVideos";
 import { validatePostForStory } from "@/lib/stories";
 import { OfflinePaywallDialog } from "@/components/OfflinePaywallDialog";
@@ -97,6 +98,14 @@ export function FullVideoShareMenu({
 
   const download = async () => {
     if (downloading) return;
+    if (
+      isYouTubeFullVideo(video) ||
+      isFacebookFullVideo(video) ||
+      (video.is_tiktok && video.tiktok_id)
+    ) {
+      toast.error("External videos can't be downloaded directly.");
+      return;
+    }
     setDownloading(true);
     try {
       const src = await resolveFullVideoUrl(video.video_url);

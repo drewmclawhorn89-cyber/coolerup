@@ -97,9 +97,12 @@ type AdminClient = {
   ) => Promise<{ data: unknown; error: { message?: string } | null }>;
 };
 
-async function adminClient(): Promise<AdminClient> {
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  return supabaseAdmin as unknown as AdminClient;
+async function adminClient(fallbackClient?: unknown): Promise<AdminClient> {
+  const { hasServerSupabase, supabaseAdmin } =
+    await import("@/integrations/supabase/client.server");
+  return (hasServerSupabase() || !fallbackClient
+    ? supabaseAdmin
+    : fallbackClient) as unknown as AdminClient;
 }
 
 function toOrder(row: Record<string, unknown>): GiftCardOrder {
@@ -162,6 +165,7 @@ export const confirmStripePurchase = createServerFn({ method: "POST" })
           source: "stripe",
           billing,
           ...(billing === "yearly" ? { autoRenew: false } : {}),
+          client: context.supabase,
         });
         return {
           ok: true,
@@ -177,7 +181,7 @@ export const confirmStripePurchase = createServerFn({ method: "POST" })
         const pack = packById(meta["packId"] ?? "");
         if (!pack || pack.cents !== verified.amountCents) return fail(PAYMENT_FAILED_MESSAGE);
 
-        const admin = await adminClient();
+        const admin = await adminClient(context.supabase);
         const { data: wallet } = await admin
           .from("user_coins")
           .select("balance")
@@ -213,7 +217,7 @@ export const confirmStripePurchase = createServerFn({ method: "POST" })
           .toLowerCase();
         if (!email) return fail(PAYMENT_FAILED_MESSAGE);
 
-        const admin = await adminClient();
+        const admin = await adminClient(context.supabase);
         const { data: inserted, error } = await admin
           .from("gift_card_orders")
           .insert({
@@ -254,7 +258,7 @@ export const confirmStripePurchase = createServerFn({ method: "POST" })
 
         const cardLabel = `${card.name} Code (${subscriptionGiftDurationLabel(months)})`;
         const code = generateCoolerupGiftCode(planId as SubscriptionGiftPlanId);
-        const admin = await adminClient();
+        const admin = await adminClient(context.supabase);
         const { data: inserted, error } = await admin
           .from("gift_card_orders")
           .insert({
@@ -294,7 +298,7 @@ export const confirmStripePurchase = createServerFn({ method: "POST" })
         if (error || !offer?.enabled || priceCents <= 0) return fail(PAYMENT_FAILED_MESSAGE);
         if (priceCents !== verified.amountCents) return fail(PAYMENT_FAILED_MESSAGE);
 
-        const admin = await adminClient();
+        const admin = await adminClient(context.supabase);
         const paidUntil = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
         const { data: existing } = await admin
           .from("creator_memberships")
@@ -341,7 +345,7 @@ export const confirmStripePurchase = createServerFn({ method: "POST" })
         if (readError || !row || !isPaid || priceCents <= 0) return fail(PAYMENT_FAILED_MESSAGE);
         if (priceCents !== verified.amountCents) return fail(PAYMENT_FAILED_MESSAGE);
 
-        const admin = await adminClient();
+        const admin = await adminClient(context.supabase);
         const { data: granted, error: grantError } = await admin.rpc("grant_paid_video_purchase", {
           p_buyer: context.userId,
           p_video_id: videoId,
@@ -402,7 +406,7 @@ export const confirmStripeTrialSetup = createServerFn({ method: "POST" })
     }
 
     try {
-      const admin = await adminClient();
+      const admin = await adminClient(context.supabase);
       const startedAt = new Date();
       const endsAt = new Date(startedAt.getTime() + TRIAL_MS).toISOString();
 

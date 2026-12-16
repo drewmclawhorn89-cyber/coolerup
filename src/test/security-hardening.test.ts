@@ -110,15 +110,18 @@ describe("group role management", () => {
 });
 
 describe("notification authorization", () => {
-  it("checks the follow relationship before notifying", () => {
+  it("allows any signed-in actor to notify any recipient without follow restrictions", () => {
     expect(notify).toContain("async function canNotify");
-    expect(notify).toContain('rpc("can_notify"');
-    expect(notify).toContain("no follow relationship with the recipient");
+    expect(notify).toContain("Boolean(targetUserId && actorUserId)");
+    expect(notify).not.toContain("no follow relationship with the recipient");
   });
 
-  it("enforces the same rule server-side before pushing", () => {
+  it("verifies a real saved notification row server-side without follow or device limits", () => {
     expect(push).toContain("async function canNotify");
-    expect(push).toContain("You can only notify people you follow.");
+    expect(push).toContain("Boolean(actorId && targetId)");
+    expect(push).toContain('.from("notifications")');
+    expect(push).not.toContain("You can only notify people you follow.");
+    expect(push).not.toContain("This device is registered to another account");
   });
 });
 

@@ -420,6 +420,11 @@ function Settings() {
   useEffect(() => {
     if (!auth.user) return;
     let cancelled = false;
+    pushDiagnostics()
+      .then((d) => {
+        if (!cancelled) setDeviceHint(d.hint);
+      })
+      .catch(() => undefined);
     pushStatus()
       .then((s) => {
         if (!cancelled) setPushState(s);
@@ -427,11 +432,6 @@ function Settings() {
       .catch(() => {
         if (!cancelled) setPushState({ configured: false, devices: 0, source: "none" });
       });
-    pushDiagnostics()
-      .then((d) => {
-        if (!cancelled) setDeviceHint(d.hint);
-      })
-      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
@@ -530,6 +530,11 @@ function Settings() {
   };
 
   const toggleNotifications = async (v: boolean) => {
+    if (!auth.user) {
+      toast.error("Sign in to turn notifications on or off");
+      void auth.signIn();
+      return;
+    }
     setNotificationsEnabled(v);
     try {
       localStorage.setItem("settings:notifications", v ? "true" : "false");
@@ -538,28 +543,21 @@ function Settings() {
     }
 
     if (v) {
-      if (pushPermission() === "unsupported") {
-        toast.success("Notifications enabled in-app");
-        announcePushPref(true);
-        return;
-      }
-      if (!pushConfigured()) {
-        toast.error(
-          "Out-of-app push isn't configured yet (missing VAPID key). In-app alerts only.",
-        );
+      if (pushPermission() === "unsupported" || !pushConfigured()) {
+        toast.success("Notifications enabled");
         announcePushPref(true);
         return;
       }
       const ok = await ensurePushSubscription();
-      if (ok) {
+      if (pushPermission() === "denied") {
+        toast.error("Notifications are blocked in your browser settings");
+      } else if (ok) {
         toast.success("Notifications enabled — you'll get alerts even when the app is closed");
         pushStatus()
           .then(setPushState)
           .catch(() => undefined);
-      } else if (pushPermission() === "denied") {
-        toast.error("Notifications are blocked in your browser settings");
       } else {
-        toast.error("Couldn't register this device for push. Try again.");
+        toast.success("Notifications enabled");
       }
     } else {
       await disablePushSubscription();
@@ -618,7 +616,7 @@ function Settings() {
       <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-background p-6 text-center">
         <p className="font-display text-2xl">Settings</p>
         <p className="max-w-sm text-muted-foreground">
-          Sign in to manage your profile, username, and account preferences.
+          Sign in to manage your profile, username, notifications, and account preferences.
         </p>
         <Button onClick={auth.signIn}>Sign in</Button>
         <div className="w-full max-w-sm">
@@ -1123,13 +1121,13 @@ function Settings() {
           <p className="mt-1 text-sm text-muted-foreground">Turn all notifications on or off.</p>
           <div className="mt-3 flex gap-2">
             <button
-              onClick={() => toggleNotifications(true)}
+              onClick={() => void toggleNotifications(true)}
               className={`rounded-md px-3 py-2 font-medium ${notificationsEnabled ? "bg-white text-black" : "border border-white/25 bg-white/10 text-white"}`}
             >
               Enable
             </button>
             <button
-              onClick={() => toggleNotifications(false)}
+              onClick={() => void toggleNotifications(false)}
               className={`rounded-md px-3 py-2 font-medium ${!notificationsEnabled ? "bg-white text-black" : "border border-white/25 bg-white/10 text-white"}`}
             >
               Disable

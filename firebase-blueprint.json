@@ -7,36 +7,20 @@
       "properties": {
         "uid": {
           "type": "string",
-          "description": "Authenticated user ID that owns this presence document.",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "handle": {
           "type": "string",
-          "description": "Normalized lowercase Coolerup handle for the account.",
           "minLength": 1,
           "maxLength": 40,
           "pattern": "^[a-z0-9._]+$"
         },
-        "isOnline": {
-          "type": "boolean",
-          "description": "Whether the user is currently active inside Coolerup."
-        },
-        "lastActive": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp of the user's most recent activity or disconnect."
-        },
-        "showOnline": {
-          "type": "boolean",
-          "description": "Privacy flag ('Show when I'm online'). When false, status is hidden from others."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when the presence document was first created."
-        }
+        "isOnline": { "type": "boolean" },
+        "lastActive": { "type": "string", "format": "date-time" },
+        "showOnline": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "handle", "isOnline", "lastActive", "showOnline", "createdAt"]
     },
@@ -47,67 +31,24 @@
       "properties": {
         "uid": {
           "type": "string",
-          "description": "Authenticated user ID that owns this watch history record.",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "videoId": {
-          "type": "string",
-          "description": "Identifier of the watched video.",
-          "minLength": 1,
-          "maxLength": 180
-        },
+        "videoId": { "type": "string", "minLength": 1, "maxLength": 180 },
         "source": {
           "type": "string",
-          "description": "Tab/platform source where the video was watched.",
           "enum": ["foryou", "videos", "youtube", "tiktok", "instagram"]
         },
-        "title": {
-          "type": "string",
-          "description": "Video title or caption.",
-          "maxLength": 300
-        },
-        "creator": {
-          "type": "string",
-          "description": "Creator handle or channel name.",
-          "maxLength": 100
-        },
-        "thumbnailUrl": {
-          "type": "string",
-          "description": "Thumbnail or video preview URL.",
-          "maxLength": 1000
-        },
-        "videoUrl": {
-          "type": "string",
-          "description": "Playable video source URL or storage reference.",
-          "maxLength": 1000
-        },
-        "sourceUrl": {
-          "type": "string",
-          "description": "Original external or embed URL when applicable.",
-          "maxLength": 1000
-        },
-        "watchRouteId": {
-          "type": "string",
-          "description": "Full-video watch route ID (/watch/:id) when available.",
-          "maxLength": 180
-        },
-        "youtubeId": {
-          "type": "string",
-          "description": "YouTube video ID when source is youtube.",
-          "maxLength": 64
-        },
-        "watchedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp of the most recent watch."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when this entry was first created."
-        }
+        "title": { "type": "string", "maxLength": 300 },
+        "creator": { "type": "string", "maxLength": 100 },
+        "thumbnailUrl": { "type": "string", "maxLength": 1000 },
+        "videoUrl": { "type": "string", "maxLength": 1000 },
+        "sourceUrl": { "type": "string", "maxLength": 1000 },
+        "watchRouteId": { "type": "string", "maxLength": 180 },
+        "youtubeId": { "type": "string", "maxLength": 64 },
+        "watchedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "uid",
@@ -131,42 +72,777 @@
       "properties": {
         "uid": {
           "type": "string",
-          "description": "Authenticated user ID that owns this setting.",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
-        "saveWatchHistory": {
-          "type": "boolean",
-          "description": "Whether Watch History recording is ON or OFF for the account."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when the setting was last updated."
-        }
+        "saveWatchHistory": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "saveWatchHistory", "updatedAt"]
+    },
+    "Profile": {
+      "title": "Profile",
+      "description": "Public Coolerup creator profile metadata (contains zero PII such as email, phone, or birthday).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "handle": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "display_name": { "type": "string", "maxLength": 80 },
+        "bio": { "type": "string", "maxLength": 500 },
+        "avatar_url": { "type": "string", "maxLength": 1500 },
+        "cover_url": { "type": "string", "maxLength": 1500 },
+        "cover_hidden": { "type": "boolean" },
+        "cover_deleted_at": { "type": "string", "maxLength": 64 },
+        "links_json": { "type": "string", "maxLength": 4000 },
+        "show_liked": { "type": "boolean" },
+        "is_private": { "type": "boolean" },
+        "allow_messages_from_everyone": { "type": "boolean" },
+        "onboarding_complete": { "type": "boolean" },
+        "is_public": { "type": "boolean" },
+        "profile_visibility_json": { "type": "string", "maxLength": 2000 },
+        "username": { "type": "string", "maxLength": 40 },
+        "followers_count": { "type": "integer" },
+        "following_count": { "type": "integer" },
+        "verified_tier": { "type": "string", "enum": ["", "verified", "creator", "vip"] },
+        "created_at": { "type": "string", "maxLength": 64 },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": [
+        "uid",
+        "id",
+        "handle",
+        "display_name",
+        "bio",
+        "avatar_url",
+        "cover_url",
+        "cover_hidden",
+        "cover_deleted_at",
+        "links_json",
+        "show_liked",
+        "is_private",
+        "allow_messages_from_everyone",
+        "onboarding_complete",
+        "is_public",
+        "profile_visibility_json",
+        "username",
+        "followers_count",
+        "following_count",
+        "verified_tier",
+        "created_at",
+        "updated_at"
+      ]
+    },
+    "PrivateAccount": {
+      "title": "PrivateAccount",
+      "description": "Strict owner-only private account state (email, phone, birthday, coins, subscription, settings).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 320 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "birthday": { "type": "string", "maxLength": 32 },
+        "venmo_handle": { "type": "string", "maxLength": 80 },
+        "settings_json": { "type": "string", "maxLength": 16000 },
+        "coins_balance": { "type": "integer" },
+        "subscription_plan_id": { "type": "string", "maxLength": 64 },
+        "subscription_status": { "type": "string", "maxLength": 32 },
+        "age_verified": { "type": "boolean" },
+        "adult_verified": { "type": "boolean" },
+        "created_at": { "type": "string", "maxLength": 64 },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": [
+        "uid",
+        "email",
+        "phone",
+        "birthday",
+        "venmo_handle",
+        "settings_json",
+        "coins_balance",
+        "subscription_plan_id",
+        "subscription_status",
+        "age_verified",
+        "adult_verified",
+        "created_at",
+        "updated_at"
+      ]
+    },
+    "Video": {
+      "title": "Video",
+      "description": "Short-form Coolerup video feed post.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "user_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "username": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "caption": { "type": "string", "maxLength": 2000 },
+        "video_url": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "thumbnail_url": { "type": "string", "maxLength": 1500 },
+        "sound_id": { "type": "string", "maxLength": 128 },
+        "sound_name": { "type": "string", "maxLength": 200 },
+        "views_count": { "type": "integer" },
+        "likes_count": { "type": "integer" },
+        "comments_count": { "type": "integer" },
+        "shares_count": { "type": "integer" },
+        "reposts_count": { "type": "integer" },
+        "is_mature": { "type": "boolean" },
+        "is_paid": { "type": "boolean" },
+        "price_cents": { "type": "integer" },
+        "is_tiktok": { "type": "boolean" },
+        "is_private": { "type": "boolean" },
+        "kid_safe": { "type": "boolean" },
+        "kid_age_group": { "type": "string", "enum": ["all", "younger", "older", "tween"] },
+        "has_external_watermark": { "type": "boolean" },
+        "source_provider": { "type": "string", "maxLength": 64 },
+        "source_url": { "type": "string", "maxLength": 1500 },
+        "tiktok_id": { "type": "string", "maxLength": 128 },
+        "hidden": { "type": "boolean" },
+        "created_at": { "type": "string", "maxLength": 64 },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": [
+        "uid",
+        "id",
+        "user_id",
+        "username",
+        "caption",
+        "video_url",
+        "thumbnail_url",
+        "sound_id",
+        "sound_name",
+        "views_count",
+        "likes_count",
+        "comments_count",
+        "shares_count",
+        "reposts_count",
+        "is_mature",
+        "is_paid",
+        "price_cents",
+        "is_tiktok",
+        "is_private",
+        "kid_safe",
+        "kid_age_group",
+        "has_external_watermark",
+        "source_provider",
+        "source_url",
+        "tiktok_id",
+        "hidden",
+        "created_at",
+        "updated_at"
+      ]
+    },
+    "FullVideo": {
+      "title": "FullVideo",
+      "description": "Full-length Coolerup video or YouTube embed entry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "id": { "type": "string" },
+        "user_id": { "type": "string" },
+        "username": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "video_url": { "type": "string" },
+        "thumbnail_url": { "type": "string" },
+        "duration_seconds": { "type": "integer" },
+        "views_count": { "type": "integer" },
+        "likes_count": { "type": "integer" },
+        "comments_count": { "type": "integer" },
+        "is_mature": { "type": "boolean" },
+        "is_paid": { "type": "boolean" },
+        "price_cents": { "type": "integer" },
+        "is_private": { "type": "boolean" },
+        "source": { "type": "string", "enum": ["upload", "youtube"] },
+        "youtube_url": { "type": "string" },
+        "youtube_id": { "type": "string" },
+        "ad_video_url": { "type": "string" },
+        "hidden": { "type": "boolean" },
+        "created_at": { "type": "string" },
+        "updated_at": { "type": "string" }
+      },
+      "required": [
+        "uid",
+        "id",
+        "user_id",
+        "username",
+        "title",
+        "description",
+        "video_url",
+        "thumbnail_url",
+        "duration_seconds",
+        "views_count",
+        "likes_count",
+        "comments_count",
+        "is_mature",
+        "is_paid",
+        "price_cents",
+        "is_private",
+        "source",
+        "youtube_url",
+        "youtube_id",
+        "ad_video_url",
+        "hidden",
+        "created_at",
+        "updated_at"
+      ]
+    },
+    "Like": {
+      "title": "Like",
+      "description": "User like record scoped by target_type and target_id.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "id": { "type": "string" },
+        "user_id": { "type": "string" },
+        "target_type": { "type": "string" },
+        "target_id": { "type": "string" },
+        "owner_username": { "type": "string" },
+        "is_public": { "type": "boolean" },
+        "created_at": { "type": "string" }
+      },
+      "required": [
+        "uid",
+        "id",
+        "user_id",
+        "target_type",
+        "target_id",
+        "owner_username",
+        "is_public",
+        "created_at"
+      ]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "User comment on a video, full video, or group post.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "id": { "type": "string" },
+        "user_id": { "type": "string" },
+        "username": { "type": "string" },
+        "target_type": { "type": "string" },
+        "target_id": { "type": "string" },
+        "parent_id": { "type": "string" },
+        "body": { "type": "string" },
+        "likes_count": { "type": "integer" },
+        "is_public": { "type": "boolean" },
+        "created_at": { "type": "string" }
+      },
+      "required": [
+        "uid",
+        "id",
+        "user_id",
+        "username",
+        "target_type",
+        "target_id",
+        "parent_id",
+        "body",
+        "likes_count",
+        "is_public",
+        "created_at"
+      ]
+    },
+    "Repost": {
+      "title": "Repost",
+      "description": "User repost of a public feed video.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "id": { "type": "string" },
+        "user_id": { "type": "string" },
+        "username": { "type": "string" },
+        "video_id": { "type": "string" },
+        "caption": { "type": "string" },
+        "is_public": { "type": "boolean" },
+        "created_at": { "type": "string" }
+      },
+      "required": ["uid", "id", "user_id", "username", "video_id", "caption", "is_public", "created_at"]
+    },
+    "Follow": {
+      "title": "Follow",
+      "description": "Accepted follow relationship between two Coolerup users.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "id": { "type": "string" },
+        "follower_id": { "type": "string" },
+        "follower_username": { "type": "string" },
+        "following_id": { "type": "string" },
+        "following_username": { "type": "string" },
+        "is_public": { "type": "boolean" },
+        "created_at": { "type": "string" }
+      },
+      "required": [
+        "uid",
+        "id",
+        "follower_id",
+        "follower_username",
+        "following_id",
+        "following_username",
+        "is_public",
+        "created_at"
+      ]
+    },
+    "FollowRequest": {
+      "title": "FollowRequest",
+      "description": "Follow request for a private Coolerup account.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "id": { "type": "string" },
+        "requester_id": { "type": "string" },
+        "requester_username": { "type": "string" },
+        "target_id": { "type": "string" },
+        "target_username": { "type": "string" },
+        "status": { "type": "string" },
+        "created_at": { "type": "string" }
+      },
+      "required": [
+        "uid",
+        "id",
+        "requester_id",
+        "requester_username",
+        "target_id",
+        "target_username",
+        "status",
+        "created_at"
+      ]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app notification delivered to a user.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "id": { "type": "string" },
+        "actor_user_id": { "type": "string" },
+        "actor_username": { "type": "string" },
+        "target_user_id": { "type": "string" },
+        "target_username": { "type": "string" },
+        "type": { "type": "string" },
+        "text": { "type": "string" },
+        "video_id": { "type": "string" },
+        "is_read": { "type": "boolean" },
+        "created_at": { "type": "string" }
+      },
+      "required": [
+        "uid",
+        "id",
+        "actor_user_id",
+        "actor_username",
+        "target_user_id",
+        "target_username",
+        "type",
+        "text",
+        "video_id",
+        "is_read",
+        "created_at"
+      ]
+    },
+    "DirectMessage": {
+      "title": "DirectMessage",
+      "description": "Direct message between two Coolerup users.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "id": { "type": "string" },
+        "from_id": { "type": "string" },
+        "to_id": { "type": "string" },
+        "from_username": { "type": "string" },
+        "to_username": { "type": "string" },
+        "body": { "type": "string" },
+        "media_url": { "type": "string" },
+        "media_type": { "type": "string" },
+        "view_once": { "type": "boolean" },
+        "opened_at": { "type": "string" },
+        "is_read": { "type": "boolean" },
+        "created_at": { "type": "string" }
+      },
+      "required": [
+        "uid",
+        "id",
+        "from_id",
+        "to_id",
+        "from_username",
+        "to_username",
+        "body",
+        "media_url",
+        "media_type",
+        "view_once",
+        "opened_at",
+        "is_read",
+        "created_at"
+      ]
+    },
+    "SavedItem": {
+      "title": "SavedItem",
+      "description": "Owner-only bookmark, saved video/sound, or browser/search history entry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "id": { "type": "string" },
+        "kind": { "type": "string" },
+        "item_id": { "type": "string" },
+        "payload_json": { "type": "string" },
+        "created_at": { "type": "string" }
+      },
+      "required": ["uid", "id", "kind", "item_id", "payload_json", "created_at"]
+    },
+    "Sound": {
+      "title": "Sound",
+      "description": "Audio track or video sound entry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "audio_url": { "type": "string" },
+        "creator_username": { "type": "string" },
+        "cover_url": { "type": "string" },
+        "youtube_url": { "type": "string" },
+        "source": { "type": "string" },
+        "original_video_id": { "type": "string" },
+        "uses_count": { "type": "integer" },
+        "plays_count": { "type": "integer" },
+        "is_public": { "type": "boolean" },
+        "created_at": { "type": "string" }
+      },
+      "required": [
+        "uid",
+        "id",
+        "title",
+        "audio_url",
+        "creator_username",
+        "cover_url",
+        "youtube_url",
+        "source",
+        "original_video_id",
+        "uses_count",
+        "plays_count",
+        "is_public",
+        "created_at"
+      ]
+    },
+    "Gif": {
+      "title": "Gif",
+      "description": "User-created GIF or sticker.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "id": { "type": "string" },
+        "user_id": { "type": "string" },
+        "username": { "type": "string" },
+        "title": { "type": "string" },
+        "url": { "type": "string" },
+        "tags_json": { "type": "string" },
+        "uses_count": { "type": "integer" },
+        "is_private": { "type": "boolean" },
+        "hidden": { "type": "boolean" },
+        "created_at": { "type": "string" }
+      },
+      "required": [
+        "uid",
+        "id",
+        "user_id",
+        "username",
+        "title",
+        "url",
+        "tags_json",
+        "uses_count",
+        "is_private",
+        "hidden",
+        "created_at"
+      ]
+    },
+    "Story": {
+      "title": "Story",
+      "description": "24-hour Coolerup story item.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "id": { "type": "string" },
+        "user_id": { "type": "string" },
+        "username": { "type": "string" },
+        "media_url": { "type": "string" },
+        "media_type": { "type": "string" },
+        "caption": { "type": "string" },
+        "is_public": { "type": "boolean" },
+        "expires_at": { "type": "string" },
+        "created_at": { "type": "string" }
+      },
+      "required": [
+        "uid",
+        "id",
+        "user_id",
+        "username",
+        "media_url",
+        "media_type",
+        "caption",
+        "is_public",
+        "expires_at",
+        "created_at"
+      ]
+    },
+    "Group": {
+      "title": "Group",
+      "description": "Community group.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "avatar_url": { "type": "string" },
+        "is_private": { "type": "boolean" },
+        "members_count": { "type": "integer" },
+        "is_public": { "type": "boolean" },
+        "created_at": { "type": "string" }
+      },
+      "required": [
+        "uid",
+        "id",
+        "name",
+        "description",
+        "avatar_url",
+        "is_private",
+        "members_count",
+        "is_public",
+        "created_at"
+      ]
+    },
+    "GroupMember": {
+      "title": "GroupMember",
+      "description": "Group membership link.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "id": { "type": "string" },
+        "group_id": { "type": "string" },
+        "user_id": { "type": "string" },
+        "role": { "type": "string" },
+        "is_public": { "type": "boolean" },
+        "created_at": { "type": "string" }
+      },
+      "required": ["uid", "id", "group_id", "user_id", "role", "is_public", "created_at"]
+    },
+    "GroupPost": {
+      "title": "GroupPost",
+      "description": "Post inside a community group.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "id": { "type": "string" },
+        "group_id": { "type": "string" },
+        "user_id": { "type": "string" },
+        "username": { "type": "string" },
+        "body": { "type": "string" },
+        "media_url": { "type": "string" },
+        "likes_count": { "type": "integer" },
+        "comments_count": { "type": "integer" },
+        "is_public": { "type": "boolean" },
+        "created_at": { "type": "string" }
+      },
+      "required": [
+        "uid",
+        "id",
+        "group_id",
+        "user_id",
+        "username",
+        "body",
+        "media_url",
+        "likes_count",
+        "comments_count",
+        "is_public",
+        "created_at"
+      ]
+    },
+    "BlockedUser": {
+      "title": "BlockedUser",
+      "description": "Owner-only user block entry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "id": { "type": "string" },
+        "blocker_id": { "type": "string" },
+        "blocked_username": { "type": "string" },
+        "created_at": { "type": "string" }
+      },
+      "required": ["uid", "id", "blocker_id", "blocked_username", "created_at"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "User safety report.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "id": { "type": "string" },
+        "reporter_id": { "type": "string" },
+        "reported_username": { "type": "string" },
+        "target_type": { "type": "string" },
+        "target_id": { "type": "string" },
+        "reason": { "type": "string" },
+        "details": { "type": "string" },
+        "status": { "type": "string" },
+        "created_at": { "type": "string" }
+      },
+      "required": [
+        "uid",
+        "id",
+        "reporter_id",
+        "reported_username",
+        "target_type",
+        "target_id",
+        "reason",
+        "details",
+        "status",
+        "created_at"
+      ]
+    },
+    "PushSubscription": {
+      "title": "PushSubscription",
+      "description": "Web push endpoint registration.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "id": { "type": "string" },
+        "endpoint": { "type": "string" },
+        "p256dh": { "type": "string" },
+        "auth": { "type": "string" },
+        "created_at": { "type": "string" }
+      },
+      "required": ["uid", "id", "endpoint", "p256dh", "auth", "created_at"]
+    },
+    "AppRecord": {
+      "title": "AppRecord",
+      "description": "Schema-validated record for secondary Coolerup tables (highlights, live, dating, settings, coins, subscriptions).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "id": { "type": "string" },
+        "table_name": { "type": "string" },
+        "row_id": { "type": "string" },
+        "target_uid": { "type": "string" },
+        "is_public": { "type": "boolean" },
+        "payload_json": { "type": "string" },
+        "created_at": { "type": "string" },
+        "updated_at": { "type": "string" }
+      },
+      "required": [
+        "uid",
+        "id",
+        "table_name",
+        "row_id",
+        "target_uid",
+        "is_public",
+        "payload_json",
+        "created_at",
+        "updated_at"
+      ]
     }
   },
   "firestore": {
     "/user_presence/{presenceId}": {
-      "schema": {
-        "$ref": "#/entities/UserPresence"
-      },
-      "description": "Stores live online/offline presence (isOnline, lastActive, showOnline) keyed by deterministic handle ID."
+      "schema": { "$ref": "#/entities/UserPresence" },
+      "description": "Live online/offline presence keyed by deterministic handle ID."
     },
     "/watch_history/{historyDocId}": {
-      "schema": {
-        "$ref": "#/entities/WatchHistoryEntry"
-      },
-      "description": "Account-scoped watch history items ordered newest first in the client."
+      "schema": { "$ref": "#/entities/WatchHistoryEntry" },
+      "description": "Account-scoped watch history items."
     },
     "/watch_history_settings/{userId}": {
-      "schema": {
-        "$ref": "#/entities/WatchHistorySettings"
-      },
+      "schema": { "$ref": "#/entities/WatchHistorySettings" },
       "description": "Account-scoped Save Watch History ON/OFF toggle."
+    },
+    "/profiles/{userId}": {
+      "schema": { "$ref": "#/entities/Profile" },
+      "description": "Public Coolerup profile directory without PII."
+    },
+    "/private_accounts/{userId}": {
+      "schema": { "$ref": "#/entities/PrivateAccount" },
+      "description": "Strict owner-only private PII, settings, coins, and subscription state."
+    },
+    "/videos/{videoId}": {
+      "schema": { "$ref": "#/entities/Video" },
+      "description": "Short-form Coolerup video feed."
+    },
+    "/full_videos/{videoId}": {
+      "schema": { "$ref": "#/entities/FullVideo" },
+      "description": "Long-form videos and YouTube embeds."
+    },
+    "/likes/{likeId}": {
+      "schema": { "$ref": "#/entities/Like" },
+      "description": "User likes for videos, full videos, comments, stories, and group posts."
+    },
+    "/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/Comment" },
+      "description": "User comments for videos, full videos, and group posts."
+    },
+    "/reposts/{repostId}": {
+      "schema": { "$ref": "#/entities/Repost" },
+      "description": "Video reposts."
+    },
+    "/follows/{followId}": {
+      "schema": { "$ref": "#/entities/Follow" },
+      "description": "Follow relationships."
+    },
+    "/follow_requests/{reqId}": {
+      "schema": { "$ref": "#/entities/FollowRequest" },
+      "description": "Private account follow requests."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User notifications."
+    },
+    "/direct_messages/{msgId}": {
+      "schema": { "$ref": "#/entities/DirectMessage" },
+      "description": "Direct messages between users."
+    },
+    "/saved_items/{itemId}": {
+      "schema": { "$ref": "#/entities/SavedItem" },
+      "description": "Owner-only saved videos, sounds, bookmarks, and search/browser history."
+    },
+    "/sounds/{soundId}": {
+      "schema": { "$ref": "#/entities/Sound" },
+      "description": "Reusable sounds and audio tracks."
+    },
+    "/gifs/{gifId}": {
+      "schema": { "$ref": "#/entities/Gif" },
+      "description": "GIFs and stickers."
+    },
+    "/stories/{storyId}": {
+      "schema": { "$ref": "#/entities/Story" },
+      "description": "24-hour stories."
+    },
+    "/groups/{groupId}": {
+      "schema": { "$ref": "#/entities/Group" },
+      "description": "Community groups."
+    },
+    "/group_members/{memberId}": {
+      "schema": { "$ref": "#/entities/GroupMember" },
+      "description": "Community group memberships."
+    },
+    "/group_posts/{postId}": {
+      "schema": { "$ref": "#/entities/GroupPost" },
+      "description": "Community group posts."
+    },
+    "/blocked_users/{blockId}": {
+      "schema": { "$ref": "#/entities/BlockedUser" },
+      "description": "Owner-only blocked user list."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "User content safety reports."
+    },
+    "/push_subscriptions/{subId}": {
+      "schema": { "$ref": "#/entities/PushSubscription" },
+      "description": "Owner-only web push subscriptions."
+    },
+    "/app_records/{recordId}": {
+      "schema": { "$ref": "#/entities/AppRecord" },
+      "description": "Structured owner-or-public records for secondary Coolerup tables."
     }
   }
 }

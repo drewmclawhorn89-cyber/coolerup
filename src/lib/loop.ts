@@ -14,6 +14,7 @@ import {
 } from "./videoPrivacy";
 import { kickMediaScan } from "./safetyScan";
 import { isLiteMode } from "./network";
+import { isBannedAuthor, loadBannedHandles } from "./safety";
 import { getCachedSound, resolveVideoSoundName } from "./sounds";
 import {
   getOrCreateMemoryDeviceId,
@@ -613,11 +614,7 @@ type FeedScope =
  * list (several requests) before it can appear. Later pages come from the
  * shuffled order and skip what the opening batch already showed.
  */
-export async function fetchVideos(
-  page = 0,
-  pageSize = 20,
-  options: { fastStart?: boolean } = {},
-) {
+export async function fetchVideos(page = 0, pageSize = 20, options: { fastStart?: boolean } = {}) {
   const PAGE_SIZE = Math.max(1, Math.min(50, pageSize));
 
   if (page === 0) fastStartIds = null;
@@ -772,7 +769,9 @@ async function fetchVideoRows(scope: FeedScope): Promise<Video[]> {
 
   // Graceful fallback if views_count column is not present yet.
   if (error && /views_count/i.test(error.message ?? "")) {
-    const noViews = await scoped(withoutViews.replace(", sound_name", "").replace(", source_provider", ""));
+    const noViews = await scoped(
+      withoutViews.replace(", sound_name", "").replace(", source_provider", ""),
+    );
     rows = (noViews.data ?? []) as unknown as FetchedVideoRow[];
     error = noViews.error;
     if (!error)
@@ -837,6 +836,192 @@ async function fetchVideoRows(scope: FeedScope): Promise<Video[]> {
   );
   const visible = await filterVideosForPrivacy(nonPrivate);
   return visible;
+}
+
+export type UploadedShortVideosOptions = {
+  search?: string;
+  limit?: number;
+  offset?: number;
+  viewerId?: string | null;
+};
+
+export type UploadedShortVideosPage = {
+  videos: Video[];
+  nextOffset: number;
+  hasMore: boolean;
+};
+
+/**
+ * True when a `videos` row is a user-uploaded short-form video (not a
+ * synced TikTok embed, external provider clip like Pexels, still photo, or
+ * hidden/taken-down row).
+ */
+export function isUploadedShortVideo(
+  video: Pick<
+    Video,
+    "video_url" | "is_tiktok" | "tiktok_id" | "source_provider" | "hidden" | "hidden_at"
+  >,
+): boolean {
+  if (video.hidden === true || Boolean(video.hidden_at)) return false;
+  if (video.is_tiktok === true || Boolean(video.tiktok_id)) return false;
+  const provider = (video.source_provider ?? "").trim().toLowerCase();
+  if (provider && provider !== "coolerup") return false;
+  if (typeof video.video_url !== "string" || !video.video_url.trim()) return false;
+  if (isImageUrl(video.video_url)) return false;
+  return true;
+}
+
+/**
+ * Paginated list of uploaded short-form videos for the Videos > Shorts tab.
+ *
+ * Uses the same privacy, hidden-content, banned-author, and schema-fallback
+ * protections as `fetchVideos` and `listFullVideos`.
+ */
+export async function listUploadedShortVideos(
+  opts: UploadedShortVideosOptions = {},
+): Promise<UploadedShortVideosPage> {
+  const limit = Math.max(1, Math.min(50, opts.limit ?? 12));
+  const viewerId = opts.viewerId === undefined ? await currentViewerId() : opts.viewerId;
+  const rawSearch = (opts.search ?? "").trim();
+  const safeSearch = rawSearch
+    .replace(/^[#@]+/, "")
+    .replace(/[%_,()\\'"]/g, " ")
+    .trim();
+  if (rawSearch && !safeSearch) {
+    return { videos: [], nextOffset: Math.max(0, opts.offset ?? 0), hasMore: false };
+  }
+
+  const withSound =
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, sound_name, is_tiktok, tiktok_id, tiktok_author, source_provider, source_url, has_external_watermark, original_source, is_paid, price_cents, is_mature, is_private, hidden, hidden_at, sounds!videos_sound_id_fkey(id, original_video_id, audio_url, title, creator_username, uses_count)";
+  const withoutSound =
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, sound_name, is_tiktok, tiktok_id, tiktok_author, source_provider, source_url, has_external_watermark, original_source, is_paid, price_cents, is_mature, is_private, hidden, hidden_at";
+  const withoutPrivate =
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature, hidden, hidden_at";
+  const withoutViews =
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature, is_private, hidden, hidden_at";
+  const legacyColumns =
+    "id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id, is_mature";
+
+  type RawRow = Omit<Video, "reposts" | "sound"> & {
+    sounds?: SoundSummary | SoundSummary[] | null;
+  };
+  type QueryResp = PromiseLike<{
+    data: unknown[] | null;
+    error: { message?: string; details?: string } | null;
+  }>;
+
+  let filterPrivacy = true;
+  let filterTiktok = true;
+  let filterProvider = true;
+
+  const runSelect = async (
+    select: string,
+    from: number,
+    to: number,
+  ): Promise<{ data: RawRow[]; error: { message?: string; details?: string } | null }> => {
+    let query = untypedDb.from("videos").select(select).eq("hidden", false).is("hidden_at", null);
+    if (filterPrivacy) query = applyPrivacyFilter(query, viewerId);
+    if (filterTiktok && typeof (query as { or?: unknown }).or === "function") {
+      query = query.or("is_tiktok.eq.false,is_tiktok.is.null");
+    }
+    if (filterProvider && typeof (query as { or?: unknown }).or === "function") {
+      query = query.or("source_provider.is.null,source_provider.eq.coolerup");
+    }
+    if (safeSearch && typeof (query as { or?: unknown }).or === "function") {
+      query = query.or(`caption.ilike.%${safeSearch}%,username.ilike.%${safeSearch}%`);
+    }
+    const resp = await (query
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
+      .range(from, to) as unknown as QueryResp);
+    return { data: (resp.data ?? []) as RawRow[], error: resp.error };
+  };
+
+  let banned: Set<string> = new Set();
+  try {
+    banned = await loadBannedHandles();
+  } catch {
+    banned = new Set();
+  }
+
+  let cursor = Math.max(0, opts.offset ?? 0);
+  const batchSize = Math.max(limit * 2, 24);
+  const collected: Video[] = [];
+  let hasMore = false;
+
+  for (let round = 0; round < 4 && collected.length < limit; round += 1) {
+    let res = await runSelect(withSound, cursor, cursor + batchSize - 1);
+    if (
+      res.error &&
+      /sound_name|source_provider|source_url|has_external_watermark|original_source/i.test(
+        res.error.message ?? "",
+      )
+    ) {
+      if (/source_provider/i.test(res.error.message ?? "")) filterProvider = false;
+      const compat = withSound
+        .replace(", sound_name", "")
+        .replace(", source_provider", "")
+        .replace(", source_url", "")
+        .replace(", has_external_watermark", "")
+        .replace(", original_source", "");
+      res = await runSelect(compat, cursor, cursor + batchSize - 1);
+    }
+    if (res.error) {
+      const plain = withoutSound
+        .replace(", sound_name", "")
+        .replace(", source_provider", "")
+        .replace(", source_url", "")
+        .replace(", has_external_watermark", "")
+        .replace(", original_source", "");
+      if (/source_provider/i.test(res.error.message ?? "")) filterProvider = false;
+      res = await runSelect(plain, cursor, cursor + batchSize - 1);
+    }
+    if (res.error && missingPrivateColumn(res.error)) {
+      filterPrivacy = false;
+      res = await runSelect(withoutPrivate, cursor, cursor + batchSize - 1);
+    }
+    if (res.error && /views_count/i.test(res.error.message ?? "")) {
+      res = await runSelect(withoutViews, cursor, cursor + batchSize - 1);
+    }
+    if (
+      res.error &&
+      /is_tiktok|tiktok_id|tiktok_author|is_paid|price_cents|is_mature|hidden/i.test(
+        res.error.message ?? "",
+      )
+    ) {
+      filterTiktok = false;
+      filterProvider = false;
+      res = await runSelect(legacyColumns, cursor, cursor + batchSize - 1);
+    }
+    if (res.error) throw res.error;
+
+    const rawRows = res.data;
+    cursor += rawRows.length;
+    hasMore = rawRows.length === batchSize;
+
+    const mapped = rawRows
+      .filter((row) => isUploadedShortVideo(row))
+      .filter((row) => !isBannedAuthor(banned, row.username))
+      .map((row) => ({
+        ...row,
+        reposts: row.reposts_count ?? 0,
+        sound: Array.isArray(row.sounds) ? (row.sounds[0] ?? null) : (row.sounds ?? null),
+      })) as Video[];
+
+    const nonPrivate = await filterPrivateVideos(mapped, viewerId);
+    const visible = await filterVideosForPrivacy(nonPrivate);
+    collected.push(...visible);
+
+    if (!hasMore) break;
+  }
+
+  void prewarmVideoUrls(collected.map((v) => v.video_url).slice(0, 10));
+
+  return {
+    videos: collected,
+    nextOffset: cursor,
+    hasMore,
+  };
 }
 
 /**

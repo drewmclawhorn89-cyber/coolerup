@@ -22,11 +22,12 @@ export function PushRegistrar() {
 
   useEffect(() => {
     if (!user || !pushSupported()) return;
+    if (!pushPrefEnabled()) return;
 
     let cancelled = false;
 
     const register = () => {
-      if (cancelled || !pushPrefEnabled()) return;
+      if (cancelled) return;
       if (typeof Notification !== "undefined" && Notification.permission === "granted") {
         void ensurePushSubscription();
       }
@@ -52,7 +53,7 @@ export function PushRegistrar() {
       const msg = e.data;
       if (!msg) return;
       if (msg.type === "coolerup:resubscribe-push") {
-        if (pushPrefEnabled()) void ensurePushSubscription();
+        void ensurePushSubscription();
         return;
       }
       if (msg.type === "coolerup:push-received" && document.visibilityState === "visible") {

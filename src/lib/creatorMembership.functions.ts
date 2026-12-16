@@ -42,11 +42,7 @@ export const chargeCreatorMembershipWithGooglePay = createServerFn({ method: "PO
       return { ok: false, message: charge.message };
     }
 
-    const { hasServerSupabase, supabaseAdmin } =
-      await import("@/integrations/supabase/client.server");
-    const adminClient = (hasServerSupabase()
-      ? supabaseAdmin
-      : context.supabase) as unknown as typeof supabaseAdmin;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const paidUntil = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
     const { data: existing } = await context.supabase
       .from("creator_memberships")
@@ -68,8 +64,8 @@ export const chargeCreatorMembershipWithGooglePay = createServerFn({ method: "PO
     };
 
     const { error: writeError } = existing?.id
-      ? await adminClient.from("creator_memberships").update(row).eq("id", existing.id)
-      : await adminClient.from("creator_memberships").insert(row);
+      ? await supabaseAdmin.from("creator_memberships").update(row).eq("id", existing.id)
+      : await supabaseAdmin.from("creator_memberships").insert(row);
     if (writeError) {
       return { ok: false, message: "Payment did not go through" };
     }
@@ -87,11 +83,7 @@ export const cancelCreatorMembership = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     try {
-      const { hasServerSupabase, supabaseAdmin } =
-        await import("@/integrations/supabase/client.server");
-      const adminClient = (hasServerSupabase()
-        ? supabaseAdmin
-        : context.supabase) as unknown as typeof supabaseAdmin;
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const { data: row, error } = await context.supabase
         .from("creator_memberships")
         .select("id, subscriber_id")
@@ -100,7 +92,7 @@ export const cancelCreatorMembership = createServerFn({ method: "POST" })
         .single();
       if (error || !row) return { error: "Membership not found" };
 
-      const { error: updateErr } = await adminClient
+      const { error: updateErr } = await supabaseAdmin
         .from("creator_memberships")
         .update({ cancel_at_period_end: true })
         .eq("id", row.id)

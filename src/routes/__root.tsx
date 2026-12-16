@@ -41,7 +41,6 @@ import { ThemeSync } from "../components/ThemeSync";
 import { MiniPlayer } from "../components/MiniPlayer";
 import { CountryTestBanner } from "../components/CountryTestBanner";
 import { hydrateParentControls, useKidsModeState } from "../lib/kidsMode";
-import { ensureFirebaseAuth, ensureFirebaseDb } from "../lib/firebase";
 import { USE_SOUND_EVENT, type PlayerTrack } from "../lib/songPlayer";
 import type { Sound } from "../lib/sounds";
 
@@ -135,11 +134,6 @@ function NotFoundComponent() {
   );
 }
 
-function isFirestoreErrorMessage(error: unknown): boolean {
-  const msg = error instanceof Error ? error.message : String(error ?? "");
-  return msg.includes('"operationType"') && msg.includes('"authInfo"');
-}
-
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
@@ -147,18 +141,14 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
   }, [error]);
 
-  const firestoreDenied = isFirestoreErrorMessage(error);
-
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          {firestoreDenied ? "Access check needed" : "This page didn't load"}
+          This page didn't load
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          {firestoreDenied
-            ? "We couldn't complete this database action with your current session. Try signing in again or refreshing."
-            : "Something went wrong on our end. You can try refreshing or head back home."}
+          Something went wrong on our end. You can try refreshing or head back home.
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
@@ -187,16 +177,11 @@ const COOLERUP_JSON_LD = JSON.stringify(SITE_SCHEMA);
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   staticData: { sitemap: false },
   head: () => {
-    const explicitSupabaseUrl = import.meta.env["VITE_SUPABASE_URL"] as string | undefined;
-    const explicitSupabaseKey = import.meta.env["VITE_SUPABASE_PUBLISHABLE_KEY"] as
-      string | undefined;
-    const supabaseOrigin =
-      explicitSupabaseUrl || explicitSupabaseKey
-        ? new URL(resolveSupabaseUrl(explicitSupabaseUrl)).origin
-        : null;
-    const preconnectHosts = supabaseOrigin
-      ? [supabaseOrigin]
-      : ["https://firestore.googleapis.com", "https://identitytoolkit.googleapis.com"];
+    // Preconnect even when the deploy only set the publishable key: the URL is
+    // derived from the public project ref, so the hint still helps.
+    const supabaseOrigin = new URL(
+      resolveSupabaseUrl(import.meta.env["VITE_SUPABASE_URL"] as string | undefined),
+    ).origin;
     return {
       meta: [
         { charSet: "utf-8" },
@@ -243,14 +228,16 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         { rel: "apple-touch-icon", href: "/icons/icon-192.png" },
         { rel: "preconnect", href: "https://fonts.googleapis.com" },
         { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-        ...preconnectHosts.flatMap((origin) => [
-          {
-            rel: "preconnect" as const,
-            href: origin,
-            crossOrigin: "anonymous" as const,
-          },
-          { rel: "dns-prefetch" as const, href: origin },
-        ]),
+        ...(supabaseOrigin
+          ? [
+              {
+                rel: "preconnect" as const,
+                href: supabaseOrigin,
+                crossOrigin: "anonymous" as const,
+              },
+              { rel: "dns-prefetch" as const, href: supabaseOrigin },
+            ]
+          : []),
         { rel: "preconnect", href: "https://api.audius.co" },
         {
           rel: "stylesheet",
@@ -408,10 +395,6 @@ function RootComponent() {
   useEffect(() => {
     initPWAInstallListener();
     applyPrefs();
-    if (import.meta.env.MODE !== "test") {
-      void ensureFirebaseAuth();
-      void ensureFirebaseDb();
-    }
     const mq = window.matchMedia?.("(prefers-color-scheme: light)");
     mq?.addEventListener?.("change", applyPrefs);
     return () => mq?.removeEventListener?.("change", applyPrefs);

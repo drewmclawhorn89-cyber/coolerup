@@ -38,22 +38,16 @@ type VapidConfig = { subject: string; publicKey: string; privateKey: string };
  * `push_config` has RLS enabled and *no* policies, so only the service-role
  * client used here can read it — never the browser, never anon.
  */
-async function resolvePushDb(fallbackClient?: unknown) {
-  const { hasServerSupabase, supabaseAdmin } =
-    await import("@/integrations/supabase/client.server");
-  return hasServerSupabase() || !fallbackClient ? supabaseAdmin : fallbackClient;
-}
-
-async function loadVapidConfig(fallbackClient?: unknown): Promise<VapidConfig | null> {
+async function loadVapidConfig(): Promise<VapidConfig | null> {
   const subject = process.env["VAPID_SUBJECT"];
   const publicKey = process.env["VAPID_SERVER_PUBLIC_KEY"];
   const privateKey = process.env["VAPID_SERVER_PRIVATE_KEY"];
   if (subject && publicKey && privateKey) return { subject, publicKey, privateKey };
 
   try {
-    const db = await resolvePushDb(fallbackClient);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data } = await (
-      db as unknown as {
+      supabaseAdmin as unknown as {
         from: (t: string) => {
           select: (c: string) => {
             eq: (
@@ -100,16 +94,17 @@ async function sendPushToUser(
   userId: string,
   payload: PushPayload,
   options: { ttl: number; urgency: "high" | "normal" },
-  fallbackClient?: unknown,
 ): Promise<{ sent: number; configured: boolean }> {
-  const db = await resolvePushDb(fallbackClient);
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { buildPushPayload } = await import("@block65/webcrypto-web-push");
 
-  const config = await loadVapidConfig(fallbackClient);
+  const config = await loadVapidConfig();
   if (!config) return { sent: 0, configured: false };
   const { subject, publicKey, privateKey } = config;
 
-  const { data: subs } = await pushTable(db).select("endpoint, p256dh, auth").eq("user_id", userId);
+  const { data: subs } = await pushTable(supabaseAdmin)
+    .select("endpoint, p256dh, auth")
+    .eq("user_id", userId);
 
   let sent = 0;
   for (const s of subs ?? []) {
@@ -122,7 +117,7 @@ async function sendPushToUser(
       );
       const res = await fetch(s.endpoint, built);
       if (res.status === 404 || res.status === 410) {
-        await pushTable(db).delete().eq("endpoint", s.endpoint);
+        await pushTable(supabaseAdmin).delete().eq("endpoint", s.endpoint);
       } else if (res.ok) {
         sent++;
       }
@@ -162,8 +157,17 @@ export const savePushSubscription = createServerFn({ method: "POST" })
     return d;
   })
   .handler(async ({ data, context }) => {
-    const db = await resolvePushDb(context.supabase);
-    const { error } = await pushTable(db).upsert({
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // Never let one account take over another account's registered device.
+    const { data: existing } = await supabaseAdmin
+      .from("push_subscriptions")
+      .select("user_id")
+      .eq("endpoint", data.endpoint)
+      .maybeSingle();
+    if (existing && existing.user_id !== context.userId) {
+      throw new Error("This device is registered to another account");
+    }
+    const { error } = await pushTable(supabaseAdmin).upsert({
       endpoint: data.endpoint,
       user_id: context.userId,
       p256dh: data.p256dh,
@@ -181,8 +185,11 @@ export const removePushSubscription = createServerFn({ method: "POST" })
     return d;
   })
   .handler(async ({ data, context }) => {
-    const db = await resolvePushDb(context.supabase);
-    await pushTable(db).delete().eq("endpoint", data.endpoint).eq("user_id", context.userId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await pushTable(supabaseAdmin)
+      .delete()
+      .eq("endpoint", data.endpoint)
+      .eq("user_id", context.userId);
     return { ok: true };
   });
 
@@ -192,11 +199,65 @@ export const removePushSubscription = createServerFn({ method: "POST" })
  * sync. The caller must be signed in, and can't notify themselves.
  */
 /**
- * Any signed-in user may notify any recipient when there is a real saved
- * notification row — no follow-relationship or count limit.
+ * Server-side gate for notification delivery.
+ *
+ * A signed-in user may only notify themselves, someone they follow (or who
+ * follows them), or anyone at all if they are an admin. This is the authority
+ * that stops a random account from pushing to a stranger's phone; the database
+ * `notifs insert as actor` policy enforces the same rule for the in-app row.
  */
-async function canNotify(_client: unknown, actorId: string, targetId: string): Promise<boolean> {
-  return Boolean(actorId && targetId);
+async function canNotify(
+  client: {
+    rpc: (
+      fn: string,
+      args: Record<string, unknown>,
+    ) => PromiseLike<{ data: unknown; error: unknown }>;
+  },
+  actorId: string,
+  targetId: string,
+): Promise<boolean> {
+  if (!targetId || targetId === actorId) return true;
+
+  try {
+    const { data, error } = await client.rpc("can_notify", { _target: targetId });
+    if (!error && typeof data === "boolean") return data;
+  } catch {
+    // Function not deployed yet — fall through to the query-based check.
+  }
+
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data: me } = await supabaseAdmin
+    .from("profiles")
+    .select("handle")
+    .eq("id", actorId)
+    .maybeSingle();
+  if (!me) return false;
+  const { data: adminRole } = await supabaseAdmin
+    .from("user_roles")
+    .select("id")
+    .eq("user_id", actorId)
+    .eq("role", "admin")
+    .maybeSingle();
+  if (adminRole) return true;
+
+  const { data: them } = await supabaseAdmin
+    .from("profiles")
+    .select("handle")
+    .eq("id", targetId)
+    .maybeSingle();
+  if (!me.handle || !them?.handle) return false;
+
+  const mine = String(me.handle).toLowerCase();
+  const theirs = String(them.handle).toLowerCase();
+  const { data: follow } = await supabaseAdmin
+    .from("follows")
+    .select("id")
+    .or(
+      `and(follower_username.eq.${mine},following_username.eq.${theirs}),and(follower_username.eq.${theirs},following_username.eq.${mine})`,
+    )
+    .limit(1)
+    .maybeSingle();
+  return Boolean(follow);
 }
 
 export const sendNotificationPush = createServerFn({ method: "POST" })
@@ -226,14 +287,12 @@ export const sendNotificationPush = createServerFn({ method: "POST" })
     if (data.targetUserId === context.userId) return { sent: 0, configured: true };
 
     const allowed = await canNotify(context.supabase as never, context.userId, data.targetUserId);
-    if (!allowed) return { sent: 0, configured: true };
+    if (!allowed) throw new Error("You can only notify people you follow.");
 
     // The push text comes from the in-app notification this user just saved,
     // never from the request, so callers can't send arbitrary messages.
-    const db = (await resolvePushDb(
-      context.supabase,
-    )) as typeof import("@/integrations/supabase/client.server").supabaseAdmin;
-    const { data: row } = await db
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: row } = await supabaseAdmin
       .from("notifications")
       .select("type, text, video_id, created_at")
       .eq("actor_user_id", context.userId)
@@ -248,7 +307,7 @@ export const sendNotificationPush = createServerFn({ method: "POST" })
     // Respect the person's notification choices in Settings.
     const prefKey = PUSH_PREF_KEYS[kind];
     if (prefKey) {
-      const { data: prefs } = await db
+      const { data: prefs } = await supabaseAdmin
         .from("user_settings")
         .select("settings")
         .eq("user_id", data.targetUserId)
@@ -267,7 +326,6 @@ export const sendNotificationPush = createServerFn({ method: "POST" })
         tag: `${kind}:${row.video_id ?? context.userId}`,
       },
       { ttl: 60 * 60 * 24, urgency: "normal" },
-      context.supabase,
     );
   });
 
@@ -298,11 +356,9 @@ export const sendCallPush = createServerFn({ method: "POST" })
     return d;
   })
   .handler(async ({ data, context }) => {
-    const db = (await resolvePushDb(
-      context.supabase,
-    )) as typeof import("@/integrations/supabase/client.server").supabaseAdmin;
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
-    const { data: me } = await db
+    const { data: me } = await supabaseAdmin
       .from("profiles")
       .select("handle")
       .eq("id", context.userId)
@@ -311,7 +367,7 @@ export const sendCallPush = createServerFn({ method: "POST" })
     if (data.peerId === context.userId) return { sent: 0, configured: true };
 
     // Only ring people you already have a conversation with.
-    const { data: convo } = await db
+    const { data: convo } = await supabaseAdmin
       .from("direct_messages")
       .select("id")
       .or(
@@ -325,7 +381,6 @@ export const sendCallPush = createServerFn({ method: "POST" })
       data.peerId,
       { kind: "call", from: me.handle },
       { ttl: 30, urgency: "high" },
-      context.supabase,
     );
   });
 
@@ -347,8 +402,8 @@ export const deleteMyAccount = createServerFn({ method: "POST" })
 export const getPushStatus = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const db = await resolvePushDb(context.supabase);
-    const config = await loadVapidConfig(context.supabase);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const config = await loadVapidConfig();
     const fromEnv = Boolean(
       process.env["VAPID_SUBJECT"] &&
       process.env["VAPID_SERVER_PUBLIC_KEY"] &&
@@ -356,7 +411,9 @@ export const getPushStatus = createServerFn({ method: "POST" })
     );
     let devices = 0;
     try {
-      const { data } = await pushTable(db).select("endpoint").eq("user_id", context.userId);
+      const { data } = await pushTable(supabaseAdmin)
+        .select("endpoint")
+        .eq("user_id", context.userId);
       devices = data?.length ?? 0;
     } catch {
       // Table missing or unreachable — report zero devices rather than throwing.
@@ -383,6 +440,5 @@ export const sendTestPush = createServerFn({ method: "POST" })
         tag: "test",
       },
       { ttl: 60, urgency: "normal" },
-      context.supabase,
     );
   });

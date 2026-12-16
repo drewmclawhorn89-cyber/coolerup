@@ -15,7 +15,6 @@ dist-ssr
 .tanstack/**
 .nitro
 *.local
-.coolerup-uploads/
 
 # Wrangler / Cloudflare
 .wrangler/

@@ -106,12 +106,8 @@ export const purchaseSubscriptionGiftWithGooglePay = createServerFn({ method: "P
 
     const email = data.recipientEmail.trim().toLowerCase();
     const code = generateCoolerupGiftCode(data.planId as SubscriptionGiftPlanId);
-    const { hasServerSupabase, supabaseAdmin } =
-      await import("@/integrations/supabase/client.server");
-    const dbClient = (hasServerSupabase()
-      ? supabaseAdmin
-      : context.supabase) as unknown as typeof supabaseAdmin;
-    const { data: inserted, error } = await dbClient
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: inserted, error } = await supabaseAdmin
       .from("gift_card_orders")
       .insert({
         user_id: context.userId,

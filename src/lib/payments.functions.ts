@@ -101,7 +101,6 @@ export const chargePlanWithGooglePay = createServerFn({ method: "POST" })
         source: "googlepay",
         billing,
         ...(billing === "yearly" ? { autoRenew: false } : {}),
-        client: context.supabase,
       });
     } catch {
       return { ok: false, configured: true, message: "Payment did not go through" };
@@ -124,9 +123,8 @@ export const cancelAppSubscription = createServerFn({ method: "POST" })
   .validator((d?: { planId?: string }) => d ?? {})
   .handler(async ({ data, context }): Promise<{ ok: boolean; message?: string }> => {
     try {
-      const { hasServerSupabase, supabaseAdmin } =
-        await import("@/integrations/supabase/client.server");
-      const admin = (hasServerSupabase() ? supabaseAdmin : context.supabase) as unknown as {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const admin = supabaseAdmin as unknown as {
         from: (table: string) => {
           update: (values: Record<string, unknown>) => {
             eq: (
@@ -275,11 +273,11 @@ export const chargeVideoWithGooglePay = createServerFn({ method: "POST" })
       return { ok: false, configured: charge.configured, message: charge.message };
     }
 
-    const { hasServerSupabase, supabaseAdmin } =
-      await import("@/integrations/supabase/client.server");
-    const adminClient = hasServerSupabase() ? supabaseAdmin : context.supabase;
+    // Only the service role may grant a card-funded purchase; the RPC checks
+    // ownership and records the entitlement atomically.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const rpc = (
-      adminClient as unknown as {
+      supabaseAdmin as unknown as {
         rpc: (
           fn: string,
           args: Record<string, unknown>,

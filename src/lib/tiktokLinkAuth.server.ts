@@ -6,7 +6,7 @@
  * trusting anything in the body, so a caller can only ever act on their own
  * linked TikTok account.
  */
-import firebaseConfig from "../../../firebase-applet-config.json";
+import firebaseConfig from "../../firebase-applet-config.json";
 import { hasServerSupabase, supabaseAdmin } from "@/integrations/supabase/client.server";
 
 export type Caller = { userId: string; email: string | null };

@@ -23,6 +23,15 @@ This project was built with [Lovable](https://lovable.dev).
 
 **Live app**: https://coolerup.lovable.app
 
+## Vercel authentication
+
+For the production deployment at `https://coolerup.vercel.app`:
+
+- Set `VITE_SUPABASE_PUBLISHABLE_KEY` in Vercel for every environment you deploy. The Supabase URL defaults to this app's configured project; a missing publishable key now fails the Vercel build instead of shipping a nonfunctional sign-in client.
+- In Supabase **Authentication → URL Configuration**, set the production Site URL and allow `https://coolerup.vercel.app/**` as a Redirect URL. Add any Vercel preview hostnames separately if you test sign-in on previews.
+- In Firebase **Authentication → Settings → Authorized domains**, add `coolerup.vercel.app` for phone sign-in.
+- Enable each desired managed OAuth provider (Google, Apple, Microsoft) in the app's auth provider configuration. Provider credentials and provider callback settings are managed outside this repository.
+
 ## Build with Lovable
 
 Continue developing this project in the [Lovable editor](https://lovable.dev/projects/69428eca-38c7-4d5f-be3c-52d4d33fcc81).

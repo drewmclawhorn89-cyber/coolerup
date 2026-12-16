@@ -69,6 +69,11 @@ function warnOnMissingSupabaseEnv() {
       const fileEnv = loadEnv(config.mode, config.root, "");
       const value = (name: string) => process.env[name] || fileEnv[name];
       if (value("VITE_SUPABASE_PUBLISHABLE_KEY")) return;
+      if (process.env["VERCEL"] === "1") {
+        throw new Error(
+          "[build] VITE_SUPABASE_PUBLISHABLE_KEY is required on Vercel. Add it in Project Settings → Environment Variables and redeploy; without it, email and managed OAuth sign-in use the offline mock client.",
+        );
+      }
       console.warn(
         "\n[build] WARNING: VITE_SUPABASE_PUBLISHABLE_KEY is not set.\n" +
           "[build] This bundle will fall back to the offline mock client: sign-in\n" +

@@ -466,305 +466,356 @@ function VideosPage() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-3 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-[calc(env(safe-area-inset-top)+0.75rem)]">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <h1 className="text-xl font-bold">Videos</h1>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            onClick={() => {
-              if (!auth.user) {
-                void auth.signIn();
-                return;
-              }
-              setAddingFacebook(true);
-            }}
-          >
-            <Plus /> Add Facebook
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => {
-              if (!auth.user) {
-                void auth.signIn();
-                return;
-              }
-              setAddingYouTube(true);
-            }}
-          >
-            <Plus /> Add YouTube
-          </Button>
-        </div>
-      </div>
-      {/* Search bar, YouTube style: a wide rounded field with the icon inside. */}
-      <div className="sticky top-0 z-20 -mx-3 bg-background/95 px-3 pb-2 pt-[max(0.25rem,env(safe-area-inset-top))] backdrop-blur">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            setSearch(searchInput.trim());
-          }}
-          className="flex items-center gap-2"
-        >
-          {/* Same back affordance the other tabs use. */}
-          <Link
-            to="/"
-            aria-label="Back to feed"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-secondary text-secondary-foreground hover:bg-accent"
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </Link>
-          <div className="flex min-w-0 flex-1 items-center gap-2 rounded-full border bg-card px-3 py-2">
-            <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
-            <input
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder={
-                activeTab === "shorts" && !offlineOnly
-                  ? "Search short videos"
-                  : "Search full videos"
-              }
-              aria-label={
-                activeTab === "shorts" && !offlineOnly
-                  ? "Search short videos"
-                  : "Search full videos"
-              }
-              className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground sm:text-sm"
-            />
-          </div>
-          <button
-            type="button"
-            onClick={startUpload}
-            aria-label="Upload a video"
-            className="flex shrink-0 items-center gap-1 rounded-full create-pink px-3 py-2 text-sm font-semibold"
-          >
-            <Upload className="h-4 w-4" />
-            <span className="hidden sm:inline">Upload</span>
-          </button>
-        </form>
+    <div className="min-h-dvh w-full bg-background pb-[calc(6rem+env(safe-area-inset-bottom))]">
+      <header className="sticky top-0 z-20 border-b border-white/10 bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+        <div className="mx-auto w-full max-w-6xl px-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 py-3">
+            <div className="flex items-center gap-2.5">
+              <Link
+                to="/"
+                aria-label="Back to feed"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-white transition hover:bg-white/15"
+              >
+                <ArrowLeft className="h-5 w-5" />
+              </Link>
+              <h1 className="font-display text-xl tracking-tight text-white">Videos</h1>
+            </div>
 
-        {/* Sub-tabs inside Full Videos: Long-form videos, short-form videos, and Offline */}
-        <div className="-mx-3 mt-2 flex items-center gap-2 overflow-x-auto px-3 pb-1 no-scrollbar">
-          <div role="tablist" aria-label="Video sections" className="flex items-center gap-2">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={!offlineOnly && activeTab === "full"}
-              onClick={() => {
-                setOfflineOnly(false);
-                setActiveTab("full");
-              }}
-              className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition ${
-                !offlineOnly && activeTab === "full"
-                  ? "bg-foreground text-background"
-                  : "bg-secondary text-secondary-foreground hover:bg-accent"
-              }`}
-            >
-              <Film className="h-3.5 w-3.5" />
-              Full videos
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={!offlineOnly && activeTab === "shorts"}
-              onClick={() => {
-                setOfflineOnly(false);
-                setActiveTab("shorts");
-              }}
-              className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-semibold transition ${
-                !offlineOnly && activeTab === "shorts"
-                  ? "bg-foreground text-background"
-                  : "bg-secondary text-secondary-foreground hover:bg-accent"
-              }`}
-            >
-              <Play className="h-3.5 w-3.5 fill-current" />
-              Shorts
-            </button>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              // Paid subscribers only; free accounts get the subscribe popup.
-              if (!offlineUnlocked) {
-                setShowOfflinePaywall(true);
-                return;
-              }
-              setOfflineOnly((v) => !v);
-            }}
-            aria-pressed={offlineOnly}
-            title={
-              offlineUnlocked
-                ? "Show videos downloaded for offline viewing"
-                : "Offline Mode is free with Plus (100+ followers)"
-            }
-            className={`ml-auto flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium transition ${
-              offlineOnly
-                ? "bg-emerald-600 text-white"
-                : "bg-secondary text-secondary-foreground hover:bg-accent"
-            }`}
-          >
-            <WifiOff className="h-3.5 w-3.5" />
-            Offline
-          </button>
-        </div>
-
-        {/* Category chips for Full videos and Shorts */}
-        {!offlineOnly && (
-          <div className="-mx-3 mt-1.5 flex gap-2 overflow-x-auto px-3 pb-1 no-scrollbar">
-            {FULL_VIDEO_CATEGORIES.map((c) => (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 rounded-full border-white/15 bg-white/[0.04] px-3.5 text-xs font-semibold text-white hover:bg-white/10"
+                onClick={() => {
+                  if (!auth.user) {
+                    void auth.signIn();
+                    return;
+                  }
+                  setAddingFacebook(true);
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" /> Add Facebook
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 rounded-full border-white/15 bg-white/[0.04] px-3.5 text-xs font-semibold text-white hover:bg-white/10"
+                onClick={() => {
+                  if (!auth.user) {
+                    void auth.signIn();
+                    return;
+                  }
+                  setAddingYouTube(true);
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" /> Add YouTube
+              </Button>
               <button
-                key={c}
                 type="button"
-                onClick={() => setCategory(c)}
-                aria-pressed={category === c}
-                className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-[13px] font-medium transition ${
-                  category === c
-                    ? "bg-foreground text-background"
-                    : "bg-secondary text-secondary-foreground hover:bg-accent"
+                onClick={startUpload}
+                aria-label="Upload a video"
+                className="flex h-9 shrink-0 items-center gap-1.5 rounded-full create-pink px-3.5 text-xs font-semibold"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Upload</span>
+              </button>
+            </div>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setSearch(searchInput.trim());
+            }}
+            className="flex items-center gap-2 pb-2.5"
+          >
+            <div className="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-2 focus-within:border-white/30">
+              <Search className="h-4 w-4 shrink-0 text-white/50" />
+              <input
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder={
+                  activeTab === "shorts" && !offlineOnly
+                    ? "Search short videos"
+                    : "Search full videos"
+                }
+                aria-label={
+                  activeTab === "shorts" && !offlineOnly
+                    ? "Search short videos"
+                    : "Search full videos"
+                }
+                className="min-w-0 flex-1 bg-transparent text-base text-white outline-none placeholder:text-white/40 sm:text-sm"
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                // Paid subscribers only; free accounts get the subscribe popup.
+                if (!offlineUnlocked) {
+                  setShowOfflinePaywall(true);
+                  return;
+                }
+                setOfflineOnly((v) => !v);
+              }}
+              aria-pressed={offlineOnly}
+              title={
+                offlineUnlocked
+                  ? "Show videos downloaded for offline viewing"
+                  : "Offline Mode is free with Plus (100+ followers)"
+              }
+              className={`flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition ${
+                offlineOnly
+                  ? "bg-emerald-600 text-white"
+                  : "border border-white/10 bg-white/[0.05] text-white/80 hover:bg-white/10 hover:text-white"
+              }`}
+            >
+              <WifiOff className="h-3.5 w-3.5" />
+              Offline
+            </button>
+          </form>
+
+          {/* Sub-tabs inside Full Videos & category filter */}
+          <div className="flex flex-col gap-2 pb-3 md:flex-row md:items-center md:justify-between">
+            <div
+              role="tablist"
+              aria-label="Video sections"
+              className="inline-flex w-fit items-center gap-1 rounded-full border border-white/10 bg-white/[0.04] p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!offlineOnly && activeTab === "full"}
+                onClick={() => {
+                  setOfflineOnly(false);
+                  setActiveTab("full");
+                }}
+                className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                  !offlineOnly && activeTab === "full"
+                    ? "bg-white text-black"
+                    : "text-white/70 hover:text-white"
                 }`}
               >
-                {c}
+                <Film className="h-3.5 w-3.5" />
+                Full videos
               </button>
-            ))}
-          </div>
-        )}
-      </div>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!offlineOnly && activeTab === "shorts"}
+                onClick={() => {
+                  setOfflineOnly(false);
+                  setActiveTab("shorts");
+                }}
+                className={`flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
+                  !offlineOnly && activeTab === "shorts"
+                    ? "bg-white text-black"
+                    : "text-white/70 hover:text-white"
+                }`}
+              >
+                <Play className="h-3.5 w-3.5 fill-current" />
+                Shorts
+              </button>
+            </div>
 
-      {!online && offlineUnlocked && (
-        <div className="mt-3 flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
-          <WifiOff className="h-4 w-4 shrink-0" />
-          You're offline. Showing videos downloaded for offline viewing.
-        </div>
-      )}
-
-      {(activeTab === "shorts" && !offlineOnly ? shortsError : error) && (
-        <p className="mt-4 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          {activeTab === "shorts" && !offlineOnly ? shortsError : error}
-        </p>
-      )}
-
-      {offlineOnly ? (
-        savedLoading ? (
-          <div className="mt-3">
-            <FullVideoGridSkeleton count={6} />
-          </div>
-        ) : savedVideos.length === 0 && savedShorts.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-20 text-center">
-            <WifiOff className="h-8 w-8 text-muted-foreground" />
-            <p className="mt-3 text-base font-semibold">Nothing saved offline yet</p>
-            <p className="mt-1 max-w-xs text-sm text-muted-foreground">
-              {offlineUnlocked
-                ? "Turn on Offline Mode in Settings and like or save videos — they download automatically."
-                : "Offline Mode is included free with Plus (100+ followers). Unlock Plus to download videos and watch without a connection."}
-            </p>
-            <button
-              type="button"
-              onClick={() => setOfflineOnly(false)}
-              className="mt-4 rounded-full bg-secondary px-4 py-2 text-sm font-semibold text-secondary-foreground hover:bg-accent"
-            >
-              Browse all videos
-            </button>
-          </div>
-        ) : (
-          <>
-            {usage && (
-              <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border bg-secondary/50 px-3 py-2">
-                <div className="min-w-0 flex-1">
-                  <p className="text-[13px] font-semibold">
-                    Offline storage: {formatStorage(usage.used)} / {formatStorage(usage.max)}
-                  </p>
-                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-background">
-                    <div
-                      className="h-full rounded-full bg-emerald-600 transition-all"
-                      style={{
-                        width: `${Math.min(100, usage.max ? (usage.used / usage.max) * 100 : 0)}%`,
-                      }}
-                    />
-                  </div>
-                  <p className="mt-1 text-[11px] text-muted-foreground">
-                    {usage.count} of {MAX_OFFLINE_VIDEOS} videos saved for offline
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void clearDownloads()}
-                  disabled={clearing}
-                  className="shrink-0 rounded-full border border-destructive/40 px-3 py-1.5 text-[13px] font-semibold text-destructive transition hover:bg-destructive/10 disabled:opacity-50"
-                >
-                  {clearing ? "Clearing\u2026" : "Clear all"}
-                </button>
-              </div>
-            )}
-            {offlinePlaying && (
-              <div className="mt-3 rounded-2xl border border-white/15 bg-black p-3 text-white">
-                <div className="mb-2 flex items-center justify-between gap-3">
-                  <h2 className="truncate text-sm font-semibold">{offlinePlaying.title}</h2>
+            {!offlineOnly && (
+              <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 no-scrollbar">
+                {FULL_VIDEO_CATEGORIES.map((c) => (
                   <button
+                    key={c}
                     type="button"
-                    onClick={() => setOfflinePlaying(null)}
-                    className="shrink-0 rounded-full border border-white/20 px-3 py-1 text-xs font-medium text-white hover:bg-white/10"
+                    onClick={() => setCategory(c)}
+                    aria-pressed={category === c}
+                    className={`shrink-0 whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-medium transition ${
+                      category === c
+                        ? "bg-white text-black"
+                        : "bg-white/[0.06] text-white/70 hover:bg-white/10 hover:text-white"
+                    }`}
                   >
-                    Close
+                    {c}
                   </button>
-                </div>
-                <video
-                  src={offlinePlaying.url}
-                  controls
-                  autoPlay
-                  playsInline
-                  className="max-h-[70vh] w-full rounded-xl bg-black"
-                />
-              </div>
-            )}
-
-            {savedVideos.length > 0 && (
-              <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-4">
-                {savedVideos.map((v) => (
-                  <FullVideoCard
-                    key={v.id}
-                    video={v}
-                    showBadge={false}
-                    onOpen={() => void playSavedFull(v)}
-                  />
                 ))}
               </div>
             )}
+          </div>
+        </div>
+      </header>
 
-            {savedShorts.length > 0 && (
-              <div className="mt-6">
-                <h2 className="mb-2 text-sm font-semibold text-white">Short videos</h2>
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
-                  {savedShorts.map((v) => (
+      <main className="mx-auto w-full max-w-6xl px-4 pt-4">
+        {!online && offlineUnlocked && (
+          <div className="mt-3 flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
+            <WifiOff className="h-4 w-4 shrink-0" />
+            You're offline. Showing videos downloaded for offline viewing.
+          </div>
+        )}
+
+        {(activeTab === "shorts" && !offlineOnly ? shortsError : error) && (
+          <p className="mt-4 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+            {activeTab === "shorts" && !offlineOnly ? shortsError : error}
+          </p>
+        )}
+
+        {offlineOnly ? (
+          savedLoading ? (
+            <div className="mt-3">
+              <FullVideoGridSkeleton count={6} />
+            </div>
+          ) : savedVideos.length === 0 && savedShorts.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-20 text-center">
+              <WifiOff className="h-8 w-8 text-muted-foreground" />
+              <p className="mt-3 text-base font-semibold">Nothing saved offline yet</p>
+              <p className="mt-1 max-w-xs text-sm text-muted-foreground">
+                {offlineUnlocked
+                  ? "Turn on Offline Mode in Settings and like or save videos — they download automatically."
+                  : "Offline Mode is included free with Plus (100+ followers). Unlock Plus to download videos and watch without a connection."}
+              </p>
+              <button
+                type="button"
+                onClick={() => setOfflineOnly(false)}
+                className="mt-4 rounded-full bg-secondary px-4 py-2 text-sm font-semibold text-secondary-foreground hover:bg-accent"
+              >
+                Browse all videos
+              </button>
+            </div>
+          ) : (
+            <>
+              {usage && (
+                <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border bg-secondary/50 px-3 py-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-semibold">
+                      Offline storage: {formatStorage(usage.used)} / {formatStorage(usage.max)}
+                    </p>
+                    <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-background">
+                      <div
+                        className="h-full rounded-full bg-emerald-600 transition-all"
+                        style={{
+                          width: `${Math.min(100, usage.max ? (usage.used / usage.max) * 100 : 0)}%`,
+                        }}
+                      />
+                    </div>
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      {usage.count} of {MAX_OFFLINE_VIDEOS} videos saved for offline
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void clearDownloads()}
+                    disabled={clearing}
+                    className="shrink-0 rounded-full border border-destructive/40 px-3 py-1.5 text-[13px] font-semibold text-destructive transition hover:bg-destructive/10 disabled:opacity-50"
+                  >
+                    {clearing ? "Clearing\u2026" : "Clear all"}
+                  </button>
+                </div>
+              )}
+              {offlinePlaying && (
+                <div className="mt-3 rounded-2xl border border-white/15 bg-black p-3 text-white">
+                  <div className="mb-2 flex items-center justify-between gap-3">
+                    <h2 className="truncate text-sm font-semibold">{offlinePlaying.title}</h2>
                     <button
-                      key={v.id}
                       type="button"
-                      onClick={() => void playSavedShort(v)}
-                      className="relative aspect-[9/16] overflow-hidden rounded-lg bg-black text-left"
+                      onClick={() => setOfflinePlaying(null)}
+                      className="shrink-0 rounded-full border border-white/20 px-3 py-1 text-xs font-medium text-white hover:bg-white/10"
                     >
-                      <div className="flex h-full w-full items-center justify-center bg-zinc-900 text-white">
-                        <Play className="h-6 w-6" />
-                      </div>
-                      <span className="absolute inset-x-0 bottom-0 line-clamp-2 bg-black/70 px-1.5 py-1 text-[11px] font-medium text-white">
-                        {v.caption || `@${v.username}`}
-                      </span>
+                      Close
                     </button>
+                  </div>
+                  <video
+                    src={offlinePlaying.url}
+                    controls
+                    autoPlay
+                    playsInline
+                    className="max-h-[70vh] w-full rounded-xl bg-black"
+                  />
+                </div>
+              )}
+
+              {savedVideos.length > 0 && (
+                <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-4">
+                  {savedVideos.map((v) => (
+                    <FullVideoCard
+                      key={v.id}
+                      video={v}
+                      showBadge={false}
+                      onOpen={() => void playSavedFull(v)}
+                    />
                   ))}
                 </div>
-              </div>
-            )}
-          </>
-        )
-      ) : activeTab === "shorts" ? (
-        shortsLoading ? (
+              )}
+
+              {savedShorts.length > 0 && (
+                <div className="mt-6">
+                  <h2 className="mb-2 text-sm font-semibold text-white">Short videos</h2>
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6">
+                    {savedShorts.map((v) => (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => void playSavedShort(v)}
+                        className="relative aspect-[9/16] overflow-hidden rounded-lg bg-black text-left"
+                      >
+                        <div className="flex h-full w-full items-center justify-center bg-zinc-900 text-white">
+                          <Play className="h-6 w-6" />
+                        </div>
+                        <span className="absolute inset-x-0 bottom-0 line-clamp-2 bg-black/70 px-1.5 py-1 text-[11px] font-medium text-white">
+                          {v.caption || `@${v.username}`}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          )
+        ) : activeTab === "shorts" ? (
+          shortsLoading ? (
+            <div className="mt-3">
+              <FullVideoGridSkeleton count={6} />
+            </div>
+          ) : shortVideos.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-20 text-center">
+              <p className="text-base font-semibold">No short videos yet</p>
+              <p className="mt-1 max-w-xs text-sm text-muted-foreground">
+                {search
+                  ? `No short videos matched "${search}".`
+                  : "Short-form videos (60s or less, YouTube Shorts, and Facebook Reels) added here will appear in this tab."}
+              </p>
+              <button
+                type="button"
+                onClick={startUpload}
+                className="mt-4 rounded-full create-pink px-4 py-2 text-sm font-semibold"
+              >
+                Upload a video
+              </button>
+            </div>
+          ) : (
+            <div
+              aria-label="Short-form videos"
+              className="mt-3 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-4"
+              onClickCapture={(e) => handleCardWatchCapture(e, shortVideos)}
+            >
+              {shortVideos.map((v, i) => (
+                <Fragment key={v.id}>
+                  <FullVideoCard
+                    video={v}
+                    showBadge={false}
+                    onEdit={auth.user && v.user_id === auth.user.id ? setEditing : undefined}
+                  />
+                  {!adFree && i === 2 && <AdTile />}
+                </Fragment>
+              ))}
+            </div>
+          )
+        ) : loading ? (
           <div className="mt-3">
             <FullVideoGridSkeleton count={6} />
           </div>
-        ) : shortVideos.length === 0 ? (
+        ) : videos.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
-            <p className="text-base font-semibold">No short videos yet</p>
+            <p className="text-base font-semibold">No videos here yet</p>
             <p className="mt-1 max-w-xs text-sm text-muted-foreground">
               {search
-                ? `No short videos matched "${search}".`
-                : "Short-form videos (60s or less, YouTube Shorts, and Facebook Reels) added here will appear in this tab."}
+                ? `Nothing matched "${search}". Try a different search.`
+                : "Be the first to upload a full-length video to this category."}
             </p>
             <button
               type="button"
@@ -775,165 +826,128 @@ function VideosPage() {
             </button>
           </div>
         ) : (
+          /* Two columns on phones, more as the screen grows — like YouTube's grid. */
           <div
-            aria-label="Short-form videos"
             className="mt-3 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-4"
-            onClickCapture={(e) => handleCardWatchCapture(e, shortVideos)}
+            onClickCapture={(e) => handleCardWatchCapture(e, videos)}
           >
-            {shortVideos.map((v, i) => (
+            {videos.map((v, i) => (
               <Fragment key={v.id}>
                 <FullVideoCard
                   video={v}
                   showBadge={false}
                   onEdit={auth.user && v.user_id === auth.user.id ? setEditing : undefined}
                 />
+                {/* A sponsored card between the results, like YouTube's grid. */}
                 {!adFree && i === 2 && <AdTile />}
               </Fragment>
             ))}
           </div>
-        )
-      ) : loading ? (
-        <div className="mt-3">
-          <FullVideoGridSkeleton count={6} />
-        </div>
-      ) : videos.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-20 text-center">
-          <p className="text-base font-semibold">No videos here yet</p>
-          <p className="mt-1 max-w-xs text-sm text-muted-foreground">
-            {search
-              ? `Nothing matched "${search}". Try a different search.`
-              : "Be the first to upload a full-length video to this category."}
-          </p>
-          <button
-            type="button"
-            onClick={startUpload}
-            className="mt-4 rounded-full create-pink px-4 py-2 text-sm font-semibold"
-          >
-            Upload a video
-          </button>
-        </div>
-      ) : (
-        /* Two columns on phones, more as the screen grows — like YouTube's grid. */
-        <div
-          className="mt-3 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-4"
-          onClickCapture={(e) => handleCardWatchCapture(e, videos)}
-        >
-          {videos.map((v, i) => (
-            <Fragment key={v.id}>
-              <FullVideoCard
-                video={v}
-                showBadge={false}
-                onEdit={auth.user && v.user_id === auth.user.id ? setEditing : undefined}
-              />
-              {/* A sponsored card between the results, like YouTube's grid. */}
-              {!adFree && i === 2 && <AdTile />}
-            </Fragment>
-          ))}
-        </div>
-      )}
+        )}
 
-      {!offlineOnly && activeTab === "full" && videos.length > 0 && (
-        <div className="mt-6 flex flex-col items-center gap-3">
-          {/* Scroll target: the next page loads as this comes into view. */}
-          <div ref={sentinelRef} aria-hidden className="h-px w-full" />
+        {!offlineOnly && activeTab === "full" && videos.length > 0 && (
+          <div className="mt-6 flex flex-col items-center gap-3">
+            {/* Scroll target: the next page loads as this comes into view. */}
+            <div ref={sentinelRef} aria-hidden className="h-px w-full" />
 
-          {loadingMore && <FeedLoadingSpinner />}
+            {loadingMore && <FeedLoadingSpinner />}
 
-          {!hasMore && (
-            <p className="py-2 text-[13px] text-muted-foreground">That's everything for now.</p>
-          )}
+            {!hasMore && (
+              <p className="py-2 text-[13px] text-muted-foreground">That's everything for now.</p>
+            )}
 
-          <Link to="/" className="text-sm text-muted-foreground underline">
-            Back to the feed
-          </Link>
-        </div>
-      )}
+            <Link to="/" className="text-sm text-muted-foreground underline">
+              Back to the feed
+            </Link>
+          </div>
+        )}
 
-      {!offlineOnly && activeTab === "shorts" && shortVideos.length > 0 && (
-        <div className="mt-6 flex flex-col items-center gap-3">
-          <div ref={shortsSentinelRef} aria-hidden className="h-px w-full" />
+        {!offlineOnly && activeTab === "shorts" && shortVideos.length > 0 && (
+          <div className="mt-6 flex flex-col items-center gap-3">
+            <div ref={shortsSentinelRef} aria-hidden className="h-px w-full" />
 
-          {shortsLoadingMore && <FeedLoadingSpinner />}
+            {shortsLoadingMore && <FeedLoadingSpinner />}
 
-          {!shortsHasMore && (
-            <p className="py-2 text-[13px] text-muted-foreground">That's everything for now.</p>
-          )}
+            {!shortsHasMore && (
+              <p className="py-2 text-[13px] text-muted-foreground">That's everything for now.</p>
+            )}
 
-          <Link to="/" className="text-sm text-muted-foreground underline">
-            Back to the feed
-          </Link>
-        </div>
-      )}
+            <Link to="/" className="text-sm text-muted-foreground underline">
+              Back to the feed
+            </Link>
+          </div>
+        )}
 
-      {/* Owner-only editor, opened from the pencil on a card. */}
-      {addingFacebook && (
-        <Suspense fallback={null}>
-          <AddFacebookModal
-            open
-            onClose={() => setAddingFacebook(false)}
-            onAdded={() => {
-              setOfflineOnly(false);
-              setCategory("All");
-              setSearchInput("");
-              setSearch("");
-              if (activeTab === "shorts") void loadShorts();
-              else void load();
+        {/* Owner-only editor, opened from the pencil on a card. */}
+        {addingFacebook && (
+          <Suspense fallback={null}>
+            <AddFacebookModal
+              open
+              onClose={() => setAddingFacebook(false)}
+              onAdded={() => {
+                setOfflineOnly(false);
+                setCategory("All");
+                setSearchInput("");
+                setSearch("");
+                if (activeTab === "shorts") void loadShorts();
+                else void load();
+              }}
+            />
+          </Suspense>
+        )}
+        {addingYouTube && (
+          <Suspense fallback={null}>
+            <AddYouTubeModal
+              open
+              onClose={() => setAddingYouTube(false)}
+              onAdded={() => {
+                setOfflineOnly(false);
+                setCategory("All");
+                setSearchInput("");
+                setSearch("");
+                if (activeTab === "shorts") void loadShorts();
+                else void load();
+              }}
+            />
+          </Suspense>
+        )}
+        {editing && auth.user && (
+          <Suspense fallback={null}>
+            <EditFullVideoDialog
+              video={editing}
+              userId={auth.user.id}
+              open
+              onClose={() => setEditing(null)}
+              onSaved={(next) => {
+                setVideos((prev) => prev.map((v) => (v.id === next.id ? next : v)));
+                setShortVideos((prev) => prev.map((v) => (v.id === next.id ? next : v)));
+              }}
+              onDeleted={(id) => {
+                setVideos((prev) => prev.filter((v) => v.id !== id));
+                setShortVideos((prev) => prev.filter((v) => v.id !== id));
+              }}
+            />
+          </Suspense>
+        )}
+        {pendingWatch && (
+          <VideoAdBreak
+            onDone={() => {
+              const id = pendingWatch;
+              setPendingWatch(null);
+              resetAdCounter();
+              void navigate({ to: "/watch/$id", params: { id } });
             }}
           />
-        </Suspense>
-      )}
-      {addingYouTube && (
-        <Suspense fallback={null}>
-          <AddYouTubeModal
-            open
-            onClose={() => setAddingYouTube(false)}
-            onAdded={() => {
-              setOfflineOnly(false);
-              setCategory("All");
-              setSearchInput("");
-              setSearch("");
-              if (activeTab === "shorts") void loadShorts();
-              else void load();
-            }}
-          />
-        </Suspense>
-      )}
-      {editing && auth.user && (
-        <Suspense fallback={null}>
-          <EditFullVideoDialog
-            video={editing}
-            userId={auth.user.id}
-            open
-            onClose={() => setEditing(null)}
-            onSaved={(next) => {
-              setVideos((prev) => prev.map((v) => (v.id === next.id ? next : v)));
-              setShortVideos((prev) => prev.map((v) => (v.id === next.id ? next : v)));
-            }}
-            onDeleted={(id) => {
-              setVideos((prev) => prev.filter((v) => v.id !== id));
-              setShortVideos((prev) => prev.filter((v) => v.id !== id));
-            }}
-          />
-        </Suspense>
-      )}
-      {pendingWatch && (
-        <VideoAdBreak
-          onDone={() => {
-            const id = pendingWatch;
-            setPendingWatch(null);
-            resetAdCounter();
-            void navigate({ to: "/watch/$id", params: { id } });
-          }}
-        />
-      )}
-      {showOfflinePaywall && (
-        <Suspense fallback={null}>
-          <OfflinePaywallDialog
-            open={showOfflinePaywall}
-            onClose={() => setShowOfflinePaywall(false)}
-          />
-        </Suspense>
-      )}
+        )}
+        {showOfflinePaywall && (
+          <Suspense fallback={null}>
+            <OfflinePaywallDialog
+              open={showOfflinePaywall}
+              onClose={() => setShowOfflinePaywall(false)}
+            />
+          </Suspense>
+        )}
+      </main>
     </div>
   );
 }

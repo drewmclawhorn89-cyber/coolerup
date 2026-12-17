@@ -11,7 +11,6 @@ import {
   Ellipsis,
   Facebook,
   Gift,
-  Globe,
   Heart,
   Home,
   LogOut,
@@ -21,9 +20,9 @@ import {
   Plus,
   Radio,
   Search,
+  Settings,
   ShoppingBag,
   Store,
-  Tv,
   User,
   Users,
   Wifi,
@@ -273,7 +272,7 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
   }, [activeIndex, items.length]);
 
   const arrowClass =
-    "flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/20 text-white disabled:bg-white/5 disabled:text-white/25";
+    "flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/10 bg-black/40 text-white/80 transition hover:bg-white/15 hover:text-white disabled:pointer-events-none disabled:opacity-25";
   const mask = ends.atEnd
     ? undefined
     : "linear-gradient(to right, black 0, black calc(100% - 24px), transparent 100%)";
@@ -294,7 +293,7 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
         ref={stripRef}
         onScroll={measure}
         style={{ maskImage: mask, WebkitMaskImage: mask }}
-        className="no-scrollbar flex min-w-0 flex-1 items-center gap-2 overflow-x-auto touch-pan-x"
+        className="no-scrollbar flex min-w-0 flex-1 items-center gap-3.5 overflow-x-auto px-1 touch-pan-x"
       >
         {items.map((item, index) =>
           item.children ? (
@@ -306,10 +305,10 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
                   }}
                   type="button"
                   aria-current={item.active ? "page" : undefined}
-                  className={`flex shrink-0 items-center gap-1 whitespace-nowrap border-b-2 pb-0.5 text-[13px] ${
+                  className={`flex shrink-0 items-center gap-1 whitespace-nowrap border-b-2 py-1 text-[13px] transition-colors ${
                     item.active
                       ? "border-white font-bold text-white"
-                      : "border-transparent text-white"
+                      : "border-transparent font-medium text-white/70 hover:text-white"
                   }`}
                 >
                   {item.icon}
@@ -339,8 +338,10 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
               type="button"
               onClick={item.onClick}
               aria-current={item.active ? "page" : undefined}
-              className={`flex shrink-0 items-center gap-1 whitespace-nowrap border-b-2 pb-0.5 text-[13px] ${
-                item.active ? "border-white font-bold text-white" : "border-transparent text-white"
+              className={`flex shrink-0 items-center gap-1 whitespace-nowrap border-b-2 py-1 text-[13px] transition-colors ${
+                item.active
+                  ? "border-white font-bold text-white"
+                  : "border-transparent font-medium text-white/70 hover:text-white"
               }`}
             >
               {item.icon}
@@ -364,9 +365,9 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
           type="button"
           aria-label="Search videos"
           onClick={onSearch}
-          className="flex h-7 w-7 items-center justify-center rounded-full bg-white/20 text-white"
+          className="flex h-7 w-7 items-center justify-center rounded-full border border-white/10 bg-black/40 text-white/85 transition hover:bg-white/15"
         >
-          <Search className="size-4" />
+          <Search className="size-3.5" />
         </button>
       </div>
     </div>
@@ -1650,9 +1651,9 @@ function Index() {
 
   return (
     <div className="flex h-[100dvh] w-full overflow-hidden bg-background">
-      <aside className="hidden w-72 shrink-0 flex-col gap-6 border-r bg-sidebar p-6 md:flex">
-        <div>
-          <h1 className="font-display text-4xl tracking-tight">
+      <aside className="hidden w-64 shrink-0 flex-col gap-5 border-r border-white/10 bg-sidebar p-5 md:flex">
+        <div className="px-1">
+          <h1 className="font-display text-3xl tracking-tight">
             coolerup
             <span className="relative inline-block text-white">
               .
@@ -1661,7 +1662,7 @@ function Index() {
               )}
             </span>
           </h1>
-          <p className="mt-1 text-[11px] font-bold tracking-[0.3em] text-muted-foreground">
+          <p className="mt-1 text-[10px] font-semibold tracking-[0.28em] text-muted-foreground">
             A LITTLE MORE YOU
           </p>
         </div>
@@ -1669,69 +1670,132 @@ function Index() {
         <button
           type="button"
           onClick={() => void navigate({ to: "/search" })}
-          className="flex items-center gap-2 rounded-full bg-secondary px-4 py-2.5 text-left"
+          className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-left transition hover:border-white/20 hover:bg-white/[0.08]"
         >
           <Search className="h-4 w-4 text-muted-foreground" />
           <span className="text-sm text-muted-foreground">Search videos</span>
         </button>
 
-        <nav className="flex flex-col gap-1">
-          {NAV.map(({ id, label, icon: Icon }) => (
-            <Fragment key={id}>
+        <nav aria-label="Main navigation" className="flex flex-col gap-1">
+          {NAV.map(({ id, label, icon: Icon }) => {
+            const isCurrent = activeTab === id && (id !== "foryou" || feedTab === "foryou");
+            return (
               <button
-                onClick={() => setTab(id)}
-                className="flex items-center gap-3 rounded-xl px-4 py-3 text-left font-bold text-foreground"
+                key={id}
+                onClick={() => {
+                  setTab(id);
+                  if (id === "foryou") setFeedTab("foryou");
+                }}
+                aria-current={isCurrent ? "page" : undefined}
+                className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm transition ${
+                  isCurrent
+                    ? "bg-white/10 font-bold text-white"
+                    : "font-medium text-white/65 hover:bg-white/[0.05] hover:text-white"
+                }`}
               >
-                <Icon className="h-5 w-5" />
-                <span className="flex items-center gap-2">
-                  {label}
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                  <span className="truncate">{label}</span>
                   {id === "inbox" && unreadCount > 0 && (
-                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1 text-[10px] text-black">
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1.5 text-[10px] font-bold tabular-nums text-black">
                       {unreadCount}
                     </span>
                   )}
                 </span>
               </button>
-            </Fragment>
-          ))}
+            );
+          })}
         </nav>
+
+        <div className="border-t border-white/10 pt-3">
+          <p className="mb-1.5 px-3.5 text-[11px] font-semibold tracking-wide text-muted-foreground">
+            Library
+          </p>
+          <div className="flex flex-col gap-1">
+            <Link
+              to="/videos"
+              className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
+            >
+              <Play className="h-4 w-4 shrink-0" />
+              <span>Videos</span>
+            </Link>
+            <Link
+              to="/music"
+              className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
+            >
+              <Music className="h-4 w-4 shrink-0" />
+              <span>Music</span>
+            </Link>
+            <Link
+              to="/messages"
+              className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
+            >
+              <MessageCircle className="h-4 w-4 shrink-0" />
+              <span>Messages</span>
+            </Link>
+            <Link
+              to="/settings"
+              className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
+            >
+              <Settings className="h-4 w-4 shrink-0" />
+              <span>Settings</span>
+            </Link>
+          </div>
+        </div>
 
         <button
           onClick={() =>
             guardOnboarding(() => (auth.user ? setCreateMenuOpen(true) : auth.signIn()))
           }
-          className="flex items-center justify-center gap-2 rounded-full create-pink py-3.5 font-bold shadow-[0_10px_30px_-10px_#ec4899]"
+          className="flex items-center justify-center gap-2 rounded-full create-pink py-3 font-bold shadow-[0_10px_30px_-10px_#ec4899] transition hover:opacity-95"
         >
           <Plus className="h-5 w-5" /> Create
         </button>
 
         {auth.ready && auth.user ? (
-          <div className="mt-auto flex items-center gap-3 rounded-xl bg-secondary p-3">
-            {avatarThumb || auth.avatar ? (
-              <img
-                src={avatarThumb || auth.avatar!}
-                alt=""
-                loading="lazy"
-                decoding="async"
-                className="h-10 w-10 rounded-full object-cover"
-              />
+          <div className="mt-auto flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.04] p-2.5">
+            {auth.handle ? (
+              <Link
+                to="/u/$username"
+                params={{ username: auth.handle }}
+                className="flex min-w-0 flex-1 items-center gap-2.5"
+              >
+                {avatarThumb || auth.avatar ? (
+                  <img
+                    src={avatarThumb || auth.avatar!}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    className="h-9 w-9 shrink-0 rounded-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary font-display text-sm uppercase text-primary-foreground">
+                    {auth.name?.[0]}
+                  </div>
+                )}
+                <div className="min-w-0 flex-1 text-xs">
+                  <p className="truncate font-bold text-white">{auth.name}</p>
+                  <p className="truncate text-muted-foreground">@{auth.handle}</p>
+                </div>
+              </Link>
             ) : (
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary font-display uppercase text-primary-foreground">
-                {auth.name?.[0]}
+              <div className="min-w-0 flex-1 text-xs">
+                <p className="truncate font-bold text-white">{auth.name}</p>
+                <p className="text-muted-foreground">Signed in</p>
               </div>
             )}
-            <div className="min-w-0 flex-1 text-sm">
-              <p className="text-muted-foreground">Signed in as</p>
-              <p className="truncate font-bold">{auth.name}</p>
-            </div>
-            <button onClick={auth.signOut} aria-label="Sign out" className="text-muted-foreground">
+            <button
+              onClick={auth.signOut}
+              aria-label="Sign out"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-white/10 hover:text-white"
+            >
               <LogOut className="h-4 w-4" />
             </button>
           </div>
         ) : (
           <button
             onClick={auth.signIn}
-            className="mt-auto flex items-center justify-center gap-2 rounded-xl border bg-secondary p-3 font-bold"
+            className="mt-auto flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-secondary p-3 font-bold transition hover:bg-white/15"
           >
             Sign in
           </button>
@@ -1901,15 +1965,15 @@ function Index() {
           <div className="flex min-h-0 flex-1 flex-col bg-background text-white">
             <TopTabs className={topTabsStaticClass} ctx={topTabsCtx} />
             <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain bg-background">
-              <div className="sticky top-0 z-10 border-b border-white/10 bg-background/90 px-6 pb-4 pt-4 backdrop-blur">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="sticky top-0 z-10 border-b border-white/10 bg-background/95 backdrop-blur">
+                <div className="mx-auto flex w-full max-w-2xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
                   <div>
-                    <h2 className="text-2xl font-display font-bold text-white">Inbox</h2>
-                    <p className="mt-1 text-sm text-white/60">
+                    <h2 className="font-display text-xl font-bold text-white sm:text-2xl">Inbox</h2>
+                    <p className="mt-0.5 text-xs text-white/60 tabular-nums">
                       {notifications.length === 0
                         ? "All your notifications in one place"
                         : `${notifications.length} notification${notifications.length === 1 ? "" : "s"}${
-                            unreadCount > 0 ? ` \u00b7 ${unreadCount} unread` : ""
+                            unreadCount > 0 ? ` · ${unreadCount} unread` : ""
                           }`}
                     </p>
                   </div>
@@ -1917,7 +1981,7 @@ function Index() {
                     <Button
                       variant="outline"
                       size="sm"
-                      className="border-white/20 bg-transparent text-white"
+                      className="h-8 rounded-full border-white/15 bg-white/[0.04] px-3 text-xs font-semibold text-white hover:bg-white/10"
                       onClick={() => setNotificationFilter((f) => (f === "all" ? "unread" : "all"))}
                     >
                       {notificationFilter === "all" ? "Unread only" : "Show all"}
@@ -1926,7 +1990,7 @@ function Index() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="text-white"
+                        className="h-8 rounded-full px-3 text-xs font-semibold text-white/80 hover:bg-white/10 hover:text-white"
                         onClick={markAllRead}
                       >
                         Mark all read
@@ -1934,9 +1998,9 @@ function Index() {
                     )}
                     <Link
                       to="/messages"
-                      className="flex items-center gap-3 rounded-xl px-4 py-3 font-bold text-white"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3.5 text-xs font-semibold text-white transition hover:bg-white/20"
                     >
-                      <MessageCircle className="h-5 w-5" />
+                      <MessageCircle className="h-3.5 w-3.5" />
                       Messages
                     </Link>
                   </div>
@@ -2245,25 +2309,32 @@ function Index() {
             className={`mobile-bottom-nav grid w-full grid-cols-5 place-items-center gap-0 rounded-none border-0 px-0 md:hidden ${
               isFeedView
                 ? "absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/90 via-black/65 to-transparent pt-2"
-                : "shrink-0 bg-background"
+                : "shrink-0 border-t border-white/10 bg-background/95 backdrop-blur"
             }`}
           >
             {NAV.filter((n) => n.id === "foryou" || n.id === "following").map(
-              ({ id, label, icon: Icon }) => (
-                <Button
-                  key={id}
-                  variant="ghost"
-                  onClick={() => {
-                    setTab(id);
-                    if (id === "foryou") setFeedTab("foryou");
-                  }}
-                  aria-current={activeTab === id ? "page" : undefined}
-                  className="h-14 min-w-0 flex-col gap-1 rounded-none px-0 text-[9px] text-white"
-                >
-                  <Icon className="h-5 w-5" />
-                  {label}
-                </Button>
-              ),
+              ({ id, label, icon: Icon }) => {
+                const isCurrent = activeTab === id;
+                return (
+                  <Button
+                    key={id}
+                    variant="ghost"
+                    onClick={() => {
+                      setTab(id);
+                      if (id === "foryou") setFeedTab("foryou");
+                    }}
+                    aria-current={isCurrent ? "page" : undefined}
+                    className={`h-14 min-w-0 flex-col gap-1 rounded-none px-0 text-[10px] transition-colors ${
+                      isCurrent
+                        ? "font-semibold text-white"
+                        : "font-medium text-white/60 hover:text-white"
+                    }`}
+                  >
+                    <Icon className="h-5 w-5" />
+                    {label}
+                  </Button>
+                );
+              },
             )}
             <Button
               aria-label="Create video or go live"
@@ -2275,25 +2346,39 @@ function Index() {
             >
               <Plus />
             </Button>
-            {NAV.filter((n) => n.id === "inbox").map(({ id, label, icon: Icon }) => (
-              <Fragment key={id}>
-                <Button
-                  variant="ghost"
-                  onClick={() => setTab(id)}
-                  aria-current={activeTab === id ? "page" : undefined}
-                  className="h-14 min-w-0 flex-col gap-1 rounded-none px-0 text-[9px] text-white"
-                >
-                  <Icon className="h-5 w-5" />
-                  {label}
-                </Button>
-              </Fragment>
-            ))}
+            {NAV.filter((n) => n.id === "inbox").map(({ id, label, icon: Icon }) => {
+              const isCurrent = activeTab === id;
+              return (
+                <Fragment key={id}>
+                  <Button
+                    variant="ghost"
+                    onClick={() => setTab(id)}
+                    aria-current={isCurrent ? "page" : undefined}
+                    className={`relative h-14 min-w-0 flex-col gap-1 rounded-none px-0 text-[10px] transition-colors ${
+                      isCurrent
+                        ? "font-semibold text-white"
+                        : "font-medium text-white/60 hover:text-white"
+                    }`}
+                  >
+                    <span className="relative">
+                      <Icon className="h-5 w-5" />
+                      {unreadCount > 0 && (
+                        <span className="absolute -right-2 -top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#fe2c55] px-1 text-[9px] font-bold tabular-nums text-white">
+                          {unreadCount > 99 ? "99+" : unreadCount}
+                        </span>
+                      )}
+                    </span>
+                    {label}
+                  </Button>
+                </Fragment>
+              );
+            })}
             {auth.user && auth.handle ? (
               <Link
                 to="/u/$username"
                 params={{ username: auth.handle }}
                 aria-label="Profile"
-                className="flex h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-none px-0 text-[9px] text-white [&_svg]:size-5"
+                className="flex h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-none px-0 text-[10px] font-medium text-white/75 transition-colors hover:text-white [&_svg]:size-5"
               >
                 <User />
                 Profile
@@ -2303,7 +2388,7 @@ function Index() {
                 variant="ghost"
                 aria-label="Profile"
                 onClick={() => auth.signIn()}
-                className="h-14 min-w-0 flex-col gap-1 rounded-none px-0 text-[9px] text-white [&_svg]:size-5"
+                className="h-14 min-w-0 flex-col gap-1 rounded-none px-0 text-[10px] font-medium text-white/75 transition-colors hover:text-white [&_svg]:size-5"
               >
                 <User />
                 Profile
@@ -2313,20 +2398,19 @@ function Index() {
         )}
       </main>
 
-      <aside className="hidden w-80 shrink-0 flex-col justify-center p-8 xl:flex">
-        <div className="rounded-3xl border bg-card p-8">
-          <span className="mb-6 block h-3 w-3 rounded-full bg-primary" />
-          <p className="font-display text-4xl leading-[0.95]">
+      <aside className="hidden w-72 shrink-0 flex-col justify-center border-l border-white/10 p-6 xl:flex">
+        <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-7">
+          <p className="font-display text-3xl leading-[0.98]">
             LESS PERFECT.
             <br />
             <span className="text-primary">MORE REAL.</span>
           </p>
-          <p className="mt-6 text-muted-foreground">The world wants your point of view</p>
+          <p className="mt-4 text-sm text-muted-foreground">The world wants your point of view</p>
           <button
             onClick={() =>
               guardOnboarding(() => (auth.user ? setRecordingOpen(true) : auth.signIn()))
             }
-            className="mt-8 w-full rounded-full border border-primary py-3 font-bold text-primary transition hover:bg-primary hover:text-primary-foreground"
+            className="mt-6 w-full rounded-full border border-primary/80 py-2.5 text-sm font-bold text-primary transition hover:bg-primary hover:text-primary-foreground"
           >
             Share yours
           </button>

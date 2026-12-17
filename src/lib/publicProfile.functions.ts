@@ -6,7 +6,7 @@ import { firestoreRestRunPublicQuery } from "@/integrations/supabase/firestoreRe
 import { publicProfileQuery, type PublicProfileSummary } from "@/lib/profileSeo";
 
 export const getPublicProfileSummary = createServerFn({ method: "GET" })
-  .inputValidator((handle: string) => {
+  .validator((handle: string) => {
     const clean = typeof handle === "string" ? handle.trim() : "";
     if (!clean || clean.length > 100) throw new Error("Invalid username");
     return clean;

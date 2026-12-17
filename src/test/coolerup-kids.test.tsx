@@ -159,7 +159,11 @@ describe("Coolerup Kids", () => {
     mockVideosSelect.mockImplementation(async () => ({ data: [], error: null }));
     mockRpc.mockReset();
     // In-memory stand-in for the server that owns the Parent PIN and Kids Mode.
-    const server = { pin: null as string | null, active: false, controls: {} as Record<string, unknown> };
+    const server = {
+      pin: null as string | null,
+      active: false,
+      controls: {} as Record<string, unknown>,
+    };
     mockRpc.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
       if (fn === "parent_pin_set") {
         if (server.pin && args["p_current_pin"] !== server.pin) {
@@ -168,9 +172,11 @@ describe("Coolerup Kids", () => {
         server.pin = String(args["p_new_pin"]);
         return { data: true, error: null };
       }
-      if (fn === "parent_pin_check") return { data: server.pin !== null && args["p_pin"] === server.pin, error: null };
+      if (fn === "parent_pin_check")
+        return { data: server.pin !== null && args["p_pin"] === server.pin, error: null };
       if (fn === "kids_mode_set") {
-        if (!server.pin || args["p_pin"] !== server.pin) return { data: null, error: { message: "Wrong Parent PIN." } };
+        if (!server.pin || args["p_pin"] !== server.pin)
+          return { data: null, error: { message: "Wrong Parent PIN." } };
         server.active = Boolean(args["p_active"]);
         return { data: server.active, error: null };
       }
@@ -232,7 +238,9 @@ describe("Coolerup Kids", () => {
     });
 
     const controls = readParentControls();
-    expect(controls.pinHash).toMatch(/^v1:[0-9a-f]+:[0-9a-f]{64}$/);
+    // The PIN is never kept in the clear: either a salted local hash, or the
+    // "server" marker when the hash lives only in the parent_controls row.
+    expect(controls.pinHash).toMatch(/^(v1:[0-9a-f]+:[0-9a-f]{64}|server)$/);
     expect(controls.pinHash).not.toContain("4829");
   });
 
@@ -511,6 +519,8 @@ describe("Coolerup Kids", () => {
       { kidSafe: true, kidAgeGroup: "younger" },
       // Private post flag is OFF for a Kids upload.
       false,
+      // No borrowed sound, so no sound title is passed along.
+      null,
     );
   });
 

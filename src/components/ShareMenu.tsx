@@ -20,6 +20,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import { safeCopyText } from "@/lib/browserSafe";
+import { closeBottomSheetOverlay, openBottomSheetOverlay } from "@/lib/commentsOverlay";
 import { deleteVideo, formatCount, resolveVideoUrl, type Video } from "@/lib/loop";
 import { publicUrl } from "@/lib/siteIdentity";
 import { validatePostForStory } from "@/lib/stories";
@@ -226,6 +227,16 @@ export function ShareMenu({
     setStoryComposerOpen(true);
   };
 
+  // Bottom-sheet registration so the mobile bottom nav hides while the sheet is
+  // up (same store Comments and Quality use).
+  useEffect(() => {
+    openBottomSheetOverlay();
+    return () => closeBottomSheetOverlay();
+  }, []);
+
+  const circle = "flex h-16 w-16 items-center justify-center rounded-full bg-white/10 text-white";
+  const tile = "flex flex-col items-center gap-2";
+
   const sheet = (
     <div
       className="fixed inset-0 z-[90] flex items-end justify-center bg-black/80 p-0 backdrop-blur-sm"
@@ -234,25 +245,34 @@ export function ShareMenu({
       onTouchMove={(e) => e.stopPropagation()}
       role="dialog"
       aria-modal="true"
-      aria-label="Share video"
+      aria-label="Share"
     >
-      <div
-        className="sheet-up w-full max-w-md space-y-5 rounded-t-2xl bg-zinc-900 p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]"
+      <aside
+        className="sheet-up fixed bottom-0 left-0 w-screen space-y-4 rounded-t-2xl bg-background px-5 pt-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] text-white"
+        style={{
+          backgroundColor: "var(--background)",
+          paddingBottom: "calc(env(safe-area-inset-bottom) + 16px)",
+        }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
-          <h3 className="font-bold text-lg text-white">Share</h3>
+          <h3 className="text-lg font-bold text-white">Share</h3>
           <button
+            type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-zinc-800 flex items-center justify-center"
+            aria-label="Close"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white"
           >
             <X size={18} />
           </button>
         </div>
 
-        <div className="grid grid-cols-4 gap-4 pt-2">
+        {/* 4x2 action grid. Row 2 columns 3 & 4 stay as explicit blank spacers
+            so Report never drifts to the right for non-owners. */}
+        <div className="grid grid-cols-4 gap-3 pt-1">
           <button
-            className="flex flex-col items-center gap-2"
+            type="button"
+            className={`col-start-1 row-start-1 ${tile}`}
             onClick={async () => {
               if (navigator.share) {
                 try {
@@ -268,87 +288,15 @@ export function ShareMenu({
               }
             }}
           >
-            <div className="w-14 h-14 rounded-full bg-zinc-800 flex items-center justify-center">
+            <div className={circle}>
               <Share2 size={22} />
             </div>
-            <span className="text-xs text-zinc-300">Share</span>
+            <span className="text-xs text-white/80">Share</span>
           </button>
 
           <button
             type="button"
-            className={`flex flex-col items-center gap-2 ${
-              !storyEligibility.ok ? "opacity-50" : ""
-            }`}
-            aria-disabled={!storyEligibility.ok}
-            onClick={openStoryComposer}
-          >
-            <div className="w-14 h-14 rounded-full bg-zinc-800 flex items-center justify-center">
-              <CircleFadingPlus size={22} className="text-white" />
-            </div>
-            <span className="text-xs text-zinc-300 text-center leading-tight">Add to story</span>
-          </button>
-
-          {/* MUTE / UNMUTE — inside Share while keeping the video picture clean */}
-          {onToggleMute && (
-            <button
-              type="button"
-              className="flex flex-col items-center gap-2"
-              aria-pressed={!!muted}
-              aria-label={muted ? "Unmute" : "Mute"}
-              onClick={onToggleMute}
-            >
-              <div
-                className={`w-14 h-14 rounded-full flex items-center justify-center ${
-                  muted ? "bg-yellow-400/20" : "bg-zinc-800"
-                }`}
-              >
-                {muted ? (
-                  <VolumeX size={22} className="text-yellow-400" />
-                ) : (
-                  <Volume2 size={22} className="text-white" />
-                )}
-              </div>
-              <span className="text-xs text-zinc-300">{muted ? "Unmute" : "Mute"}</span>
-            </button>
-          )}
-
-          {/* REPOST — the same action the ❤️ long-press sheet offers, now
-              reachable straight from Share. Yellow once it's posted. */}
-          {onToggleRepost && (
-            <button
-              className="flex flex-col items-center gap-2"
-              aria-pressed={!!reposted}
-              onClick={() => {
-                onToggleRepost();
-                onClose();
-              }}
-            >
-              <div
-                className={`w-14 h-14 rounded-full flex items-center justify-center ${
-                  reposted ? "bg-yellow-400/20" : "bg-zinc-800"
-                }`}
-              >
-                <Repeat2 size={22} className={reposted ? "text-yellow-400" : "text-white"} />
-              </div>
-              <span className="text-xs text-zinc-300">
-                {reposted ? "Remove repost" : "Repost"}
-                {repostCount ? ` · ${formatCount(repostCount)}` : ""}
-              </span>
-            </button>
-          )}
-
-          {/* EDIT — owner-only. Opens the trim/caption editor for this Short. */}
-          {isOwner && (
-            <button className="flex flex-col items-center gap-2" onClick={() => setEditing(true)}>
-              <div className="w-14 h-14 rounded-full bg-zinc-800 flex items-center justify-center">
-                <Pencil size={22} />
-              </div>
-              <span className="text-xs text-zinc-300">Edit</span>
-            </button>
-          )}
-
-          <button
-            className="flex flex-col items-center gap-2"
+            className={`col-start-2 row-start-1 ${tile}`}
             onClick={async () => {
               const ok = await safeCopyText(url);
               if (ok) {
@@ -359,21 +307,22 @@ export function ShareMenu({
               }
             }}
           >
-            <div className="w-14 h-14 rounded-full bg-zinc-800 flex items-center justify-center">
+            <div className={circle}>
               <Link2 size={22} />
             </div>
-            <span className="text-xs text-zinc-300">Copy link</span>
+            <span className="text-xs text-white/80">Copy link</span>
           </button>
 
-          <button className="flex flex-col items-center gap-2" onClick={download}>
-            <div className="w-14 h-14 rounded-full bg-zinc-800 flex items-center justify-center">
+          <button type="button" className={`col-start-3 row-start-1 ${tile}`} onClick={download}>
+            <div className={circle}>
               <Download size={22} />
             </div>
-            <span className="text-xs text-zinc-300">Download</span>
+            <span className="text-xs text-white/80">Download</span>
           </button>
 
           <button
-            className="flex flex-col items-center gap-2"
+            type="button"
+            className={`col-start-4 row-start-1 ${tile}`}
             onClick={async () => {
               // Keep the explicit save action separate (fourth slot) in case users want offline saving.
               if (savedSize) {
@@ -383,11 +332,7 @@ export function ShareMenu({
               }
             }}
           >
-            <div
-              className={`w-14 h-14 rounded-full flex items-center justify-center ${
-                offlineUnlocked || savedSize ? "bg-zinc-800" : "bg-zinc-800/60"
-              }`}
-            >
+            <div className={`${circle} ${offlineUnlocked || savedSize ? "" : "opacity-60"}`}>
               {savedSize ? (
                 <Trash2 size={22} />
               ) : offlineUnlocked ? (
@@ -396,7 +341,7 @@ export function ShareMenu({
                 <Lock size={22} />
               )}
             </div>
-            <span className="text-xs text-zinc-300">
+            <span className="text-center text-xs leading-tight text-white/80">
               {savedSize
                 ? `Remove (${formatBytes(savedSize)})`
                 : offlineUnlocked
@@ -405,81 +350,158 @@ export function ShareMenu({
             </span>
           </button>
 
-          {onOpenQuality && (
-            <button className="flex flex-col items-center gap-2" onClick={onOpenQuality}>
-              <div className="w-14 h-14 rounded-full bg-zinc-800 flex items-center justify-center">
+          {onOpenQuality ? (
+            <button
+              type="button"
+              className={`col-start-1 row-start-2 ${tile}`}
+              onClick={onOpenQuality}
+            >
+              <div className={circle}>
                 <Gauge size={22} />
               </div>
-              <span className="text-xs text-zinc-300">
+              <span className="text-xs text-white/80">
                 Quality{qualityLabel ? ` · ${qualityLabel}` : ""}
               </span>
             </button>
+          ) : (
+            <div aria-hidden="true" className="col-start-1 row-start-2" />
           )}
 
-          {isOwner && (
-            <button className="flex flex-col items-center gap-2" onClick={deleteMine}>
-              <div className="w-14 h-14 rounded-full bg-red-600 flex items-center justify-center">
-                <Trash2 size={22} />
-              </div>
-              <span className="text-xs text-red-400">Delete</span>
-            </button>
-          )}
-
-          {/* REPORT — moved off the video rail and into the share sheet */}
-          {onReport && (
+          {onReport ? (
             <button
-              className="flex flex-col items-center gap-2"
+              type="button"
+              className={`col-start-2 row-start-2 ${tile}`}
               onClick={() => {
                 onClose();
                 onReport();
               }}
             >
-              <div className="w-14 h-14 rounded-full bg-zinc-800 flex items-center justify-center">
+              <div className={circle}>
                 <Flag size={22} />
               </div>
-              <span className="text-xs text-zinc-300">Report</span>
+              <span className="text-xs text-white/80">Report</span>
+            </button>
+          ) : (
+            <div aria-hidden="true" className="col-start-2 row-start-2" />
+          )}
+
+          <div aria-hidden="true" className="col-start-3 row-start-2" />
+          <div aria-hidden="true" className="col-start-4 row-start-2" />
+        </div>
+
+        {/* Secondary actions live outside the core grid so the 4x2 layout stays
+            fixed no matter which of them are wired up on a surface. */}
+        <div className="grid grid-cols-4 gap-3">
+          <button
+            type="button"
+            className={`${tile} ${!storyEligibility.ok ? "opacity-50" : ""}`}
+            aria-disabled={!storyEligibility.ok}
+            onClick={openStoryComposer}
+          >
+            <div className={circle}>
+              <CircleFadingPlus size={22} className="text-white" />
+            </div>
+            <span className="text-center text-xs leading-tight text-white/80">Add to story</span>
+          </button>
+
+          {/* MUTE / UNMUTE — inside Share while keeping the video picture clean */}
+          {onToggleMute && (
+            <button
+              type="button"
+              className={tile}
+              aria-pressed={!!muted}
+              aria-label={muted ? "Unmute" : "Mute"}
+              onClick={onToggleMute}
+            >
+              <div className={`${circle} ${muted ? "bg-yellow-400/20" : ""}`}>
+                {muted ? (
+                  <VolumeX size={22} className="text-yellow-400" />
+                ) : (
+                  <Volume2 size={22} className="text-white" />
+                )}
+              </div>
+              <span className="text-xs text-white/80">{muted ? "Unmute" : "Mute"}</span>
+            </button>
+          )}
+
+          {/* REPOST — the same action the ❤️ long-press sheet offers, now
+              reachable straight from Share. Yellow once it's posted. */}
+          {onToggleRepost && (
+            <button
+              type="button"
+              className={tile}
+              aria-pressed={!!reposted}
+              onClick={() => {
+                onToggleRepost();
+                onClose();
+              }}
+            >
+              <div className={`${circle} ${reposted ? "bg-yellow-400/20" : ""}`}>
+                <Repeat2 size={22} className={reposted ? "text-yellow-400" : "text-white"} />
+              </div>
+              <span className="text-xs text-white/80">
+                {reposted ? "Remove repost" : "Repost"}
+                {repostCount ? ` · ${formatCount(repostCount)}` : ""}
+              </span>
+            </button>
+          )}
+
+          {/* EDIT — owner-only. Opens the trim/caption editor for this Short. */}
+          {isOwner && (
+            <button type="button" className={tile} onClick={() => setEditing(true)}>
+              <div className={circle}>
+                <Pencil size={22} />
+              </div>
+              <span className="text-xs text-white/80">Edit</span>
+            </button>
+          )}
+
+          {isOwner && (
+            <button type="button" className={tile} onClick={deleteMine}>
+              <div className={`${circle} bg-red-600`}>
+                <Trash2 size={22} />
+              </div>
+              <span className="text-xs text-red-400">Delete</span>
             </button>
           )}
         </div>
 
         {progress !== null && (
-          <div className="w-full bg-zinc-800 h-2 rounded-full overflow-hidden">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
             <div className="h-full bg-white transition-all" style={{ width: `${progress}%` }} />
           </div>
         )}
 
-        <div className="break-all pt-2 text-center text-xs text-zinc-500">{url}</div>
-      </div>
+        <OfflinePaywallDialog open={paywallOpen} onClose={() => setPaywallOpen(false)} />
 
-      <OfflinePaywallDialog open={paywallOpen} onClose={() => setPaywallOpen(false)} />
-
-      {/* Stop clicks inside the editor from reaching the sheet's backdrop
+        {/* Stop clicks inside the editor from reaching the sheet's backdrop
           handler, which would unmount the editor mid-edit. */}
-      <div onClick={(e) => e.stopPropagation()}>
-        <EditVideoDialog
-          video={video}
-          open={editing}
-          onClose={() => setEditing(false)}
-          onSaved={(next) => {
-            onEdited?.(next);
-            setEditing(false);
+        <div onClick={(e) => e.stopPropagation()}>
+          <EditVideoDialog
+            video={video}
+            open={editing}
+            onClose={() => setEditing(false)}
+            onSaved={(next) => {
+              onEdited?.(next);
+              setEditing(false);
+              onClose();
+            }}
+          />
+        </div>
+
+        <DownloadingOverlay open={downloading} />
+
+        <ShareToStoryDialog
+          open={storyComposerOpen}
+          post={video}
+          kind="short"
+          onClose={() => setStoryComposerOpen(false)}
+          onPosted={() => {
+            onShared();
             onClose();
           }}
         />
-      </div>
-
-      <DownloadingOverlay open={downloading} />
-
-      <ShareToStoryDialog
-        open={storyComposerOpen}
-        post={video}
-        kind="short"
-        onClose={() => setStoryComposerOpen(false)}
-        onPosted={() => {
-          onShared();
-          onClose();
-        }}
-      />
+      </aside>
     </div>
   );
 

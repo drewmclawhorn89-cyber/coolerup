@@ -23,7 +23,7 @@ export type SubmitReportEmailPayload = {
  */
 export const submitReportEmail = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: SubmitReportEmailPayload) => data)
+  .validator((data: SubmitReportEmailPayload) => data)
   .handler(async ({ data, context }) => {
     const { processAndEmailReport } = await import("./reportEmail.server");
     return processAndEmailReport({
@@ -45,7 +45,7 @@ export const submitReportEmail = createServerFn({ method: "POST" })
 
 export const adminFetchReportsServer = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data: { limit?: number } | undefined) => data ?? {})
+  .validator((data: { limit?: number } | undefined) => data ?? {})
   .handler(async ({ data, context }) => {
     const { verifyAdminUser, adminListReportsServer } = await import("./reportEmail.server");
     const check = await verifyAdminUser(context.userId);
@@ -55,7 +55,7 @@ export const adminFetchReportsServer = createServerFn({ method: "GET" })
 
 export const adminModerateReportAction = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     (data: {
       action: "delete_post" | "ban_user" | "dismiss";
       reportId: string;

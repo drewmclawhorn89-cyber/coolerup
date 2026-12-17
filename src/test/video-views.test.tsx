@@ -32,7 +32,7 @@ describe("TikTok-style video views SQL & UI wiring", () => {
   it("shows Eye + formatted views at bottom left of profile grid with no Heart/likes on tiles", () => {
     const profileTsx = readFileSync(resolve(process.cwd(), "src/routes/u.$username.tsx"), "utf8");
     const gridStart = profileTsx.indexOf('<div className="grid grid-cols-3 gap-1">');
-    const gridEnd = profileTsx.indexOf("</div>\n        )}", gridStart);
+    const gridEnd = profileTsx.indexOf('{tab === "liked"', gridStart);
     const gridBlock = profileTsx.slice(gridStart, gridEnd);
 
     expect(gridBlock).toContain("profile-grid-views-");

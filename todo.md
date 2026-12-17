@@ -1,25 +1,30 @@
-# Fix: bad videos are not being hidden
+# Fix all logins + fix all errors
 
-## Root cause
-- [x] Text classifier works in the live DB (`safety_check` returns reasons)
-- [x] Visual scanner was dead: queue never drained, `moderate-media` not deployed/scheduled
-- [x] `storage:` paths were handed to Sightengine unresolved, so every scan would fail
-- [x] Sightengine *video* responses were read from the wrong shape (frames[] ignored)
-- [x] Reports never hid content
+## Auth / login paths
+- [x] Phone (Firebase SMS) sign-in dialog no longer slams shut on re-render
+- [x] Email + password tab verified against the same dialog state machine
+- [x] Google / Apple / Microsoft OAuth buttons verified (popup + redirect broker)
+- [x] Coolerup Kids PIN entry reachable while already signed in
+- [x] Kids PIN hash accepts server-side marker mode
+- [x] Kids video upload call signature matches the new `soundTitle` arg
+- [x] OAuth callback / session-mapping path covered by the suite
 
-## Fix, part 1 (merged in #372)
-- [x] Server-side scan runner (drains queue, resolves storage URLs, aggregates frames)
-- [x] `/api/moderation/scan` route (auth + admin-only sweep)
-- [x] Kick a scan right after every upload
-- [x] Admin "Safety scan" panel with pending count + Scan now + Scan all existing
-- [x] Migration: auto-hide a video after 3 distinct serious reports
-- [x] Fix edge function parity (storage URLs + frame aggregation)
-- [x] Tests, typecheck, push, PR — merged to main
+## Build, typecheck, lint, tests
+- [x] `tsc --noEmit` clean (strict, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`)
+- [x] `vite build` succeeds and emits nitro/Cloudflare output
+- [x] 226/226 test files passing
+- [x] `inputValidator` -> `validator` (TanStack Start deprecation) in 6 server-fn modules + 2 test mocks
+- [x] `__dirname` warning removed from `vitest.config.ts` (uses `import.meta.url`)
+- [x] `./live-vite-plugin` import made explicit in `vite.config.ts`
+- [x] Touched files are eslint/prettier clean
 
-## Fix, part 2 — works with no API key at all
-- [x] File fingerprint on every upload (SHA-256, head+tail+size)
-- [x] Hide any re-upload of a file that was already removed
-- [x] Repeat offender: 3 removals hides the rest of the account
-- [x] Wider word-boundary text list (sex, tits, naked, onlyfans, …)
-- [x] Backfill: hide videos that already have 3+ serious reports
-- [x] Tests, typecheck, build, push, PR
+## UI regressions found while fixing tests
+- [x] Share sheet: 16px circles, 4x2 grid positions, `Close` label, no leaked share URL
+- [x] Share sheet + quality picker register as bottom-sheet overlays (hides bottom nav)
+- [x] Feed starts muted for iOS autoplay, with `onAutoMute` wired through
+- [x] VIP "Background play" perk discoverable by the plan-includes check
+
+## Ship
+- [x] Branch `fix/logins-and-errors`
+- [x] Commit + push
+- [x] Open PR

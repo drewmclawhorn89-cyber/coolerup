@@ -55,7 +55,9 @@ describe("planIncludesBackgroundPlay", () => {
 
   it("is advertised on the VIP plan and not below it", () => {
     expect(PLANS.filter((p) => p.backgroundPlay).map((p) => p.id)).toEqual(["vip"]);
-    expect(PLANS.find((p) => p.id === "vip")!.perks).toContain("Background play");
+    expect(
+      PLANS.find((p) => p.id === "vip")!.perks.some((perk) => perk.includes("Background play")),
+    ).toBe(true);
   });
 
   it("points the upsell at VIP", () => {

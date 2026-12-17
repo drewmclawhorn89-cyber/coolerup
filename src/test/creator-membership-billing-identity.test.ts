@@ -6,7 +6,7 @@ vi.mock("@tanstack/react-start", () => ({
   createServerFn: () => {
     const builder = {
       middleware: () => builder,
-      inputValidator: () => builder,
+      validator: () => builder,
       handler: (handler: unknown) => handler,
     };
     return builder;
@@ -15,6 +15,7 @@ vi.mock("@tanstack/react-start", () => ({
 vi.mock("@/integrations/supabase/auth-middleware", () => ({ requireSupabaseAuth: {} }));
 vi.mock("@/lib/googlepay.server", () => ({ chargeGooglePayToken: mocks.charge }));
 vi.mock("@/integrations/supabase/client.server", () => ({
+  hasServerSupabase: () => true,
   supabaseAdmin: { from: () => ({ insert: mocks.insert }) },
 }));
 
@@ -22,7 +23,11 @@ import { chargeCreatorMembershipWithGooglePay } from "@/lib/creatorMembership.fu
 
 const chargeMembership = chargeCreatorMembershipWithGooglePay as unknown as (args: {
   data: { creatorId: string; paymentToken: string; email: string; userId: string };
-  context: { userId: string; claims: { email: string }; supabase: ReturnType<typeof accountClient> };
+  context: {
+    userId: string;
+    claims: { email: string };
+    supabase: ReturnType<typeof accountClient>;
+  };
 }) => Promise<{ ok: boolean; message: string }>;
 
 function accountClient() {
@@ -32,9 +37,10 @@ function accountClient() {
         select: () => query,
         eq: () => query,
         maybeSingle: async () => ({
-          data: table === "creator_subscription_settings"
-            ? { enabled: true, monthly_price_cents: 500 }
-            : null,
+          data:
+            table === "creator_subscription_settings"
+              ? { enabled: true, monthly_price_cents: 500 }
+              : null,
           error: null,
         }),
       };
@@ -74,10 +80,12 @@ describe("creator membership billing identity", () => {
         reference: `membership:creator-account:${userId}`,
         idempotencySeed: `${userId}:creator-account:wallet-token`,
       });
-      expect(mocks.insert).toHaveBeenLastCalledWith(expect.objectContaining({
-        subscriber_id: userId,
-        stripe_customer_id: "",
-      }));
+      expect(mocks.insert).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          subscriber_id: userId,
+          stripe_customer_id: "",
+        }),
+      );
     }
     expect(mocks.charge).toHaveBeenCalledTimes(2);
   });

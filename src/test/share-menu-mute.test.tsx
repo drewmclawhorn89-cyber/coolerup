@@ -78,7 +78,7 @@ const sampleFullVideo: FullVideo = {
   created_at: "2026-11-26T00:00:00Z",
 };
 
-describe("Mute and Unmute inside Share menus while videos start unmuted", () => {
+describe("Mute and Unmute inside Share menus", () => {
   it("shows Mute when unmuted (default) and fires onToggleMute without closing ShareMenu", () => {
     const onToggleMute = vi.fn();
     const onClose = vi.fn();
@@ -161,7 +161,7 @@ describe("Mute and Unmute inside Share menus while videos start unmuted", () => 
     expect(unmuteBtn).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("wires ShareMenu mute control from VideoCard while keeping feeds unmuted by default", () => {
+  it("wires ShareMenu mute control from VideoCard while feeds start muted for reliable autoplay", () => {
     const cardSrc = readFileSync(resolve(process.cwd(), "src/components/VideoCard.tsx"), "utf8");
     const indexSrc = readFileSync(resolve(process.cwd(), "src/routes/index.tsx"), "utf8");
 
@@ -169,6 +169,6 @@ describe("Mute and Unmute inside Share menus while videos start unmuted", () => 
     expect(cardSrc).not.toContain("Mute sound");
     expect(cardSrc).toContain("muted={muted}");
     expect(cardSrc).toContain("onToggleMute={!matureLocked ? handleMuteToggle : undefined}");
-    expect(indexSrc).toContain("const [muted, setMuted] = useState(false);");
+    expect(indexSrc).toContain("const [muted, setMuted] = useState(true);");
   });
 });

@@ -108,6 +108,7 @@ vi.mock("@/lib/christmas", () => ({
 
 vi.mock("@/lib/network", () => ({
   isLiteMode: () => false,
+  useLowDataMode: () => false,
   useNetwork: () => ({ online: true }),
 }));
 

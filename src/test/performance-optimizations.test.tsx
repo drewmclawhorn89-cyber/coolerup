@@ -109,7 +109,11 @@ describe("runtime performance optimizations", () => {
 
   it("deduplicates age verification RPCs and skips them for non-mature videos", async () => {
     rpcMock.mockResolvedValue({
-      data: [{ status: "approved", document_type: "passport" }],
+      // 18+ content needs the ADULT approval (and an ID that shows an adult),
+      // not just the 16+ account approval.
+      data: [
+        { status: "approved", adult_status: "approved", is_adult: true, document_type: "passport" },
+      ],
       error: null,
     });
 

@@ -69,7 +69,7 @@ export const stripeConnectStatus = createServerFn({ method: "GET" })
 
 export const createStripeConnectOnboarding = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     z.object({
       origin: z.string().min(1).max(300),
     }),
@@ -141,7 +141,7 @@ export const createStripeConnectOnboarding = createServerFn({ method: "POST" })
 
 export const adminSendStripeConnectPayout = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     z.object({
       payoutId: z.string().uuid(),
     }),

@@ -197,7 +197,7 @@ describe("full-screen video playback, loading UI & pagination guardrails", () =>
     expect(soundBarSrc).toContain("truncate");
   });
 
-  it("loads 10 videos at a time, preloads only next 2, defaults muted=false, and skips broken videos", () => {
+  it("loads 10 videos at a time, preloads only next 2, starts muted for autoplay, and skips broken videos", () => {
     expect(FEED_PAGE_SIZE).toBe(10);
     expect(FEED_BATCH_SIZE).toBe(10);
     expect(PRELOAD_AHEAD).toBe(2);
@@ -207,7 +207,7 @@ describe("full-screen video playback, loading UI & pagination guardrails", () =>
     expect(preloadModeFor(3, 0)).toBe("idle");
 
     const indexSrc = read("src/routes/index.tsx");
-    expect(indexSrc).toContain("const [muted, setMuted] = useState(false);");
+    expect(indexSrc).toContain("const [muted, setMuted] = useState(true);");
     expect(indexSrc).toContain("onAutoMute={handleAutoMute}");
     expect(indexSrc).toContain("brokenVideoIds");
     expect(indexSrc).toContain("onBrokenVideo={handleBrokenVideo}");

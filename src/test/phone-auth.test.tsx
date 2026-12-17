@@ -5,9 +5,9 @@ const sendFirebasePhoneCodeMock = vi.fn();
 const confirmFirebasePhoneCodeMock = vi.fn();
 const clearFirebaseRecaptchaMock = vi.fn();
 
-vi.mock("@/lib/firebase", () => ({
-  sendFirebasePhoneCode: (...args: unknown[]) => sendFirebasePhoneCodeMock(...args),
-  confirmFirebasePhoneCode: (...args: unknown[]) => confirmFirebasePhoneCodeMock(...args),
+vi.mock("@/lib/phoneAuth", () => ({
+  sendPhoneCode: (...args: unknown[]) => sendFirebasePhoneCodeMock(...args),
+  confirmPhoneCode: (...args: unknown[]) => confirmFirebasePhoneCodeMock(...args),
   clearFirebaseRecaptcha: (...args: unknown[]) => clearFirebaseRecaptchaMock(...args),
   onFirebasePhoneUserChange: () => () => {},
   signOutFirebasePhone: vi.fn(),
@@ -39,7 +39,7 @@ describe("PhoneAuthForm", () => {
     });
   });
 
-  it("sends Firebase SMS code with normalized E.164 phone and verifies only once on 6 digits", async () => {
+  it("sends Cloud SMS code with normalized E.164 phone and verifies only once on 6 digits", async () => {
     const { PhoneAuthForm } = await import("@/components/PhoneAuthDialog");
     const onSuccess = vi.fn();
 
@@ -54,7 +54,6 @@ describe("PhoneAuthForm", () => {
     await waitFor(() => {
       expect(sendFirebasePhoneCodeMock).toHaveBeenCalledWith(
         "+15551234567",
-        expect.any(HTMLElement),
       );
     });
 

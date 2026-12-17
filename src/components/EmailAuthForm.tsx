@@ -20,6 +20,7 @@ export function EmailAuthForm({ onSuccess }: { onSuccess: () => void }) {
       return;
     }
     setLoading(true);
+    try {
     if (mode === "signin") {
       const { error } = await supabase.auth.signInWithPassword({ email: address, password });
       setLoading(false);
@@ -42,6 +43,11 @@ export function EmailAuthForm({ onSuccess }: { onSuccess: () => void }) {
       });
     if (data.session) onSuccess();
     else toast.success("Check your email to confirm your account");
+    } catch {
+      toast.error("Couldn't connect to sign-in. Please try again.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (

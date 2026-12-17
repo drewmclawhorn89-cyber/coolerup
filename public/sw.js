@@ -1,5 +1,5 @@
 /* Coolerup service worker: offline app shell + incoming-call push alerts. */
-const CACHE = "coolerup-shell-v21";
+const CACHE = "coolerup-shell-v22";
 const SHELL = [
   "/",
   "/manifest.json",
@@ -70,6 +70,8 @@ self.addEventListener("fetch", (event) => {
   // the explicit offline store, not the HTTP cache.
   if (url.origin !== self.location.origin) return;
   if (
+    url.pathname.startsWith("/~oauth") ||
+    url.pathname.startsWith("/auth/callback") ||
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/_serverFn/") ||
     url.pathname.startsWith("/@") ||

@@ -1,17 +1,9 @@
-// Phone login uses free Firebase Authentication Phone (10 SMS/day free).
-// Configure VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, and VITE_FIREBASE_PROJECT_ID.
-// Apple / Google / Email auth continue working via their existing providers.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import type { ConfirmationResult } from "firebase/auth";
 import { Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { OPEN_AUTH_EVENT, useAuth } from "@/hooks/useAuth";
 import { KidsPinModal } from "@/components/KidsPinModal";
-import {
-  clearFirebaseRecaptcha,
-  confirmFirebasePhoneCode,
-  sendFirebasePhoneCode,
-} from "@/lib/firebase";
+import { sendPhoneCode, confirmPhoneCode, type PhoneConfirmation } from "@/lib/phoneAuth";
 import { explainAuthError, normalizePhone } from "@/lib/phone";
 import { EmailAuthForm } from "@/components/EmailAuthForm";
 import { signInWithCoolerupOAuth } from "@/lib/googleAuth";
@@ -40,18 +32,9 @@ export function PhoneAuthForm({ onSuccess }: { onSuccess: () => void }) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const verifyingRef = useRef(false);
   const submittedTokenRef = useRef<string | null>(null);
-  const confirmationRef = useRef<ConfirmationResult | null>(null);
-  const recaptchaRef = useRef<HTMLDivElement | null>(null);
+  const confirmationRef = useRef<PhoneConfirmation | null>(null);
   const onSuccessRef = useRef(onSuccess);
   onSuccessRef.current = onSuccess;
-
-  // Clean up reCAPTCHA widget if dialog closes or unmounts.
-  useEffect(() => {
-    const el = recaptchaRef.current;
-    return () => {
-      clearFirebaseRecaptcha(el);
-    };
-  }, []);
 
   // Countdown so people don't burn through the free daily SMS quota.
   useEffect(() => {
@@ -71,10 +54,9 @@ export function PhoneAuthForm({ onSuccess }: { onSuccess: () => void }) {
         toast.error(msg);
         return;
       }
-      if (!recaptchaRef.current) return;
       setErrorMessage(null);
       setLoading(true);
-      const { confirmation, error } = await sendFirebasePhoneCode(target, recaptchaRef.current);
+      const { confirmation, error } = await sendPhoneCode(target);
       setLoading(false);
       if (error || !confirmation) {
         const friendly = explainAuthError(error?.message ?? "", "Couldn't send code", error?.code);
@@ -103,7 +85,7 @@ export function PhoneAuthForm({ onSuccess }: { onSuccess: () => void }) {
       setErrorMessage(null);
       setLoading(true);
       try {
-        const { user, error } = await confirmFirebasePhoneCode(confirmationRef.current, code);
+        const { user, error } = await confirmPhoneCode(confirmationRef.current, code);
         if (error || !user) {
           const friendly = explainAuthError(error?.message ?? "", "Invalid code", error?.code);
           setErrorMessage(friendly);
@@ -169,7 +151,6 @@ export function PhoneAuthForm({ onSuccess }: { onSuccess: () => void }) {
 
   return (
     <>
-      <div ref={recaptchaRef} />
       {!sentTo ? (
         <form onSubmit={sendCode} className="flex flex-col gap-3">
           <div className="flex flex-col gap-2">

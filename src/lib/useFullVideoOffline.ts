@@ -8,7 +8,6 @@ import {
   saveFullVideoOffline,
 } from "@/lib/offline";
 import { useOfflineUnlocked } from "@/lib/subscriptions";
-import { isFacebookFullVideo } from "@/lib/creatorVideoAds";
 import type { FullVideo } from "@/lib/fullVideos";
 
 /**
@@ -57,10 +56,6 @@ export function useFullVideoOffline(video: Pick<FullVideo, "id"> & Partial<FullV
   const toggle = useCallback(async (): Promise<boolean> => {
     if (video.is_youtube) {
       toast.error("YouTube videos are available online only.");
-      return false;
-    }
-    if (isFacebookFullVideo(video)) {
-      toast.error("Facebook videos are available online only.");
       return false;
     }
     if (busy || progress !== null) return false;

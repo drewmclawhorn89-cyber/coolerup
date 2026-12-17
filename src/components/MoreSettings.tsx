@@ -10,6 +10,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { deleteMyAccount } from "@/lib/push.functions";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { announcePushPref, ensurePushSubscription } from "@/lib/push-client";
+import { useShowOnlineSetting } from "@/lib/onlineStatus";
 import {
   isChristmasTestOwner,
   setChristmasTestMode,
@@ -26,8 +27,6 @@ import {
   useChristmasLiveTestClock,
   type ChristmasLiveTestPresetId,
 } from "@/lib/christmasLive";
-
-import { ChevronRight } from "lucide-react";
 
 function Toggle({
   id,
@@ -55,12 +54,31 @@ function Toggle({
     void saveSetting(id, String(v));
   };
   return (
-    <div className="flex items-center justify-between gap-3 border-t border-white/10 py-3 first:border-t-0 first:pt-0 last:pb-0">
+    <div className="flex items-center justify-between gap-3 border-t py-3 first:border-t-0">
       <div className="min-w-0">
-        <div className="text-sm font-medium text-white">{label}</div>
-        {desc && <div className="mt-0.5 text-xs text-white/60">{desc}</div>}
+        <div className="font-medium">{label}</div>
+        {desc && <div className="text-sm text-muted-foreground">{desc}</div>}
       </div>
       <Switch checked={on} onCheckedChange={(v) => void change(v)} aria-label={label} />
+    </div>
+  );
+}
+
+function OnlinePrivacyToggle() {
+  const [showOnline, setShowOnline] = useShowOnlineSetting();
+  return (
+    <div className="flex items-center justify-between gap-3 border-t py-3 first:border-t-0">
+      <div className="min-w-0">
+        <div className="font-medium">Show when I&apos;m online</div>
+        <div className="text-sm text-muted-foreground">
+          Let friends see when you&apos;re online. If off, you won&apos;t see theirs either.
+        </div>
+      </div>
+      <Switch
+        checked={showOnline}
+        onCheckedChange={setShowOnline}
+        aria-label="Show when I'm online"
+      />
     </div>
   );
 }
@@ -78,15 +96,15 @@ function Choice({
 }) {
   const [v, setV] = useState(read(id, def));
   return (
-    <div className="flex items-center justify-between gap-3 border-t border-white/10 py-3 first:border-t-0 first:pt-0 last:pb-0">
-      <div className="text-sm font-medium text-white">{label}</div>
+    <div className="flex items-center justify-between gap-3 border-t py-3 first:border-t-0">
+      <div className="font-medium">{label}</div>
       <select
         value={v}
         onChange={(e) => {
           setV(e.target.value);
           void saveSetting(id, e.target.value);
         }}
-        className="rounded-xl border border-white/15 bg-black/50 px-3 py-1.5 text-sm text-white focus:border-white/40 focus:outline-none"
+        className="rounded-md border bg-background p-2 text-base"
       >
         {options.map((o) => (
           <option key={o}>{o}</option>
@@ -109,14 +127,14 @@ function Row({
   danger?: boolean;
   to?: string;
 }) {
-  const cls = `flex w-full items-center justify-between gap-3 border-t border-white/10 py-3 text-left transition-colors hover:bg-white/[0.02] first:border-t-0 first:pt-0 last:pb-0 ${danger ? "text-red-400" : "text-white"}`;
+  const cls = `flex w-full items-center justify-between border-t py-3 text-left first:border-t-0 ${danger ? "text-destructive" : ""}`;
   const inner = (
     <>
-      <span className="min-w-0">
-        <span className="block text-sm font-medium">{label}</span>
-        {desc && <span className="mt-0.5 block text-xs text-white/60">{desc}</span>}
+      <span>
+        <span className="block font-medium">{label}</span>
+        {desc && <span className="block text-sm text-muted-foreground">{desc}</span>}
       </span>
-      <ChevronRight className="h-4 w-4 shrink-0 text-white/40" />
+      <span className="text-muted-foreground">›</span>
     </>
   );
   if (to) {
@@ -134,8 +152,8 @@ function Row({
 }
 
 const Card = ({ title, children }: { title: string; children: React.ReactNode }) => (
-  <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-    <h2 className="mb-3 text-base font-semibold text-white">{title}</h2>
+  <div className="rounded-lg border bg-card p-6">
+    <h2 className="mb-2 font-semibold">{title}</h2>
     {children}
   </div>
 );
@@ -291,17 +309,11 @@ const INFO: Record<string, string[]> = {
 
 export { WellbeingWatcher } from "./WellbeingWatcher";
 
-export function MoreSettings({
-  section = "all",
-}: {
-  section?: "all" | "account" | "privacy" | "playback" | "notifications" | "appearance";
-}) {
+export function MoreSettings() {
   const auth = useAuth();
   const [info, setInfo] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<"deactivate" | "delete" | null>(null);
   const [busy, setBusy] = useState(false);
-  const show = (target: "account" | "privacy" | "playback" | "notifications" | "appearance") =>
-    section === "all" || section === target;
   const needAuth = () => {
     if (auth.user) return false;
     toast.error("Sign in first");
@@ -404,143 +416,112 @@ export function MoreSettings({
 
   return (
     <>
-      {show("account") && isChristmasTestOwner(auth.handle) && (
+      {isChristmasTestOwner(auth.handle) && (
         <>
           <ChristmasTestCard />
           <ChristmasLiveTestCard />
         </>
       )}
-      {show("notifications") && (
-        <Card title="Push notifications">
-          <Toggle id="n-likes" label="Likes" def />
-          <Toggle id="n-comments" label="Comments" def />
-          <Toggle id="n-followers" label="New followers" def />
-          <Toggle id="n-mentions" label="Mentions and tags" def />
-          <Toggle id="n-messages" label="Direct messages" def />
-        </Card>
-      )}
-      {show("privacy") && (
-        <Card title="Privacy and interactions">
-          <Choice id="who-comment" label="Who can comment" options={WHO} def="Everyone" />
-          <Toggle id="allow-download" label="Allow downloads of your videos" def />
-          <Toggle id="suggest-account" label="Suggest your account to others" def />
-        </Card>
-      )}
-      {show("playback") && (
-        <Card title="Content preferences">
-          <Row
-            label="Watch History"
-            desc="View or clear videos you've watched"
-            to="/watch-history"
-          />
-          <Toggle
-            id="autoplay"
-            label="Autoplay videos"
-            desc="Start videos playing automatically as you scroll"
-            def
-          />
-          <Toggle id="captions" label="Always show captions" />
-          <Toggle
-            id="restricted"
-            label="Restricted mode"
-            desc="Limit content that may not be right for everyone"
-          />
-          <Toggle
-            id="lite-mode"
-            label="Lite mode"
-            desc="Load one video at a time and skip preloading on slow connections"
-          />
-          <Toggle
-            id="data-saver"
-            label="Data saver"
-            desc="Use less mobile data (turns on automatically on 2G)"
-          />
-          <Toggle id="wifi-upload" label="Upload over Wi-Fi only" />
-          <Choice
-            id="language"
-            label="App language"
-            options={["English", "Español", "Français", "Deutsch", "Português"]}
-            def="English"
-          />
-          <Row
-            label="Not interested / keywords"
-            desc="Filter videos by keyword"
-            onClick={keywords}
-          />
-        </Card>
-      )}
-      {show("appearance") && (
-        <Card title="Digital wellbeing">
-          <Choice
-            id="screen-time"
-            label="Daily screen time limit"
-            options={["Off", "30 min", "1 hour", "2 hours", "3 hours"]}
-            def="Off"
-          />
-          <Choice
-            id="break-reminder"
-            label="Screen time breaks"
-            options={["Off", "Every 30 min", "Every hour"]}
-            def="Off"
-          />
-          <Toggle id="sleep-reminder" label="Sleep reminders" />
-        </Card>
-      )}
-      {show("account") && (
-        <Card title="Security and login">
-          <Row label="Manage devices" onClick={() => void devices()} />
-          <Row label="Change password" onClick={() => void password()} />
-          <Row label="Download your data" onClick={() => void exportData()} />
-        </Card>
-      )}
-      {show("appearance") && (
-        <Card title="Accessibility">
-          <Toggle id="reduce-motion" label="Reduce motion" />
-          <Toggle id="large-text" label="Larger text" />
-          <Toggle id="haptics" label="Haptic feedback" def />
-        </Card>
-      )}
-      {show("playback") && (
-        <>
-          <Card title="Cache and storage">
-            <Row
-              label="Clear cache"
-              desc="Frees up space used by temporary files"
-              onClick={() => void clearCache()}
-            />
-          </Card>
-          <Card title="LIVE streaming">
-            <Row
-              label="Peer-to-peer beta"
-              desc="LIVE video is peer-to-peer, so connection quality depends on viewers' networks"
-            />
-          </Card>
-        </>
-      )}
-      {show("account") && (
-        <>
-          <Card title="Support and about">
-            <Row label="About Coolerup" to="/about" />
-            <Row label="Report a problem" onClick={report} />
-            <Row label="Help center" onClick={open("Help center")} />
-            <Row label="Community guidelines" onClick={open("Community guidelines")} />
-            <Row label="Terms of service" onClick={open("Terms of service")} />
-            <Row label="Privacy policy" to="/privacy" />
-          </Card>
-          <Card title="Account control">
-            <Row
-              label="Deactivate account"
-              onClick={() => !needAuth() && setConfirm("deactivate")}
-              danger
-            />
-            <Row
-              label="Delete account"
-              onClick={() => !needAuth() && setConfirm("delete")}
-              danger
-            />
-          </Card>
-        </>
-      )}
+      <Card title="Push notifications">
+        <Toggle id="n-likes" label="Likes" def />
+        <Toggle id="n-comments" label="Comments" def />
+        <Toggle id="n-followers" label="New followers" def />
+        <Toggle id="n-mentions" label="Mentions and tags" def />
+        <Toggle id="n-messages" label="Direct messages" def />
+      </Card>
+      <Card title="Privacy and interactions">
+        <Choice id="who-comment" label="Who can comment" options={WHO} def="Everyone" />
+        <Toggle id="allow-download" label="Allow downloads of your videos" def />
+        <Toggle id="suggest-account" label="Suggest your account to others" def />
+        <OnlinePrivacyToggle />
+      </Card>
+      <Card title="Content preferences">
+        <Row label="Watch History" desc="View or clear videos you've watched" to="/watch-history" />
+        <Toggle
+          id="autoplay"
+          label="Autoplay videos"
+          desc="Start videos playing automatically as you scroll"
+          def
+        />
+        <Toggle id="captions" label="Always show captions" />
+        <Toggle
+          id="restricted"
+          label="Restricted mode"
+          desc="Limit content that may not be right for everyone"
+        />
+        <Toggle
+          id="lite-mode"
+          label="Lite mode"
+          desc="Load one video at a time and skip preloading on slow connections"
+        />
+        <Toggle
+          id="data-saver"
+          label="Data saver"
+          desc="Use less mobile data (turns on automatically on 2G)"
+        />
+        <Toggle id="wifi-upload" label="Upload over Wi-Fi only" />
+        <Choice
+          id="language"
+          label="App language"
+          options={["English", "Español", "Français", "Deutsch", "Português"]}
+          def="English"
+        />
+        <Row label="Not interested / keywords" desc="Filter videos by keyword" onClick={keywords} />
+      </Card>
+      <Card title="Digital wellbeing">
+        <Choice
+          id="screen-time"
+          label="Daily screen time limit"
+          options={["Off", "30 min", "1 hour", "2 hours", "3 hours"]}
+          def="Off"
+        />
+        <Choice
+          id="break-reminder"
+          label="Screen time breaks"
+          options={["Off", "Every 30 min", "Every hour"]}
+          def="Off"
+        />
+        <Toggle id="sleep-reminder" label="Sleep reminders" />
+      </Card>
+      <Card title="Security and login">
+        <Row label="Manage devices" onClick={() => void devices()} />
+        <Row label="Change password" onClick={() => void password()} />
+        <Row label="Download your data" onClick={() => void exportData()} />
+      </Card>
+      <Card title="Accessibility">
+        <Toggle id="reduce-motion" label="Reduce motion" />
+        <Toggle id="large-text" label="Larger text" />
+        <Toggle id="haptics" label="Haptic feedback" def />
+      </Card>
+      <Card title="Cache and storage">
+        <Row
+          label="Clear cache"
+          desc="Frees up space used by temporary files"
+          onClick={() => void clearCache()}
+        />
+      </Card>
+      <Card title="LIVE streaming">
+        <Row
+          label="Peer-to-peer beta"
+          desc="LIVE video is peer-to-peer, so connection quality depends on viewers' networks"
+        />
+      </Card>
+      <Card title="Support and about">
+        <Row label="About Coolerup" to="/about" />
+        <Row label="Report a problem" onClick={report} />
+        <Row label="Help center" onClick={open("Help center")} />
+        <Row label="Community guidelines" onClick={open("Community guidelines")} />
+        <Row label="Terms of service" onClick={open("Terms of service")} />
+        <Row label="Privacy policy" to="/privacy" />
+      </Card>
+      <Card title="Account control">
+        <Row
+          label="Deactivate account"
+          onClick={() => !needAuth() && setConfirm("deactivate")}
+          danger
+        />
+        <Row label="Delete account" onClick={() => !needAuth() && setConfirm("delete")} danger />
+      </Card>
       <Dialog open={!!info} onOpenChange={(o) => !o && setInfo(null)}>
         <DialogContent>
           <DialogHeader>

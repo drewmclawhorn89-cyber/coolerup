@@ -20,7 +20,6 @@ import { useAuth } from "@/hooks/useAuth";
 import { safeCopyText } from "@/lib/browserSafe";
 import { formatBytes } from "@/lib/offline";
 import { useFullVideoOffline } from "@/lib/useFullVideoOffline";
-import { isFacebookFullVideo, isYouTubeFullVideo } from "@/lib/creatorVideoAds";
 import { resolveFullVideoUrl, type FullVideo } from "@/lib/fullVideos";
 import { validatePostForStory } from "@/lib/stories";
 import { OfflinePaywallDialog } from "@/components/OfflinePaywallDialog";
@@ -61,10 +60,7 @@ export function FullVideoShareMenu({
   const [storyComposerOpen, setStoryComposerOpen] = useState(false);
   const storyEligibility = validatePostForStory(video);
 
-  const url =
-    typeof window !== "undefined" && window.location?.origin
-      ? `${window.location.origin}/watch/${encodeURIComponent(video.id)}`
-      : publicUrl(`/watch/${encodeURIComponent(video.id)}`);
+  const url = publicUrl(`/watch/${encodeURIComponent(video.id)}`);
 
   useEffect(() => {
     openBottomSheetOverlay();
@@ -95,24 +91,12 @@ export function FullVideoShareMenu({
 
   const copyLink = async () => {
     const ok = await safeCopyText(url);
-    if (ok) {
-      toast.success("Link copied");
-      onShared?.();
-    } else {
-      toast.error("Couldn't copy the link");
-    }
+    if (ok) toast.success("Link copied");
+    else toast.error("Couldn't copy the link");
   };
 
   const download = async () => {
     if (downloading) return;
-    if (
-      isYouTubeFullVideo(video) ||
-      isFacebookFullVideo(video) ||
-      (video.is_tiktok && video.tiktok_id)
-    ) {
-      toast.error("External videos can't be downloaded directly.");
-      return;
-    }
     setDownloading(true);
     try {
       const src = await resolveFullVideoUrl(video.video_url);

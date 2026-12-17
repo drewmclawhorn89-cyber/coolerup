@@ -12,7 +12,6 @@ import {
 } from "@/lib/offline";
 import { isOfflineModeOn } from "@/lib/offlineMode";
 import { planUnlocksOffline } from "@/lib/subscriptions";
-import { isFacebookFullVideo } from "@/lib/creatorVideoAds";
 import { untypedDb } from "@/lib/untypedDb";
 import { requireOfflineEntitlement } from "@/lib/offlineEntitlement";
 
@@ -67,7 +66,6 @@ async function likedAndSavedFullVideoIds(userId: string): Promise<string[]> {
 
 function isDownloadableFull(video: FullVideo): boolean {
   if (video.is_youtube) return false;
-  if (isFacebookFullVideo(video)) return false;
   if (video.status === "processing" || video.status === "failed") return false;
   return Boolean(video.video_url);
 }

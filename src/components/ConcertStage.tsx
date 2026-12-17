@@ -8,20 +8,14 @@ import {
   Heart,
   Mic,
   MicOff,
-  Music,
-  Pause,
-  Play,
   Send,
   Share2,
   Sparkles,
-  Volume2,
-  VolumeX,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { SoundPickerDialog } from "@/components/SoundPickerDialog";
 import { StageLand } from "@/components/StageLand";
 import { supabase } from "@/integrations/supabase/client";
 import { CHRISTMAS_GIFTS, type ChristmasGift } from "@/lib/christmas";
@@ -33,21 +27,16 @@ import {
 } from "@/lib/christmasLive";
 import { reportContent } from "@/lib/moderation";
 import { liveViewerId } from "@/lib/liveDirectory";
-import { canMixSound, createSoundTrack, type SoundTrack } from "@/lib/sound-mixer";
-import { isYouTubeSound, soundAudioUrl, type Sound } from "@/lib/sounds";
 import {
   bringOnStage,
   currentPerformer,
   endStage,
   nextSinger,
   queuedPerformers,
-  resolveStagePerformerSound,
   type StageData,
   type StagePerformer,
 } from "@/lib/stage";
 import { cn } from "@/lib/utils";
-import { loadYouTubeAudio, stopYouTubeAudio } from "@/lib/youtubeAudio";
-import { youtubeSongId } from "@/lib/youtubeSongs";
 
 /* -------------------------------------------------------------------------- */
 /*  Types                                                                     */
@@ -71,12 +60,6 @@ type GiftPayload = {
 };
 
 type HeartPayload = { id: string; drift: number; sender: string };
-
-type StageSoundPayload = {
-  sound: Sound | null;
-  playing: boolean;
-  by: string;
-};
 
 type Props = {
   open: boolean;
@@ -140,12 +123,6 @@ export function ConcertStage({ open, onClose, userId, username, isAdmin, phase, 
   const cam = useRef<RealtimeChannel | null>(null);
   const peers = useRef<Map<string, RTCPeerConnection>>(new Map());
   const localStream = useRef<MediaStream | null>(null);
-  const rawCamStream = useRef<MediaStream | null>(null);
-  const performerTrackRef = useRef<SoundTrack | null>(null);
-  const releaseMixRef = useRef<(() => void) | null>(null);
-  const stageAudioRef = useRef<HTMLAudioElement | null>(null);
-  const stageYtRef = useRef(false);
-  const performerYtRef = useRef(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const viewerToken = useRef(liveViewerId());
@@ -162,16 +139,6 @@ export function ConcertStage({ open, onClose, userId, username, isAdmin, phase, 
   const [giftFeed, setGiftFeed] = useState<GiftPayload[]>([]);
   const [giftOpen, setGiftOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-
-  // Coolerup Sounds integration: host stage sound + active performer backing sound.
-  const [stageSound, setStageSound] = useState<Sound | null>(null);
-  const [stageSoundPlaying, setStageSoundPlaying] = useState(false);
-  const [stageSoundMuted, setStageSoundMuted] = useState(false);
-  const [stageSoundPickerOpen, setStageSoundPickerOpen] = useState(false);
-  const [performerSound, setPerformerSound] = useState<Sound | null>(null);
-  const [performerSoundPlaying, setPerformerSoundPlaying] = useState(false);
-  const [performerSoundMuted, setPerformerSoundMuted] = useState(false);
-  const [performerPickerOpen, setPerformerPickerOpen] = useState(false);
 
   const pushMessage = useCallback((message: ChatMessage) => {
     setMessages((current) => [...current.slice(-CHAT_LIMIT + 1), message]);
@@ -230,11 +197,6 @@ export function ConcertStage({ open, onClose, userId, username, isAdmin, phase, 
           ...current.slice(-40),
           { id: Number(payload.id) || Date.now(), drift: payload.drift },
         ]);
-      })
-      .on("broadcast", { event: "stage-sound" }, ({ payload }: { payload: StageSoundPayload }) => {
-        if (!payload) return;
-        setStageSound(payload.sound ?? null);
-        setStageSoundPlaying(Boolean(payload.sound && payload.playing));
       })
       .subscribe();
     room.current = channel;
@@ -344,47 +306,7 @@ export function ConcertStage({ open, onClose, userId, username, isAdmin, phase, 
     if (localVideoRef.current && myStream) localVideoRef.current.srcObject = myStream;
   }, [myStream]);
 
-  const replacePeerAudioTrack = useCallback((nextTrack: MediaStreamTrack | null) => {
-    if (!nextTrack) return;
-    peers.current.forEach((peer) => {
-      const sender = peer.getSenders().find((s) => s.track?.kind === "audio");
-      if (sender) void sender.replaceTrack(nextTrack).catch(() => {});
-    });
-  }, []);
-
-  const stopPerformerAudio = useCallback(() => {
-    releaseMixRef.current?.();
-    releaseMixRef.current = null;
-    performerTrackRef.current?.dispose();
-    performerTrackRef.current = null;
-    if (performerYtRef.current) {
-      performerYtRef.current = false;
-      stopYouTubeAudio();
-    }
-    setPerformerSoundPlaying(false);
-    if (rawCamStream.current) {
-      localStream.current = rawCamStream.current;
-      setMyStream(rawCamStream.current);
-      replacePeerAudioTrack(rawCamStream.current.getAudioTracks()[0] ?? null);
-    }
-  }, [replacePeerAudioTrack]);
-
-  const stopStageAudio = useCallback(() => {
-    if (stageAudioRef.current) {
-      stageAudioRef.current.pause();
-      stageAudioRef.current.removeAttribute("src");
-      stageAudioRef.current = null;
-    }
-    if (stageYtRef.current) {
-      stageYtRef.current = false;
-      stopYouTubeAudio();
-    }
-  }, []);
-
   const stopMyStream = useCallback(() => {
-    stopPerformerAudio();
-    rawCamStream.current?.getTracks().forEach((track) => track.stop());
-    rawCamStream.current = null;
     localStream.current?.getTracks().forEach((track) => track.stop());
     localStream.current = null;
     setMyStream(null);
@@ -396,193 +318,18 @@ export function ConcertStage({ open, onClose, userId, username, isAdmin, phase, 
     }
     peers.current.forEach((peer) => peer.close());
     peers.current.clear();
-  }, [stopPerformerAudio]);
+  }, []);
 
-  // Leaving the stage (or the page) always kills the camera and all stage audio.
+  // Leaving the stage (or the page) always kills the camera.
   useEffect(() => {
-    if (!open) {
-      stopMyStream();
-      stopStageAudio();
-      setStageSound(null);
-      setStageSoundPlaying(false);
-    }
-  }, [open, stopMyStream, stopStageAudio]);
+    if (!open) stopMyStream();
+  }, [open, stopMyStream]);
 
   useEffect(() => {
     if (performer?.user_id !== userId) stopMyStream();
   }, [performer?.user_id, userId, stopMyStream]);
 
-  useEffect(() => {
-    return () => {
-      stopMyStream();
-      stopStageAudio();
-    };
-  }, [stopMyStream, stopStageAudio]);
-
-  // Resolve the on-stage performer's queued Coolerup sound (if any).
-  useEffect(() => {
-    if (!open || !performer) {
-      setPerformerSound(null);
-      return;
-    }
-    let cancelled = false;
-    void resolveStagePerformerSound(performer).then((found) => {
-      if (!cancelled) setPerformerSound(found);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, performer?.id, performer?.song_title, performer?.rights_note]);
-
-  // Manage the singer's backing SoundTrack (Coolerup audio or YouTube Music)
-  // and mix Coolerup audio tracks into the outgoing WebRTC stream when live.
-  useEffect(() => {
-    if (!open || !myTurn || !performerSound) {
-      stopPerformerAudio();
-      return;
-    }
-    if (isYouTubeSound(performerSound)) {
-      const ytId = youtubeSongId(performerSound);
-      if (!ytId) return;
-      performerYtRef.current = true;
-      setPerformerSoundPlaying(true);
-      void loadYouTubeAudio(ytId, true, { volume: performerSoundMuted ? 0 : 100 }).catch(() => {
-        performerYtRef.current = false;
-        setPerformerSoundPlaying(false);
-      });
-      return () => {
-        stopPerformerAudio();
-      };
-    }
-
-    let disposed = false;
-    let track: SoundTrack | null = null;
-    void soundAudioUrl(performerSound).then((url) => {
-      if (disposed || !url) return;
-      track = createSoundTrack(url);
-      if (!track) return;
-      performerTrackRef.current = track;
-      track.setMuted(performerSoundMuted);
-      void track.play().then(() => {
-        if (!disposed) setPerformerSoundPlaying(true);
-      });
-      if (rawCamStream.current && canMixSound()) {
-        releaseMixRef.current?.();
-        const mix = track.createRecordingMix(rawCamStream.current);
-        releaseMixRef.current = mix.release;
-        localStream.current = mix.stream;
-        setMyStream(mix.stream);
-        replacePeerAudioTrack(mix.stream.getAudioTracks()[0] ?? null);
-      }
-    });
-
-    return () => {
-      disposed = true;
-      track?.dispose();
-      if (performerTrackRef.current === track) performerTrackRef.current = null;
-      stopPerformerAudio();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, myTurn, performerSound?.id]);
-
-  // Keep performer backing sound mute in sync without tearing down the mix.
-  useEffect(() => {
-    performerTrackRef.current?.setMuted(performerSoundMuted);
-  }, [performerSoundMuted]);
-
-  // Play/pause the broadcast Coolerup stage sound for everyone watching.
-  useEffect(() => {
-    const shouldPlay =
-      open &&
-      stageSound &&
-      stageSoundPlaying &&
-      !stageSoundMuted &&
-      !broadcasting &&
-      !remoteStream &&
-      !(myTurn && performerSoundPlaying);
-    if (!shouldPlay) {
-      stopStageAudio();
-      return;
-    }
-    if (isYouTubeSound(stageSound)) {
-      const ytId = youtubeSongId(stageSound);
-      if (!ytId) return;
-      stageYtRef.current = true;
-      void loadYouTubeAudio(ytId, true, { volume: 85 }).catch(() => {
-        stageYtRef.current = false;
-        setStageSoundPlaying(false);
-      });
-      return () => stopStageAudio();
-    }
-    let cancelled = false;
-    void soundAudioUrl(stageSound).then((url) => {
-      if (cancelled || !url) return;
-      const el = new Audio(url);
-      el.loop = true;
-      stageAudioRef.current = el;
-      void Promise.resolve(el.play()).catch(() => {
-        // Browser autoplay can block until interaction; let viewer tap Play.
-        if (!cancelled) setStageSoundPlaying(false);
-      });
-    });
-    return () => {
-      cancelled = true;
-      stopStageAudio();
-    };
-  }, [
-    open,
-    stageSound,
-    stageSoundPlaying,
-    stageSoundMuted,
-    broadcasting,
-    remoteStream,
-    myTurn,
-    performerSoundPlaying,
-    stopStageAudio,
-  ]);
-
-  const togglePerformerSoundPlayback = useCallback(() => {
-    if (!performerSound) return;
-    if (isYouTubeSound(performerSound)) {
-      if (performerSoundPlaying) {
-        stopYouTubeAudio();
-        performerYtRef.current = false;
-        setPerformerSoundPlaying(false);
-      } else {
-        const ytId = youtubeSongId(performerSound);
-        if (!ytId) return;
-        performerYtRef.current = true;
-        setPerformerSoundPlaying(true);
-        void loadYouTubeAudio(ytId, true, { volume: performerSoundMuted ? 0 : 100 }).catch(() => {
-          performerYtRef.current = false;
-          setPerformerSoundPlaying(false);
-        });
-      }
-      return;
-    }
-    const track = performerTrackRef.current;
-    if (!track) return;
-    if (performerSoundPlaying) {
-      track.pause();
-      setPerformerSoundPlaying(false);
-    } else {
-      void track.play();
-      setPerformerSoundPlaying(true);
-    }
-  }, [performerSound, performerSoundPlaying, performerSoundMuted]);
-
-  const broadcastStageSound = useCallback(
-    (sound: Sound | null, playing: boolean) => {
-      setStageSound(sound);
-      setStageSoundPlaying(Boolean(sound && playing));
-      void room.current?.send({
-        type: "broadcast",
-        event: "stage-sound",
-        payload: { sound, playing: Boolean(sound && playing), by: username ?? "host" },
-      });
-    },
-    [username],
-  );
+  useEffect(() => () => stopMyStream(), [stopMyStream]);
 
   /** Singer taps "Go live" when the host brings them on stage. */
   const goLive = useCallback(async () => {
@@ -592,26 +339,12 @@ export function ConcertStage({ open, onClose, userId, username, isAdmin, phase, 
     }
     setCamError("");
     try {
-      const camStream = await navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
         audio: true,
       });
-      rawCamStream.current = camStream;
-
-      let streamToBroadcast = camStream;
-      if (performerTrackRef.current && canMixSound()) {
-        releaseMixRef.current?.();
-        const mix = performerTrackRef.current.createRecordingMix(camStream);
-        releaseMixRef.current = mix.release;
-        streamToBroadcast = mix.stream;
-        if (!performerSoundPlaying) {
-          void performerTrackRef.current.play();
-          setPerformerSoundPlaying(true);
-        }
-      }
-
-      localStream.current = streamToBroadcast;
-      setMyStream(streamToBroadcast);
+      localStream.current = stream;
+      setMyStream(stream);
 
       const channel = supabase.channel(`coolerup-stage-cam-${userId}`, {
         config: { broadcast: { self: false } },
@@ -691,7 +424,7 @@ export function ConcertStage({ open, onClose, userId, username, isAdmin, phase, 
     } catch {
       setCamError("Camera and mic are blocked. Allow them to go on stage.");
     }
-  }, [performerSoundPlaying, userId]);
+  }, [userId]);
 
   /* -------------------------------- actions ------------------------------- */
 
@@ -850,47 +583,6 @@ export function ConcertStage({ open, onClose, userId, username, isAdmin, phase, 
         </button>
       </header>
 
-      {/* Active Coolerup Sound pill (stage intermission/host sound or performer backing sound) */}
-      {stageSound && (
-        <div className="relative z-20 mx-auto mb-1 flex max-w-[90%] items-center gap-2 rounded-full border border-white/15 bg-black/60 px-3 py-1.5 text-xs backdrop-blur">
-          <Music className="h-3.5 w-3.5 shrink-0 text-amber-200" />
-          <span className="truncate font-bold">{stageSound.title}</span>
-          <button
-            type="button"
-            onClick={() => {
-              if (!stageSoundPlaying) setStageSoundPlaying(true);
-              else setStageSoundMuted((m) => !m);
-            }}
-            aria-label={
-              !stageSoundPlaying
-                ? "Play stage sound"
-                : stageSoundMuted
-                  ? "Unmute stage sound"
-                  : "Mute stage sound"
-            }
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/15 text-white"
-          >
-            {!stageSoundPlaying ? (
-              <Play className="h-3 w-3 fill-current" />
-            ) : stageSoundMuted ? (
-              <VolumeX className="h-3 w-3" />
-            ) : (
-              <Volume2 className="h-3 w-3" />
-            )}
-          </button>
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={() => broadcastStageSound(null, false)}
-              aria-label="Stop stage sound"
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/10 text-white/70 hover:text-white"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          )}
-        </div>
-      )}
-
       {/* Video / stage */}
       <main className="relative z-10 flex min-h-0 flex-1 items-center justify-center px-2">
         {myTurn ? (
@@ -912,48 +604,9 @@ export function ConcertStage({ open, onClose, userId, username, isAdmin, phase, 
                     @{username} · {performer?.song_title}
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  <Button onClick={() => void goLive()} className="gap-2 rounded-full">
-                    <Mic className="h-4 w-4" /> Go live with my camera
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => setPerformerPickerOpen(true)}
-                    className="gap-1.5 rounded-full"
-                  >
-                    <Music className="h-4 w-4" />
-                    {performerSound ? "Change sound" : "Stage sound"}
-                  </Button>
-                </div>
-                {performerSound && (
-                  <div className="flex max-w-xs items-center gap-2 rounded-full border border-amber-300/30 bg-black/50 px-3 py-1.5 text-xs">
-                    <Music className="h-3.5 w-3.5 shrink-0 text-amber-200" />
-                    <span className="truncate font-bold">{performerSound.title}</span>
-                    <button
-                      type="button"
-                      onClick={togglePerformerSoundPlayback}
-                      aria-label={
-                        performerSoundPlaying ? "Pause backing sound" : "Play backing sound"
-                      }
-                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/15"
-                    >
-                      {performerSoundPlaying ? (
-                        <Pause className="h-3 w-3" />
-                      ) : (
-                        <Play className="h-3 w-3 fill-current" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPerformerSound(null)}
-                      aria-label="Remove backing sound"
-                      className="text-white/60 hover:text-white"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                )}
+                <Button onClick={() => void goLive()} className="gap-2 rounded-full">
+                  <Mic className="h-4 w-4" /> Go live with my camera
+                </Button>
                 {camError && <p className="max-w-xs text-xs text-red-300">{camError}</p>}
                 <p className="max-w-xs text-[11px] text-white/50">
                   Sing live with your own voice. No lip-syncing, no famous recording in the
@@ -962,39 +615,9 @@ export function ConcertStage({ open, onClose, userId, username, isAdmin, phase, 
               </div>
             )}
             {broadcasting && (
-              <>
-                <span className="absolute left-3 top-3 flex items-center gap-1 rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-black">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" /> YOU'RE LIVE
-                </span>
-                <div className="absolute right-3 top-3 flex items-center gap-1.5">
-                  {performerSound && (
-                    <button
-                      type="button"
-                      onClick={togglePerformerSoundPlayback}
-                      aria-label={
-                        performerSoundPlaying ? "Pause backing sound" : "Play backing sound"
-                      }
-                      className="flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur"
-                    >
-                      {performerSoundPlaying ? (
-                        <Pause className="h-3.5 w-3.5" />
-                      ) : (
-                        <Play className="h-3.5 w-3.5 fill-current" />
-                      )}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setPerformerPickerOpen(true)}
-                    className="flex h-8 items-center gap-1.5 rounded-full bg-black/60 px-3 text-[11px] font-bold text-white backdrop-blur"
-                  >
-                    <Music className="h-3.5 w-3.5 text-amber-200" />
-                    <span className="max-w-28 truncate">
-                      {performerSound ? performerSound.title : "Sound"}
-                    </span>
-                  </button>
-                </div>
-              </>
+              <span className="absolute left-3 top-3 flex items-center gap-1 rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-black">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" /> YOU'RE LIVE
+              </span>
             )}
           </div>
         ) : performer ? (
@@ -1014,11 +637,6 @@ export function ConcertStage({ open, onClose, userId, username, isAdmin, phase, 
                 </div>
                 <p className="text-lg font-black">@{performer.username}</p>
                 <p className="text-sm text-white/70">{performer.song_title}</p>
-                {performerSound && (
-                  <p className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-bold text-amber-200">
-                    <Music className="h-3 w-3" /> {performerSound.title}
-                  </p>
-                )}
                 <p className="text-[11px] font-bold uppercase tracking-widest text-white/40">
                   {connecting ? "Camera connecting…" : "Waiting for the singer to go live"}
                 </p>
@@ -1029,11 +647,6 @@ export function ConcertStage({ open, onClose, userId, username, isAdmin, phase, 
               <p className="text-[11px] text-white/70">
                 {performer.song_title} · {songKindLabel(performer.song_kind)}
               </p>
-              {performerSound && (
-                <p className="mt-0.5 flex items-center gap-1 text-[10px] font-bold text-amber-200">
-                  <Music className="h-3 w-3" /> {performerSound.title}
-                </p>
-              )}
             </div>
           </div>
         ) : (
@@ -1140,15 +753,6 @@ export function ConcertStage({ open, onClose, userId, username, isAdmin, phase, 
           >
             <ChevronRight className="h-3.5 w-3.5" /> Next singer
           </Button>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => setStageSoundPickerOpen(true)}
-            className="h-8 gap-1 rounded-full"
-          >
-            <Music className="h-3.5 w-3.5 text-amber-200" />
-            {stageSound ? "Change sound" : "Stage sound"}
-          </Button>
           {performer && (
             <Button
               size="sm"
@@ -1162,30 +766,6 @@ export function ConcertStage({ open, onClose, userId, username, isAdmin, phase, 
           )}
         </div>
       )}
-
-      {/* Coolerup Sounds pickers for host stage music and on-stage singer */}
-      <SoundPickerDialog
-        open={stageSoundPickerOpen}
-        onOpenChange={setStageSoundPickerOpen}
-        selectedSound={stageSound}
-        showChristmasSounds
-        title="Stage sound"
-        noneHeading="No stage sound"
-        originalLabel="Silence stage background music"
-        description="Pick a Christmas sound or any Coolerup Sound to play on the Christmas Live stage."
-        onSelect={(picked) => broadcastStageSound(picked, Boolean(picked))}
-      />
-      <SoundPickerDialog
-        open={performerPickerOpen}
-        onOpenChange={setPerformerPickerOpen}
-        selectedSound={performerSound}
-        showChristmasSounds
-        title="Backing sound"
-        noneHeading="No backing sound"
-        originalLabel="Sing with your microphone only"
-        description="Pick a sound from Coolerup Sounds to mix into your live performance."
-        onSelect={(picked) => setPerformerSound(picked)}
-      />
 
       {/* Bottom bar: chat input, gift, heart, share */}
       <footer className="relative z-20 flex shrink-0 items-center gap-2 border-t border-white/10 bg-black/70 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur">

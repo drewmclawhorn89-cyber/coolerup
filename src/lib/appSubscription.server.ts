@@ -21,14 +21,8 @@ export async function persistServerAppSubscription(opts: {
   autoRenew?: boolean;
   source?: string | null;
   billing?: "monthly" | "yearly";
-  client?: unknown;
 }): Promise<void> {
-  const hasServerSupabase = Boolean(
-    process.env["SUPABASE_SERVICE_ROLE_KEY"] && process.env["SUPABASE_URL"],
-  );
-  const resolvedClient = hasServerSupabase
-    ? (await import("@/integrations/supabase/client.server")).supabaseAdmin
-    : (opts.client ?? (await import("@/integrations/supabase/client.server")).supabaseAdmin);
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const now = new Date().toISOString();
   const baseRow = {
     user_id: opts.userId,
@@ -47,7 +41,7 @@ export async function persistServerAppSubscription(opts: {
     ...(opts.source !== undefined ? { source: opts.source } : {}),
   };
 
-  const admin = resolvedClient as unknown as {
+  const admin = supabaseAdmin as unknown as {
     from: (table: string) => {
       upsert: (
         values: Record<string, unknown>,

@@ -190,7 +190,6 @@ export function SoundPickerDialog({
   noneHeading = "Keep original sound",
   title = "Add sound?",
   description = "Keep your voice, choose an existing sound, bring a song from YouTube Music, or add and name your own sound.",
-  showChristmasSounds = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -202,8 +201,6 @@ export function SoundPickerDialog({
   noneHeading?: string;
   title?: string;
   description?: string;
-  /** Always show Coolerup's Christmas sounds section (used on Christmas Live). */
-  showChristmasSounds?: boolean;
 }) {
   const [mode, setMode] = useState<Mode>("choose");
   const [query, setQuery] = useState("");
@@ -211,8 +208,7 @@ export function SoundPickerDialog({
   const [mySounds, setMySounds] = useState<Sound[]>([]);
   const [youtubeSounds, setYoutubeSounds] = useState<Sound[]>([]);
   const [christmasSounds, setChristmasSounds] = useState<Sound[]>([]);
-  const christmasMode = useChristmasMode();
-  const christmas = christmasMode || showChristmasSounds;
+  const christmas = useChristmasMode();
   const [loading, setLoading] = useState(false);
   const [playingId, setPlayingId] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);

@@ -78,9 +78,8 @@ export const chargeCoinPackWithToken = createServerFn({ method: "POST" })
     }
 
     // Coins are only credited after the processor confirms the capture.
-    const { hasServerSupabase, supabaseAdmin } =
-      await import("@/integrations/supabase/client.server");
-    const admin = (hasServerSupabase() ? supabaseAdmin : context.supabase) as unknown as {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const admin = supabaseAdmin as unknown as {
       from: (table: string) => {
         select: (cols: string) => {
           eq: (
@@ -133,12 +132,8 @@ export const requestCashout = createServerFn({ method: "POST" })
       return { ok: false, message: `Minimum cashout is ${MIN_CASHOUT_DIAMONDS} diamonds` };
     }
 
-    const { hasServerSupabase, supabaseAdmin } =
-      await import("@/integrations/supabase/client.server");
-    const adminClient = (hasServerSupabase()
-      ? supabaseAdmin
-      : context.supabase) as unknown as typeof supabaseAdmin;
-    const { data: wallet } = await adminClient
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: wallet } = await supabaseAdmin
       .from("user_coins")
       .select("diamonds")
       .eq("user_id", context.userId)
@@ -152,7 +147,7 @@ export const requestCashout = createServerFn({ method: "POST" })
     const cents = centsFromDiamonds(data.diamonds);
     const coins = coinsFromDiamonds(data.diamonds);
 
-    const { data: claimed } = await adminClient
+    const { data: claimed } = await supabaseAdmin
       .from("user_coins")
       .update({ diamonds: available - data.diamonds, updated_at: new Date().toISOString() })
       .eq("user_id", context.userId)
@@ -163,7 +158,7 @@ export const requestCashout = createServerFn({ method: "POST" })
       return { ok: false, message: "That balance just changed. Try again." };
     }
 
-    const { error } = await adminClient.from("coin_cashouts").insert({
+    const { error } = await supabaseAdmin.from("coin_cashouts").insert({
       user_id: context.userId,
       diamonds: data.diamonds,
       coins,
@@ -172,7 +167,7 @@ export const requestCashout = createServerFn({ method: "POST" })
     });
 
     if (error) {
-      await adminClient
+      await supabaseAdmin
         .from("user_coins")
         .update({ diamonds: available })
         .eq("user_id", context.userId);

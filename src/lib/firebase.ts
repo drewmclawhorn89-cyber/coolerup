@@ -164,10 +164,6 @@ function markFirebasePhoneHint(active: boolean): void {
   }
 }
 
-export function markFirebaseSessionActive(active: boolean): void {
-  markFirebasePhoneHint(active);
-}
-
 export function getFirebaseApp(): FirebaseApp | null {
   return cachedApp;
 }
@@ -416,92 +412,14 @@ export function onFirebasePhoneUserChange(cb: (user: FirebaseUser | null) => voi
   };
 }
 
-export async function signInWithFirebaseGoogle(): Promise<
-  { user: FirebaseUser; error?: undefined } | { user?: undefined; error: FirebasePhoneError }
-> {
-  const auth = await ensureFirebaseAuth();
-  if (!auth) {
-    return {
-      error: {
-        code: "firebase/not-configured",
-        message: "Firebase Google sign-in is unavailable in this environment.",
-      },
-    };
-  }
-
-  try {
-    const { GoogleAuthProvider, signInWithPopup } = await import("firebase/auth");
-    const provider = new GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: "select_account" });
-    const cred = await signInWithPopup(auth, provider);
-    markFirebasePhoneHint(true);
-    return { user: cred.user };
-  } catch (err) {
-    const fbErr = toFirebaseError(err, "Google sign-in failed");
-    if (
-      fbErr.code === "auth/popup-closed-by-user" ||
-      fbErr.code === "auth/cancelled-popup-request"
-    ) {
-      return { error: { code: fbErr.code, message: "Google sign-in was cancelled" } };
-    }
-    return { error: fbErr };
-  }
-}
-
-export async function signInWithFirebaseOAuth(
-  providerId: "apple.com" | "microsoft.com",
-): Promise<
-  { user: FirebaseUser; error?: undefined } | { user?: undefined; error: FirebasePhoneError }
-> {
-  const label = providerId === "apple.com" ? "Apple" : "Microsoft";
-  const auth = await ensureFirebaseAuth();
-  if (!auth) {
-    return {
-      error: {
-        code: "firebase/not-configured",
-        message: `Firebase ${label} sign-in is unavailable in this environment.`,
-      },
-    };
-  }
-
-  try {
-    const { OAuthProvider, signInWithPopup } = await import("firebase/auth");
-    const provider = new OAuthProvider(providerId);
-    if (providerId === "apple.com") {
-      provider.addScope("email");
-      provider.addScope("name");
-    }
-    const cred = await signInWithPopup(auth, provider);
-    markFirebasePhoneHint(true);
-    return { user: cred.user };
-  } catch (err) {
-    const fbErr = toFirebaseError(err, `${label} sign-in failed`);
-    if (
-      fbErr.code === "auth/popup-closed-by-user" ||
-      fbErr.code === "auth/cancelled-popup-request"
-    ) {
-      return { error: { code: fbErr.code, message: `${label} sign-in was cancelled` } };
-    }
-    if (fbErr.code === "auth/operation-not-allowed") {
-      return {
-        error: {
-          code: fbErr.code,
-          message: `${label} sign-in is not enabled in Firebase Console yet.`,
-        },
-      };
-    }
-    return { error: fbErr };
-  }
-}
-
 export async function signOutFirebasePhone(): Promise<void> {
   markFirebasePhoneHint(false);
-  const auth = cachedAuth ?? (hasStoredFirebasePhoneHint() ? await ensureFirebaseAuth() : null);
+  const auth = cachedAuth;
   if (!auth) return;
   try {
     const { signOut } = await import("firebase/auth");
     await signOut(auth);
   } catch {
-    // Best-effort sign-out so session cleanup still completes.
+    // Best-effort sign-out so Supabase sign-out still completes.
   }
 }

@@ -30,12 +30,8 @@ export const syncAccountRegion = createServerFn({ method: "POST" })
     let regionUpserted = false;
     if (realCountry) {
       try {
-        const { hasServerSupabase, supabaseAdmin } =
-          await import("@/integrations/supabase/client.server");
-        const dbClient = (hasServerSupabase()
-          ? supabaseAdmin
-          : context.supabase) as unknown as typeof supabaseAdmin;
-        const { error } = await dbClient.from("account_access_regions").upsert({
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const { error } = await supabaseAdmin.from("account_access_regions").upsert({
           user_id: context.userId,
           country_code: realCountry,
           checked_at: new Date().toISOString(),

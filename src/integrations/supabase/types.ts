@@ -1190,6 +1190,70 @@ export type Database = {
         }
         Relationships: []
       }
+      deleted_content: {
+        Row: {
+          deleted_at: string
+          deleted_by: string | null
+          id: string
+          reason: string | null
+          row_data: NonNullable<Json>
+          row_id: string | null
+          table_name: string
+        }
+        ComputedFields: never
+        Insert: {
+          deleted_at?: string
+          deleted_by?: string | null
+          id?: string
+          reason?: string | null
+          row_data: NonNullable<Json>
+          row_id?: string | null
+          table_name: string
+        }
+        Update: {
+          deleted_at?: string
+          deleted_by?: string | null
+          id?: string
+          reason?: string | null
+          row_data?: NonNullable<Json>
+          row_id?: string | null
+          table_name?: string
+        }
+        Relationships: []
+      }
+      diamond_exchanges: {
+        Row: {
+          coins: number
+          created_at: string
+          diamonds: number
+          id: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          coins: number
+          created_at?: string
+          diamonds: number
+          id?: string
+          user_id: string
+        }
+        Update: {
+          coins?: number
+          created_at?: string
+          diamonds?: number
+          id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "diamond_exchanges_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       direct_messages: {
         Row: {
           banned_by: string | null
@@ -1467,6 +1531,42 @@ export type Database = {
           id?: string
         }
         Relationships: []
+      }
+      free_coin_claims: {
+        Row: {
+          claimed_at: string
+          coins_given: number
+          id: string
+          user_id: string | null
+          username: string | null
+          venmo_clicked: boolean
+        }
+        ComputedFields: never
+        Insert: {
+          claimed_at?: string
+          coins_given?: number
+          id?: string
+          user_id?: string | null
+          username?: string | null
+          venmo_clicked?: boolean
+        }
+        Update: {
+          claimed_at?: string
+          coins_given?: number
+          id?: string
+          user_id?: string | null
+          username?: string | null
+          venmo_clicked?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "free_coin_claims_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       full_video_comment_likes: {
         Row: {
@@ -3359,6 +3459,49 @@ export type Database = {
           },
         ]
       }
+      report_email_config: {
+        Row: {
+          from_email: string | null
+          id: string
+          provider: string | null
+          resend_api_key: string | null
+          sendgrid_api_key: string | null
+          smtp_host: string | null
+          smtp_pass: string | null
+          smtp_port: number | null
+          smtp_user: string | null
+          updated_at: string
+          webhook_url: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          from_email?: string | null
+          id?: string
+          provider?: string | null
+          resend_api_key?: string | null
+          sendgrid_api_key?: string | null
+          smtp_host?: string | null
+          smtp_pass?: string | null
+          smtp_port?: number | null
+          smtp_user?: string | null
+          updated_at?: string
+          webhook_url?: string | null
+        }
+        Update: {
+          from_email?: string | null
+          id?: string
+          provider?: string | null
+          resend_api_key?: string | null
+          sendgrid_api_key?: string | null
+          smtp_host?: string | null
+          smtp_pass?: string | null
+          smtp_port?: number | null
+          smtp_user?: string | null
+          updated_at?: string
+          webhook_url?: string | null
+        }
+        Relationships: []
+      }
       reports: {
         Row: {
           action_taken: string | null
@@ -3800,6 +3943,7 @@ export type Database = {
           media_url: string
           user_id: string
           username: string
+          views_count: number
         }
         ComputedFields: never
         Insert: {
@@ -3816,6 +3960,7 @@ export type Database = {
           media_url: string
           user_id: string
           username: string
+          views_count?: number
         }
         Update: {
           banned_by?: string | null
@@ -3831,6 +3976,7 @@ export type Database = {
           media_url?: string
           user_id?: string
           username?: string
+          views_count?: number
         }
         Relationships: []
       }
@@ -3962,6 +4108,36 @@ export type Database = {
           },
         ]
       }
+      story_views: {
+        Row: {
+          id: string
+          story_id: string
+          viewed_at: string
+          viewer_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          story_id: string
+          viewed_at?: string
+          viewer_id: string
+        }
+        Update: {
+          id?: string
+          story_id?: string
+          viewed_at?: string
+          viewer_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "story_views_story_id_fkey"
+            columns: ["story_id"]
+            isOneToOne: false
+            referencedRelation: "stories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       subscription_codes: {
         Row: {
           active: boolean
@@ -4085,6 +4261,132 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      tiktok_accounts: {
+        Row: {
+          access_expires_at: string
+          access_token: string
+          avatar_url: string | null
+          created_at: string
+          display_name: string | null
+          follower_count: number
+          following_count: number
+          last_synced_at: string | null
+          likes_count: number
+          open_id: string
+          refresh_expires_at: string | null
+          refresh_token: string
+          scope: string | null
+          union_id: string | null
+          updated_at: string
+          user_id: string
+          username: string
+          video_count: number
+        }
+        ComputedFields: never
+        Insert: {
+          access_expires_at: string
+          access_token: string
+          avatar_url?: string | null
+          created_at?: string
+          display_name?: string | null
+          follower_count?: number
+          following_count?: number
+          last_synced_at?: string | null
+          likes_count?: number
+          open_id: string
+          refresh_expires_at?: string | null
+          refresh_token: string
+          scope?: string | null
+          union_id?: string | null
+          updated_at?: string
+          user_id: string
+          username: string
+          video_count?: number
+        }
+        Update: {
+          access_expires_at?: string
+          access_token?: string
+          avatar_url?: string | null
+          created_at?: string
+          display_name?: string | null
+          follower_count?: number
+          following_count?: number
+          last_synced_at?: string | null
+          likes_count?: number
+          open_id?: string
+          refresh_expires_at?: string | null
+          refresh_token?: string
+          scope?: string | null
+          union_id?: string | null
+          updated_at?: string
+          user_id?: string
+          username?: string
+          video_count?: number
+        }
+        Relationships: []
+      }
+      tiktok_imports: {
+        Row: {
+          imported_at: string
+          tiktok_id: string
+          user_id: string
+          video_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          imported_at?: string
+          tiktok_id: string
+          user_id: string
+          video_id?: string | null
+        }
+        Update: {
+          imported_at?: string
+          tiktok_id?: string
+          user_id?: string
+          video_id?: string | null
+        }
+        Relationships: []
+      }
+      tiktok_publishes: {
+        Row: {
+          caption: string | null
+          created_at: string
+          error: string | null
+          id: string
+          mode: string
+          status: string
+          tiktok_publish_id: string | null
+          updated_at: string
+          user_id: string
+          video_id: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          caption?: string | null
+          created_at?: string
+          error?: string | null
+          id?: string
+          mode?: string
+          status?: string
+          tiktok_publish_id?: string | null
+          updated_at?: string
+          user_id: string
+          video_id?: string | null
+        }
+        Update: {
+          caption?: string | null
+          created_at?: string
+          error?: string | null
+          id?: string
+          mode?: string
+          status?: string
+          tiktok_publish_id?: string | null
+          updated_at?: string
+          user_id?: string
+          video_id?: string | null
+        }
+        Relationships: []
       }
       tiktok_sources: {
         Row: {
@@ -5299,6 +5601,7 @@ export type Database = {
         Args: { p_kind: string; p_value: string }
         Returns: Json
       }
+      claim_free_subscription: { Args: { p_plan_id: string }; Returns: Json }
       coin_admin_ok: { Args: Record<PropertyKey, never>; Returns: boolean }
       contains_banned_word: { Args: { _text: string }; Returns: boolean }
       create_sound_from_video: { Args: { _video_id: string }; Returns: string }
@@ -5310,6 +5613,18 @@ export type Database = {
       end_live_session: { Args: { p_live_id: string }; Returns: undefined }
       follower_count: { Args: { _user_id: string }; Returns: number }
       get_owner_country_test_mode: { Args: { _uid: string }; Returns: string }
+      get_story_viewers: {
+        Args: { _story_id: string }
+        Returns: {
+          avatar_url: string
+          display_name: string
+          handle: string
+          liked: boolean
+          verified: boolean
+          viewed_at: string
+          viewer_id: string
+        }[]
+      }
       grant_paid_video_purchase: {
         Args: {
           p_buyer: string
@@ -5528,6 +5843,22 @@ export type Database = {
       }
       my_real_balance: { Args: Record<PropertyKey, never>; Returns: number }
       my_strike_status: { Args: Record<PropertyKey, never>; Returns: Json }
+      my_tiktok_account: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          avatar_url: string
+          connected_at: string
+          display_name: string
+          follower_count: number
+          following_count: number
+          last_synced_at: string
+          likes_count: number
+          open_id: string
+          scope: string
+          username: string
+          video_count: number
+        }[]
+      }
       my_wallet: { Args: Record<PropertyKey, never>; Returns: Json }
       my_warning_count: { Args: Record<PropertyKey, never>; Returns: number }
       norm_handle: { Args: { _handle: string }; Returns: string }
@@ -5619,6 +5950,7 @@ export type Database = {
         Args: { _action: string; _note?: string; _to_user_id: string }
         Returns: Json
       }
+      record_story_view: { Args: { _story_id: string }; Returns: undefined }
       record_video_view: { Args: { p_video_id: string }; Returns: Json }
       redeem_subscription_code: { Args: { _code: string }; Returns: Json }
       register_device: { Args: { p_device_id: string }; Returns: Json }

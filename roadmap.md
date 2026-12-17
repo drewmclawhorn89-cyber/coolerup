@@ -1,5 +1,7 @@
 # Roadmap
 
+- [ ] Restore confirmed missing Cloud tables with their original access rules; repair the deleted migration blocker and verify publishing checks.
+
 - [x] Restore the earlier sound and mute behavior: feed opens muted, the floating Tap for sound/Mute sound control returns, and Share has no sound control. Uploaded feed video mute/unmute, Share and reload verified on a phone-sized preview; other playback surfaces match the earlier version.
 
 - [x] Apply missing story highlight setup; signed-in creation, reload, viewer opening and deletion verified using only a temporary test highlight.

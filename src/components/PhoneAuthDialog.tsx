@@ -332,9 +332,13 @@ export function PhoneAuthDialog() {
     if (!auth.user) setOpen(true);
   }, [auth.ready, auth.user]);
 
+  // Close once a signed-in user appears. Depend on the stable id (not the user
+  // object) so a re-render that hands back a fresh user object cannot slam the
+  // dialog shut right after an explicit open request.
+  const signedInUserId = auth.user?.id ?? null;
   useEffect(() => {
-    if (auth.user) setOpen(false);
-  }, [auth.user]);
+    if (signedInUserId) setOpen(false);
+  }, [signedInUserId]);
 
   const handleSuccess = useCallback(() => {
     setOpen(false);

@@ -108,7 +108,7 @@ export const PLANS: Plan[] = [
       "Exclusive profile tops and names",
       "AI voice calls with Coolerup AI",
       "FaceTime-style calls with Coolerup AI’s talking face",
-      "Background music play when you leave the app",
+      "Background play — music keeps playing when you leave the app",
     ],
     offline: true,
     musicOffline: true,

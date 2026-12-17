@@ -43,6 +43,7 @@ import { Route as AdminPayoutsRouteImport } from './routes/admin_.payouts'
 import { Route as AdminSubscriptionsRouteImport } from './routes/admin_.subscriptions'
 import { Route as AiIndexRouteImport } from './routes/ai/index'
 import { Route as AiThreadIdRouteImport } from './routes/ai/$threadId'
+import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
 import { Route as BrowserIndexRouteImport } from './routes/browser.index'
 import { Route as BrowserBookmarksRouteImport } from './routes/browser.bookmarks'
 import { Route as BrowserHistoryRouteImport } from './routes/browser.history'
@@ -52,12 +53,15 @@ import { Route as GroupsGroupIdRouteImport } from './routes/groups.$groupId'
 import { Route as LiveDashboardRouteImport } from './routes/live.dashboard'
 import { Route as SoundSoundIdRouteImport } from './routes/sound.$soundId'
 import { Route as UUsernameRouteImport } from './routes/u.$username'
+import { Route as VIdRouteImport } from './routes/v.$id'
 import { Route as WatchIndexRouteImport } from './routes/watch.index'
 import { Route as WatchIdRouteImport } from './routes/watch.$id'
 import { Route as ApiAiChatRouteImport } from './routes/api/ai/chat'
 import { Route as ApiBrowserProxyRouteImport } from './routes/api/browser/proxy'
 import { Route as ApiBrowserSessionRouteImport } from './routes/api/browser/session'
 import { Route as ApiFacebookResolveRouteImport } from './routes/api/facebook/resolve'
+import { Route as ApiMediaFileRouteImport } from './routes/api/media/file'
+import { Route as ApiMediaUploadRouteImport } from './routes/api/media/upload'
 import { Route as ApiModerationScanRouteImport } from './routes/api/moderation/scan'
 import { Route as ApiPexelsHeartbeatRouteImport } from './routes/api/pexels/heartbeat'
 import { Route as ApiPexelsSyncRouteImport } from './routes/api/pexels/sync'
@@ -249,6 +253,11 @@ const AiThreadIdRoute = AiThreadIdRouteImport.update({
   path: '/$threadId',
   getParentRoute: () => AiRoute,
 } as any)
+const AuthCallbackRoute = AuthCallbackRouteImport.update({
+  id: '/auth/callback',
+  path: '/auth/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const BrowserIndexRoute = BrowserIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -294,6 +303,11 @@ const UUsernameRoute = UUsernameRouteImport.update({
   path: '/u/$username',
   getParentRoute: () => rootRouteImport,
 } as any)
+const VIdRoute = VIdRouteImport.update({
+  id: '/v/$id',
+  path: '/v/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WatchIndexRoute = WatchIndexRouteImport.update({
   id: '/watch/',
   path: '/watch/',
@@ -322,6 +336,16 @@ const ApiBrowserSessionRoute = ApiBrowserSessionRouteImport.update({
 const ApiFacebookResolveRoute = ApiFacebookResolveRouteImport.update({
   id: '/api/facebook/resolve',
   path: '/api/facebook/resolve',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMediaFileRoute = ApiMediaFileRouteImport.update({
+  id: '/api/media/file',
+  path: '/api/media/file',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMediaUploadRoute = ApiMediaUploadRouteImport.update({
+  id: '/api/media/upload',
+  path: '/api/media/upload',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiModerationScanRoute = ApiModerationScanRouteImport.update({
@@ -462,6 +486,7 @@ export interface FileRoutesByFullPath {
   '/admin/payouts': typeof AdminPayoutsRoute
   '/admin/subscriptions': typeof AdminSubscriptionsRoute
   '/ai/$threadId': typeof AiThreadIdRoute
+  '/auth/callback': typeof AuthCallbackRoute
   '/browser/bookmarks': typeof BrowserBookmarksRoute
   '/browser/history': typeof BrowserHistoryRoute
   '/coins/recharge': typeof CoinsRechargeRoute
@@ -469,6 +494,7 @@ export interface FileRoutesByFullPath {
   '/live/dashboard': typeof LiveDashboardRoute
   '/sound/$soundId': typeof SoundSoundIdRoute
   '/u/$username': typeof UUsernameRoute
+  '/v/$id': typeof VIdRoute
   '/watch/$id': typeof WatchIdRoute
   '/ai/': typeof AiIndexRoute
   '/browser/': typeof BrowserIndexRoute
@@ -478,6 +504,8 @@ export interface FileRoutesByFullPath {
   '/api/browser/proxy': typeof ApiBrowserProxyRoute
   '/api/browser/session': typeof ApiBrowserSessionRoute
   '/api/facebook/resolve': typeof ApiFacebookResolveRoute
+  '/api/media/file': typeof ApiMediaFileRoute
+  '/api/media/upload': typeof ApiMediaUploadRoute
   '/api/moderation/scan': typeof ApiModerationScanRoute
   '/api/pexels/heartbeat': typeof ApiPexelsHeartbeatRoute
   '/api/pexels/sync': typeof ApiPexelsSyncRoute
@@ -530,6 +558,7 @@ export interface FileRoutesByTo {
   '/admin/payouts': typeof AdminPayoutsRoute
   '/admin/subscriptions': typeof AdminSubscriptionsRoute
   '/ai/$threadId': typeof AiThreadIdRoute
+  '/auth/callback': typeof AuthCallbackRoute
   '/browser/bookmarks': typeof BrowserBookmarksRoute
   '/browser/history': typeof BrowserHistoryRoute
   '/coins/recharge': typeof CoinsRechargeRoute
@@ -537,6 +566,7 @@ export interface FileRoutesByTo {
   '/live/dashboard': typeof LiveDashboardRoute
   '/sound/$soundId': typeof SoundSoundIdRoute
   '/u/$username': typeof UUsernameRoute
+  '/v/$id': typeof VIdRoute
   '/watch/$id': typeof WatchIdRoute
   '/ai': typeof AiIndexRoute
   '/browser': typeof BrowserIndexRoute
@@ -546,6 +576,8 @@ export interface FileRoutesByTo {
   '/api/browser/proxy': typeof ApiBrowserProxyRoute
   '/api/browser/session': typeof ApiBrowserSessionRoute
   '/api/facebook/resolve': typeof ApiFacebookResolveRoute
+  '/api/media/file': typeof ApiMediaFileRoute
+  '/api/media/upload': typeof ApiMediaUploadRoute
   '/api/moderation/scan': typeof ApiModerationScanRoute
   '/api/pexels/heartbeat': typeof ApiPexelsHeartbeatRoute
   '/api/pexels/sync': typeof ApiPexelsSyncRoute
@@ -602,6 +634,7 @@ export interface FileRoutesById {
   '/admin_/payouts': typeof AdminPayoutsRoute
   '/admin_/subscriptions': typeof AdminSubscriptionsRoute
   '/ai/$threadId': typeof AiThreadIdRoute
+  '/auth/callback': typeof AuthCallbackRoute
   '/browser/bookmarks': typeof BrowserBookmarksRoute
   '/browser/history': typeof BrowserHistoryRoute
   '/coins/recharge': typeof CoinsRechargeRoute
@@ -609,6 +642,7 @@ export interface FileRoutesById {
   '/live/dashboard': typeof LiveDashboardRoute
   '/sound/$soundId': typeof SoundSoundIdRoute
   '/u/$username': typeof UUsernameRoute
+  '/v/$id': typeof VIdRoute
   '/watch/$id': typeof WatchIdRoute
   '/ai/': typeof AiIndexRoute
   '/browser/': typeof BrowserIndexRoute
@@ -618,6 +652,8 @@ export interface FileRoutesById {
   '/api/browser/proxy': typeof ApiBrowserProxyRoute
   '/api/browser/session': typeof ApiBrowserSessionRoute
   '/api/facebook/resolve': typeof ApiFacebookResolveRoute
+  '/api/media/file': typeof ApiMediaFileRoute
+  '/api/media/upload': typeof ApiMediaUploadRoute
   '/api/moderation/scan': typeof ApiModerationScanRoute
   '/api/pexels/heartbeat': typeof ApiPexelsHeartbeatRoute
   '/api/pexels/sync': typeof ApiPexelsSyncRoute
@@ -675,6 +711,7 @@ export interface FileRouteTypes {
     | '/admin/payouts'
     | '/admin/subscriptions'
     | '/ai/$threadId'
+    | '/auth/callback'
     | '/browser/bookmarks'
     | '/browser/history'
     | '/coins/recharge'
@@ -682,6 +719,7 @@ export interface FileRouteTypes {
     | '/live/dashboard'
     | '/sound/$soundId'
     | '/u/$username'
+    | '/v/$id'
     | '/watch/$id'
     | '/ai/'
     | '/browser/'
@@ -691,6 +729,8 @@ export interface FileRouteTypes {
     | '/api/browser/proxy'
     | '/api/browser/session'
     | '/api/facebook/resolve'
+    | '/api/media/file'
+    | '/api/media/upload'
     | '/api/moderation/scan'
     | '/api/pexels/heartbeat'
     | '/api/pexels/sync'
@@ -743,6 +783,7 @@ export interface FileRouteTypes {
     | '/admin/payouts'
     | '/admin/subscriptions'
     | '/ai/$threadId'
+    | '/auth/callback'
     | '/browser/bookmarks'
     | '/browser/history'
     | '/coins/recharge'
@@ -750,6 +791,7 @@ export interface FileRouteTypes {
     | '/live/dashboard'
     | '/sound/$soundId'
     | '/u/$username'
+    | '/v/$id'
     | '/watch/$id'
     | '/ai'
     | '/browser'
@@ -759,6 +801,8 @@ export interface FileRouteTypes {
     | '/api/browser/proxy'
     | '/api/browser/session'
     | '/api/facebook/resolve'
+    | '/api/media/file'
+    | '/api/media/upload'
     | '/api/moderation/scan'
     | '/api/pexels/heartbeat'
     | '/api/pexels/sync'
@@ -814,6 +858,7 @@ export interface FileRouteTypes {
     | '/admin_/payouts'
     | '/admin_/subscriptions'
     | '/ai/$threadId'
+    | '/auth/callback'
     | '/browser/bookmarks'
     | '/browser/history'
     | '/coins/recharge'
@@ -821,6 +866,7 @@ export interface FileRouteTypes {
     | '/live/dashboard'
     | '/sound/$soundId'
     | '/u/$username'
+    | '/v/$id'
     | '/watch/$id'
     | '/ai/'
     | '/browser/'
@@ -830,6 +876,8 @@ export interface FileRouteTypes {
     | '/api/browser/proxy'
     | '/api/browser/session'
     | '/api/facebook/resolve'
+    | '/api/media/file'
+    | '/api/media/upload'
     | '/api/moderation/scan'
     | '/api/pexels/heartbeat'
     | '/api/pexels/sync'
@@ -885,15 +933,19 @@ export interface RootRouteChildren {
   AdminFreeCoinsRoute: typeof AdminFreeCoinsRoute
   AdminPayoutsRoute: typeof AdminPayoutsRoute
   AdminSubscriptionsRoute: typeof AdminSubscriptionsRoute
+  AuthCallbackRoute: typeof AuthCallbackRoute
   CoinsRechargeRoute: typeof CoinsRechargeRoute
   SoundSoundIdRoute: typeof SoundSoundIdRoute
   UUsernameRoute: typeof UUsernameRoute
+  VIdRoute: typeof VIdRoute
   WatchIdRoute: typeof WatchIdRoute
   WatchIndexRoute: typeof WatchIndexRoute
   ApiAiChatRoute: typeof ApiAiChatRoute
   ApiBrowserProxyRoute: typeof ApiBrowserProxyRoute
   ApiBrowserSessionRoute: typeof ApiBrowserSessionRoute
   ApiFacebookResolveRoute: typeof ApiFacebookResolveRoute
+  ApiMediaFileRoute: typeof ApiMediaFileRoute
+  ApiMediaUploadRoute: typeof ApiMediaUploadRoute
   ApiModerationScanRoute: typeof ApiModerationScanRoute
   ApiPexelsHeartbeatRoute: typeof ApiPexelsHeartbeatRoute
   ApiPexelsSyncRoute: typeof ApiPexelsSyncRoute
@@ -1156,6 +1208,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AiThreadIdRouteImport
       parentRoute: typeof AiRoute
     }
+    '/auth/callback': {
+      id: '/auth/callback'
+      path: '/auth/callback'
+      fullPath: '/auth/callback'
+      preLoaderRoute: typeof AuthCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/browser/': {
       id: '/browser/'
       path: '/'
@@ -1219,6 +1278,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof UUsernameRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/v/$id': {
+      id: '/v/$id'
+      path: '/v/$id'
+      fullPath: '/v/$id'
+      preLoaderRoute: typeof VIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/watch/': {
       id: '/watch/'
       path: '/watch'
@@ -1259,6 +1325,20 @@ declare module '@tanstack/react-router' {
       path: '/api/facebook/resolve'
       fullPath: '/api/facebook/resolve'
       preLoaderRoute: typeof ApiFacebookResolveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/media/file': {
+      id: '/api/media/file'
+      path: '/api/media/file'
+      fullPath: '/api/media/file'
+      preLoaderRoute: typeof ApiMediaFileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/media/upload': {
+      id: '/api/media/upload'
+      path: '/api/media/upload'
+      fullPath: '/api/media/upload'
+      preLoaderRoute: typeof ApiMediaUploadRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/moderation/scan': {
@@ -1487,15 +1567,19 @@ const rootRouteChildren: RootRouteChildren = {
   AdminFreeCoinsRoute: AdminFreeCoinsRoute,
   AdminPayoutsRoute: AdminPayoutsRoute,
   AdminSubscriptionsRoute: AdminSubscriptionsRoute,
+  AuthCallbackRoute: AuthCallbackRoute,
   CoinsRechargeRoute: CoinsRechargeRoute,
   SoundSoundIdRoute: SoundSoundIdRoute,
   UUsernameRoute: UUsernameRoute,
+  VIdRoute: VIdRoute,
   WatchIdRoute: WatchIdRoute,
   WatchIndexRoute: WatchIndexRoute,
   ApiAiChatRoute: ApiAiChatRoute,
   ApiBrowserProxyRoute: ApiBrowserProxyRoute,
   ApiBrowserSessionRoute: ApiBrowserSessionRoute,
   ApiFacebookResolveRoute: ApiFacebookResolveRoute,
+  ApiMediaFileRoute: ApiMediaFileRoute,
+  ApiMediaUploadRoute: ApiMediaUploadRoute,
   ApiModerationScanRoute: ApiModerationScanRoute,
   ApiPexelsHeartbeatRoute: ApiPexelsHeartbeatRoute,
   ApiPexelsSyncRoute: ApiPexelsSyncRoute,

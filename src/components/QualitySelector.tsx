@@ -2,6 +2,7 @@ import { Check } from "lucide-react";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { QUALITY_OPTIONS, resolveRendition, type QualityId } from "@/lib/videoQuality";
+import { closeBottomSheetOverlay, openBottomSheetOverlay } from "@/lib/commentsOverlay";
 import type { EffectiveType } from "@/lib/network";
 
 /**
@@ -25,6 +26,13 @@ export function QualitySelector({
   onSelect: (quality: QualityId) => void;
   onClose: () => void;
 }) {
+  // Hide the mobile bottom nav while the picker is up, like every other sheet.
+  useEffect(() => {
+    if (!open) return;
+    openBottomSheetOverlay();
+    return () => closeBottomSheetOverlay();
+  }, [open]);
+
   // Escape closes, like every other sheet in the app.
   useEffect(() => {
     if (!open) return;

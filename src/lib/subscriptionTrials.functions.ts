@@ -15,7 +15,7 @@ type TrialResult = { ok: true; trial: AccountTrial } | { ok: false; error: strin
 /** Start one 365-day trial per account and plan, or return the original window. */
 export const startSubscriptionTrial = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: { planId: string }) => input)
+  .validator((input: { planId: string }) => input)
   .handler(async ({ data, context }): Promise<TrialResult> => {
     const plan = planById(data.planId);
     if (!plan || !PLANS.some((p) => p.id === data.planId)) {

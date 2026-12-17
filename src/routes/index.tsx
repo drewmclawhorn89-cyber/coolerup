@@ -571,6 +571,7 @@ function Index() {
   // Start muted so iPhone Safari & standalone PWA can autoplay immediately;
   // viewers unmute with one tap on the floating sound button.
   const [muted, setMuted] = useState(true);
+  const handleAutoMute = useCallback(() => setMuted(true), []);
   const [brokenVideoIds, setBrokenVideoIds] = useState<Set<string>>(() => new Set());
   const videosCountRef = useRef(0);
   const shownRef = useRef<Video[]>([]);
@@ -2285,6 +2286,7 @@ function Index() {
                         liked={liked.has(v.id)}
                         muted={muted}
                         onToggleMute={handleToggleMute}
+                        onAutoMute={handleAutoMute}
                         onLikeChange={handleLikeChange}
                         isFollowing={followingList.includes(v.username)}
                         onFollowChange={handleFollowChange}

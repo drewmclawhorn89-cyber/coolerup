@@ -10,7 +10,7 @@ import { chargeGooglePayToken } from "@/lib/googlepay.server";
  */
 export const chargeCreatorMembershipWithGooglePay = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     z.object({
       creatorId: z.string().uuid(),
       paymentToken: z.string().min(1),
@@ -79,7 +79,7 @@ export const chargeCreatorMembershipWithGooglePay = createServerFn({ method: "PO
 
 export const cancelCreatorMembership = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator(
+  .validator(
     z.object({
       id: z.string().uuid(),
       environment: z.enum(["sandbox", "live"]).optional(),

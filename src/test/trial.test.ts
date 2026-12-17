@@ -138,6 +138,7 @@ describe("paid subscriptions \u2014 the plan record carries no trial status", ()
     // canonical set the rest of the app understands.
     expect(sub).not.toHaveProperty("trialEndsAt");
     expect(Object.keys(sub!).sort()).toEqual([
+      "billing",
       "code",
       "currentPeriodEnd",
       "isLifetime",
@@ -227,6 +228,7 @@ describe("paid subscriptions \u2014 the plan record carries no trial status", ()
     // canonical set the rest of the app understands.
     expect(sub).not.toHaveProperty("trialEndsAt");
     expect(Object.keys(sub!).sort()).toEqual([
+      "billing",
       "code",
       "currentPeriodEnd",
       "isLifetime",
@@ -277,5 +279,4 @@ describe("paid subscriptions \u2014 the plan record carries no trial status", ()
     };
     expect(maskCard(gpay)).toBe("Google Pay");
   });
-
 });

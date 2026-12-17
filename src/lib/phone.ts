@@ -100,7 +100,11 @@ export function explainAuthError(message: string, fallback: string, code?: strin
   }
 
   if (c === "auth/unauthorized-domain" || m.includes("unauthorized-domain")) {
-    return "This domain isn't authorized for Firebase Phone Auth yet. Add it in Firebase → Authentication → Settings → Authorized domains, or use Google or Email.";
+    // Firebase blocks popup/redirect sign-in (and reCAPTCHA) on any host that is
+    // not in its authorized-domain list, so this hits Google/Apple/Microsoft and
+    // Phone alike. Name the actual host so the fix is unambiguous.
+    const host = typeof window !== "undefined" ? window.location.hostname : "this domain";
+    return `${host} isn't in Firebase's authorized domains yet, so Google, Apple, Microsoft and Phone sign-in are blocked. Add it in Firebase Console → Authentication → Settings → Authorized domains. Email sign-in works right now.`;
   }
 
   if (c === "auth/captcha-check-failed" || m.includes("captcha")) {

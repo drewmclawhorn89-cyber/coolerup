@@ -23,7 +23,10 @@ export function EmailAuthForm({ onSuccess }: { onSuccess: () => void }) {
     if (mode === "signin") {
       const { error } = await supabase.auth.signInWithPassword({ email: address, password });
       setLoading(false);
-      if (error) return void toast.error(error.message || "Sign-in failed");
+      if (error)
+        return void toast.error(error.message || "Sign-in failed", {
+          duration: 8000,
+        });
       onSuccess();
       return;
     }
@@ -33,7 +36,10 @@ export function EmailAuthForm({ onSuccess }: { onSuccess: () => void }) {
       options: { emailRedirectTo: window.location.origin },
     });
     setLoading(false);
-    if (error) return void toast.error(error.message || "Sign-up failed");
+    if (error)
+      return void toast.error(error.message || "Sign-up failed", {
+        duration: 8000,
+      });
     if (data.session) onSuccess();
     else toast.success("Check your email to confirm your account");
   };

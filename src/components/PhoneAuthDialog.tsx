@@ -357,9 +357,14 @@ export function PhoneAuthDialog() {
         if (/unsupported provider|not enabled/i.test(msg)) {
           toast.error(
             `${label} sign-in isn't enabled for this app yet. Use phone or email instead.`,
+            { duration: 8000 },
           );
         } else {
-          toast.error(msg || `Couldn't sign in with ${label}`);
+          // Raw Firebase strings ("Firebase: Error (auth/unauthorized-domain).")
+          // tell a user nothing actionable, so translate them first.
+          toast.error(explainAuthError(msg, `Couldn't sign in with ${label}`), {
+            duration: 8000,
+          });
         }
       }
     } finally {

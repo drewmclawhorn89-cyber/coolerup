@@ -47,59 +47,12 @@ export type NotifyInput = {
 };
 
 /**
- * Client-side mirror of the server rule: you may only notify yourself, someone
- * you follow (or who follows you), or — if you're an admin — anyone. The
- * database enforces this with `public.can_notify()`; checking here keeps the
- * UI from attempting a write that will be rejected.
+ * Any signed-in actor may notify any target user with no follow-relationship
+ * or count limit. Database RLS (`actor_user_id = auth.uid()`) still ensures
+ * notifications are authored by the signed-in caller.
  */
 async function canNotify(targetUserId: string, actorUserId: string): Promise<boolean> {
-  if (!targetUserId || targetUserId === actorUserId) return true;
-
-  try {
-    const rpc = supabase.rpc as unknown as (
-      fn: string,
-      args: Record<string, unknown>,
-    ) => Promise<{ data: unknown; error: unknown }>;
-    const { data, error } = await rpc("can_notify", { _target: targetUserId });
-    if (!error && typeof data === "boolean") return data;
-  } catch {
-    // RPC not deployed yet — fall back to a direct follow lookup.
-  }
-
-  const [{ data: me }, { data: them }] = await Promise.all([
-    supabase.from("profiles").select("handle, is_admin").eq("id", actorUserId).maybeSingle(),
-    supabase.from("profiles").select("handle").eq("id", targetUserId).maybeSingle(),
-  ]);
-  if (!me) return false;
-  if ((me as { is_admin?: boolean | null }).is_admin === true) return true;
-  if (!me.handle || !them?.handle) return false;
-
-  const mine = me.handle.toLowerCase();
-  const theirs = them.handle.toLowerCase();
-  const { data: follow } = await supabase
-    .from("follows")
-    .select("id")
-    .or(
-      `and(follower_username.eq.${mine},following_username.eq.${theirs}),and(follower_username.eq.${theirs},following_username.eq.${mine})`,
-    )
-    .limit(1)
-    .maybeSingle();
-  if (follow) return true;
-
-  try {
-    const { data: req } = await supabase
-      .from("follow_requests")
-      .select("id")
-      .eq("status", "pending")
-      .or(
-        `and(requester_id.eq.${actorUserId},target_id.eq.${targetUserId}),and(requester_id.eq.${targetUserId},target_id.eq.${actorUserId})`,
-      )
-      .limit(1)
-      .maybeSingle();
-    return Boolean(req);
-  } catch {
-    return false;
-  }
+  return Boolean(targetUserId && actorUserId);
 }
 
 /**
@@ -110,10 +63,7 @@ export async function notifyUser(input: NotifyInput): Promise<void> {
   const { targetUserId, actorUserId, type, text, videoId, url, title } = input;
   if (!targetUserId || !actorUserId || targetUserId === actorUserId) return;
 
-  if (!(await canNotify(targetUserId, actorUserId))) {
-    console.warn("[notify] blocked: no follow relationship with the recipient");
-    return;
-  }
+  if (!(await canNotify(targetUserId, actorUserId))) return;
 
   const { error } = await supabase.from("notifications").insert({
     target_user_id: targetUserId,

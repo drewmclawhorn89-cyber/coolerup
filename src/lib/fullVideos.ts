@@ -7,6 +7,7 @@ import { isBannedAuthor, loadBannedHandles } from "@/lib/safety";
 import { filterVideosForPrivacy } from "@/lib/privateAccount";
 import { filterPrivateVideos } from "@/lib/videoPrivacy";
 import { videoSourceColumns, type VideoSourceChoice } from "@/lib/videoSource";
+import { isFacebookVideoUrl } from "@/lib/facebook";
 
 /**
  * Long-form ("YouTube style") videos.
@@ -30,10 +31,24 @@ const db = untypedDb;
  * everyone except the author, so this only matters when the author is browsing
  * their own feed — a hidden video must never be recommended or auto-played.
  */
+/**
+ * Keep only enabled, un-hidden, non-failed/draft `full_videos` rows.
+ */
+export function isEnabledFullVideo(row: FullVideo): boolean {
+  if (
+    row.hidden === true ||
+    Boolean((row as FullVideo & { hidden_at?: string | null }).hidden_at)
+  ) {
+    return false;
+  }
+  if (row.status === "failed" || row.status === "draft") {
+    return false;
+  }
+  return true;
+}
+
 function withoutHidden(rows: FullVideo[]): FullVideo[] {
-  return rows.filter(
-    (row) => row.hidden !== true && !(row as FullVideo & { hidden_at?: string | null }).hidden_at,
-  );
+  return rows.filter(isEnabledFullVideo);
 }
 
 async function withoutBannedAuthors(rows: FullVideo[]): Promise<FullVideo[]> {
@@ -46,6 +61,30 @@ async function withoutBannedAuthors(rows: FullVideo[]): Promise<FullVideo[]> {
   }
   if (banned.size === 0) return rows;
   return rows.filter((row) => !isBannedAuthor(banned, row.username));
+}
+
+/** Videos up to 60 seconds (plus YouTube Shorts / Facebook Reels) belong in the Shorts tab. */
+export const MAX_SHORT_FULL_VIDEO_SECONDS = 60;
+
+const YOUTUBE_SHORT_URL_RE = /youtube\.com\/shorts\//i;
+const FACEBOOK_REEL_URL_RE = /facebook\.com\/(?:reel|reels|share\/r)\//i;
+
+/**
+ * True when a `full_videos` entry is short-form (60 seconds or under,
+ * YouTube Shorts link, or Facebook Reel link).
+ */
+export function isShortFormFullVideo(
+  video: Pick<FullVideo, "duration" | "video_url" | "facebook_url">,
+): boolean {
+  if (
+    typeof video.duration === "number" &&
+    video.duration > 0 &&
+    video.duration <= MAX_SHORT_FULL_VIDEO_SECONDS
+  ) {
+    return true;
+  }
+  const url = video.facebook_url || video.video_url || "";
+  return YOUTUBE_SHORT_URL_RE.test(video.video_url || "") || FACEBOOK_REEL_URL_RE.test(url);
 }
 
 /** Hard cap for a full-length upload: 60 minutes, like YouTube's default. */
@@ -64,6 +103,8 @@ export type FullVideo = {
   thumbnail_url: string | null;
   is_youtube?: boolean;
   youtube_id?: string | null;
+  is_facebook?: boolean;
+  facebook_url?: string | null;
   duration: number;
   views: number;
   category: string;
@@ -259,11 +300,18 @@ function missingStatusColumn(error: { message?: string; details?: string } | nul
   return text.includes("status") && (text.includes("does not exist") || text.includes("column"));
 }
 
-/**
- * Grid query. Category "All" (or empty) means no category filter. Search runs
- * across title, username and description with a single ilike OR clause.
- */
-export async function listFullVideos(opts: ListOptions = {}): Promise<FullVideo[]> {
+export type FullVideoLengthFilter = "all" | "long" | "short";
+
+export type FullVideosPage = {
+  videos: FullVideo[];
+  nextOffset: number;
+  hasMore: boolean;
+};
+
+async function fetchEnabledFullVideosSlice(opts: ListOptions): Promise<{
+  rawCount: number;
+  visible: FullVideo[];
+}> {
   const { authorId, category, search, limit = 10, offset = 0, viewerId } = opts;
 
   const build = (hideInFlight: boolean) => {
@@ -295,9 +343,77 @@ export async function listFullVideos(opts: ListOptions = {}): Promise<FullVideo[
   if (missingStatusColumn(error)) ({ data, error } = await build(false));
 
   if (error) throw error;
-  const visible = await withoutBannedAuthors(withoutHidden((data ?? []) as FullVideo[]));
+  const raw = (data ?? []) as FullVideo[];
+  const visible = await withoutBannedAuthors(withoutHidden(raw));
   // Private long-form videos belong to their owner alone.
-  return filterPrivateVideos(await filterVideosForPrivacy(visible), viewerId);
+  const filtered = await filterPrivateVideos(await filterVideosForPrivacy(visible), viewerId);
+  return { rawCount: raw.length, visible: filtered };
+}
+
+/**
+ * Grid query. Category "All" (or empty) means no category filter. Search runs
+ * across title, username and description with a single ilike OR clause.
+ */
+export async function listFullVideos(opts: ListOptions = {}): Promise<FullVideo[]> {
+  const { visible } = await fetchEnabledFullVideosSlice(opts);
+  return visible;
+}
+
+/**
+ * Paginated query partitioned by long-form vs short-form inside `full_videos`.
+ * Scans batches until at least `limit` matching enabled videos are collected
+ * or the end of `full_videos` is reached.
+ */
+export async function listFullVideosPage(
+  opts: ListOptions & { lengthFilter?: FullVideoLengthFilter; includeMature?: boolean } = {},
+): Promise<FullVideosPage> {
+  const lengthFilter = opts.lengthFilter ?? "all";
+  const includeMature = opts.includeMature ?? true;
+  const limit = Math.max(1, opts.limit ?? 10);
+  let cursor = Math.max(0, opts.offset ?? 0);
+
+  if (lengthFilter === "all" && includeMature) {
+    const { rawCount, visible } = await fetchEnabledFullVideosSlice({
+      ...opts,
+      limit,
+      offset: cursor,
+    });
+    return {
+      videos: visible,
+      nextOffset: cursor + rawCount,
+      hasMore: rawCount === limit,
+    };
+  }
+
+  const batchSize = Math.max(limit * 3, 30);
+  const collected: FullVideo[] = [];
+  let hasMore = false;
+
+  for (let round = 0; round < 6 && collected.length < limit; round += 1) {
+    const { rawCount, visible } = await fetchEnabledFullVideosSlice({
+      ...opts,
+      limit: batchSize,
+      offset: cursor,
+    });
+    cursor += rawCount;
+    hasMore = rawCount === batchSize;
+
+    const matched = visible.filter((video) => {
+      if (!includeMature && video.is_mature) return false;
+      if (lengthFilter === "short") return isShortFormFullVideo(video);
+      if (lengthFilter === "long") return !isShortFormFullVideo(video);
+      return true;
+    });
+    collected.push(...matched);
+
+    if (!hasMore) break;
+  }
+
+  return {
+    videos: collected,
+    nextOffset: cursor,
+    hasMore,
+  };
 }
 
 export async function getFullVideo(id: string): Promise<FullVideo | null> {
@@ -633,16 +749,32 @@ export async function updateFullVideo(
       };
       if (typeof table?.select === "function") {
         const existing = await table
-          .select("is_youtube, youtube_id, original_source")
+          .select("is_youtube, youtube_id, original_source, source_provider, video_url")
           .eq?.("id", id)
           ?.maybeSingle?.();
+        const rowData = existing?.data as
+          | {
+              is_youtube?: boolean | null;
+              youtube_id?: string | null;
+              original_source?: string | null;
+              source_provider?: string | null;
+              video_url?: string | null;
+            }
+          | null
+          | undefined;
         if (
-          existing?.data &&
-          (existing.data.is_youtube ||
-            existing.data.youtube_id ||
-            existing.data.original_source === "youtube")
+          rowData &&
+          (rowData.is_youtube || rowData.youtube_id || rowData.original_source === "youtube")
         ) {
           throw new Error("Ads cannot be added to YouTube videos.");
+        }
+        if (
+          rowData &&
+          (rowData.original_source === "facebook" ||
+            rowData.source_provider === "facebook" ||
+            isFacebookVideoUrl(rowData.video_url))
+        ) {
+          throw new Error("Ads cannot be added to Facebook videos.");
         }
       }
     }
@@ -1259,6 +1391,9 @@ const OPTIONAL_COLUMNS = [
   "is_mature",
   "is_private",
   "sound_name",
+  "is_facebook",
+  "facebook_url",
+  "source_provider",
 ] as const;
 
 type PgError = { message?: string; details?: string; hint?: string; code?: string } | null;

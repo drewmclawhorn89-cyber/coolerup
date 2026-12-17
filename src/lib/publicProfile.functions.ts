@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { resolveSupabaseUrl } from "@/integrations/supabase/project";
+import { firestoreRestRunPublicQuery } from "@/integrations/supabase/firestoreRest";
 import { publicProfileQuery, type PublicProfileSummary } from "@/lib/profileSeo";
 
 export const getPublicProfileSummary = createServerFn({ method: "GET" })
@@ -14,7 +15,35 @@ export const getPublicProfileSummary = createServerFn({ method: "GET" })
     const key =
       process.env["SUPABASE_PUBLISHABLE_KEY"] || process.env["VITE_SUPABASE_PUBLISHABLE_KEY"];
     const url = resolveSupabaseUrl(process.env["SUPABASE_URL"] || process.env["VITE_SUPABASE_URL"]);
-    if (!key || !url) return null;
+    if (!key || !url) {
+      try {
+        const cleanHandle = data.replace(/^@+/, "").trim().toLowerCase();
+        const rows = await firestoreRestRunPublicQuery(
+          "profiles",
+          [
+            { field: "is_public", value: true },
+            { field: "handle", value: cleanHandle },
+          ],
+          1,
+        );
+        const row = rows[0];
+        if (
+          row &&
+          typeof row["handle"] === "string" &&
+          row["is_private"] !== true &&
+          row["onboarding_complete"] === true
+        ) {
+          return {
+            handle: row["handle"],
+            display_name: typeof row["display_name"] === "string" ? row["display_name"] : null,
+            bio: typeof row["bio"] === "string" ? row["bio"] : null,
+          };
+        }
+      } catch {
+        return null;
+      }
+      return null;
+    }
 
     try {
       const client = createClient<Database>(url, key, {

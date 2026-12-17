@@ -1,31 +1,73 @@
 import { useEffect, useState } from "react";
-import { KeyRound, Mail, Phone } from "lucide-react";
+import { KeyRound, Loader2, Mail, Smartphone } from "lucide-react";
 import { toast } from "sonner";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
-import { lovable } from "@/integrations/lovable";
-import { signInWithCoolerupGoogle } from "@/lib/googleAuth";
+import { useAuth } from "@/hooks/useAuth";
+import { signInWithCoolerupOAuth } from "@/lib/googleAuth";
+
+type OAuthProvider = "google" | "apple" | "microsoft";
+
+const OAUTH_PROVIDERS: { id: OAuthProvider; label: string }[] = [
+  { id: "google", label: "Google" },
+  { id: "apple", label: "Apple" },
+  { id: "microsoft", label: "Microsoft" },
+];
 
 /**
- * "Ways to log in" — like TikTok's Manage account: see which sign-in methods
- * this account has and add an email + password or Google/Apple.
- * Google/Apple join this account when they use the same email address.
+ * "Ways to log in" — manage phone, email, password, and social login providers.
  */
 export function LoginMethods() {
-  const [user, setUser] = useState<User | null>(null);
+  const auth = useAuth();
+  const [supabaseUser, setSupabaseUser] = useState<User | null>(null);
   const [email, setEmail] = useState("");
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
+  const [connectingProvider, setConnectingProvider] = useState<OAuthProvider | null>(null);
 
   useEffect(() => {
-    void supabase.auth.getUser().then(({ data }) => setUser(data.user));
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => setUser(s?.user ?? null));
+    void supabase.auth.getUser().then(({ data }) => setSupabaseUser(data.user));
+    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSupabaseUser(s?.user ?? null));
     return () => data.subscription.unsubscribe();
   }, []);
 
+  const user = supabaseUser ?? auth.user;
   if (!user) return null;
-  const providers = new Set((user.identities ?? []).map((i) => i.provider));
+
+  const hasPhone = !!user.phone;
   const hasEmail = !!user.email;
+  const providers = new Set<string>([
+    ...(user.identities?.map((i) => i.provider) ?? []),
+    ...((user.app_metadata?.providers as string[] | undefined) ?? []),
+  ]);
+
+  const isProviderConnected = (provider: OAuthProvider) => {
+    if (provider === "google") return providers.has("google") || providers.has("google.com");
+    if (provider === "apple") return providers.has("apple") || providers.has("apple.com");
+    return providers.has("microsoft") || providers.has("azure") || providers.has("microsoft.com");
+  };
+
+  const connectOAuth = async (provider: OAuthProvider) => {
+    if (connectingProvider) return;
+    setConnectingProvider(provider);
+    try {
+      const { error } = await signInWithCoolerupOAuth(provider, window.location.origin);
+      if (error) {
+        const msg = error.message || "";
+        const label =
+          provider === "google" ? "Google" : provider === "apple" ? "Apple" : "Microsoft";
+        if (/unsupported provider|not enabled/i.test(msg)) {
+          toast.error(
+            `${label} sign-in isn't enabled for this app yet. Use phone or email instead.`,
+          );
+        } else {
+          toast.error(msg || `Couldn't connect ${label}`);
+        }
+      }
+    } finally {
+      setConnectingProvider(null);
+    }
+  };
 
   const saveEmail = async () => {
     const value = email.trim();
@@ -60,22 +102,6 @@ export function LoginMethods() {
     setPw("");
   };
 
-  const connect = async (provider: "google" | "apple") => {
-    if (!hasEmail) {
-      toast.error("Add an email first so we can match your account");
-      return;
-    }
-    if (provider === "google") {
-      const res = await signInWithCoolerupGoogle(window.location.origin);
-      if (res.error) toast.error("Couldn't connect. Try again.");
-      return;
-    }
-    const res = await lovable.auth.signInWithOAuth(provider, {
-      redirect_uri: window.location.origin,
-    });
-    if ("error" in res && res.error) toast.error("Couldn't connect. Try again.");
-  };
-
   const row = "flex items-center justify-between gap-3 rounded-xl border border-white/15 px-3 py-2";
   const on = <span className="shrink-0 text-xs font-semibold text-[#25F4EE]">Connected</span>;
 
@@ -85,9 +111,17 @@ export function LoginMethods() {
         <KeyRound className="h-4 w-4" /> Ways to log in
       </h2>
       <p className="mt-1 text-xs text-white/70">
-        Add more ways to get into your account, like TikTok.
+        Manage the phone, email, password, and social accounts you use to sign in.
       </p>
       <div className="mt-3 flex flex-col gap-2">
+        <div className={row}>
+          <span className="flex min-w-0 items-center gap-2 text-sm">
+            <Smartphone className="h-4 w-4 shrink-0" />
+            <span className="truncate">{user.phone || "Phone"}</span>
+          </span>
+          {hasPhone ? on : <span className="shrink-0 text-xs text-white/50">Not linked</span>}
+        </div>
+
         <div className={row}>
           <span className="flex min-w-0 items-center gap-2 text-sm">
             <Mail className="h-4 w-4 shrink-0" />
@@ -95,6 +129,7 @@ export function LoginMethods() {
           </span>
           {hasEmail ? on : null}
         </div>
+
         {!hasEmail && (
           <div className="flex gap-2">
             <input
@@ -115,7 +150,8 @@ export function LoginMethods() {
             </button>
           </div>
         )}
-        {hasEmail && (
+
+        {hasEmail && supabaseUser && (
           <div className="flex gap-2">
             <input
               type="password"
@@ -135,28 +171,31 @@ export function LoginMethods() {
             </button>
           </div>
         )}
-        <div className={row}>
-          <span className="flex items-center gap-2 text-sm">
-            <Phone className="h-4 w-4" /> {user.phone ? `+${user.phone}` : "Phone (add it below)"}
-          </span>
-          {user.phone ? on : null}
-        </div>
-        {(["google", "apple"] as const).map((p) => (
-          <div key={p} className={row}>
-            <span className="text-sm capitalize">{p}</span>
-            {providers.has(p) ? (
-              on
-            ) : (
-              <button
-                type="button"
-                onClick={() => void connect(p)}
-                className="shrink-0 rounded-full border border-white/30 px-3 py-1 text-xs font-semibold"
-              >
-                Connect
-              </button>
-            )}
-          </div>
-        ))}
+
+        {OAUTH_PROVIDERS.map(({ id, label }) => {
+          const connected = isProviderConnected(id);
+          const isConnecting = connectingProvider === id;
+          return (
+            <div key={id} className={row}>
+              <span className="flex min-w-0 items-center gap-2 text-sm">
+                <span className="truncate">{label}</span>
+              </span>
+              {connected ? (
+                on
+              ) : (
+                <button
+                  type="button"
+                  disabled={connectingProvider !== null}
+                  onClick={() => void connectOAuth(id)}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-md bg-white px-3 py-1 text-xs font-semibold text-black disabled:opacity-50"
+                >
+                  {isConnecting && <Loader2 className="h-3 w-3 animate-spin" />}
+                  Connect
+                </button>
+              )}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

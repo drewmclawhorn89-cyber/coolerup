@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
+import firebaseConfig from "../../../../firebase-applet-config.json";
 import { resolveSupabaseUrl } from "@/integrations/supabase/project";
 import {
   pendingMediaCount,
@@ -35,25 +36,51 @@ async function callerFromToken(
   const url = resolveSupabaseUrl(process.env["SUPABASE_URL"] || process.env["VITE_SUPABASE_URL"]);
   const key =
     process.env["SUPABASE_PUBLISHABLE_KEY"] || process.env["VITE_SUPABASE_PUBLISHABLE_KEY"];
-  if (!url || !key) return null;
+  if (url && key) {
+    try {
+      const client = createClient(url, key, {
+        auth: { storage: undefined, persistSession: false, autoRefreshToken: false },
+        global: { headers: { Authorization: `Bearer ${token}` } },
+      });
 
-  const client = createClient(url, key, {
-    auth: { storage: undefined, persistSession: false, autoRefreshToken: false },
-    global: { headers: { Authorization: `Bearer ${token}` } },
-  });
-
-  const { data, error } = await client.auth.getUser(token);
-  if (error || !data?.user?.id) return null;
-
-  let isAdmin = false;
-  try {
-    const { data: admin } = await client.rpc("am_i_admin");
-    isAdmin = admin === true;
-  } catch {
-    isAdmin = false;
+      const { data, error } = await client.auth.getUser(token);
+      if (!error && data?.user?.id) {
+        let isAdmin = false;
+        try {
+          const { data: admin } = await client.rpc("am_i_admin");
+          isAdmin = admin === true;
+        } catch {
+          isAdmin = false;
+        }
+        return { userId: data.user.id, isAdmin };
+      }
+    } catch {
+      // Fall through to Firebase ID token verification.
+    }
   }
 
-  return { userId: data.user.id, isAdmin };
+  const firebaseApiKey = process.env["VITE_FIREBASE_API_KEY"]?.trim() || firebaseConfig.apiKey;
+  if (firebaseApiKey) {
+    try {
+      const res = await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseApiKey)}`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ idToken: token }),
+        },
+      );
+      if (res.ok) {
+        const data = (await res.json()) as { users?: Array<{ localId?: string }> };
+        const uid = data.users?.[0]?.localId;
+        if (uid) return { userId: uid, isAdmin: false };
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
 }
 
 /** True when every queued row for this content id belongs to the caller. */
@@ -61,17 +88,26 @@ async function callerOwnsQueuedContent(userId: string, contentId: string): Promi
   if (!/^[0-9a-f-]{36}$/i.test(contentId)) return false;
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const db = supabaseAdmin as unknown as {
-    from: (t: string) => any;
+    from: (t: string) => {
+      select: (cols: string) => {
+        eq: (col: string, val: unknown) => PromiseLike<{ data: unknown }>;
+      };
+    };
     rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown }>;
   };
   const { data: rows } = await db
     .from("moderation_media_queue")
     .select("content_type")
     .eq("content_id", contentId);
-  const types = Array.from(new Set(((rows ?? []) as { content_type: string }[]).map((r) => r.content_type)));
+  const types = Array.from(
+    new Set(((rows ?? []) as { content_type: string }[]).map((r) => r.content_type)),
+  );
   if (types.length === 0) return false;
   for (const t of types) {
-    const { data: owner } = await db.rpc("safety_owner_id_for", { _content_type: t, _content_id: contentId });
+    const { data: owner } = await db.rpc("safety_owner_id_for", {
+      _content_type: t,
+      _content_id: contentId,
+    });
     if (owner !== userId) return false;
   }
   return true;
@@ -126,7 +162,10 @@ export const Route = createFileRoute("/api/moderation/scan")({
           // fresh upload. This is what makes a new video get scanned within
           // seconds without a cron job.
           if (!caller.isAdmin) {
-            if (!body.contentId || !(await callerOwnsQueuedContent(caller.userId, body.contentId))) {
+            if (
+              !body.contentId ||
+              !(await callerOwnsQueuedContent(caller.userId, body.contentId))
+            ) {
               return json(403, { ok: false, error: "You can only scan your own uploads" });
             }
           }

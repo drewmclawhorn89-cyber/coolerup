@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { CHRISTMAS_LIVE_SLUG } from "@/lib/christmasLive";
+import { encodeSoundNameParam, getCachedSound, getSound, type Sound } from "@/lib/sounds";
 
 export type ChristmasLiveEvent = {
   id: string;
@@ -139,9 +140,83 @@ export function currentPerformer(
 
 /** Everyone still waiting their turn, in order. */
 export function queuedPerformers(performers: StagePerformer[]): StagePerformer[] {
-  return performers
-    .filter((p) => p.status === "queued")
-    .sort((a, b) => a.position - b.position);
+  return performers.filter((p) => p.status === "queued").sort((a, b) => a.position - b.position);
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Stage Sounds (backed by Coolerup `sounds`)                                */
+/* -------------------------------------------------------------------------- */
+
+const STAGE_SOUND_TAG_RE = /\[\[sound:([0-9a-f-]{36}|[^\]\s]+)\]\]/i;
+const STAGE_SOUND_TAGS_GLOBAL_RE = /\s*\[\[sound:[^\]]+\]\]\s*/gi;
+
+/** Pull the Coolerup `sounds.id` out of a performer's `rights_note`, if tagged. */
+export function extractStageSoundId(rightsNote: string | null | undefined): string | null {
+  if (!rightsNote) return null;
+  const match = STAGE_SOUND_TAG_RE.exec(rightsNote);
+  return match?.[1]?.trim() || null;
+}
+
+/** Human-visible rights note with any internal `[[sound:...]]` tag stripped. */
+export function displayStageRightsNote(rightsNote: string | null | undefined): string | null {
+  if (!rightsNote) return null;
+  const clean = rightsNote.replace(STAGE_SOUND_TAGS_GLOBAL_RE, " ").replace(/\s+/g, " ").trim();
+  return clean || null;
+}
+
+/** Attach a `[[sound:<id>]]` marker to a performer's rights note without altering schema. */
+export function encodeStageRightsWithSound(
+  rightsNote: string | null | undefined,
+  soundId: string | null | undefined,
+): string | null {
+  const cleanNote = displayStageRightsNote(rightsNote);
+  const cleanId = soundId?.trim() || "";
+  if (!cleanId) return cleanNote;
+  const tag = `[[sound:${cleanId}]]`;
+  return cleanNote ? `${cleanNote} ${tag}` : tag;
+}
+
+/**
+ * Resolve the Coolerup `Sound` row attached to a Christmas Live performer.
+ * Checks an explicit `[[sound:<id>]]` tag first, then matches `song_title` (or
+ * `"Christmas - <song_title>"`) against `public.sounds`.
+ */
+export async function resolveStagePerformerSound(
+  performer: Pick<StagePerformer, "song_title" | "rights_note"> | null | undefined,
+): Promise<Sound | null> {
+  if (!performer) return null;
+
+  const taggedId = extractStageSoundId(performer.rights_note);
+  if (taggedId) {
+    const cached = getCachedSound(taggedId);
+    if (cached) return cached;
+  }
+
+  const title = performer.song_title?.trim() ?? "";
+  if (title) {
+    const cachedByName = getCachedSound(encodeSoundNameParam(title));
+    if (cachedByName) return cachedByName;
+  }
+
+  if (typeof supabase?.from !== "function") return null;
+
+  try {
+    if (taggedId) {
+      const byId = await getSound(taggedId);
+      if (byId) return byId;
+    }
+    if (!title) return null;
+    const byExactTitle = await getSound(encodeSoundNameParam(title));
+    if (byExactTitle) return byExactTitle;
+    if (!/^christmas\s*-\s*/i.test(title)) {
+      const byChristmasTitle = await getSound(encodeSoundNameParam(`Christmas - ${title}`));
+      if (byChristmasTitle) return byChristmasTitle;
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -150,10 +225,7 @@ export function queuedPerformers(performers: StagePerformer[]): StagePerformer[]
 
 export type StageActionResult = { ok: boolean; error?: string };
 
-async function runStageRpc(
-  fn: string,
-  args: Record<string, unknown>,
-): Promise<StageActionResult> {
+async function runStageRpc(fn: string, args: Record<string, unknown>): Promise<StageActionResult> {
   const { error } = await supabase.rpc(fn as never, args as never);
   return error ? { ok: false, error: error.message } : { ok: true };
 }
@@ -163,12 +235,13 @@ export function addStagePerformer(input: {
   songTitle: string;
   songKind: string;
   rightsNote?: string;
+  soundId?: string | null;
 }): Promise<StageActionResult> {
   return runStageRpc("stage_add_performer", {
     _username: input.username,
     _song_title: input.songTitle,
     _song_kind: input.songKind,
-    _rights_note: input.rightsNote ?? null,
+    _rights_note: encodeStageRightsWithSound(input.rightsNote, input.soundId),
     _event_slug: CHRISTMAS_LIVE_SLUG,
   });
 }

@@ -745,20 +745,20 @@ function MusicPage() {
   return (
     <div className="min-h-dvh bg-background pb-[calc(8rem+env(safe-area-inset-bottom))]">
       {/* Header */}
-      <div className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur">
-        <div className="mx-auto flex max-w-2xl items-center gap-2 px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+        <div className="mx-auto flex max-w-3xl items-center gap-2 px-4 py-3">
           <button
             type="button"
             onClick={() => void navigate({ to: "/" })}
             aria-label="Back"
-            className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/10"
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-white transition hover:bg-white/15"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
-          <h1 className="flex items-center gap-1.5 text-lg font-black tracking-tight">
+          <h1 className="flex items-center gap-2 font-display text-xl tracking-tight text-white">
             <Music2 className="h-5 w-5 text-primary" /> Music
           </h1>
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="ml-auto flex items-center gap-2">
             <button
               type="button"
               onClick={() => {
@@ -768,7 +768,7 @@ function MusicPage() {
                 }
                 setUploadingSong(true);
               }}
-              className="flex items-center gap-1 rounded-full bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground"
+              className="flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-bold text-primary-foreground transition hover:brightness-110"
             >
               <Upload className="h-3.5 w-3.5" /> Add sound
             </button>
@@ -783,7 +783,7 @@ function MusicPage() {
               }}
               aria-label="Add YouTube song"
               title="Add YouTube song"
-              className="flex h-8 w-8 items-center justify-center rounded-full bg-red-600 text-white hover:bg-red-500"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-red-600 text-white transition hover:bg-red-500"
             >
               <Youtube className="h-4 w-4" />
             </button>
@@ -791,120 +791,108 @@ function MusicPage() {
         </div>
 
         {/* Search */}
-        <div className="mx-auto max-w-2xl px-4 pb-2">
-          <div className="flex items-center gap-2 rounded-full bg-white/5 px-3">
-            <Search className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <div className="mx-auto max-w-3xl px-4 pb-2.5">
+          <div className="flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3.5 focus-within:border-white/30">
+            <Search className="h-4 w-4 shrink-0 text-white/50" />
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search songs..."
               aria-label="Search songs"
-              className="h-10 w-full bg-transparent text-base outline-none placeholder:text-muted-foreground sm:text-sm"
+              className="h-10 w-full bg-transparent text-base text-white outline-none placeholder:text-white/40 sm:text-sm"
             />
             {query && (
               <button type="button" onClick={() => setQuery("")} aria-label="Clear search">
-                <X className="h-4 w-4 text-muted-foreground" />
+                <X className="h-4 w-4 text-white/50 hover:text-white" />
               </button>
             )}
           </div>
         </div>
 
         {/* Inner tabs */}
-        <div className="no-scrollbar mx-auto flex max-w-2xl gap-4 overflow-x-auto px-4 pb-2">
+        <div className="no-scrollbar mx-auto flex max-w-3xl gap-5 overflow-x-auto px-4">
           {TABS.map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`shrink-0 border-b-2 pb-1.5 text-[13px] font-semibold ${
+              className={`shrink-0 border-b-2 pb-2.5 text-[13px] font-semibold transition ${
                 tab === t.id
-                  ? "border-primary text-foreground"
-                  : "border-transparent text-muted-foreground"
+                  ? "border-primary text-white"
+                  : "border-transparent text-white/55 hover:text-white/85"
               }`}
             >
-              <span className="inline-flex items-center gap-1">
+              <span className="inline-flex items-center gap-1.5">
                 {t.label}
                 {t.id === "downloaded" && !offlineUnlocked && (
-                  <Lock
-                    className="h-3 w-3 text-muted-foreground"
-                    aria-label="Subscription required"
-                  />
+                  <Lock className="h-3 w-3 text-white/50" aria-label="Subscription required" />
                 )}
               </span>
             </button>
           ))}
         </div>
-      </div>
+      </header>
 
-      {/* Background Play — one tap to keep the song going when the phone is
-          locked or the user jumps to another app. */}
-      <div className="mx-auto max-w-2xl px-4 pt-3">
-        <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/5 px-3 py-2.5">
-          <Headphones
-            className={`h-4 w-4 shrink-0 ${backgroundPlay ? "text-primary" : "text-muted-foreground"}`}
-          />
+      {/* Background Play */}
+      <div className="mx-auto max-w-3xl px-4 pt-4">
+        <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/[0.06]">
+            <Headphones
+              className={`h-4 w-4 ${backgroundPlay ? "text-primary" : "text-white/60"}`}
+            />
+          </div>
           <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-1.5 text-[13px] font-bold">
+            <p className="flex items-center gap-1.5 text-sm font-semibold text-white">
               Background Play
               {!backgroundUnlocked && (
-                <Lock className="h-3 w-3 text-muted-foreground" aria-label="VIP required" />
+                <Lock className="h-3 w-3 text-white/55" aria-label="VIP required" />
               )}
             </p>
-            <p className="truncate text-[11px] text-muted-foreground">
+            <p className="truncate text-xs text-white/55">
               {!backgroundUnlocked
-                ? `VIP perk — upgrade to keep music playing when you leave the app.`
+                ? `Free with ${backgroundPlayPlan().label} (${backgroundPlayPlan().requiredFollowers} followers) — keep playing with screen off.`
                 : backgroundPlay
                   ? "Keeps playing when you switch tabs, lock your phone, or open another app."
                   : "Music stops when you leave the app."}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              if (!backgroundUnlocked) {
-                toast.error(`Background play is a ${backgroundPlayPlan().label} perk.`, {
-                  action: {
-                    label: "Upgrade",
-                    onClick: () =>
-                      void navigate({ to: "/settings", search: { subscriptions: true } }),
-                  },
-                });
-                return;
-              }
-              const next = !backgroundPlay;
-              setBackgroundPlayEnabled(next);
-              toast.success(next ? "Background Play ON" : "Background Play OFF");
-            }}
-            aria-pressed={backgroundPlay}
-            aria-label="Toggle Background Play"
-            className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${
-              backgroundPlay
-                ? "bg-primary text-primary-foreground"
-                : "border border-white/15 text-muted-foreground"
-            }`}
-          >
-            {backgroundUnlocked ? (backgroundPlay ? "ON" : "OFF") : "VIP"}
-          </button>
+          {!backgroundUnlocked ? (
+            <button
+              type="button"
+              onClick={() => void navigate({ to: "/settings", search: { subscriptions: true } })}
+              className="shrink-0 rounded-full bg-white px-3.5 py-1.5 text-xs font-semibold text-black transition hover:bg-white/90"
+            >
+              Unlock VIP
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                const next = !backgroundPlay;
+                setBackgroundPlayEnabled(next);
+                toast.success(next ? "Background Play ON" : "Background Play OFF");
+              }}
+              aria-pressed={backgroundPlay}
+              aria-label="Toggle Background Play"
+              className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition ${
+                backgroundPlay
+                  ? "bg-primary text-primary-foreground"
+                  : "border border-white/15 bg-white/[0.05] text-white/75 hover:bg-white/10"
+              }`}
+            >
+              {backgroundPlay ? "ON" : "OFF"}
+            </button>
+          )}
         </div>
-        {!backgroundUnlocked && (
-          <button
-            type="button"
-            onClick={() => void navigate({ to: "/settings", search: { subscriptions: true } })}
-            className="mt-2 w-full rounded-xl bg-primary px-3 py-2 text-xs font-bold text-primary-foreground"
-          >
-            Unlock Background Play with {backgroundPlayPlan().label} — Free (
-            {backgroundPlayPlan().requiredFollowers} followers)
-          </button>
-        )}
         {nowPlayingTrack && !canBackgroundPlay(nowPlayingTrack) && (
-          <div className="mt-2 flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2">
+          <div className="mt-2.5 flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2">
             <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
             <p className="text-[11px] leading-snug text-amber-200">{YOUTUBE_BACKGROUND_WARNING}</p>
           </div>
         )}
       </div>
 
-      <div className="mx-auto max-w-2xl px-4 pt-4">
+      <div className="mx-auto max-w-3xl px-4 pt-4">
         {(loading && !debouncedQuery) || (debouncedQuery && searchLoading) ? (
           <ListRowSkeleton count={5} />
         ) : error ? (

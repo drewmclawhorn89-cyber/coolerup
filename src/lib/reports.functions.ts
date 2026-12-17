@@ -84,8 +84,12 @@ export const adminModerateReportAction = createServerFn({ method: "POST" })
       );
     }
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin
+    const { hasServerSupabase, supabaseAdmin } =
+      await import("@/integrations/supabase/client.server");
+    const db = (hasServerSupabase()
+      ? supabaseAdmin
+      : context.supabase) as unknown as typeof supabaseAdmin;
+    const { error } = await db
       .from("reports")
       .update({ status: "dismissed", action_taken: "dismissed" })
       .eq("id", data.reportId);

@@ -6,7 +6,12 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { PaidVideoFields, paidSelectionInvalid } from "@/components/PaidVideoFields";
 import { PrivateVideoFields } from "@/components/PrivateVideoFields";
-import { isYouTubeFullVideo, uploadCreatorAd, validateCreatorAd } from "@/lib/creatorVideoAds";
+import {
+  isFacebookFullVideo,
+  isYouTubeFullVideo,
+  uploadCreatorAd,
+  validateCreatorAd,
+} from "@/lib/creatorVideoAds";
 import {
   FULL_VIDEO_CATEGORIES,
   deleteFullVideo,
@@ -46,10 +51,10 @@ export function EditFullVideoDialog({ video, userId, open, onClose, onSaved, onD
   const [isPaid, setIsPaid] = useState(Boolean(video.is_paid));
   // Private switch, seeded from the row so a private video opens as ON.
   const [isPrivate, setIsPrivate] = useState(Boolean(video.is_private));
-  const isYouTube = isYouTubeFullVideo(video);
+  const isExternalEmbed = isYouTubeFullVideo(video) || isFacebookFullVideo(video);
   const [priceCents, setPriceCents] = useState<number | null>(video.price_cents ?? null);
   const [adUrl, setAdUrl] = useState<string | null>(
-    isYouTube ? null : (video.ad_video_url ?? null),
+    isExternalEmbed ? null : (video.ad_video_url ?? null),
   );
   const [adFile, setAdFile] = useState<File | null>(null);
   const [adPreview, setAdPreview] = useState("");
@@ -74,14 +79,14 @@ export function EditFullVideoDialog({ video, userId, open, onClose, onSaved, onD
     setIsPaid(Boolean(video.is_paid));
     setPriceCents(video.price_cents ?? null);
     setIsPrivate(Boolean(video.is_private));
-    setAdUrl(isYouTube ? null : (video.ad_video_url ?? null));
+    setAdUrl(isExternalEmbed ? null : (video.ad_video_url ?? null));
     setAdFile(null);
     setAdProgress(null);
     setThumbBlob(null);
     setThumbPreview("");
     setConfirmDelete(false);
     setError(null);
-  }, [open, video, isYouTube]);
+  }, [open, video, isExternalEmbed]);
 
   useEffect(() => {
     let alive = true;
@@ -148,7 +153,7 @@ export function EditFullVideoDialog({ video, userId, open, onClose, onSaved, onD
     }
     setSaving(true);
     try {
-      const nextAdUrl = isYouTube
+      const nextAdUrl = isExternalEmbed
         ? null
         : adFile
           ? await uploadCreatorAd(adFile, userId, setAdProgress)
@@ -161,7 +166,7 @@ export function EditFullVideoDialog({ video, userId, open, onClose, onSaved, onD
         description,
         category,
         tags,
-        ...(isYouTube
+        ...(isExternalEmbed
           ? video.ad_video_url
             ? { adVideoUrl: null }
             : {}
@@ -372,7 +377,7 @@ export function EditFullVideoDialog({ video, userId, open, onClose, onSaved, onD
             onPriceCentsChange={setPriceCents}
           />
 
-          {!isYouTube && (
+          {!isExternalEmbed && (
             <section className="space-y-2 border-t border-border pt-4" aria-label="Video ad">
               <h3 className="text-sm font-semibold">Your video ad</h3>
               <p className="text-xs text-muted-foreground">

@@ -28,4 +28,9 @@ describe("Gift routes", () => {
     const matches = router().matchRoutes("/live/dashboard");
     expect(matches.at(-1)?.routeId).toBe("/live/dashboard");
   });
+
+  it("matches /v/$id for shared video links", () => {
+    const matches = router().matchRoutes("/v/clip-123");
+    expect(matches.at(-1)?.routeId).toBe("/v/$id");
+  });
 });

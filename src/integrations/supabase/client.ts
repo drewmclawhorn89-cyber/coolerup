@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { Database } from "./types";
 import { brokeredPreviewStorage } from "./previewAuthStorage";
 import { createMockSupabaseClient } from "./mock";
+import { createFirestoreClient } from "./firestoreClient";
 import { resolveSupabaseUrl } from "./project";
 
 function isNewSupabaseApiKey(value: string): boolean {
@@ -65,18 +66,16 @@ function createSupabaseClient() {
 
   // A deploy can have the publishable key but no URL. Falling back to the mock
   // in that case used to disable sign-in and the whole feed, so derive the
-  // public project URL instead. The mock is only used when the key is absent.
+  // public project URL instead.
   const SUPABASE_URL = SUPABASE_PUBLISHABLE_KEY
     ? resolveSupabaseUrl(import.meta.env["VITE_SUPABASE_URL"] || serverEnv?.["SUPABASE_URL"])
     : undefined;
 
   if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
-    const missing = [
-      ...(!SUPABASE_URL ? ["SUPABASE_URL"] : []),
-      ...(!SUPABASE_PUBLISHABLE_KEY ? ["SUPABASE_PUBLISHABLE_KEY"] : []),
-    ];
-    console.warn(`[Supabase] Missing ${missing.join(", ")} — running with offline mock client.`);
-    return createMockSupabaseClient();
+    if (import.meta.env.MODE === "test") {
+      return createMockSupabaseClient();
+    }
+    return createFirestoreClient();
   }
 
   return createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {

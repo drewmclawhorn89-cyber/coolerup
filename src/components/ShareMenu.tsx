@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/useAuth";
 import { safeCopyText } from "@/lib/browserSafe";
 import { deleteVideo, formatCount, resolveVideoUrl, type Video } from "@/lib/loop";
+import { publicUrl } from "@/lib/siteIdentity";
 import { validatePostForStory } from "@/lib/stories";
 import { formatBytes, getSaved, removeOffline, saveOffline } from "@/lib/offline";
 import { useOfflineUnlocked } from "@/lib/subscriptions";
@@ -95,7 +96,10 @@ export function ShareMenu({
   const offlineUnlocked = useOfflineUnlocked(auth.handle);
   const isOwner = !!auth.user && !!auth.handle && auth.handle === video.username;
   const storyEligibility = validatePostForStory(video);
-  const url = typeof window !== "undefined" ? `${window.location.origin}/v/${video.id}` : "";
+  const url =
+    typeof window !== "undefined" && window.location?.origin
+      ? `${window.location.origin}/v/${encodeURIComponent(video.id)}`
+      : publicUrl(`/v/${encodeURIComponent(video.id)}`);
 
   useEffect(() => {
     getSaved(video.id)
@@ -347,8 +351,12 @@ export function ShareMenu({
             className="flex flex-col items-center gap-2"
             onClick={async () => {
               const ok = await safeCopyText(url);
-              if (ok) toast.success("Link copied");
-              else toast.error("Couldn't copy the link");
+              if (ok) {
+                toast.success("Link copied");
+                onShared();
+              } else {
+                toast.error("Couldn't copy the link");
+              }
             }}
           >
             <div className="w-14 h-14 rounded-full bg-zinc-800 flex items-center justify-center">

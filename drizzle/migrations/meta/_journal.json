@@ -414,34 +414,6 @@
       "when": 1797500000000,
       "tag": "0063_add_facebook_full_videos",
       "breakpoints": true
-    },
-    {
-      "idx": 59,
-      "version": "7",
-      "when": 1797500000001,
-      "tag": "0059_restore_story_views",
-      "breakpoints": true
-    },
-    {
-      "idx": 60,
-      "version": "7",
-      "when": 1797500000002,
-      "tag": "0060_restore_linked_tiktok_tables",
-      "breakpoints": true
-    },
-    {
-      "idx": 61,
-      "version": "7",
-      "when": 1797500000003,
-      "tag": "0061_restore_missing_support_tables",
-      "breakpoints": true
-    },
-    {
-      "idx": 62,
-      "version": "7",
-      "when": 1797500000004,
-      "tag": "0062_allow_media_only_direct_messages",
-      "breakpoints": true
     }
   ]
 }

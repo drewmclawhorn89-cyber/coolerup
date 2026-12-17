@@ -61,7 +61,10 @@ export function FullVideoShareMenu({
   const [storyComposerOpen, setStoryComposerOpen] = useState(false);
   const storyEligibility = validatePostForStory(video);
 
-  const url = publicUrl(`/watch/${encodeURIComponent(video.id)}`);
+  const url =
+    typeof window !== "undefined" && window.location?.origin
+      ? `${window.location.origin}/watch/${encodeURIComponent(video.id)}`
+      : publicUrl(`/watch/${encodeURIComponent(video.id)}`);
 
   useEffect(() => {
     openBottomSheetOverlay();
@@ -92,8 +95,12 @@ export function FullVideoShareMenu({
 
   const copyLink = async () => {
     const ok = await safeCopyText(url);
-    if (ok) toast.success("Link copied");
-    else toast.error("Couldn't copy the link");
+    if (ok) {
+      toast.success("Link copied");
+      onShared?.();
+    } else {
+      toast.error("Couldn't copy the link");
+    }
   };
 
   const download = async () => {

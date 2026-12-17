@@ -43,6 +43,7 @@ import { getPendingVideo } from "@/lib/pendingUploads";
 import { useFullVideoSave } from "@/lib/savedFullVideos";
 import { useFullVideoOffline } from "@/lib/useFullVideoOffline";
 import { formatBytes } from "@/lib/offline";
+import { fetchVideoById } from "@/lib/loop";
 import { recordWatchHistory } from "@/lib/watchHistory";
 import {
   addComment,
@@ -200,6 +201,12 @@ function WatchPage() {
         const row = await getFullVideo(id);
         if (!alive) return;
         if (!row) {
+          const shortMatch = await fetchVideoById(id).catch(() => null);
+          if (!alive) return;
+          if (shortMatch?.video || shortMatch?.privateLocked) {
+            void navigate({ to: "/v/$id", params: { id }, replace: true });
+            return;
+          }
           setError("That video could not be found.");
           setLoading(false);
           return;

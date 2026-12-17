@@ -4,7 +4,7 @@ import { untypedDb } from "./untypedDb";
 import { createQualityVersions, qualityColumns } from "./videoQuality";
 import { requestOfflineSync } from "./offlineEvents";
 import { paidColumns } from "./paidVideos";
-import { filterVideosForPrivacy } from "./privateAccount";
+import { filterVideosForPrivacy, isVideoOwnerPrivateAndLocked } from "./privateAccount";
 import { detectUploadVideoSource, videoSourceColumns, type VideoSourceChoice } from "./videoSource";
 import {
   currentViewerId,
@@ -836,6 +836,153 @@ async function fetchVideoRows(scope: FeedScope): Promise<Video[]> {
   );
   const visible = await filterVideosForPrivacy(nonPrivate);
   return visible;
+}
+
+export type FetchVideoByIdResult = {
+  video: Video | null;
+  privateLocked: boolean;
+};
+
+/**
+ * Fetch a single short-form video by id for `/v/$id` deep links.
+ *
+ * Enforces hidden/takedown filtering, banned-author checks, per-video privacy,
+ * and whole-account privacy while tolerating older database schemas.
+ */
+export async function fetchVideoById(rawId: string): Promise<FetchVideoByIdResult> {
+  const id = rawId.trim();
+  if (!id) return { video: null, privateLocked: false };
+
+  type SingleQuery = PromiseLike<{
+    data: unknown[] | null;
+    error: { message?: string; details?: string } | null;
+  }>;
+
+  const runQuery = (select: string, filterHidden: boolean): SingleQuery => {
+    let query = untypedDb.from("videos").select(select).eq("id", id);
+    if (filterHidden) {
+      query = query.eq("hidden", false).is("hidden_at", null);
+    }
+    return query.limit(1) as unknown as SingleQuery;
+  };
+
+  const withSound =
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, sound_name, is_tiktok, tiktok_id, tiktok_author, source_provider, source_url, has_external_watermark, original_source, is_paid, price_cents, is_mature, is_private, hidden, hidden_at, sounds!videos_sound_id_fkey(id, original_video_id, audio_url, title, creator_username, uses_count)";
+  const withoutSound =
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, sound_name, is_tiktok, tiktok_id, tiktok_author, source_provider, source_url, has_external_watermark, original_source, is_paid, price_cents, is_mature, is_private, hidden, hidden_at";
+  const withoutPrivate =
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, views_count, reposts_count, created_at, sound_id, sound_name, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature, hidden, hidden_at";
+  const withoutViews =
+    "id, user_id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id, is_tiktok, tiktok_id, tiktok_author, is_paid, price_cents, is_mature, is_private, hidden, hidden_at";
+  const legacyColumns =
+    "id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id, is_mature";
+  const ancientColumns =
+    "id, username, caption, video_url, likes_count, comments_count, shares_count, reposts_count, created_at, sound_id";
+
+  type RawSingleRow = Omit<Video, "reposts" | "sound"> & {
+    sounds?: SoundSummary | SoundSummary[] | null;
+  };
+
+  let filterHidden = true;
+  let res = await runQuery(withSound, filterHidden);
+
+  if (
+    res.error &&
+    /sound_name|source_provider|source_url|has_external_watermark|original_source/i.test(
+      res.error.message ?? "",
+    )
+  ) {
+    const compat = withSound
+      .replace(", sound_name", "")
+      .replace(", source_provider", "")
+      .replace(", source_url", "")
+      .replace(", has_external_watermark", "")
+      .replace(", original_source", "");
+    res = await runQuery(compat, filterHidden);
+  }
+
+  if (res.error) {
+    const plain = withoutSound
+      .replace(", sound_name", "")
+      .replace(", source_provider", "")
+      .replace(", source_url", "")
+      .replace(", has_external_watermark", "")
+      .replace(", original_source", "");
+    res = await runQuery(plain, filterHidden);
+  }
+
+  if (res.error && missingPrivateColumn(res.error)) {
+    res = await runQuery(withoutPrivate.replace(", sound_name", ""), filterHidden);
+  }
+
+  if (res.error && /views_count/i.test(res.error.message ?? "")) {
+    res = await runQuery(withoutViews, filterHidden);
+  }
+
+  if (
+    res.error &&
+    /is_tiktok|tiktok_id|tiktok_author|is_paid|price_cents|is_mature|hidden/i.test(
+      res.error.message ?? "",
+    )
+  ) {
+    if (/hidden/i.test(res.error.message ?? "")) filterHidden = false;
+    res = await runQuery(legacyColumns, filterHidden);
+  }
+
+  if (res.error && /is_mature/i.test(res.error.message ?? "")) {
+    res = await runQuery(ancientColumns, false);
+  }
+
+  if (res.error) throw res.error;
+
+  const rows = (res.data ?? []) as unknown as RawSingleRow[];
+  const row = rows[0];
+  if (!row) return { video: null, privateLocked: false };
+  if (row.hidden === true || Boolean(row.hidden_at)) {
+    return { video: null, privateLocked: false };
+  }
+  const hasPlayableUrl =
+    (row.is_tiktok && row.tiktok_id) ||
+    (typeof row.video_url === "string" && row.video_url.trim().length > 0);
+  if (!hasPlayableUrl) {
+    return { video: null, privateLocked: false };
+  }
+
+  let banned = new Set<string>();
+  try {
+    banned = await loadBannedHandles();
+  } catch {
+    banned = new Set<string>();
+  }
+  if (isBannedAuthor(banned, row.username)) {
+    return { video: null, privateLocked: false };
+  }
+
+  const video: Video = {
+    ...row,
+    reposts: row.reposts_count ?? 0,
+    sound: Array.isArray(row.sounds) ? (row.sounds[0] ?? null) : (row.sounds ?? null),
+  };
+
+  const viewerId = await currentViewerId();
+  const nonPrivate = await filterPrivateVideos([video], viewerId);
+  if (nonPrivate.length === 0) {
+    return { video: null, privateLocked: true };
+  }
+
+  const [ownerLocked, accountVisible] = await Promise.all([
+    isVideoOwnerPrivateAndLocked(video.id, viewerId, "videos"),
+    filterVideosForPrivacy([video]),
+  ]);
+  if (ownerLocked || accountVisible.length === 0) {
+    return { video: null, privateLocked: true };
+  }
+
+  if (!(video.is_tiktok && video.tiktok_id)) {
+    void prewarmVideoUrls([video.video_url]);
+  }
+
+  return { video, privateLocked: false };
 }
 
 export type UploadedShortVideosOptions = {

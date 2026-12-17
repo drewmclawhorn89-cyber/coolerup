@@ -469,6 +469,12 @@ function Index() {
   // Apply deep links (?tab=..., ?feed=...) and dismissed challenge state after hydration.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const wantedVideo = params.get("v") ?? params.get("video");
+    if (wantedVideo && wantedVideo.trim()) {
+      void navigate({ to: "/v/$id", params: { id: wantedVideo.trim() }, replace: true });
+      return;
+    }
+
     const wantedTab = params.get("tab");
     if (wantedTab === "subscriptions" || wantedTab === "shop") setTab(wantedTab);
 

@@ -435,6 +435,13 @@
       "when": 1797500000003,
       "tag": "0061_restore_missing_support_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1797500000004,
+      "tag": "0062_allow_media_only_direct_messages",
+      "breakpoints": true
     }
   ]
 }

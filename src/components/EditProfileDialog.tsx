@@ -169,108 +169,112 @@ export function EditProfileDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] max-w-sm overflow-y-auto border-border bg-card">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[88dvh] w-[calc(100%-1.5rem)] max-w-sm flex-col gap-0 overflow-hidden overscroll-none border-white/15 bg-zinc-950 p-0 text-white">
+        <DialogHeader className="shrink-0 touch-none border-b border-white/10 px-5 py-4 pr-11">
           <DialogTitle>Edit profile</DialogTitle>
         </DialogHeader>
 
-        <div className="flex flex-col items-center gap-4">
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className="group relative h-24 w-24 overflow-hidden rounded-full bg-primary text-3xl uppercase text-primary-foreground"
-          >
-            {preview ? (
-              <img src={preview} alt="Profile photo" className="h-full w-full object-cover" />
-            ) : (
-              <span className="flex h-full w-full items-center justify-center">{initial}</span>
-            )}
-            <span className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 transition group-hover:opacity-100">
-              <Camera className="h-6 w-6 text-white" />
-            </span>
-          </button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={(e) => pickPhoto(e.target.files?.[0] ?? null)}
-          />
+        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain touch-pan-y px-5 py-4">
+          <div className="flex min-w-0 flex-col items-center gap-4">
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              className="group relative h-24 w-24 overflow-hidden rounded-full bg-primary text-3xl uppercase text-primary-foreground"
+            >
+              {preview ? (
+                <img src={preview} alt="Profile photo" className="h-full w-full object-cover" />
+              ) : (
+                <span className="flex h-full w-full items-center justify-center">{initial}</span>
+              )}
+              <span className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-0 transition group-hover:opacity-100">
+                <Camera className="h-6 w-6 text-white" />
+              </span>
+            </button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => pickPhoto(e.target.files?.[0] ?? null)}
+            />
 
-          <div className="w-full space-y-3">
-            <div>
-              <label className="mb-1 block text-xs text-muted-foreground">Display name</label>
-              <Input
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                maxLength={60}
-                placeholder="Your name"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-muted-foreground">
-                Bio <span className="opacity-60">({bio.length}/160)</span>
-              </label>
-              <Textarea
-                value={bio}
-                onChange={(e) => setBio(e.target.value.slice(0, 160))}
-                rows={3}
-                placeholder="Tell people a little about you"
-              />
-            </div>
-            {LINK_FIELDS.map((f) => (
-              <div key={f.key}>
-                <label className="mb-1 block text-xs text-muted-foreground">{f.label}</label>
+            <div className="w-full space-y-3">
+              <div>
+                <label className="mb-1 block text-xs text-muted-foreground">Display name</label>
                 <Input
-                  value={links[f.key] ?? ""}
-                  onChange={(e) => setLinks((l) => ({ ...l, [f.key]: e.target.value }))}
-                  maxLength={200}
-                  inputMode="url"
-                  placeholder={f.placeholder}
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  maxLength={60}
+                  placeholder="Your name"
                 />
               </div>
-            ))}
-            <div className="flex items-start justify-between gap-3 rounded-lg border border-border p-3">
-              <div className="min-w-0">
-                <p className="text-sm font-semibold">Show liked videos</p>
-                <p className="text-xs text-muted-foreground">
-                  Let people see the videos you've liked on your profile.
-                </p>
+              <div>
+                <label className="mb-1 block text-xs text-muted-foreground">
+                  Bio <span className="opacity-60">({bio.length}/160)</span>
+                </label>
+                <Textarea
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value.slice(0, 160))}
+                  rows={3}
+                  placeholder="Tell people a little about you"
+                />
               </div>
-              <Switch
-                checked={showLiked}
-                onCheckedChange={setShowLiked}
-                aria-label="Show liked videos on your profile"
-              />
+              {LINK_FIELDS.map((f) => (
+                <div key={f.key}>
+                  <label className="mb-1 block text-xs text-muted-foreground">{f.label}</label>
+                  <Input
+                    value={links[f.key] ?? ""}
+                    onChange={(e) => setLinks((l) => ({ ...l, [f.key]: e.target.value }))}
+                    maxLength={200}
+                    inputMode="url"
+                    placeholder={f.placeholder}
+                  />
+                </div>
+              ))}
+              <div className="flex items-start justify-between gap-3 rounded-lg border border-border p-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold">Show liked videos</p>
+                  <p className="text-xs text-muted-foreground">
+                    Let people see the videos you've liked on your profile.
+                  </p>
+                </div>
+                <Switch
+                  checked={showLiked}
+                  onCheckedChange={setShowLiked}
+                  aria-label="Show liked videos on your profile"
+                />
+              </div>
+              <p className="text-xs text-muted-foreground">Username: @{auth.handle}</p>
             </div>
-            <p className="text-xs text-muted-foreground">Username: @{auth.handle}</p>
-          </div>
 
-          {auth.user?.id && (
+            {auth.user?.id && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setFbAddonsOpen(true)}
+                className="min-h-[44px] w-full gap-2 border-white/25"
+              >
+                <LayoutGrid className="h-4 w-4 text-[#2563EB]" />
+                Add to Page (Intro, Hobbies, Life events)
+              </Button>
+            )}
+
             <Button
               type="button"
               variant="outline"
-              onClick={() => setFbAddonsOpen(true)}
+              onClick={() => {
+                onOpenChange(false);
+                void navigate({ to: "/customize-profile" as never });
+              }}
               className="min-h-[44px] w-full gap-2 border-white/25"
             >
-              <LayoutGrid className="h-4 w-4 text-[#2563EB]" />
-              Add to Page (Intro, Hobbies, Life events)
+              <Sparkles className="h-4 w-4 text-[#fe2c55]" />
+              Customize Profile
             </Button>
-          )}
+          </div>
+        </div>
 
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              onOpenChange(false);
-              void navigate({ to: "/customize-profile" as never });
-            }}
-            className="min-h-[44px] w-full gap-2 border-white/25"
-          >
-            <Sparkles className="h-4 w-4 text-[#fe2c55]" />
-            Customize Profile
-          </Button>
-
+        <div className="shrink-0 touch-none border-t border-white/10 bg-zinc-950 px-5 py-3">
           <Button onClick={save} disabled={saving} className="min-h-[44px] w-full">
             {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Save

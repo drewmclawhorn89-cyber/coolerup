@@ -227,19 +227,19 @@ export function FacebookProfileAddonsDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto border-border bg-card">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[88dvh] w-[calc(100%-1.5rem)] max-w-lg flex-col gap-0 overflow-hidden overscroll-none border-white/15 bg-zinc-950 p-0 text-white">
+        <DialogHeader className="shrink-0 touch-none border-b border-white/10 px-5 py-4 pr-11">
           <DialogTitle className="flex items-center gap-2 text-lg">
             <LayoutGrid className="h-5 w-5 text-[#2563EB]" />
             Add to Your Page
           </DialogTitle>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-white/70">
             Choose which Facebook-style sections appear on your profile page. Turn sections on or
             off anytime.
           </p>
         </DialogHeader>
 
-        <div className="space-y-3">
+        <div className="min-h-0 flex-1 space-y-3 overflow-x-hidden overflow-y-auto overscroll-contain touch-pan-y px-5 py-4">
           {SECTION_LIST.map((section) => {
             const isEnabled = draft.enabledSections[section.key];
             const isOpen = expanded === section.key;
@@ -802,7 +802,7 @@ export function FacebookProfileAddonsDialog({
           })}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+        <div className="flex shrink-0 touch-none flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-zinc-950 px-5 py-3">
           <Button type="button" variant="ghost" size="sm" onClick={clearAllSections}>
             <Sparkles className="mr-1.5 h-3.5 w-3.5" />
             Clear all

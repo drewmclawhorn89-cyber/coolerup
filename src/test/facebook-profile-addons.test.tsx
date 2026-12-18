@@ -302,4 +302,15 @@ describe("Facebook-style profile page additions", () => {
     expect(profileTsx).not.toContain("Balance");
     expect(profileTsx).toContain('isOwn ? "grid-cols-8" : "grid-cols-6"');
   });
+
+  it("keeps EditProfileDialog and Dialog overlay locked and solid so the modal cannot move around", () => {
+    const dialogTsx = read("src/components/ui/dialog.tsx");
+    expect(dialogTsx).toContain("touch-none overscroll-none");
+    expect(dialogTsx).toContain("overflow-x-hidden overflow-y-auto overscroll-contain touch-pan-y");
+
+    const editProfileTsx = read("src/components/EditProfileDialog.tsx");
+    expect(editProfileTsx).toContain("overflow-hidden overscroll-none");
+    expect(editProfileTsx).toContain("bg-zinc-950");
+    expect(editProfileTsx).not.toContain("bg-card");
+  });
 });

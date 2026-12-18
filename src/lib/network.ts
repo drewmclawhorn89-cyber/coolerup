@@ -114,20 +114,105 @@ export function feedPageSize(_info: NetworkInfo = getNetworkInfo()): number {
   return FEED_PAGE_SIZE;
 }
 
-// --- shared subscription ----------------------------------------------------
+/**
+ * How long (ms) an unexpected `offline` event must persist before the app
+ * treats the device as genuinely disconnected and switches to offline screens.
+ * Brief Wi-Fi <-> cellular handoffs, elevators, and dead spots stay on the
+ * current screen in a reconnecting state instead of dropping the session.
+ */
+export const SIGNAL_LOSS_GRACE_MS = 12_000;
+
+export type SignalStatus = {
+  /** Debounced online flag: stays true during brief signal drops (< 12s). */
+  online: boolean;
+  /** Immediate `navigator.onLine` value. */
+  rawOnline: boolean;
+  /** True while holding steady during a brief signal drop before failing over. */
+  reconnecting: boolean;
+};
 
 let snapshot: NetworkInfo | null = null;
+let rawOnlineState = typeof navigator === "undefined" ? true : navigator.onLine !== false;
+let graceOfflineConfirmed = !rawOnlineState;
+let graceTimer: number | null = null;
+let signalSnapshot: SignalStatus = {
+  online: rawOnlineState,
+  rawOnline: rawOnlineState,
+  reconnecting: false,
+};
 const listeners = new Set<() => void>();
 let attached = false;
 
-function refresh() {
-  snapshot = getNetworkInfo();
+function clearGraceTimer() {
+  if (graceTimer !== null && typeof window !== "undefined") {
+    window.clearTimeout(graceTimer);
+    graceTimer = null;
+  }
+}
+
+function updateSignalSnapshot() {
+  const effectiveOnline = rawOnlineState || !graceOfflineConfirmed;
+  const reconnecting = !rawOnlineState && !graceOfflineConfirmed;
+  if (
+    signalSnapshot.online === effectiveOnline &&
+    signalSnapshot.rawOnline === rawOnlineState &&
+    signalSnapshot.reconnecting === reconnecting
+  ) {
+    return;
+  }
+  signalSnapshot = {
+    online: effectiveOnline,
+    rawOnline: rawOnlineState,
+    reconnecting,
+  };
+}
+
+function notifyListeners() {
   listeners.forEach((listener) => listener());
+}
+
+function syncOnlineTransition() {
+  const nextRawOnline = typeof navigator === "undefined" ? true : navigator.onLine !== false;
+  if (nextRawOnline) {
+    clearGraceTimer();
+    rawOnlineState = true;
+    graceOfflineConfirmed = false;
+  } else {
+    const wasRawOnline = rawOnlineState;
+    rawOnlineState = false;
+    if (wasRawOnline && graceTimer === null && typeof window !== "undefined") {
+      // Transitioning from online -> offline: hold the session for 12s before confirming offline.
+      graceOfflineConfirmed = false;
+      graceTimer = window.setTimeout(() => {
+        graceTimer = null;
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          graceOfflineConfirmed = true;
+          updateSignalSnapshot();
+          snapshot = { ...getNetworkInfo(), online: false };
+          notifyListeners();
+        }
+      }, SIGNAL_LOSS_GRACE_MS);
+    } else if (!wasRawOnline && graceTimer === null) {
+      // Already mounted offline (e.g. launched in airplane mode).
+      graceOfflineConfirmed = true;
+    }
+  }
+  updateSignalSnapshot();
+}
+
+function refresh() {
+  syncOnlineTransition();
+  const base = getNetworkInfo();
+  snapshot = { ...base, online: signalSnapshot.online };
+  notifyListeners();
 }
 
 function ensureAttached() {
   if (attached || typeof window === "undefined") return;
   attached = true;
+  rawOnlineState = typeof navigator === "undefined" ? true : navigator.onLine !== false;
+  graceOfflineConfirmed = !rawOnlineState;
+  updateSignalSnapshot();
   const conn = getConnection();
   window.addEventListener("online", refresh);
   window.addEventListener("offline", refresh);
@@ -140,24 +225,56 @@ function subscribe(listener: () => void): () => void {
   ensureAttached();
   listeners.add(listener);
   // Prime the snapshot so the first render has real values.
-  if (!snapshot) snapshot = getNetworkInfo();
+  if (!snapshot) {
+    syncOnlineTransition();
+    const base = getNetworkInfo();
+    snapshot = { ...base, online: signalSnapshot.online };
+  }
   return () => {
     listeners.delete(listener);
   };
 }
 
 function getSnapshot(): NetworkInfo {
-  if (!snapshot) snapshot = getNetworkInfo();
+  if (!snapshot) {
+    syncOnlineTransition();
+    const base = getNetworkInfo();
+    snapshot = { ...base, online: signalSnapshot.online };
+  }
   return snapshot;
+}
+
+function getSignalSnapshot(): SignalStatus {
+  ensureAttached();
+  return signalSnapshot;
 }
 
 function getServerSnapshot(): NetworkInfo {
   return DEFAULT_INFO;
 }
 
+function getServerSignalSnapshot(): SignalStatus {
+  return { online: true, rawOnline: true, reconnecting: false };
+}
+
+/** Reset module-level signal grace state (intended for unit tests). */
+export function resetSignalStateForTests(): void {
+  clearGraceTimer();
+  rawOnlineState = typeof navigator === "undefined" ? true : navigator.onLine !== false;
+  graceOfflineConfirmed = !rawOnlineState;
+  updateSignalSnapshot();
+  const base = getNetworkInfo();
+  snapshot = { ...base, online: signalSnapshot.online };
+}
+
 /** React hook: current network snapshot, updated on connectivity changes. */
 export function useNetwork(): NetworkInfo {
   return useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+}
+
+/** React hook: signal status with 12-second drop tolerance before going offline. */
+export function useSignalStatus(): SignalStatus {
+  return useSyncExternalStore(subscribe, getSignalSnapshot, getServerSignalSnapshot);
 }
 
 /** React hook: reactive Low Data Mode state synced across tabs and Settings. */

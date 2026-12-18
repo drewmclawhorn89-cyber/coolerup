@@ -1,4 +1,6 @@
-import { SITE_TITLE, SITE_DESCRIPTION, publicUrl } from "@/lib/siteIdentity";
+import { buildSiteSchema, SITE_TITLE, SITE_DESCRIPTION, publicUrl } from "@/lib/siteIdentity";
+import { getPublicSiteStatsFn } from "@/lib/siteStats.functions";
+import type { PublicSiteStats } from "@/lib/siteStats.server";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -108,7 +110,13 @@ import {
 } from "@/lib/loop";
 import { listSaved, onOfflineChange } from "@/lib/offline";
 import { readFeedCache, shuffleCachedFeed, writeFeedCache } from "@/lib/feed-cache";
-import { feedPageSize, isLiteMode, useLowDataMode, useNetwork } from "@/lib/network";
+import {
+  feedPageSize,
+  isLiteMode,
+  useLowDataMode,
+  useNetwork,
+  useSignalStatus,
+} from "@/lib/network";
 import { preloadModeFor } from "@/lib/feedPaging";
 import { FeedLoadingSpinner } from "@/components/FeedLoadingSpinner";
 import { useCompressedThumbnail } from "@/lib/thumbnailCache";
@@ -139,6 +147,17 @@ import { useCommentsSheetOpen } from "@/lib/commentsOverlay";
 
 export const Route = createFileRoute("/")({
   staticData: { sitemap: true },
+  staleTime: 60_000,
+  loader: async () => {
+    try {
+      return await Promise.race<PublicSiteStats | null>([
+        getPublicSiteStatsFn(),
+        new Promise((resolve) => setTimeout(() => resolve(null), 1200)),
+      ]);
+    } catch {
+      return null;
+    }
+  },
   head: () => ({
     meta: [
       { title: SITE_TITLE },
@@ -496,6 +515,11 @@ const HEADERS: Record<Tab, [string, string]> = {
 };
 
 function Index() {
+  const homeSiteStats = Route.useLoaderData() as PublicSiteStats | null;
+  const homeJsonLd = useMemo(
+    () => (homeSiteStats ? JSON.stringify(buildSiteSchema(homeSiteStats)) : null),
+    [homeSiteStats],
+  );
   const auth = useAuth();
   const navigate = useNavigate();
   const me = auth.handle;
@@ -545,7 +569,7 @@ function Index() {
   const [hasMore, setHasMore] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [saved, setSaved] = useState<Video[]>([]);
-  const [online, setOnline] = useState(true);
+  const { online, reconnecting: signalReconnecting } = useSignalStatus();
   const [liked, setLiked] = useState<Set<string>>(new Set());
   const [tab, setTab] = useState<Tab>("foryou");
   const [feedTab, setFeedTab] = useState<FeedTab>("foryou");
@@ -708,6 +732,8 @@ function Index() {
   const [createMenuMounted, setCreateMenuMounted] = useState(false);
   const liveEligibility = useGoLiveEligibility(auth.user?.id, me);
   const [error, setError] = useState(false);
+  const errorRef = useRef(false);
+  errorRef.current = error;
   const [userResults, setUserResults] = useState<
     { id: string; handle: string | null; display_name: string | null; avatar_url: string | null }[]
   >([]);
@@ -925,19 +951,19 @@ function Index() {
         .catch(() => {});
     refresh();
     const off = onOfflineChange(refresh);
-    const update = () => {
-      setOnline(navigator.onLine);
-      if (navigator.onLine && videosCountRef.current === 0) load(0, false);
+    const onBackOnline = () => {
+      refresh();
+      if (videosCountRef.current === 0 || errorRef.current) {
+        setError(false);
+        load(0, false, true);
+      }
     };
-    setOnline(navigator.onLine);
-    window.addEventListener("online", update);
-    window.addEventListener("offline", update);
+    window.addEventListener("online", onBackOnline);
     return () => {
       off();
-      window.removeEventListener("online", update);
-      window.removeEventListener("offline", update);
+      window.removeEventListener("online", onBackOnline);
     };
-  }, []);
+  }, [load]);
 
   // "Every time you go in the app" — an installed PWA can stay mounted for
   // days, so a mount-only shuffle isn't enough. When the app comes back to the
@@ -1087,8 +1113,22 @@ function Index() {
       )
       .subscribe();
 
+    const onOnlineRefreshInbox = () => {
+      void loadNotificationsPage(false);
+      supabase
+        .from("notifications")
+        .select("id", { count: "exact", head: true })
+        .eq("target_user_id", auth.user!.id)
+        .eq("read", false)
+        .then(({ count }) => {
+          if (mounted && typeof count === "number") setInboxUnreadTotal(count);
+        });
+    };
+    window.addEventListener("online", onOnlineRefreshInbox);
+
     return () => {
       mounted = false;
+      window.removeEventListener("online", onOnlineRefreshInbox);
       try {
         supabase.removeChannel(channel);
       } catch {
@@ -1127,9 +1167,12 @@ function Index() {
       )
       .subscribe();
 
+    window.addEventListener("online", loadRequests);
+
     return () => {
       mounted = false;
       window.removeEventListener(FOLLOW_REQUESTS_CHANGED_EVENT, loadRequests);
+      window.removeEventListener("online", loadRequests);
       try {
         supabase.removeChannel(reqChannel);
       } catch {
@@ -1297,7 +1340,8 @@ function Index() {
     loadNotificationsPage,
   ]);
 
-  const offlineMode = !online || (error && saved.length > 0);
+  const hasFeedVideos = Boolean(videos && videos.length > 0);
+  const offlineMode = !online || (error && !hasFeedVideos && saved.length > 0);
   const activeTab = offlineMode ? "saved" : tab;
 
   const shown = useMemo(() => {
@@ -1915,7 +1959,17 @@ function Index() {
           </div>
         )}
 
-        {!offlineMode && lite && (
+        {!offlineMode && signalReconnecting && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex shrink-0 items-center gap-2 bg-amber-500/20 px-4 pb-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] text-xs font-bold text-amber-100 md:px-10 md:py-1.5"
+          >
+            <WifiOff className="h-3.5 w-3.5 shrink-0" /> Weak signal — reconnecting…
+          </div>
+        )}
+
+        {!offlineMode && !signalReconnecting && lite && (
           <div className="flex shrink-0 items-center gap-2 bg-secondary px-4 pb-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] text-xs font-bold text-muted-foreground md:px-10 md:py-1.5">
             <Wifi className="h-3.5 w-3.5" /> Lite mode — saving data on a slow connection
           </div>
@@ -2509,6 +2563,9 @@ function Index() {
       </main>
 
       <aside className="hidden w-72 shrink-0 flex-col justify-center border-l border-white/10 p-6 xl:flex">
+        {homeJsonLd && (
+          <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: homeJsonLd }} />
+        )}
         <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-7">
           <p className="font-display text-3xl leading-[0.98]">
             LESS PERFECT.
@@ -2524,6 +2581,17 @@ function Index() {
           >
             Share yours
           </button>
+          <div className="mt-4 flex items-center justify-center gap-4 text-xs text-muted-foreground">
+            <Link
+              to="/updates"
+              className="underline-offset-4 hover:text-foreground hover:underline"
+            >
+              Updates &amp; Stats
+            </Link>
+            <Link to="/about" className="underline-offset-4 hover:text-foreground hover:underline">
+              About
+            </Link>
+          </div>
         </div>
       </aside>
 

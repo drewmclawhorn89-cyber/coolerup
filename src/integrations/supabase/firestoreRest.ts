@@ -128,6 +128,28 @@ export function firestoreRestBaseRoot(): string {
   return `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents`;
 }
 
+export async function firestoreRestGetPublicDoc(
+  col: string,
+  docId: string,
+  timeoutMs = 2500,
+): Promise<Record<string, unknown> | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(
+      `${firestoreRestBaseRoot()}/${encodeURIComponent(col)}/${encodeURIComponent(docId)}`,
+      { signal: controller.signal },
+    );
+    if (!res.ok) return null;
+    const json = (await res.json()) as FsDocument;
+    return decodeFsDoc(json);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function firestoreRestRunPublicQuery(
   col: string,
   filters: Array<{ field: string; value: unknown }>,
@@ -145,20 +167,29 @@ export async function firestoreRestRunPublicQuery(
       ? fieldFilters[0]
       : { compositeFilter: { op: "AND", filters: fieldFilters } };
 
-  const res = await fetch(`${firestoreRestBaseRoot()}:runQuery`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      structuredQuery: {
-        from: [{ collectionId: col }],
-        ...(filters.length > 0 ? { where: whereClause } : {}),
-        ...(limit ? { limit } : {}),
-      },
-    }),
-  });
-  if (!res.ok) return [];
-  const items = (await res.json()) as Array<{ document?: FsDocument }>;
-  return items.filter((i) => Boolean(i.document)).map((i) => decodeFsDoc(i.document!));
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  try {
+    const res = await fetch(`${firestoreRestBaseRoot()}:runQuery`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: col }],
+          ...(filters.length > 0 ? { where: whereClause } : {}),
+          ...(limit ? { limit } : {}),
+        },
+      }),
+    });
+    if (!res.ok) return [];
+    const items = (await res.json()) as Array<{ document?: FsDocument }>;
+    return items.filter((i) => Boolean(i.document)).map((i) => decodeFsDoc(i.document!));
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 type RestFilterOp =

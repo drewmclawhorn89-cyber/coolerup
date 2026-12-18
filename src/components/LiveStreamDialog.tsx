@@ -66,7 +66,7 @@ import {
 import { openAuthDialog } from "@/hooks/useAuth";
 import { followUser, isFollowing, unfollowUser } from "@/lib/follow";
 import { useChristmasMode } from "@/lib/christmas";
-import { isLiteMode, useNetwork } from "@/lib/network";
+import { SIGNAL_LOSS_GRACE_MS, isLiteMode, useNetwork } from "@/lib/network";
 import {
   MUTE_OPTIONS,
   addModerator,
@@ -252,8 +252,11 @@ export function LiveStreamDialog({
   const sharingScreenRef = useRef(false);
   const room = useRef<RealtimeChannel | null>(null);
   const peers = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const peerDisconnectTimers = useRef<Map<string, number>>(new Map());
   const viewerToken = useRef(viewerId());
   const viewerSet = useRef<Set<string>>(new Set());
+  const [signalReconnecting, setSignalReconnecting] = useState(false);
+  const announcedLiveRef = useRef(false);
 
   // Shared presence directory: everyone currently broadcasting on Coolerup.
   const { hosts: liveNow, channel: directory } = useLiveDirectory({
@@ -565,7 +568,17 @@ export function LiveStreamDialog({
     if (chatOpen) chatEnd.current?.scrollIntoView({ block: "end" });
   }, [messages, chatOpen]);
 
+  function clearPeerDisconnectTimer(id: string) {
+    const timer = peerDisconnectTimers.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      peerDisconnectTimers.current.delete(id);
+    }
+  }
+
   function closePeers() {
+    peerDisconnectTimers.current.forEach((timer) => window.clearTimeout(timer));
+    peerDisconnectTimers.current.clear();
     peers.current.forEach((peer) => peer.close());
     peers.current.clear();
     viewerSet.current.clear();
@@ -794,6 +807,8 @@ export function LiveStreamDialog({
     setGiftOpen(false);
     setConnecting(false);
     setEnded(false);
+    setSignalReconnecting(false);
+    announcedLiveRef.current = false;
     setModOpen(false);
     setJoinSheetOpen(false);
     setNameMenu(null);
@@ -815,12 +830,56 @@ export function LiveStreamDialog({
       if (event.candidate)
         broadcast("host-candidate", { to: id, candidate: event.candidate.toJSON() });
     };
-    peer.onconnectionstatechange = () => {
-      if (peer.connectionState === "failed" || peer.connectionState === "closed") {
-        peer.close();
+    const cleanupHostPeer = () => {
+      clearPeerDisconnectTimer(id);
+      peer.close();
+      if (peers.current.get(id) === peer) {
         peers.current.delete(id);
-        viewerSet.current.delete(id);
-        setViewers(viewerSet.current.size);
+      }
+      viewerSet.current.delete(id);
+      setViewers(viewerSet.current.size);
+    };
+    peer.onconnectionstatechange = () => {
+      if (peer.connectionState === "connected") {
+        clearPeerDisconnectTimer(id);
+        setSignalReconnecting(false);
+        return;
+      }
+      if (peer.connectionState === "disconnected") {
+        peer.restartIce?.();
+        if (!peerDisconnectTimers.current.has(id)) {
+          const timer = window.setTimeout(() => {
+            peerDisconnectTimers.current.delete(id);
+            if (
+              peers.current.get(id) === peer &&
+              (peer.connectionState === "disconnected" || peer.connectionState === "failed")
+            ) {
+              cleanupHostPeer();
+            }
+          }, SIGNAL_LOSS_GRACE_MS);
+          peerDisconnectTimers.current.set(id, timer);
+        }
+        return;
+      }
+      if (peer.connectionState === "failed") {
+        if (typeof navigator !== "undefined" && navigator.onLine === false) {
+          peer.restartIce?.();
+          if (!peerDisconnectTimers.current.has(id)) {
+            const timer = window.setTimeout(() => {
+              peerDisconnectTimers.current.delete(id);
+              if (peers.current.get(id) === peer && peer.connectionState === "failed") {
+                cleanupHostPeer();
+              }
+            }, SIGNAL_LOSS_GRACE_MS);
+            peerDisconnectTimers.current.set(id, timer);
+          }
+          return;
+        }
+        cleanupHostPeer();
+        return;
+      }
+      if (peer.connectionState === "closed") {
+        cleanupHostPeer();
       }
     };
     const offer = await peer.createOffer();
@@ -897,8 +956,14 @@ export function LiveStreamDialog({
       pushGift(payload);
     });
     room.current = channel;
+    announcedLiveRef.current = false;
     channel.subscribe((status: string) => {
+      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        setSignalReconnecting(true);
+        return;
+      }
       if (status !== "SUBSCRIBED") return;
+      setSignalReconnecting(false);
       setBroadcasting(true);
       void loadGiftHistory(userId);
       void directory.current?.track({
@@ -908,7 +973,10 @@ export function LiveStreamDialog({
         since: Date.now(),
         live: true,
       });
-      toast.success("You are live!");
+      if (!announcedLiveRef.current) {
+        announcedLiveRef.current = true;
+        toast.success("You are live!");
+      }
     });
   }
 
@@ -919,14 +987,31 @@ export function LiveStreamDialog({
     void loadGiftHistory(host.userId);
     setConnecting(true);
     setEnded(false);
+    setSignalReconnecting(false);
     const channel = supabase.channel(`coolerup-live-room-${host.userId}`, {
       config: { broadcast: { self: false } },
     });
+    const requestViewerReconnect = () => {
+      clearPeerDisconnectTimer(host.userId);
+      const stale = peers.current.get(host.userId);
+      if (stale) {
+        stale.close();
+        peers.current.delete(host.userId);
+      }
+      if (
+        room.current === channel &&
+        (typeof navigator === "undefined" || navigator.onLine !== false)
+      ) {
+        broadcast("viewer-join", { viewerId: viewerToken.current });
+      }
+    };
     channel.on(
       "broadcast",
       { event: "host-offer" },
       async ({ payload }: { payload: { to: string; sdp: RTCSessionDescriptionInit } }) => {
         if (payload.to !== viewerToken.current) return;
+        clearPeerDisconnectTimer(host.userId);
+        peers.current.get(host.userId)?.close();
         const peer = new RTCPeerConnection({
           iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
         });
@@ -934,6 +1019,7 @@ export function LiveStreamDialog({
         peer.ontrack = (event) => {
           setRemoteStream(event.streams[0] ?? null);
           setConnecting(false);
+          setSignalReconnecting(false);
         };
         peer.onicecandidate = (event) => {
           if (event.candidate)
@@ -941,6 +1027,45 @@ export function LiveStreamDialog({
               viewerId: viewerToken.current,
               candidate: event.candidate.toJSON(),
             });
+        };
+        peer.onconnectionstatechange = () => {
+          if (peer.connectionState === "connected") {
+            clearPeerDisconnectTimer(host.userId);
+            setSignalReconnecting(false);
+            setConnecting(false);
+            return;
+          }
+          if (peer.connectionState === "disconnected") {
+            setSignalReconnecting(true);
+            peer.restartIce?.();
+            if (!peerDisconnectTimers.current.has(host.userId)) {
+              const timer = window.setTimeout(() => {
+                peerDisconnectTimers.current.delete(host.userId);
+                if (
+                  peers.current.get(host.userId) === peer &&
+                  (peer.connectionState === "disconnected" || peer.connectionState === "failed")
+                ) {
+                  requestViewerReconnect();
+                }
+              }, SIGNAL_LOSS_GRACE_MS);
+              peerDisconnectTimers.current.set(host.userId, timer);
+            }
+            return;
+          }
+          if (peer.connectionState === "failed") {
+            setSignalReconnecting(true);
+            if (typeof navigator !== "undefined" && navigator.onLine !== false) {
+              if (!peerDisconnectTimers.current.has(host.userId)) {
+                const timer = window.setTimeout(() => {
+                  peerDisconnectTimers.current.delete(host.userId);
+                  if (peers.current.get(host.userId) === peer) {
+                    requestViewerReconnect();
+                  }
+                }, 1500);
+                peerDisconnectTimers.current.set(host.userId, timer);
+              }
+            }
+          }
         };
         await peer.setRemoteDescription(payload.sdp);
         const answer = await peer.createAnswer();
@@ -960,8 +1085,10 @@ export function LiveStreamDialog({
       },
     );
     channel.on("broadcast", { event: "stream-ended" }, () => {
+      clearPeerDisconnectTimer(host.userId);
       setEnded(true);
       setConnecting(false);
+      setSignalReconnecting(false);
       setRemoteStream(null);
       setRemoteSharingScreen(false);
     });
@@ -992,9 +1119,63 @@ export function LiveStreamDialog({
     });
     room.current = channel;
     channel.subscribe((status: string) => {
-      if (status === "SUBSCRIBED") broadcast("viewer-join", { viewerId: viewerToken.current });
+      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        setSignalReconnecting(true);
+        return;
+      }
+      if (status === "SUBSCRIBED") {
+        setSignalReconnecting(false);
+        const existingPeer = peers.current.get(host.userId);
+        if (
+          !existingPeer ||
+          existingPeer.connectionState === "failed" ||
+          existingPeer.connectionState === "closed"
+        ) {
+          broadcast("viewer-join", { viewerId: viewerToken.current });
+        }
+      }
     });
   }
+
+  // Keep WebRTC + Realtime presence resilient when network signal drops & returns.
+  useEffect(() => {
+    if (!mode) return;
+    const onOffline = () => {
+      if ((mode === "host" && broadcasting) || (mode === "viewer" && !ended)) {
+        setSignalReconnecting(true);
+      }
+    };
+    const onOnline = () => {
+      if (mode === "host" && broadcasting) {
+        peers.current.forEach((peer) => peer.restartIce?.());
+        if (userId && username) {
+          void directory.current?.track({
+            userId,
+            username,
+            title: title.trim() || "Live now",
+            since: Date.now(),
+            live: true,
+          });
+        }
+        setSignalReconnecting(false);
+      } else if (mode === "viewer" && hostId && !ended) {
+        const peer = peers.current.get(hostId);
+        if (peer && peer.connectionState !== "failed" && peer.connectionState !== "closed") {
+          peer.restartIce?.();
+        } else if (room.current) {
+          peer?.close();
+          peers.current.delete(hostId);
+          broadcast("viewer-join", { viewerId: viewerToken.current });
+        }
+      }
+    };
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
+    };
+  }, [mode, broadcasting, ended, hostId, userId, username, title]);
 
   // Deep link: `?host=` opens straight into that stream.
   useEffect(() => {
@@ -1796,7 +1977,7 @@ export function LiveStreamDialog({
                 </button>
               </div>
 
-              <div className="flex justify-center">
+              <div className="flex flex-col items-center gap-1">
                 {(mode === "host" && broadcasting) || mode === "viewer" ? (
                   <span className="flex items-center gap-1.5 rounded-full bg-[#FE2C55] px-3 py-1 text-[11px] font-extrabold tracking-wide text-white shadow-lg shadow-black/30">
                     <Circle className="h-2 w-2 fill-white" /> LIVE
@@ -1804,6 +1985,14 @@ export function LiveStreamDialog({
                   </span>
                 ) : (
                   <span className="h-7" />
+                )}
+                {signalReconnecting && !ended && (
+                  <span
+                    role="status"
+                    className="rounded-full bg-amber-500/25 px-2.5 py-0.5 text-[10px] font-bold text-amber-100 backdrop-blur"
+                  >
+                    Reconnecting…
+                  </span>
                 )}
               </div>
 

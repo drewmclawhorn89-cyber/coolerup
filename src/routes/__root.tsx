@@ -25,6 +25,7 @@ import { PhoneAuthDialog } from "../components/PhoneAuthDialog";
 import { Toaster } from "sonner";
 import { WellbeingWatcher } from "../components/WellbeingWatcher";
 import { OnlineStatusWatcher } from "../lib/onlineStatus";
+import { useSiteStatsHeartbeat } from "../lib/siteStats";
 import { PushRegistrar } from "../components/PushRegistrar";
 import { OfflineAutoDownloadWatcher } from "../components/OfflineAutoDownloadWatcher";
 import { BanGate } from "../components/BanGate";
@@ -404,6 +405,7 @@ function AppShellWithKidsLock() {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  useSiteStatsHeartbeat();
 
   useEffect(() => {
     initPWAInstallListener();

@@ -521,6 +521,7 @@ export function MoreSettings({
         <>
           <Card title="Support and about">
             <Row label="About Coolerup" to="/about" />
+            <Row label="Updates & live stats" to="/updates" />
             <Row label="Report a problem" onClick={report} />
             <Row label="Help center" onClick={open("Help center")} />
             <Row label="Community guidelines" onClick={open("Community guidelines")} />

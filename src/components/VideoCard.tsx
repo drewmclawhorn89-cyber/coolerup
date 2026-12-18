@@ -1204,6 +1204,8 @@ function VideoCardImpl({
       }
     };
 
+    const isOfflineNow = () => typeof navigator !== "undefined" && navigator.onLine === false;
+
     const resolveOnline = async () => {
       const u = await resolveVideoUrl(rawCandidate);
       if (!alive) return;
@@ -1211,7 +1213,8 @@ function VideoCardImpl({
         resolvedSrcRef.current = "";
         setSrc("");
         setLoadState("error");
-        reportBrokenVideo();
+        setShowRetryPrompt(true);
+        if (!isOfflineNow()) reportBrokenVideo();
         return;
       }
       applyResolvedSrc(u);
@@ -1221,7 +1224,8 @@ function VideoCardImpl({
       void resolveOnline().catch(() => {
         if (!alive) return;
         setLoadState("error");
-        reportBrokenVideo();
+        setShowRetryPrompt(true);
+        if (!isOfflineNow()) reportBrokenVideo();
       });
     } else {
       getSaved(video.id)
@@ -1238,7 +1242,8 @@ function VideoCardImpl({
         .catch(() => {
           if (!alive) return;
           setLoadState("error");
-          reportBrokenVideo();
+          setShowRetryPrompt(true);
+          if (!isOfflineNow()) reportBrokenVideo();
         });
     }
     return () => {
@@ -1246,6 +1251,21 @@ function VideoCardImpl({
       if (blobUrl) URL.revokeObjectURL(blobUrl);
     };
   }, [video.id, qualitySource.url, shouldLoad, retry, isTikTok, isSavedProp, reportBrokenVideo]);
+
+  // When the device regains signal after a transient drop, automatically retry
+  // any card that stalled or errored while offline so playback resumes smoothly.
+  useEffect(() => {
+    if (loadState !== "error" && !showRetryPrompt) return;
+    const handleOnlineRecover = () => {
+      autoRetriedRef.current = false;
+      setShowRetryPrompt(false);
+      setLoadState("loading");
+      invalidateResolvedVideoUrl(qualitySource.url);
+      setRetry((r) => r + 1);
+    };
+    window.addEventListener("online", handleOnlineRecover);
+    return () => window.removeEventListener("online", handleOnlineRecover);
+  }, [loadState, showRetryPrompt, qualitySource.url]);
 
   // 3-second watchdog for active videos: if not ready within 3s and not
   // actively buffering, show "Tap to retry" and retry automatically once so
@@ -1922,7 +1942,9 @@ function VideoCardImpl({
                     }
                     setLoadState("error");
                     setShowRetryPrompt(true);
-                    reportBrokenVideo();
+                    if (typeof navigator === "undefined" || navigator.onLine !== false) {
+                      reportBrokenVideo();
+                    }
                   }}
                   onPlay={(e) => {
                     claimActivePlayback(e.currentTarget);

@@ -741,6 +741,19 @@
         "created_at",
         "updated_at"
       ]
+    },
+    "SiteStats": {
+      "title": "SiteStats",
+      "description": "Public aggregate app visitor and active-session metrics without any PII.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "total_visits": { "type": "integer" },
+        "active_users_peak": { "type": "integer" },
+        "last_active_users": { "type": "integer" },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "total_visits", "active_users_peak", "last_active_users", "updated_at"]
     }
   },
   "firestore": {
@@ -830,7 +843,7 @@
     },
     "/blocked_users/{blockId}": {
       "schema": { "$ref": "#/entities/BlockedUser" },
-      "description": "Owner-only blocked user list."
+      "description": "Owner-only user block entry."
     },
     "/reports/{reportId}": {
       "schema": { "$ref": "#/entities/Report" },
@@ -843,6 +856,10 @@
     "/app_records/{recordId}": {
       "schema": { "$ref": "#/entities/AppRecord" },
       "description": "Structured owner-or-public records for secondary Coolerup tables."
+    },
+    "/site_stats/{statsId}": {
+      "schema": { "$ref": "#/entities/SiteStats" },
+      "description": "Public aggregate app visitor and active-session metrics without any PII."
     }
   }
 }

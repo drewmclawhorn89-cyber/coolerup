@@ -1,4 +1,5 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
+import { useSignalStatus } from "./network";
 
 /**
  * The Offline Mode preference.
@@ -48,24 +49,10 @@ export function useOfflineMode(): boolean {
   return useSyncExternalStore(subscribe, read, () => false);
 }
 
-/** Reactive `navigator.onLine` flag, so the Videos tab can appear offline. */
+/**
+ * Reactive online flag with a short signal-loss grace window so brief cellular
+ * or Wi-Fi hiccups don't abruptly yank the viewer onto the Offline shelf.
+ */
 export function useIsOnline(): boolean {
-  const [online, setOnline] = useState(() =>
-    typeof navigator === "undefined" ? true : navigator.onLine,
-  );
-
-  useEffect(() => {
-    const up = () => setOnline(true);
-    const down = () => setOnline(false);
-    window.addEventListener("online", up);
-    window.addEventListener("offline", down);
-    // Re-read on mount in case the state changed before hydration.
-    setOnline(navigator.onLine);
-    return () => {
-      window.removeEventListener("online", up);
-      window.removeEventListener("offline", down);
-    };
-  }, []);
-
-  return online;
+  return useSignalStatus().online;
 }

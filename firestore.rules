@@ -1277,5 +1277,47 @@ service cloud.firestore {
         && isValidId(recordId)
         && existing().uid == request.auth.uid;
     }
+
+    // -------------------------------------------------------------------------
+    // 10. Public Aggregate App Visitor & Active Session Metrics (Zero PII)
+    // -------------------------------------------------------------------------
+    function isValidSiteStats(data, statsId) {
+      return data.keys().hasAll(['id', 'total_visits', 'active_users_peak', 'last_active_users', 'updated_at'])
+        && data.keys().hasOnly(['id', 'total_visits', 'active_users_peak', 'last_active_users', 'updated_at'])
+        && isValidId(data.id)
+        && data.id == statsId
+        && isNonNegInt(data.total_visits, 1000000000)
+        && isNonNegInt(data.active_users_peak, 10000000)
+        && isNonNegInt(data.last_active_users, 10000000)
+        && data.updated_at is string && data.updated_at.size() >= 1 && data.updated_at.size() <= 64;
+    }
+
+    match /site_stats/{statsId} {
+      allow get: if isValidId(statsId);
+
+      allow create: if isVerifiedUser()
+        && isValidId(statsId)
+        && statsId == 'global'
+        && isValidSiteStats(incoming(), statsId)
+        && incoming().total_visits >= 1
+        && incoming().total_visits <= 10
+        && incoming().active_users_peak >= 1
+        && incoming().active_users_peak <= 50
+        && incoming().last_active_users >= 1
+        && incoming().last_active_users <= 50;
+
+      allow update: if isVerifiedUser()
+        && isValidId(statsId)
+        && statsId == 'global'
+        && isValidSiteStats(incoming(), statsId)
+        && incoming().id == existing().id
+        && incoming().total_visits >= existing().total_visits
+        && incoming().total_visits <= existing().total_visits + 25
+        && incoming().active_users_peak >= existing().active_users_peak
+        && incoming().active_users_peak <= existing().active_users_peak + 50
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'total_visits', 'active_users_peak', 'last_active_users', 'updated_at'
+        ]);
+    }
   }
 }

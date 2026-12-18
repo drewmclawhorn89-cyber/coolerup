@@ -64,7 +64,8 @@ type SharedDirectory = {
   hosts: LiveHost[];
   subscribed: boolean;
   listeners: Set<(hosts: LiveHost[]) => void>;
-  onReady: Set<() => void>;
+  onSubscribed: Set<() => void>;
+  cleanupOnline?: () => void;
 };
 let sharedDirectory: SharedDirectory | null = null;
 
@@ -82,7 +83,7 @@ function acquireDirectory(presenceKey: string): SharedDirectory {
     hosts: [],
     subscribed: false,
     listeners: new Set(),
-    onReady: new Set(),
+    onSubscribed: new Set(),
   };
   channel.on("presence", { event: "sync" }, () => {
     const entries = Object.values(channel.presenceState()).flat() as Presence[];
@@ -90,11 +91,24 @@ function acquireDirectory(presenceKey: string): SharedDirectory {
     shared.listeners.forEach((fn) => fn(shared.hosts));
   });
   channel.subscribe((status: string) => {
-    if (status !== "SUBSCRIBED") return;
-    shared.subscribed = true;
-    shared.onReady.forEach((fn) => fn());
-    shared.onReady.clear();
+    if (status === "SUBSCRIBED") {
+      shared.subscribed = true;
+      shared.onSubscribed.forEach((fn) => fn());
+      return;
+    }
+    if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+      shared.subscribed = false;
+    }
   });
+  if (typeof window !== "undefined") {
+    const onOnline = () => {
+      if (shared.subscribed) {
+        shared.onSubscribed.forEach((fn) => fn());
+      }
+    };
+    window.addEventListener("online", onOnline);
+    shared.cleanupOnline = () => window.removeEventListener("online", onOnline);
+  }
   sharedDirectory = shared;
   return shared;
 }
@@ -106,6 +120,7 @@ function releaseDirectory(shared: SharedDirectory) {
   setTimeout(() => {
     if (shared.refs > 0) return;
     if (sharedDirectory === shared) sharedDirectory = null;
+    shared.cleanupOnline?.();
     void supabase.removeChannel(shared.channel);
   }, 1000);
 }
@@ -135,15 +150,21 @@ type DirectoryOptions = {
 export function useLiveDirectory({ enabled = true, key, host }: DirectoryOptions = {}) {
   const [hosts, setHosts] = useState<LiveHost[]>([]);
   const channelRef = useRef<RealtimeChannel | null>(null);
+  const sharedRef = useRef<SharedDirectory | null>(null);
   const fallbackKey = useRef(liveViewerId());
+  const sinceRef = useRef(Date.now());
 
   const hostUserId = host?.userId ?? null;
   const hostUsername = host?.username ?? null;
   const hostTitle = host?.title ?? null;
+  const latestTitleRef = useRef(hostTitle);
+  latestTitleRef.current = hostTitle;
 
   useEffect(() => {
     if (!enabled) return;
+    sinceRef.current = Date.now();
     const shared = acquireDirectory(key ?? fallbackKey.current);
+    sharedRef.current = shared;
     const channel = shared.channel;
     channelRef.current = channel;
     const listener = (next: LiveHost[]) => setHosts(next);
@@ -155,34 +176,34 @@ export function useLiveDirectory({ enabled = true, key, host }: DirectoryOptions
         void channel.track({
           userId: hostUserId,
           username: hostUsername,
-          title: hostTitle?.trim() || FALLBACK_TITLE,
-          since: Date.now(),
+          title: latestTitleRef.current?.trim() || FALLBACK_TITLE,
+          since: sinceRef.current,
           live: true,
         });
       }
     };
+    shared.onSubscribed.add(announce);
     if (shared.subscribed) announce();
-    else shared.onReady.add(announce);
 
     return () => {
-      shared.onReady.delete(announce);
+      shared.onSubscribed.delete(announce);
       shared.listeners.delete(listener);
+      if (sharedRef.current === shared) sharedRef.current = null;
       if (channelRef.current === channel) channelRef.current = null;
       if (hostUserId) void channel.untrack();
       releaseDirectory(shared);
     };
     // Title changes are pushed by the effect below so we don't re-subscribe.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, key, hostUserId, hostUsername]);
 
   // Keep the published title current without tearing down the channel.
   useEffect(() => {
-    if (!hostUserId || !hostUsername) return;
+    if (!hostUserId || !hostUsername || !sharedRef.current?.subscribed) return;
     void channelRef.current?.track({
       userId: hostUserId,
       username: hostUsername,
       title: hostTitle?.trim() || FALLBACK_TITLE,
-      since: Date.now(),
+      since: sinceRef.current,
       live: true,
     });
   }, [hostUserId, hostUsername, hostTitle]);

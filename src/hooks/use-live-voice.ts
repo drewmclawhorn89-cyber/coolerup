@@ -10,6 +10,12 @@ export type LiveEvent = {
   [key: string]: unknown;
 };
 
+/**
+ * How long (ms) an AI voice call holds steady without a heartbeat ack or
+ * connected ICE state before tearing down, so brief signal drops can recover.
+ */
+export const LIVE_VOICE_HEARTBEAT_GRACE_MS = 15_000;
+
 type LiveState = {
   status: "idle" | "connecting" | "connected" | "stopping" | "closed";
   error: string | null;
@@ -17,6 +23,7 @@ type LiveState = {
   finalized: boolean | null;
   muted: boolean;
   playbackBlocked: boolean;
+  reconnecting: boolean;
 };
 
 const initialState: LiveState = {
@@ -26,6 +33,7 @@ const initialState: LiveState = {
   finalized: null,
   muted: false,
   playbackBlocked: false,
+  reconnecting: false,
 };
 
 export function useLiveVoice(
@@ -76,9 +84,23 @@ export function useLiveVoice(
       onEvent(event) {
         if (!mounted.current || controller.current !== voice) return;
         if (event.type === "app.connected") {
-          setCall((previous) => ({ ...previous, status: "connected", hasConnected: true }));
+          setCall((previous) => ({
+            ...previous,
+            status: "connected",
+            hasConnected: true,
+            reconnecting: false,
+          }));
+        } else if (event.type === "app.reconnecting") {
+          setCall((previous) => ({ ...previous, reconnecting: true }));
+        } else if (event.type === "app.reconnected") {
+          setCall((previous) => ({ ...previous, reconnecting: false }));
         } else if (event.type === "app.stopping") {
-          setCall((previous) => ({ ...previous, status: "stopping", playbackBlocked: false }));
+          setCall((previous) => ({
+            ...previous,
+            status: "stopping",
+            playbackBlocked: false,
+            reconnecting: false,
+          }));
         } else if (event.type === "app.closed") {
           controller.current = null;
           setCall((previous) => ({
@@ -86,12 +108,19 @@ export function useLiveVoice(
             status: "closed",
             muted: false,
             playbackBlocked: false,
+            reconnecting: false,
             finalized: event.finalized === true,
           }));
         } else if (event.type === "app.playback.blocked" || event.type === "app.playback.resumed") {
-          setCall((previous) => ({ ...previous, playbackBlocked: event.type === "app.playback.blocked" }));
+          setCall((previous) => ({
+            ...previous,
+            playbackBlocked: event.type === "app.playback.blocked",
+          }));
         } else if (["app.error", "gateway.error", "error"].includes(event.type)) {
-          setCall((previous) => ({ ...previous, error: event.error?.message ?? "Voice request failed." }));
+          setCall((previous) => ({
+            ...previous,
+            error: event.error?.message ?? "Voice request failed.",
+          }));
         }
         try {
           void Promise.resolve(latest.current.onEvent?.(event)).catch(() => {
@@ -142,6 +171,7 @@ function createLiveVoice(options: LiveOptions) {
   let answerReceived = false;
   let finalized = false;
   let muted = false;
+  let reconnecting = false;
 
   function starting() {
     return state === "starting";
@@ -159,6 +189,19 @@ function createLiveVoice(options: LiveOptions) {
     }
   }
 
+  function onOnlineRecovery() {
+    if (state !== "active") return;
+    peer?.restartIce?.();
+    if (socket?.readyState === WebSocket.OPEN) {
+      try {
+        send({ type: "gateway.heartbeat" });
+        lastHeartbeat = Date.now();
+      } catch {
+        /* pulse handles socket state */
+      }
+    }
+  }
+
   function release() {
     if (state === "closed") return;
     state = "closed";
@@ -166,6 +209,7 @@ function createLiveVoice(options: LiveOptions) {
     clearTimeout(deadline);
     cancelGathering?.();
     window.removeEventListener("pagehide", stop);
+    window.removeEventListener("online", onOnlineRecovery);
     stopAudio();
     channel?.close();
     peer?.close();
@@ -203,9 +247,11 @@ function createLiveVoice(options: LiveOptions) {
     if ((state !== "starting" && state !== "active") || !options.audio.srcObject) return;
     try {
       await options.audio.play();
-      if (state === "starting" || state === "active") options.onEvent({ type: "app.playback.resumed" });
+      if (state === "starting" || state === "active")
+        options.onEvent({ type: "app.playback.resumed" });
     } catch {
-      if (state === "starting" || state === "active") options.onEvent({ type: "app.playback.blocked" });
+      if (state === "starting" || state === "active")
+        options.onEvent({ type: "app.playback.blocked" });
     }
   }
 
@@ -227,7 +273,10 @@ function createLiveVoice(options: LiveOptions) {
     };
     options.onEvent({
       type: "app.error",
-      error: { message: messages[reason ?? ""] ?? "The voice call ended unexpectedly. Start a new call to retry." },
+      error: {
+        message:
+          messages[reason ?? ""] ?? "The voice call ended unexpectedly. Start a new call to retry.",
+      },
     });
   }
 
@@ -237,9 +286,31 @@ function createLiveVoice(options: LiveOptions) {
 
   function pulse() {
     if (state !== "active") return;
-    if (Date.now() - lastAck >= 5000) return fail("Voice control connection lost");
-    if (Date.now() - lastHeartbeat >= 5000) return fail("Voice media connection lost");
-    if (!mediaReady()) return;
+    if (Date.now() - lastAck >= LIVE_VOICE_HEARTBEAT_GRACE_MS) {
+      return fail("Voice control connection lost");
+    }
+    if (Date.now() - lastHeartbeat >= LIVE_VOICE_HEARTBEAT_GRACE_MS) {
+      return fail("Voice media connection lost");
+    }
+    if (!mediaReady()) {
+      if (peer?.connectionState === "disconnected") {
+        if (!reconnecting) {
+          reconnecting = true;
+          options.onEvent({ type: "app.reconnecting" });
+        }
+        peer.restartIce?.();
+      }
+      // Keep the WebSocket heartbeat flowing while ICE attempts to recover.
+      if (socket?.readyState === WebSocket.OPEN) {
+        try {
+          send({ type: "gateway.heartbeat" });
+          lastHeartbeat = Date.now();
+        } catch {
+          /* wait for reconnect or grace expiry */
+        }
+      }
+      return;
+    }
     try {
       send({ type: "gateway.heartbeat" });
       lastHeartbeat = Date.now();
@@ -302,6 +373,7 @@ function createLiveVoice(options: LiveOptions) {
     if (state !== "idle") return;
     state = "starting";
     window.addEventListener("pagehide", stop);
+    window.addEventListener("online", onOnlineRecovery);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true },
@@ -325,9 +397,39 @@ function createLiveVoice(options: LiveOptions) {
         void resumePlayback();
       });
       connection.addEventListener("connectionstatechange", () => {
-        if (connection.connectionState === "failed") fail("Voice media connection failed. Start a new call to retry.");
-        else if (connection.connectionState === "closed") fail("Voice media connection closed");
-        else activate();
+        if (connection.connectionState === "connected") {
+          if (reconnecting) {
+            reconnecting = false;
+            lastAck = Date.now();
+            lastHeartbeat = Date.now();
+            options.onEvent({ type: "app.reconnected" });
+          }
+          activate();
+          return;
+        }
+        if (connection.connectionState === "disconnected") {
+          if (!reconnecting) {
+            reconnecting = true;
+            options.onEvent({ type: "app.reconnecting" });
+          }
+          connection.restartIce?.();
+          return;
+        }
+        if (connection.connectionState === "failed") {
+          if (typeof navigator !== "undefined" && navigator.onLine === false) {
+            if (!reconnecting) {
+              reconnecting = true;
+              options.onEvent({ type: "app.reconnecting" });
+            }
+            connection.restartIce?.();
+            return;
+          }
+          fail("Voice media connection failed. Start a new call to retry.");
+        } else if (connection.connectionState === "closed") {
+          fail("Voice media connection closed");
+        } else {
+          activate();
+        }
       });
       channel = connection.createDataChannel("oai-events");
       channel.addEventListener("open", activate);
@@ -364,6 +466,10 @@ function createLiveVoice(options: LiveOptions) {
             activate();
           } else if (event.type === "gateway.heartbeat.ack") {
             lastAck = Date.now();
+            if (reconnecting && mediaReady()) {
+              reconnecting = false;
+              options.onEvent({ type: "app.reconnected" });
+            }
           } else if (event.type === "session.closed") {
             finalized =
               typeof event.usage?.seconds === "number" &&
@@ -389,7 +495,10 @@ function createLiveVoice(options: LiveOptions) {
       socket.onerror = () => fail("Voice connection failed");
       socket.onclose = () => {
         if (state !== "stopping" && state !== "closed") {
-          options.onEvent({ type: "app.error", error: { message: "Voice control connection closed" } });
+          options.onEvent({
+            type: "app.error",
+            error: { message: "Voice control connection closed" },
+          });
         }
         release();
       };

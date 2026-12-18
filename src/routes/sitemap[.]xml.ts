@@ -9,6 +9,7 @@ import {
   sitemapXML,
   type SitemapEntry,
 } from "@/lib/sitemap";
+import { getNewestUpdate } from "@/lib/appUpdates";
 
 const BASE_URL = "https://coolerloop.app";
 const PAGE_SIZE = 1000;
@@ -41,7 +42,12 @@ export const Route = createFileRoute("/sitemap.xml")({
     handlers: {
       GET: async () => {
         const router = await getRouterInstance();
-        const entries: SitemapEntry[] = sitemapStaticPaths(router).map((path) => ({ path }));
+        const latestReleaseDate = getNewestUpdate().releasedAt;
+        const entries: SitemapEntry[] = sitemapStaticPaths(router).map((path) =>
+          path === "/" || path === "/about" || path === "/updates"
+            ? { path, lastmod: latestReleaseDate }
+            : { path },
+        );
         const supabase = await publicClient();
 
         if (supabase) {

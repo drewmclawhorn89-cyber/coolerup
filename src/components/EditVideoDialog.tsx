@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Loader2, Music, Scissors, Search, X } from "lucide-react";
+import { Loader2, Music, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { PaidVideoFields, paidSelectionInvalid } from "@/components/PaidVideoFields";
 import { KidsVideoFields } from "@/components/KidsVideoFields";
 import { PrivateVideoFields } from "@/components/PrivateVideoFields";
 import { SoundPickerDialog } from "@/components/SoundPickerDialog";
+import { TikTokVideoEditor } from "@/components/TikTokVideoEditor";
 import { fetchTracks, type Track } from "@/components/MusicPlayer";
 import { getSound, resolveVideoSoundName, type Sound } from "@/lib/sounds";
 import { isKidsTextSafe, type VideoKidAgeGroup } from "@/lib/kidsMode";
@@ -21,7 +22,15 @@ import {
   type Song,
   type Video,
 } from "@/lib/loop";
-import { MIN_TRIM_SECONDS, trimVideoFile, type TrimProgress } from "@/lib/videoEdit";
+import {
+  MIN_TRIM_SECONDS,
+  createDefaultEditOptions,
+  editVideoFile,
+  hasPixelOrTimingEdits,
+  isTrimmed,
+  type TrimProgress,
+  type VideoEditOptions,
+} from "@/lib/videoEdit";
 
 type Props = {
   video: Video;
@@ -60,20 +69,18 @@ function formatTime(seconds: number): string {
  * TikTok imports have no local file to cut, so they get everything but trim.
  */
 export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
-  const previewRef = useRef<HTMLVideoElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const isImage =
-    isImageUrl(video.video_url);
+  const isImage = isImageUrl(video.video_url);
   const isTikTok = Boolean(video.is_tiktok && video.tiktok_id);
-  const canTrim = !isImage && !isTikTok;
+  const canEditMedia = !isImage && !isTikTok;
 
   const [username, setUsername] = useState("");
   const [caption, setCaption] = useState("");
   const [previewSrc, setPreviewSrc] = useState("");
-  const [duration, setDuration] = useState(0);
-  const [start, setStart] = useState(0);
-  const [end, setEnd] = useState(0);
+  const [editOptions, setEditOptions] = useState<VideoEditOptions>(() =>
+    createDefaultEditOptions(0),
+  );
 
   // Sound (video) / song (photo) — the same two paths the post form offers.
   const [chosenSound, setChosenSound] = useState<Sound | null>(null);
@@ -102,9 +109,7 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
     setUsername(video.username ?? "");
     setCaption(parsed.text);
     setSong(parsed.song);
-    setDuration(0);
-    setStart(0);
-    setEnd(0);
+    setEditOptions(createDefaultEditOptions(0));
     setIsPaid(Boolean(video.is_paid));
     setPriceCents(video.price_cents ?? null);
     setIsPrivate(Boolean(video.is_private));
@@ -238,20 +243,9 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
 
   if (!open) return null;
 
-  const trimStart = canTrim ? start : 0;
-  const trimEnd = canTrim ? end : duration;
-  const trimmed = canTrim && duration > 0 && (trimStart > 0.05 || trimEnd < duration - 0.05);
-  const trimmedLength = Math.max(0, trimEnd - trimStart);
-
-  function seekTo(seconds: number) {
-    const el = previewRef.current;
-    if (!el) return;
-    try {
-      el.currentTime = seconds;
-    } catch {
-      /* metadata not ready yet */
-    }
-  }
+  const trimmed = canEditMedia && isTrimmed(editOptions);
+  const mediaEdited = canEditMedia && hasPixelOrTimingEdits(editOptions);
+  const trimmedLength = Math.max(0, editOptions.endSeconds - editOptions.startSeconds);
 
   async function save() {
     if (saving) return;
@@ -304,15 +298,15 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
 
     setSaving(true);
     try {
-      if (trimmed) {
-        if (!previewSrc) throw new Error("Couldn't load the video to trim it.");
+      if (mediaEdited) {
+        if (!previewSrc) throw new Error("Couldn't load the video to apply edits.");
         setProgress({ percent: 0, stage: "Preparing" });
         const resp = await fetch(previewSrc);
-        if (!resp.ok) throw new Error("Couldn't download the video to trim it.");
+        if (!resp.ok) throw new Error("Couldn't download the video to apply edits.");
         const blob = await resp.blob();
         const file = new File([blob], `${video.id}.mp4`, { type: blob.type || "video/mp4" });
-        const cut = await trimVideoFile(file, trimStart, trimEnd, setProgress);
-        const next = await replaceVideoFile(video, cut, {
+        const editedFile = await editVideoFile(file, editOptions, setProgress);
+        const next = await replaceVideoFile(video, editedFile, {
           caption: nextCaption,
           username: cleanUsername,
           sound_id: nextSoundId,
@@ -396,44 +390,41 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
         </header>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-          <div className="flex flex-col gap-4 sm:flex-row sm:gap-6">
-            {/* Preview — same 9:16 frame the post form shows. */}
-            <div className="shrink-0 overflow-hidden rounded-xl bg-black sm:w-48">
-              {isImage ? (
-                previewSrc ? (
-                  <img
-                    src={previewSrc}
-                    alt=""
-                    className="mx-auto max-h-[32vh] w-full object-contain sm:aspect-[9/16] sm:max-h-none sm:object-cover"
-                  />
-                ) : (
-                  <div className="flex h-40 items-center justify-center text-xs text-zinc-400">
-                    Loading preview…
-                  </div>
-                )
-              ) : isTikTok ? (
-                <div className="flex h-40 items-center justify-center px-4 text-center text-xs text-zinc-400 sm:h-full">
-                  TikTok imports can't be trimmed here — every other setting still works.
-                </div>
-              ) : (
-                <video
-                  ref={previewRef}
-                  src={previewSrc || undefined}
-                  controls
-                  playsInline
-                  preload="metadata"
-                  className="mx-auto max-h-[32vh] w-full object-contain sm:aspect-[9/16] sm:max-h-none sm:object-cover"
-                  onLoadedMetadata={(e) => {
-                    const d = e.currentTarget.duration;
-                    if (Number.isFinite(d) && d > 0) {
-                      setDuration(d);
-                      setStart(0);
-                      setEnd(d);
-                    }
-                  }}
-                />
-              )}
+          {canEditMedia && (
+            <div className="mb-4">
+              <TikTokVideoEditor
+                previewSrc={previewSrc}
+                options={editOptions}
+                onChange={setEditOptions}
+                disabled={saving}
+                onOpenSoundPicker={() => setSoundPickerOpen(true)}
+                soundLabel={chosenSound ? chosenSound.title : "Original sound"}
+              />
             </div>
+          )}
+
+          <div className="flex flex-col gap-4 sm:flex-row sm:gap-6">
+            {!canEditMedia && (
+              <div className="shrink-0 overflow-hidden rounded-xl bg-black sm:w-48">
+                {isImage ? (
+                  previewSrc ? (
+                    <img
+                      src={previewSrc}
+                      alt=""
+                      className="mx-auto max-h-[32vh] w-full object-contain sm:aspect-[9/16] sm:max-h-none sm:object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-40 items-center justify-center text-xs text-zinc-400">
+                      Loading preview…
+                    </div>
+                  )
+                ) : (
+                  <div className="flex h-40 items-center justify-center px-4 text-center text-xs text-zinc-400 sm:h-full">
+                    TikTok imports can&apos;t be edited here — every other setting still works.
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="flex min-w-0 flex-1 flex-col gap-4">
               <label className="text-sm font-semibold">
@@ -553,78 +544,7 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
                 </div>
               )}
 
-              {/* Trim — the one control that only exists after posting. */}
-              {canTrim && (
-                <div className="space-y-3 rounded-xl border border-border p-3">
-                  <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-1.5 text-xs font-semibold">
-                      <Scissors className="size-3.5" /> Trim clip
-                    </span>
-                    <span className="text-[11px] text-muted-foreground">
-                      {trimmed ? `${formatTime(trimmedLength)} selected` : "Full length"}
-                    </span>
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                      <label htmlFor="trim-start">Start</label>
-                      <span>{formatTime(trimStart)}</span>
-                    </div>
-                    <input
-                      id="trim-start"
-                      type="range"
-                      min={0}
-                      max={Math.max(0, duration)}
-                      step={0.1}
-                      value={trimStart}
-                      disabled={!duration || saving}
-                      onChange={(e) => {
-                        const v = Number(e.target.value);
-                        setStart(Math.min(v, trimEnd - MIN_TRIM_SECONDS));
-                        seekTo(v);
-                      }}
-                      className="w-full accent-primary"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                      <label htmlFor="trim-end">End</label>
-                      <span>{formatTime(trimEnd)}</span>
-                    </div>
-                    <input
-                      id="trim-end"
-                      type="range"
-                      min={0}
-                      max={Math.max(0, duration)}
-                      step={0.1}
-                      value={trimEnd}
-                      disabled={!duration || saving}
-                      onChange={(e) => {
-                        const v = Number(e.target.value);
-                        setEnd(Math.max(v, trimStart + MIN_TRIM_SECONDS));
-                        seekTo(v);
-                      }}
-                      className="w-full accent-primary"
-                    />
-                  </div>
-
-                  {trimmed && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStart(0);
-                        setEnd(duration);
-                        seekTo(0);
-                      }}
-                      className="text-[11px] font-medium text-primary hover:underline"
-                      disabled={saving}
-                    >
-                      Reset to full length
-                    </button>
-                  )}
-                </div>
-              )}
+              {/* All video edits (Trim, Speed, Filters, Text, Stickers, Audio) now live in TikTokVideoEditor above. */}
 
               {/* Private — hide this one post from everyone but its owner. */}
               <PrivateVideoFields
@@ -700,8 +620,8 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
                 <Loader2 className="mr-2 size-4 animate-spin" />
                 Saving…
               </>
-            ) : trimmed ? (
-              "Save trimmed video"
+            ) : mediaEdited ? (
+              "Save edited video"
             ) : (
               "Save changes"
             )}

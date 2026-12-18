@@ -6,6 +6,7 @@ import {
   RefreshCw,
   RotateCcw,
   Send,
+  SlidersHorizontal,
   Upload,
   Volume2,
   VolumeX,
@@ -18,6 +19,7 @@ import { uploadRecording } from "@/lib/loop";
 import { FilterBar } from "@/components/FilterBar";
 import { AnimalOverlay } from "@/components/AnimalOverlay";
 import { ChristmasOverlay } from "@/components/ChristmasOverlay";
+import { TikTokVideoEditorModal } from "@/components/TikTokVideoEditor";
 import { KidsVideoFields } from "@/components/KidsVideoFields";
 import { TikTokPostFields } from "@/components/TikTokPostFields";
 import { isKidsTextSafe, type VideoKidAgeGroup } from "@/lib/kidsMode";
@@ -106,6 +108,7 @@ export function RecordDialog({
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
+  const [studioFile, setStudioFile] = useState<File | null>(null);
   const faceRef = useFaceTracker(
     videoRef,
     (!!animal || (!!christmasEffect && needsFace(christmasEffect.id))) && open && !recordedBlob,
@@ -725,18 +728,37 @@ export function RecordDialog({
                 </>
               ) : (
                 <div className="flex flex-col gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setSoundPickerOpen(true)}
-                    disabled={posting}
-                    className="flex max-w-full items-center gap-2 self-start rounded-full bg-white/15 px-3 py-2 text-left text-xs font-semibold text-white transition hover:bg-white/25 disabled:opacity-50"
-                  >
-                    <Music className="h-4 w-4 shrink-0" />
-                    <span className="min-w-0 truncate">
-                      {chosenSound ? chosenSound.title : "Original sound"}
-                    </span>
-                    <span className="shrink-0 text-white/60">· Change</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSoundPickerOpen(true)}
+                      disabled={posting}
+                      className="flex max-w-full items-center gap-2 self-start rounded-full bg-white/15 px-3 py-2 text-left text-xs font-semibold text-white transition hover:bg-white/25 disabled:opacity-50"
+                    >
+                      <Music className="h-4 w-4 shrink-0" />
+                      <span className="min-w-0 truncate">
+                        {chosenSound ? chosenSound.title : "Original sound"}
+                      </span>
+                      <span className="shrink-0 text-white/60">· Change</span>
+                    </button>
+                    {recordedBlob && (
+                      <button
+                        type="button"
+                        disabled={posting}
+                        onClick={() =>
+                          setStudioFile(
+                            new File([recordedBlob], "recorded-clip.webm", {
+                              type: recordedBlob.type || "video/webm",
+                            }),
+                          )
+                        }
+                        className="flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/25 disabled:opacity-50"
+                      >
+                        <SlidersHorizontal className="h-3.5 w-3.5 text-[#fe2c55]" />
+                        Edit clip
+                      </button>
+                    )}
+                  </div>
                   <KidsVideoFields
                     variant="overlay"
                     enabled={kidSafe}
@@ -811,6 +833,19 @@ export function RecordDialog({
             ? "Keep your voice, or use an original sound from another Coolerup video."
             : "Pick a sound to play while you record. It's mixed into your video and the song name is attached to the post."
         }
+      />
+      <TikTokVideoEditorModal
+        open={Boolean(studioFile)}
+        file={studioFile}
+        onClose={() => setStudioFile(null)}
+        onApply={(editedFile) => {
+          setRecordedBlob(editedFile);
+          if (previewUrl) URL.revokeObjectURL(previewUrl);
+          setPreviewUrl(URL.createObjectURL(editedFile));
+          setStudioFile(null);
+        }}
+        onOpenSoundPicker={() => setSoundPickerOpen(true)}
+        soundLabel={chosenSound ? chosenSound.title : "Original sound"}
       />
     </>
   );

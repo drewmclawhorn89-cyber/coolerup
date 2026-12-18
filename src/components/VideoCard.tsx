@@ -10,18 +10,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "@tanstack/react-router";
-import {
-  Bookmark,
-  Heart,
-  Loader2,
-  MessageCircle,
-  Music,
-  Play,
-  Repeat2,
-  Share2,
-  Volume2,
-  VolumeX,
-} from "lucide-react";
+import { Bookmark, Heart, Loader2, Music, Play, Repeat2, Volume2, VolumeX } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import {
@@ -2318,8 +2307,8 @@ function VideoCardImpl({
                     data-testid="video-card-caption"
                     className="max-w-[calc(100vw-90px)] md:max-w-full"
                   >
-                    <p className="line-clamp-3 break-words text-sm leading-snug text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]">
-                      {videoLabel}
+                    <p className="line-clamp-3 break-words text-sm leading-snug text-white/95 [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]">
+                      {renderCaptionParts(videoLabel)}
                     </p>
                   </div>
                 );
@@ -2336,13 +2325,13 @@ function VideoCardImpl({
             {!isImage && (
               <div
                 onClick={seek}
-                className={`absolute inset-x-0 h-3 cursor-pointer md:bottom-0 ${
+                className={`group/scrub absolute inset-x-0 h-3 cursor-pointer md:bottom-0 ${
                   overlayBottomNav
-                    ? "bottom-[calc(4rem+env(safe-area-inset-bottom))]"
+                    ? "bottom-[calc(3.5rem+env(safe-area-inset-bottom))]"
                     : "bottom-[env(safe-area-inset-bottom)]"
                 }`}
               >
-                <div className="absolute inset-x-0 bottom-0 h-1 bg-white/25">
+                <div className="absolute inset-x-0 bottom-0 h-[2px] bg-white/25 transition-all group-hover/scrub:h-1">
                   <div ref={progressRef} className="h-full bg-white" style={{ width: "0%" }} />
                 </div>
               </div>
@@ -2362,10 +2351,10 @@ function VideoCardImpl({
           </div>
         </div>
         <div
-          className={`absolute right-1.5 z-20 flex flex-col items-center gap-3.5 md:static md:mb-10 md:gap-3.5 ${
+          className={`absolute right-2.5 z-20 flex flex-col items-center gap-3.5 md:static md:mb-10 md:gap-3.5 ${
             overlayBottomNav
-              ? "bottom-[calc(5rem+env(safe-area-inset-bottom))]"
-              : "bottom-[calc(3.5rem+env(safe-area-inset-bottom))]"
+              ? "bottom-[calc(4.65rem+env(safe-area-inset-bottom))]"
+              : "bottom-[calc(3.25rem+env(safe-area-inset-bottom))]"
           }`}
         >
           {/* Avatar + follow badge — TikTok pins the + onto the avatar's chin. */}
@@ -2374,7 +2363,7 @@ function VideoCardImpl({
               to="/u/$username"
               params={{ username: video.username }}
               aria-label={`View @${video.username}'s profile`}
-              className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full border-2 border-white bg-primary font-display text-base uppercase text-primary-foreground"
+              className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-full border-2 border-white bg-primary font-display text-base uppercase text-primary-foreground shadow-[0_2px_8px_rgba(0,0,0,0.45)]"
             >
               {authorAvatar ? (
                 <img
@@ -2416,7 +2405,7 @@ function VideoCardImpl({
           >
             {christmas && liked ? (
               <span
-                className={`christmas-tree-pop text-[26px] leading-none drop-shadow-lg ${
+                className={`christmas-tree-pop text-[28px] leading-none [filter:drop-shadow(0_2px_6px_rgba(0,0,0,0.45))] ${
                   burst ? "heart-pop-btn" : ""
                 }`}
                 aria-hidden
@@ -2425,14 +2414,14 @@ function VideoCardImpl({
               </span>
             ) : (
               <Heart
-                className={`h-7 w-7 drop-shadow-lg ${
+                className={`h-8 w-8 [filter:drop-shadow(0_2px_6px_rgba(0,0,0,0.45))] ${
                   liked
                     ? christmas
                       ? "fill-[#2ecc55] text-[#2ecc55]"
                       : "fill-[#fe2c55] text-[#fe2c55]"
                     : christmas
-                      ? "christmas-heart"
-                      : "text-white"
+                      ? "christmas-heart fill-current"
+                      : "fill-white text-white"
                 } ${liked && burst ? "heart-pop-btn" : ""}`}
               />
             )}
@@ -2440,7 +2429,7 @@ function VideoCardImpl({
 
           {/* COMMENT */}
           <RailButton label={formatCount(comments)} onClick={() => setShowComments(true)}>
-            <MessageCircle className="h-7 w-7 fill-white text-white drop-shadow-lg" />
+            <TikTokCommentIcon className="h-8 w-8 [filter:drop-shadow(0_2px_6px_rgba(0,0,0,0.45))]" />
           </RailButton>
 
           {/* Repost lives in the long-press sheet on the ❤️, not on the rail. */}
@@ -2453,15 +2442,15 @@ function VideoCardImpl({
             activeClass="text-yellow-400"
           >
             <Bookmark
-              className={`h-7 w-7 drop-shadow-lg ${
-                isSaved ? "fill-yellow-400 text-yellow-400" : "text-white"
+              className={`h-8 w-8 [filter:drop-shadow(0_2px_6px_rgba(0,0,0,0.45))] ${
+                isSaved ? "fill-yellow-400 text-yellow-400" : "fill-white text-white"
               }`}
             />
           </RailButton>
 
           {/* SHARE — Quality & Mute/Unmute live inside this sheet */}
           <RailButton label="Share" onClick={() => setShowShare(true)}>
-            <Share2 className="h-7 w-7 text-white drop-shadow-lg" />
+            <TikTokShareIcon className="h-8 w-8 text-white [filter:drop-shadow(0_2px_6px_rgba(0,0,0,0.45))]" />
           </RailButton>
 
           {/* REPORT — lives inside the Share sheet now, not on the rail */}
@@ -2475,7 +2464,7 @@ function VideoCardImpl({
               title={soundTitle}
               className="flex flex-col items-center"
             >
-              <SoundDisc spinning={playing} />
+              <SoundDisc spinning={playing} coverUrl={authorAvatar} />
               <SoundRailLabel title={soundTitle} />
             </Link>
           ) : (
@@ -2487,7 +2476,7 @@ function VideoCardImpl({
               title={soundTitle}
               className="flex flex-col items-center bg-transparent p-0 focus-visible:outline-none"
             >
-              <SoundDisc spinning={playing} busy={soundBusy} />
+              <SoundDisc spinning={playing} busy={soundBusy} coverUrl={authorAvatar} />
               <SoundRailLabel title={soundTitle} />
             </button>
           )}
@@ -2697,19 +2686,69 @@ function VideoCardImpl({
  */
 export const VideoCard = memo(VideoCardImpl);
 
+function renderCaptionParts(text: string) {
+  const parts = text.split(/(#[\w-]+)/g);
+  if (parts.length === 1) return text;
+  return parts.map((part, idx) =>
+    part.startsWith("#") ? (
+      <span key={idx} className="font-semibold text-white">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
+  );
+}
+
+function TikTokCommentIcon({ className = "h-8 w-8" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 36 36" fill="none" aria-hidden="true" className={className}>
+      <path
+        d="M18 4C9.716 4 3 9.79 3 16.935c0 3.745 1.842 7.118 4.782 9.485-.193 1.72-.96 3.553-2.207 4.79-.34.337-.09.913.385.885 2.752-.163 5.71-1.087 7.64-2.435 1.38.397 2.863.61 4.4.61 8.284 0 15-5.79 15-12.935C33 9.79 26.284 4 18 4Z"
+        fill="#ffffff"
+      />
+      <circle cx="11.75" cy="17" r="1.95" fill="#18181b" />
+      <circle cx="18" cy="17" r="1.95" fill="#18181b" />
+      <circle cx="24.25" cy="17" r="1.95" fill="#18181b" />
+    </svg>
+  );
+}
+
+function TikTokShareIcon({ className = "h-8 w-8" }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 36 36" fill="none" aria-hidden="true" className={className}>
+      <path
+        d="M21.2 6.8c-.45-.44-1.22-.12-1.22.5v4.92C11.35 12.66 5.2 18.2 4.2 27.6c-.07.65.72.97 1.13.45 3.16-4.01 7.62-6.12 14.65-6.25v5.02c0 .63.77.95 1.22.51l11.24-10.02a.72.72 0 0 0 0-1.07L21.2 6.8Z"
+        fill="currentColor"
+      />
+    </svg>
+  );
+}
+
 /** TikTok-style spinning record used for the sound action. */
-function SoundDisc({ spinning, busy }: { spinning?: boolean; busy?: boolean }) {
+function SoundDisc({
+  spinning,
+  busy,
+  coverUrl,
+}: {
+  spinning?: boolean;
+  busy?: boolean;
+  coverUrl?: string | null;
+}) {
   return (
     <span
-      className={`relative flex h-9 w-9 items-center justify-center rounded-full border border-white/25 bg-gradient-to-br from-zinc-600 via-zinc-900 to-black shadow-[0_4px_16px_rgba(0,0,0,0.55)] ${
+      className={`relative flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-zinc-700 via-zinc-900 to-black p-2 shadow-[0_4px_16px_rgba(0,0,0,0.65)] ring-1 ring-white/15 ${
         spinning ? "animate-spin-slow" : ""
       } ${busy ? "animate-pulse opacity-70" : ""}`}
     >
-      <span className="absolute inset-1 rounded-full border border-white/15" />
-      <span className="absolute inset-[42%] rounded-full bg-white/80" />
-      <Music
-        className={`relative h-5 w-5 text-white drop-shadow ${spinning ? "animate-spin-slow" : ""}`}
-      />
+      <span className="pointer-events-none absolute inset-[3px] rounded-full border border-white/10" />
+      <span className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-zinc-800">
+        {coverUrl ? (
+          <img src={coverUrl} alt="" className="h-full w-full object-cover" />
+        ) : (
+          <Music className="h-4 w-4 text-white drop-shadow" />
+        )}
+      </span>
     </span>
   );
 }
@@ -2768,7 +2807,7 @@ function RailButton({
       {/* Fixed height so an empty label (unsaved bookmark) keeps the same
           rhythm as the others — TikTok spaces all six icons evenly. */}
       <span
-        className={`mt-0.5 block h-[13px] text-[11px] font-bold leading-[13px] drop-shadow ${
+        className={`mt-0.5 block h-[14px] text-[12px] font-semibold tabular-nums leading-[14px] [text-shadow:0_1px_3px_rgba(0,0,0,0.85)] ${
           pressed ? activeClass : "text-white"
         }`}
       >

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Music, Search, Upload, X } from "lucide-react";
+import { Music, Search, SlidersHorizontal, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { readBool } from "@/lib/prefs";
 import { isCellularConnection } from "@/lib/network";
@@ -7,6 +7,7 @@ import { MAX_FEED_UPLOAD_MB, songStreamUrl, uploadVideo, type Song } from "@/lib
 import { describeUploadError, withUploadRetry } from "@/lib/uploadErrors";
 import { fetchTracks, type Track } from "@/components/MusicPlayer";
 import { SoundPickerDialog } from "@/components/SoundPickerDialog";
+import { TikTokVideoEditorModal } from "@/components/TikTokVideoEditor";
 import type { Sound } from "@/lib/sounds";
 import { PaidVideoFields, paidSelectionInvalid } from "@/components/PaidVideoFields";
 import { MatureVideoFields } from "@/components/MatureVideoFields";
@@ -52,6 +53,7 @@ export function UploadDialog({
   const isPhoto = Boolean(file?.type.startsWith("image/"));
   const [chosenSound, setChosenSound] = useState<Sound | null>(sound ?? null);
   const [soundPickerOpen, setSoundPickerOpen] = useState(false);
+  const [editStudioOpen, setEditStudioOpen] = useState(false);
   const autoOpenedSound = useRef(false);
   // Paid videos: OFF by default, so posting behaves exactly as it always has
   // until the creator deliberately turns this on and picks a price.
@@ -349,6 +351,16 @@ export function UploadDialog({
                   {chosenSound || !isPhoto ? "· Change" : "· Browse"}
                 </span>
               </button>
+              {!isPhoto && file && (
+                <button
+                  type="button"
+                  onClick={() => setEditStudioOpen(true)}
+                  className="flex items-center gap-1.5 rounded-full bg-secondary px-3 py-2 text-xs font-semibold transition hover:bg-accent"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-[#fe2c55]" />
+                  Edit video
+                </button>
+              )}
               {isPhoto && chosenSound && (
                 <button
                   type="button"
@@ -515,6 +527,16 @@ export function UploadDialog({
             ? "Pick an original sound from another Coolerup video to play on your photo."
             : "Keep your voice, or use an original sound from another Coolerup video."
         }
+      />
+      <TikTokVideoEditorModal
+        open={editStudioOpen}
+        file={!isPhoto ? file : null}
+        onClose={() => setEditStudioOpen(false)}
+        onApply={(editedFile) => {
+          setFiles((prev) => (prev.length > 0 ? [editedFile, ...prev.slice(1)] : [editedFile]));
+        }}
+        onOpenSoundPicker={() => setSoundPickerOpen(true)}
+        soundLabel={chosenSound ? chosenSound.title : "Original sound"}
       />
     </>
   );

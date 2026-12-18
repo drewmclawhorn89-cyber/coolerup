@@ -185,7 +185,73 @@ type TopTabsCtx = {
   items: TopTabItem[];
   christmas: boolean;
   onSearch: () => void;
+  onLive?: () => void;
 };
+
+function LiveTvIcon({ active }: { active?: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 28 28"
+      fill="none"
+      aria-hidden="true"
+      className={`size-[26px] ${active ? "text-[#fe2c55]" : "text-white"}`}
+    >
+      <path
+        d="M9.5 4.5L13.5 8.5M18.5 4.5L14.5 8.5"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+      <rect x="3.5" y="8.5" width="21" height="15" rx="4" stroke="currentColor" strokeWidth="2" />
+      <text
+        x="14"
+        y="18.2"
+        textAnchor="middle"
+        fill="currentColor"
+        fontSize="7.4"
+        fontWeight="800"
+        letterSpacing="0.4"
+        fontFamily="system-ui, -apple-system, sans-serif"
+      >
+        LIVE
+      </text>
+    </svg>
+  );
+}
+
+function HomeNavIcon({ active }: { active: boolean }) {
+  if (active) {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true" className="h-[22px] w-[22px]">
+        <path
+          d="M12 2.8c-.45 0-.9.16-1.26.47L3.4 9.54A1.75 1.75 0 0 0 2.8 10.87V19.5A1.75 1.75 0 0 0 4.55 21.25H9.6c.41 0 .75-.34.75-.75v-4.9c0-.41.34-.75.75-.75h1.8c.41 0 .75.34.75.75v4.9c0 .41.34.75.75.75h5.05a1.75 1.75 0 0 0 1.75-1.75v-8.63c0-.51-.22-1-.6-1.33l-7.34-6.27A1.95 1.95 0 0 0 12 2.8Z"
+          fill="currentColor"
+        />
+      </svg>
+    );
+  }
+  return <Home className="h-[22px] w-[22px]" />;
+}
+
+function InboxNavIcon({ active }: { active: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="h-[22px] w-[22px]">
+      <path
+        d="M5 4.25h14A2.75 2.75 0 0 1 21.75 7v8.5A2.75 2.75 0 0 1 19 18.25H9.8l-4.05 2.95c-.55.4-1.3.01-1.3-.67v-2.3A2.75 2.75 0 0 1 2.25 15.5V7A2.75 2.75 0 0 1 5 4.25Z"
+        fill={active ? "currentColor" : "none"}
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M8.5 11.25h7"
+        stroke={active ? "#000000" : "currentColor"}
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
 
 // The top-tabs bar lives at module scope on purpose. When it was declared inside
 // `Index` it got a brand-new component identity on every render, so React tore
@@ -193,7 +259,7 @@ type TopTabsCtx = {
 // on every state change. That made the arrow buttons look dead: they scrolled,
 // then the strip remounted and snapped back. Keeping it stable fixes that.
 function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx }) {
-  const { items, christmas, onSearch } = ctx;
+  const { items, christmas, onSearch, onLive } = ctx;
   const stripRef = useRef<HTMLDivElement | null>(null);
   const btnRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [ends, setEnds] = useState({ atStart: true, atEnd: false });
@@ -272,14 +338,29 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
   }, [activeIndex, items.length]);
 
   const arrowClass =
-    "flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/10 bg-black/40 text-white/80 transition hover:bg-white/15 hover:text-white disabled:pointer-events-none disabled:opacity-25";
+    "flex h-6 w-5 shrink-0 items-center justify-center rounded-full text-white/75 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] transition hover:text-white disabled:pointer-events-none disabled:opacity-20";
   const mask = ends.atEnd
     ? undefined
-    : "linear-gradient(to right, black 0, black calc(100% - 24px), transparent 100%)";
+    : "linear-gradient(to right, black 0, black calc(100% - 20px), transparent 100%)";
 
   return (
     <div className={`${className} ${christmas ? "christmas-tabs" : ""}`}>
       {christmas && <ChristmasLights />}
+      {onLive && (
+        <button
+          type="button"
+          onClick={onLive}
+          aria-label="Watch LIVE"
+          title="LIVE"
+          className="mr-0.5 flex h-8 w-8 shrink-0 items-center justify-center drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] transition hover:opacity-80"
+        >
+          <LiveTvIcon
+            active={items.some((item) =>
+              item.children?.some((child) => child.key === "live" && child.active),
+            )}
+          />
+        </button>
+      )}
       <button
         type="button"
         onClick={() => step("left")}
@@ -305,7 +386,7 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
                   }}
                   type="button"
                   aria-current={item.active ? "page" : undefined}
-                  className={`flex shrink-0 items-center gap-1 whitespace-nowrap border-b-2 py-1 text-[13px] transition-colors ${
+                  className={`relative flex shrink-0 items-center gap-1 whitespace-nowrap border-b-0 py-1.5 text-[15px] [text-shadow:0_1px_3px_rgba(0,0,0,0.85)] transition-colors md:border-b-2 md:py-1 md:text-[13px] md:[text-shadow:none] ${
                     item.active
                       ? "border-white font-bold text-white"
                       : "border-transparent font-medium text-white/70 hover:text-white"
@@ -314,6 +395,12 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
                   {item.icon}
                   {item.children.find((c) => c.active)?.label ?? item.label}
                   <ChevronDown className="size-3.5" />
+                  {item.active && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -bottom-0.5 left-1/2 h-[2.5px] w-7 -translate-x-1/2 rounded-full bg-white md:hidden"
+                    />
+                  )}
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-44">
@@ -338,7 +425,7 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
               type="button"
               onClick={item.onClick}
               aria-current={item.active ? "page" : undefined}
-              className={`flex shrink-0 items-center gap-1 whitespace-nowrap border-b-2 py-1 text-[13px] transition-colors ${
+              className={`relative flex shrink-0 items-center gap-1 whitespace-nowrap border-b-0 py-1.5 text-[15px] [text-shadow:0_1px_3px_rgba(0,0,0,0.85)] transition-colors md:border-b-2 md:py-1 md:text-[13px] md:[text-shadow:none] ${
                 item.active
                   ? "border-white font-bold text-white"
                   : "border-transparent font-medium text-white/70 hover:text-white"
@@ -346,6 +433,12 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
             >
               {item.icon}
               {item.label}
+              {item.active && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -bottom-0.5 left-1/2 h-[2.5px] w-7 -translate-x-1/2 rounded-full bg-white md:hidden"
+                />
+              )}
             </button>
           ),
         )}
@@ -360,14 +453,14 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
         <ChevronRight className="size-4" />
       </button>
       {/* Search stays beside the tabs on phones without overlapping them. */}
-      <div className="ml-1 flex shrink-0 items-center gap-1 md:hidden">
+      <div className="ml-0.5 flex shrink-0 items-center gap-1 md:hidden">
         <button
           type="button"
           aria-label="Search videos"
           onClick={onSearch}
-          className="flex h-7 w-7 items-center justify-center rounded-full border border-white/10 bg-black/40 text-white/85 transition hover:bg-white/15"
+          className="flex h-8 w-8 items-center justify-center text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] transition hover:opacity-80"
         >
-          <Search className="size-3.5" />
+          <Search className="size-[22px] stroke-[2.25]" />
         </button>
       </div>
     </div>
@@ -1490,13 +1583,14 @@ function Index() {
     items: topTabItems,
     christmas,
     onSearch: () => void navigate({ to: "/search" }),
+    onLive: () => pickFeedTab("live"),
   };
 
   // On the mobile video feed, the top tabs sit on top of the edge-to-edge
   // full-screen video (no black bar shrinking the frame). Non-feed tabs keep
   // a solid bar above their scrollable list.
   const topTabsFeedClass =
-    "absolute inset-x-0 top-0 z-30 flex shrink-0 items-center gap-1 bg-gradient-to-b from-black/75 via-black/35 to-transparent px-2 pb-4 " +
+    "absolute inset-x-0 top-0 z-30 flex shrink-0 items-center gap-1 bg-gradient-to-b from-black/65 via-black/20 to-transparent px-2.5 pb-4 " +
     "md:relative md:inset-x-auto md:top-auto md:gap-2 md:border-b md:border-white/10 md:bg-background md:bg-none md:px-4 md:pb-2 md:pt-2 " +
     (christmas
       ? "pt-[calc(max(0.5rem,env(safe-area-inset-top))+0.65rem)]"
@@ -2316,7 +2410,7 @@ function Index() {
             aria-label="Phone navigation"
             className={`mobile-bottom-nav grid w-full grid-cols-5 place-items-center gap-0 rounded-none border-0 px-0 md:hidden ${
               isFeedView
-                ? "absolute inset-x-0 bottom-0 z-30 bg-gradient-to-t from-black/90 via-black/65 to-transparent pt-2"
+                ? "absolute inset-x-0 bottom-0 z-30 border-t border-white/10 bg-black"
                 : "shrink-0 border-t border-white/10 bg-background/95 backdrop-blur"
             }`}
           >
@@ -2332,13 +2426,17 @@ function Index() {
                       if (id === "foryou") setFeedTab("foryou");
                     }}
                     aria-current={isCurrent ? "page" : undefined}
-                    className={`h-14 min-w-0 flex-col gap-1 rounded-none px-0 text-[10px] transition-colors ${
+                    className={`h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] transition-colors ${
                       isCurrent
                         ? "font-semibold text-white"
                         : "font-medium text-white/60 hover:text-white"
                     }`}
                   >
-                    <Icon className="h-5 w-5" />
+                    {id === "foryou" ? (
+                      <HomeNavIcon active={isCurrent} />
+                    ) : (
+                      <Icon className="h-[22px] w-[22px]" />
+                    )}
                     {label}
                   </Button>
                 );
@@ -2349,12 +2447,11 @@ function Index() {
               onClick={() =>
                 guardOnboarding(() => (auth.user ? setCreateMenuOpen(true) : auth.signIn()))
               }
-              style={{ backgroundColor: "#ec4899", color: "#ffffff" }}
-              className="create-dual-accent m-auto h-9 w-10 rounded-lg px-0 [&_svg]:size-6"
+              className="create-dual-accent m-auto h-8 w-11 rounded-[9px] bg-white px-0 text-black [&_svg]:size-6"
             >
-              <Plus />
+              <Plus strokeWidth={2.75} />
             </Button>
-            {NAV.filter((n) => n.id === "inbox").map(({ id, label, icon: Icon }) => {
+            {NAV.filter((n) => n.id === "inbox").map(({ id, label }) => {
               const isCurrent = activeTab === id;
               return (
                 <Fragment key={id}>
@@ -2362,14 +2459,14 @@ function Index() {
                     variant="ghost"
                     onClick={() => setTab(id)}
                     aria-current={isCurrent ? "page" : undefined}
-                    className={`relative h-14 min-w-0 flex-col gap-1 rounded-none px-0 text-[10px] transition-colors ${
+                    className={`relative h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] transition-colors ${
                       isCurrent
                         ? "font-semibold text-white"
                         : "font-medium text-white/60 hover:text-white"
                     }`}
                   >
                     <span className="relative">
-                      <Icon className="h-5 w-5" />
+                      <InboxNavIcon active={isCurrent} />
                       {unreadCount > 0 && (
                         <span className="absolute -right-2 -top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#fe2c55] px-1 text-[9px] font-bold tabular-nums text-white">
                           {unreadCount > 99 ? "99+" : unreadCount}
@@ -2386,7 +2483,7 @@ function Index() {
                 to="/u/$username"
                 params={{ username: auth.handle }}
                 aria-label="Profile"
-                className="flex h-14 min-w-0 flex-col items-center justify-center gap-1 rounded-none px-0 text-[10px] font-medium text-white/75 transition-colors hover:text-white [&_svg]:size-5"
+                className="flex h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 text-[10px] font-medium text-white/75 transition-colors hover:text-white [&_svg]:size-[22px]"
               >
                 <User />
                 Profile
@@ -2396,7 +2493,7 @@ function Index() {
                 variant="ghost"
                 aria-label="Profile"
                 onClick={() => auth.signIn()}
-                className="h-14 min-w-0 flex-col gap-1 rounded-none px-0 text-[10px] font-medium text-white/75 transition-colors hover:text-white [&_svg]:size-5"
+                className="h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] font-medium text-white/75 transition-colors hover:text-white [&_svg]:size-[22px]"
               >
                 <User />
                 Profile

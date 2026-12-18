@@ -279,19 +279,32 @@ describe("Facebook-style profile page additions", () => {
     expect(saved.lifeEvents[0]?.title).toBe("Moved to Seattle");
   });
 
-  it("preserves _fb_page and offers Add to Page inside EditProfileDialog", async () => {
-    render(<EditProfileDialog open onOpenChange={vi.fn()} />);
-
-    const addBtn = await waitFor(() =>
-      screen.getByRole("button", { name: /Add to Page \(Intro, Hobbies, Life events\)/i }),
-    );
-    expect(addBtn).toBeTruthy();
+  it("preserves _fb_page, closes EditProfileDialog when Add to Page is clicked, and opens Add to Your Page cleanly", async () => {
+    const onOpenChange = vi.fn();
+    render(<EditProfileDialog open onOpenChange={onOpenChange} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => {
       expect(mockState.savedLinksPayload).not.toBeNull();
     });
     expect(mockState.savedLinksPayload?.[FACEBOOK_PAGE_ADDONS_KEY]).toBeTruthy();
+
+    const addBtn = await waitFor(() =>
+      screen.getByRole("button", { name: /Add to Page \(Intro, Hobbies, Life events\)/i }),
+    );
+    fireEvent.click(addBtn);
+
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    const title = await waitFor(() => screen.getByText("Add to Your Page"));
+    expect(title).toBeTruthy();
+
+    // Section headers expand and collapse cleanly on click
+    const pageCategoryBtn = screen.getByRole("button", { name: /Page Category/i });
+    expect(pageCategoryBtn.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(pageCategoryBtn);
+    expect(pageCategoryBtn.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(pageCategoryBtn);
+    expect(pageCategoryBtn.getAttribute("aria-expanded")).toBe("true");
   });
 
   it("wires Facebook profile add-ons into u.$username.tsx without showing Add to page or Balance buttons on the profile bar", () => {

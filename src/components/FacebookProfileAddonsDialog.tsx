@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Briefcase,
   CalendarHeart,
+  ChevronDown,
+  ChevronRight,
   ExternalLink,
   Film,
   Gamepad2,
@@ -102,25 +104,29 @@ export function FacebookProfileAddonsDialog({
   const [draft, setDraft] = useState<FacebookPageAddons>(() =>
     normalizeFacebookPageAddons(initialAddons),
   );
-  const [expanded, setExpanded] = useState<FacebookSectionKey>("intro");
+  const [expanded, setExpanded] = useState<FacebookSectionKey | null>("intro");
   const [customHobby, setCustomHobby] = useState("");
   const [eventTitle, setEventTitle] = useState("");
   const [eventCategory, setEventCategory] = useState<LifeEventCategory>("milestone");
   const [eventYear, setEventYear] = useState("");
   const [eventNote, setEventNote] = useState("");
   const [saving, setSaving] = useState(false);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
-    const normalized = normalizeFacebookPageAddons(initialAddons);
-    setDraft(normalized);
-    setCustomHobby("");
-    setEventTitle("");
-    setEventCategory("milestone");
-    setEventYear("");
-    setEventNote("");
-    const firstActive = SECTION_LIST.find((s) => normalized.enabledSections[s.key])?.key ?? "intro";
-    setExpanded(firstActive);
+    if (open && !wasOpenRef.current) {
+      const normalized = normalizeFacebookPageAddons(initialAddons);
+      setDraft(normalized);
+      setCustomHobby("");
+      setEventTitle("");
+      setEventCategory("milestone");
+      setEventYear("");
+      setEventNote("");
+      const firstActive =
+        SECTION_LIST.find((s) => normalized.enabledSections[s.key])?.key ?? "intro";
+      setExpanded(firstActive);
+    }
+    wasOpenRef.current = open;
   }, [open, initialAddons]);
 
   const toggleSection = (key: FacebookSectionKey, enabled: boolean) => {
@@ -247,16 +253,28 @@ export function FacebookProfileAddonsDialog({
             return (
               <div
                 key={section.key}
-                className="overflow-hidden rounded-xl border border-border bg-background/40"
+                className="overflow-hidden rounded-xl border border-white/15 bg-zinc-900"
               >
                 <div className="flex items-center justify-between gap-3 px-3.5 py-3">
                   <button
                     type="button"
-                    onClick={() => setExpanded(section.key)}
-                    className="min-w-0 flex-1 text-left"
+                    aria-expanded={isOpen}
+                    onClick={() => setExpanded((cur) => (cur === section.key ? null : section.key))}
+                    className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 text-left"
                   >
-                    <p className="text-sm font-semibold">{section.title}</p>
-                    <p className="truncate text-xs text-muted-foreground">{section.subtitle}</p>
+                    {isOpen ? (
+                      <ChevronDown className="h-4 w-4 shrink-0 text-white/70" aria-hidden />
+                    ) : (
+                      <ChevronRight className="h-4 w-4 shrink-0 text-white/70" aria-hidden />
+                    )}
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-semibold text-white">
+                        {section.title}
+                      </span>
+                      <span className="block truncate text-xs text-white/65">
+                        {section.subtitle}
+                      </span>
+                    </span>
                   </button>
                   <Switch
                     checked={isEnabled}
@@ -266,7 +284,7 @@ export function FacebookProfileAddonsDialog({
                 </div>
 
                 {isOpen && (
-                  <div className="space-y-3 border-t border-border/70 px-3.5 py-3">
+                  <div className="space-y-3 border-t border-white/10 px-3.5 py-3">
                     {section.key === "page_category" && (
                       <div className="space-y-2.5">
                         <label className="block text-xs font-medium text-muted-foreground">
@@ -398,7 +416,7 @@ export function FacebookProfileAddonsDialog({
                                 },
                               }))
                             }
-                            className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+                            className="flex h-10 w-full rounded-md border border-white/20 bg-zinc-950 px-3 py-2 text-sm text-white"
                           >
                             {RELATIONSHIP_STATUS_OPTIONS.map((opt) => (
                               <option key={opt.value || "none"} value={opt.value}>
@@ -564,7 +582,7 @@ export function FacebookProfileAddonsDialog({
                               onChange={(e) =>
                                 setEventCategory(e.target.value as LifeEventCategory)
                               }
-                              className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+                              className="flex h-10 w-full rounded-md border border-white/20 bg-zinc-950 px-3 py-2 text-sm text-white"
                             >
                               {LIFE_EVENT_CATEGORIES.map((c) => (
                                 <option key={c.value} value={c.value}>

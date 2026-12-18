@@ -399,6 +399,8 @@ export function EditVideoDialog({ video, open, onClose, onSaved }: Props) {
                 disabled={saving}
                 onOpenSoundPicker={() => setSoundPickerOpen(true)}
                 soundLabel={chosenSound ? chosenSound.title : "Original sound"}
+                userId={video.user_id ?? null}
+                authorHandle={username || video.username}
               />
             </div>
           )}

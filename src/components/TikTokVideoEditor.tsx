@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  BookmarkPlus,
+  Clapperboard,
   FlipHorizontal2,
   Gauge,
+  LayoutTemplate,
   Loader2,
   Music,
   Pause,
@@ -36,8 +39,24 @@ import {
   type VideoStickerOverlay,
   type VideoTextOverlay,
 } from "@/lib/videoEdit";
+import {
+  BUILTIN_VIDEO_TEMPLATES,
+  COOLERUP_TEMPLATES_CHANGED_EVENT,
+  TEMPLATE_CATEGORY_TABS,
+  applyTemplateToEditOptions,
+  createTemplateFromEditOptions,
+  deleteCustomTemplate,
+  extractVideoTemplatesFromLinks,
+  loadLocalCustomTemplates,
+  mergeCustomTemplateLists,
+  saveCustomTemplate,
+  totalTemplateDuration,
+  type TemplateCategory,
+  type VideoTemplate,
+} from "@/lib/videoTemplates";
 
-export type EditorToolTab = "trim" | "speed" | "filters" | "text" | "stickers" | "audio";
+export type EditorToolTab =
+  "trim" | "speed" | "filters" | "text" | "stickers" | "audio" | "templates";
 
 const TEXT_COLORS = ["#FFFFFF", "#000000", "#FE2C55", "#25F4EE", "#FACC15", "#22C55E", "#A855F7"];
 
@@ -112,6 +131,10 @@ export function TikTokVideoEditor({
   disabled = false,
   onOpenSoundPicker,
   soundLabel,
+  userId,
+  authorHandle,
+  profileLinks,
+  onOpenTemplateStudio,
 }: {
   previewSrc: string;
   options: VideoEditOptions;
@@ -119,6 +142,10 @@ export function TikTokVideoEditor({
   disabled?: boolean | undefined;
   onOpenSoundPicker?: (() => void) | undefined;
   soundLabel?: string | undefined;
+  userId?: string | null | undefined;
+  authorHandle?: string | null | undefined;
+  profileLinks?: unknown;
+  onOpenTemplateStudio?: (() => void) | undefined;
 }) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -129,6 +156,46 @@ export function TikTokVideoEditor({
   const [selectedStickerId, setSelectedStickerId] = useState<string | null>(null);
   const [draftText, setDraftText] = useState("");
   const dragRef = useRef<{ kind: "text" | "sticker"; id: string } | null>(null);
+  const [templateCat, setTemplateCat] = useState<"all" | TemplateCategory>("all");
+  const [appliedTemplateId, setAppliedTemplateId] = useState<string | null>(null);
+  const [saveTplOpen, setSaveTplOpen] = useState(false);
+  const [tplName, setTplName] = useState("");
+  const [tplCategory, setTplCategory] = useState<TemplateCategory>("custom");
+  const [savingTpl, setSavingTpl] = useState(false);
+  const [customTemplates, setCustomTemplates] = useState<VideoTemplate[]>(() =>
+    mergeCustomTemplateLists(
+      extractVideoTemplatesFromLinks(profileLinks),
+      loadLocalCustomTemplates(userId),
+    ),
+  );
+
+  useEffect(() => {
+    setCustomTemplates(
+      mergeCustomTemplateLists(
+        extractVideoTemplatesFromLinks(profileLinks),
+        loadLocalCustomTemplates(userId),
+      ),
+    );
+  }, [userId, profileLinks]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{ userId?: string | null; items?: VideoTemplate[] }>).detail;
+      if (detail?.items && (!detail.userId || detail.userId === userId)) {
+        setCustomTemplates(detail.items);
+      } else {
+        setCustomTemplates(
+          mergeCustomTemplateLists(
+            extractVideoTemplatesFromLinks(profileLinks),
+            loadLocalCustomTemplates(userId),
+          ),
+        );
+      }
+    };
+    window.addEventListener(COOLERUP_TEMPLATES_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(COOLERUP_TEMPLATES_CHANGED_EVENT, onChanged);
+  }, [userId, profileLinks]);
 
   const selectedText = options.textOverlays.find((t) => t.id === selectedTextId) ?? null;
   const selectedSticker = options.stickerOverlays.find((s) => s.id === selectedStickerId) ?? null;
@@ -280,8 +347,59 @@ export function TikTokVideoEditor({
       : null,
   ].filter(Boolean);
 
+  async function handleSaveCurrentAsTemplate() {
+    if (savingTpl) return;
+    const cleanName = tplName.trim();
+    if (!cleanName) {
+      toast.error("Give your template a name");
+      return;
+    }
+    setSavingTpl(true);
+    try {
+      const draft = createTemplateFromEditOptions({
+        name: cleanName,
+        category: tplCategory,
+        soundTitle: soundLabel || "Original sound",
+        options,
+        authorHandle: authorHandle ?? undefined,
+      });
+      const res = await saveCustomTemplate(userId, draft, profileLinks);
+      if (!res.ok) {
+        toast.error(res.error ?? "Couldn't save template");
+        return;
+      }
+      if (res.items) setCustomTemplates(res.items);
+      if (res.data) setAppliedTemplateId(res.data.id);
+      setTplName("");
+      setSaveTplOpen(false);
+      toast.success(`Saved template "${cleanName}"`);
+    } finally {
+      setSavingTpl(false);
+    }
+  }
+
+  async function handleDeleteTemplate(templateId: string) {
+    const res = await deleteCustomTemplate(userId, templateId, profileLinks);
+    if (!res.ok) {
+      toast.error(res.error ?? "Couldn't delete template");
+      return;
+    }
+    setCustomTemplates(res.items);
+    if (appliedTemplateId === templateId) setAppliedTemplateId(null);
+    toast.success("Template deleted");
+  }
+
+  const allTemplates = [...customTemplates, ...BUILTIN_VIDEO_TEMPLATES];
+  const visibleTemplates =
+    templateCat === "all"
+      ? allTemplates
+      : templateCat === "custom"
+        ? customTemplates
+        : allTemplates.filter((t) => t.category === templateCat);
+
   const tools: { id: EditorToolTab; label: string; icon: React.ReactNode }[] = [
     { id: "trim", label: "Edit", icon: <Scissors className="size-4" /> },
+    { id: "templates", label: "Templates", icon: <LayoutTemplate className="size-4" /> },
     { id: "speed", label: "Speed", icon: <Gauge className="size-4" /> },
     { id: "filters", label: "Filters", icon: <SlidersHorizontal className="size-4" /> },
     { id: "text", label: "Text", icon: <Type className="size-4" /> },
@@ -425,25 +543,39 @@ export function TikTokVideoEditor({
         </div>
       </div>
 
-      {/* Active edits summary & Reset */}
+      {/* Active edits summary, Save as Template & Reset */}
       {activeCount.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-secondary/70 px-3 py-1.5 text-[11px]">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-secondary/70 px-3 py-2 text-[11px]">
           <span className="flex items-center gap-1.5 font-medium text-foreground">
             <Sparkles className="size-3.5 text-[#fe2c55]" />
             Active edits: {activeCount.join(" · ")}
           </span>
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => {
-              onChange(createDefaultEditOptions(duration));
-              setSelectedTextId(null);
-              setSelectedStickerId(null);
-            }}
-            className="flex items-center gap-1 font-semibold text-primary hover:underline disabled:opacity-50"
-          >
-            <RotateCcw className="size-3" /> Reset all
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => {
+                setActiveTool("templates");
+                setSaveTplOpen(true);
+              }}
+              className="flex items-center gap-1 font-semibold text-[#25F4EE] hover:underline disabled:opacity-50"
+            >
+              <BookmarkPlus className="size-3.5" /> Save as template
+            </button>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => {
+                onChange(createDefaultEditOptions(duration));
+                setSelectedTextId(null);
+                setSelectedStickerId(null);
+                setAppliedTemplateId(null);
+              }}
+              className="flex items-center gap-1 font-semibold text-primary hover:underline disabled:opacity-50"
+            >
+              <RotateCcw className="size-3" /> Reset all
+            </button>
+          </div>
         </div>
       )}
 
@@ -451,7 +583,7 @@ export function TikTokVideoEditor({
       <div
         role="tablist"
         aria-label="Video editor tools"
-        className="grid grid-cols-6 gap-1 rounded-xl bg-secondary p-1"
+        className="no-scrollbar flex gap-1 overflow-x-auto rounded-xl bg-secondary p-1"
       >
         {tools.map((t) => {
           const active = activeTool === t.id;
@@ -463,7 +595,7 @@ export function TikTokVideoEditor({
               aria-selected={active}
               onClick={() => setActiveTool(t.id)}
               disabled={disabled}
-              className={`flex flex-col items-center justify-center gap-1 rounded-lg py-2 text-[11px] font-semibold transition ${
+              className={`flex min-h-[44px] min-w-[54px] flex-1 shrink-0 flex-col items-center justify-center gap-1 whitespace-nowrap rounded-lg px-1.5 py-2 text-[11px] font-semibold transition ${
                 active
                   ? "bg-background text-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground"
@@ -924,6 +1056,175 @@ export function TikTokVideoEditor({
             </div>
           </div>
         )}
+        {activeTool === "templates" && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-semibold">TikTok-style Templates</p>
+                <p className="text-[11px] text-muted-foreground">
+                  Apply a look &amp; pacing preset or save your edit as a template.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {onOpenTemplateStudio && (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={onOpenTemplateStudio}
+                    className="flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg bg-secondary px-2.5 py-1.5 text-xs font-semibold hover:bg-accent"
+                  >
+                    <Clapperboard className="size-3.5 text-[#25F4EE]" />
+                    Multi-clip studio
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => setSaveTplOpen((v) => !v)}
+                  className="flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#fe2c55] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#fe2c55]/90"
+                >
+                  <BookmarkPlus className="size-3.5" />
+                  Save as template
+                </button>
+              </div>
+            </div>
+
+            {saveTplOpen && (
+              <div className="space-y-2.5 rounded-xl border border-white/15 bg-background/80 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold">Save current edit as template</span>
+                  <button
+                    type="button"
+                    onClick={() => setSaveTplOpen(false)}
+                    className="text-[11px] text-muted-foreground hover:text-foreground"
+                  >
+                    Cancel
+                  </button>
+                </div>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    value={tplName}
+                    onChange={(e) => setTplName(e.target.value)}
+                    maxLength={60}
+                    placeholder="Template name (e.g. Weekend Glow)…"
+                    disabled={savingTpl || disabled}
+                    className="min-w-0 flex-1 rounded-lg bg-secondary px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-ring"
+                  />
+                  <select
+                    aria-label="Template category"
+                    value={tplCategory}
+                    onChange={(e) => setTplCategory(e.target.value as TemplateCategory)}
+                    disabled={savingTpl || disabled}
+                    className="rounded-lg bg-secondary px-2.5 py-2 text-xs outline-none"
+                  >
+                    <option value="custom">My Templates</option>
+                    <option value="trending">Trending</option>
+                    <option value="beat_sync">Beat Sync</option>
+                    <option value="photo_dump">Photo Dump</option>
+                    <option value="aesthetic">Aesthetic</option>
+                    <option value="story">Story</option>
+                  </select>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={savingTpl || disabled}
+                    onClick={() => void handleSaveCurrentAsTemplate()}
+                    className="shrink-0 bg-[#2563EB] text-white hover:bg-[#2563EB]/90"
+                  >
+                    {savingTpl ? "Saving…" : "Save template"}
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
+              {TEMPLATE_CATEGORY_TABS.map((cat) => {
+                const active = templateCat === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setTemplateCat(cat.id)}
+                    className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                      active
+                        ? "bg-white text-black"
+                        : "bg-secondary text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {visibleTemplates.length === 0 ? (
+              <p className="py-4 text-center text-xs text-muted-foreground">
+                No templates here yet. Save your current edit above to create your first one!
+              </p>
+            ) : (
+              <div className="grid max-h-56 grid-cols-1 gap-2 overflow-y-auto overscroll-contain pr-1 sm:grid-cols-2">
+                {visibleTemplates.map((tpl) => {
+                  const selected = appliedTemplateId === tpl.id;
+                  return (
+                    <div
+                      key={tpl.id}
+                      className={`flex items-center gap-2.5 rounded-xl border p-2 transition ${
+                        selected
+                          ? "border-[#fe2c55] bg-[#fe2c55]/10"
+                          : "border-border bg-background/50"
+                      }`}
+                    >
+                      <div
+                        className={`flex h-12 w-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br ${tpl.accentGradient} text-[11px] font-bold text-white shadow-inner`}
+                      >
+                        {tpl.slots.length}x
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-xs font-semibold text-foreground">{tpl.name}</p>
+                        <p className="truncate text-[11px] text-muted-foreground">
+                          {tpl.slots.length} clip{tpl.slots.length === 1 ? "" : "s"} ·{" "}
+                          {totalTemplateDuration(tpl)}s · {tpl.speed}x
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {tpl.isCustom && (
+                          <button
+                            type="button"
+                            aria-label={`Delete ${tpl.name}`}
+                            disabled={disabled}
+                            onClick={() => void handleDeleteTemplate(tpl.id)}
+                            className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/15 hover:text-destructive"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={disabled}
+                          onClick={() => {
+                            const next = applyTemplateToEditOptions(tpl, duration);
+                            onChange(next);
+                            setAppliedTemplateId(tpl.id);
+                            setSelectedTextId(next.textOverlays[0]?.id ?? null);
+                            setSelectedStickerId(next.stickerOverlays[0]?.id ?? null);
+                            toast.success(`Applied "${tpl.name}"`);
+                          }}
+                          className={`min-h-[34px] whitespace-nowrap rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                            selected
+                              ? "bg-[#fe2c55] text-white"
+                              : "bg-secondary text-foreground hover:bg-accent"
+                          }`}
+                        >
+                          {selected ? "Applied" : "Apply"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -940,6 +1241,10 @@ export function TikTokVideoEditorModal({
   onApply,
   onOpenSoundPicker,
   soundLabel,
+  userId,
+  authorHandle,
+  profileLinks,
+  onOpenTemplateStudio,
 }: {
   open: boolean;
   file: File | null;
@@ -947,6 +1252,10 @@ export function TikTokVideoEditorModal({
   onApply: (editedFile: File) => void;
   onOpenSoundPicker?: (() => void) | undefined;
   soundLabel?: string | undefined;
+  userId?: string | null | undefined;
+  authorHandle?: string | null | undefined;
+  profileLinks?: unknown;
+  onOpenTemplateStudio?: (() => void) | undefined;
 }) {
   const [previewSrc, setPreviewSrc] = useState("");
   const [options, setOptions] = useState<VideoEditOptions>(() => createDefaultEditOptions(0));
@@ -989,32 +1298,32 @@ export function TikTokVideoEditorModal({
   }
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-end justify-center sm:items-center">
+    <div className="fixed inset-0 z-[80] flex items-end justify-center overscroll-none sm:items-center">
       <button
         type="button"
         aria-label="Close video studio"
         onClick={() => !busy && onClose()}
-        className="absolute inset-0 bg-black/75"
+        className="absolute inset-0 bg-black/80"
       />
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Video editing studio"
-        className="relative flex max-h-[94dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl bg-background text-foreground shadow-2xl sm:rounded-2xl"
+        className="relative flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden overscroll-none rounded-t-2xl border border-white/15 bg-zinc-950 text-white shadow-2xl sm:rounded-2xl"
       >
-        <header className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3">
+        <header className="flex shrink-0 touch-none items-center justify-between border-b border-white/10 px-4 py-3">
           <h2 className="text-base font-bold">Edit clip</h2>
           <button
             type="button"
             aria-label="Close"
             onClick={() => !busy && onClose()}
-            className="rounded-full p-1.5 hover:bg-muted"
+            className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-full hover:bg-white/10"
           >
             <X className="size-5" />
           </button>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y px-4 py-3">
           <TikTokVideoEditor
             previewSrc={previewSrc}
             options={options}
@@ -1022,6 +1331,10 @@ export function TikTokVideoEditorModal({
             disabled={busy}
             onOpenSoundPicker={onOpenSoundPicker}
             soundLabel={soundLabel}
+            userId={userId}
+            authorHandle={authorHandle}
+            profileLinks={profileLinks}
+            onOpenTemplateStudio={onOpenTemplateStudio}
           />
           {progress && (
             <div className="mt-3 space-y-1.5">
@@ -1039,7 +1352,7 @@ export function TikTokVideoEditorModal({
           )}
         </div>
 
-        <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-4 py-3">
+        <footer className="flex shrink-0 touch-none items-center justify-end gap-2 border-t border-white/10 bg-zinc-950 px-4 py-3">
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             Cancel
           </Button>

@@ -91,6 +91,9 @@ const PhotoDialog = lazy(() =>
 const StoryCreatorDialog = lazy(() =>
   import("@/components/StoryCreatorDialog").then((m) => ({ default: m.StoryCreatorDialog })),
 );
+const TikTokTemplateStudio = lazy(() =>
+  import("@/components/TikTokTemplateStudio").then((m) => ({ default: m.TikTokTemplateStudio })),
+);
 import { StoriesTray } from "@/components/StoriesTray";
 import {
   fetchMyLikes,
@@ -692,9 +695,11 @@ function Index() {
   }, []);
   const [uploading, setUploading] = useState(false);
   const [uploadFull, setUploadFull] = useState(false);
+  const [uploadInitialFiles, setUploadInitialFiles] = useState<File[] | null>(null);
   const [recordingOpen, setRecordingOpen] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [storyCreatorOpen, setStoryCreatorOpen] = useState(false);
+  const [templateStudioOpen, setTemplateStudioOpen] = useState(false);
   /** Set when a viewer taps a card on the LIVE tab; opens that room. */
   const [liveWatchHost, setLiveWatchHost] = useState<LiveHost | null>(null);
   // Keep the create menu mounted after its first open. "Go live" closes the
@@ -2539,13 +2544,37 @@ function Index() {
             onPhoto={() => setPhotoOpen(true)}
             onUpload={() =>
               guardOnboarding(() => {
+                setUploadInitialFiles(null);
                 setUploadFull(false);
                 setUploading(true);
               })
             }
+            onTemplates={() => guardOnboarding(() => setTemplateStudioOpen(true))}
             onStory={() =>
               guardOnboarding(() => (auth.user ? setStoryCreatorOpen(true) : auth.signIn()))
             }
+          />
+        </Suspense>
+      )}
+
+      {templateStudioOpen && (
+        <Suspense fallback={null}>
+          <TikTokTemplateStudio
+            open={templateStudioOpen}
+            onClose={() => setTemplateStudioOpen(false)}
+            userId={auth.user?.id}
+            authorHandle={auth.handle}
+            profileLinks={auth.profile?.links}
+            onExported={(exportedFile) => {
+              if (!auth.user) {
+                toast.success("Sign in to post your template video");
+                auth.signIn();
+                return;
+              }
+              setUploadInitialFiles([exportedFile]);
+              setUploadFull(false);
+              setUploading(true);
+            }}
           />
         </Suspense>
       )}
@@ -2565,9 +2594,14 @@ function Index() {
           <UploadDialog
             defaultUsername={auth.handle ?? auth.onboarding.username ?? "user"}
             full={uploadFull}
-            onClose={() => setUploading(false)}
+            initialFiles={uploadInitialFiles ?? undefined}
+            onClose={() => {
+              setUploading(false);
+              setUploadInitialFiles(null);
+            }}
             onDone={() => {
               setUploading(false);
+              setUploadInitialFiles(null);
               setTab("foryou");
               load();
             }}

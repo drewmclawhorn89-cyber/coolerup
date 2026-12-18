@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Music, Search, SlidersHorizontal, Upload, X } from "lucide-react";
+import { LayoutTemplate, Music, Search, SlidersHorizontal, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { readBool } from "@/lib/prefs";
 import { isCellularConnection } from "@/lib/network";
@@ -8,6 +8,7 @@ import { describeUploadError, withUploadRetry } from "@/lib/uploadErrors";
 import { fetchTracks, type Track } from "@/components/MusicPlayer";
 import { SoundPickerDialog } from "@/components/SoundPickerDialog";
 import { TikTokVideoEditorModal } from "@/components/TikTokVideoEditor";
+import { TikTokTemplateStudio } from "@/components/TikTokTemplateStudio";
 import type { Sound } from "@/lib/sounds";
 import { PaidVideoFields, paidSelectionInvalid } from "@/components/PaidVideoFields";
 import { MatureVideoFields } from "@/components/MatureVideoFields";
@@ -29,6 +30,7 @@ export function UploadDialog({
   defaultUsername,
   full = false,
   sound,
+  initialFiles,
 }: {
   onClose: () => void;
   onDone: () => void;
@@ -36,9 +38,11 @@ export function UploadDialog({
   full?: boolean;
   /** Pre-selected sound ("Use this sound" from a sound page). */
   sound?: Sound | null;
+  /** Pre-selected files (e.g. rendered from TikTokTemplateStudio). */
+  initialFiles?: File[] | undefined;
 }) {
   const auth = useAuth();
-  const [files, setFiles] = useState<File[]>([]);
+  const [files, setFiles] = useState<File[]>(() => initialFiles ?? []);
   const file = files[0] ?? null;
   const [preview, setPreview] = useState("");
   const [username, setUsername] = useState(defaultUsername);
@@ -54,7 +58,8 @@ export function UploadDialog({
   const [chosenSound, setChosenSound] = useState<Sound | null>(sound ?? null);
   const [soundPickerOpen, setSoundPickerOpen] = useState(false);
   const [editStudioOpen, setEditStudioOpen] = useState(false);
-  const autoOpenedSound = useRef(false);
+  const [templateStudioOpen, setTemplateStudioOpen] = useState(false);
+  const autoOpenedSound = useRef(Boolean(initialFiles && initialFiles.length > 0));
   // Paid videos: OFF by default, so posting behaves exactly as it always has
   // until the creator deliberately turns this on and picks a price.
   const [isPaid, setIsPaid] = useState(false);
@@ -361,6 +366,16 @@ export function UploadDialog({
                   Edit video
                 </button>
               )}
+              {!full && (
+                <button
+                  type="button"
+                  onClick={() => setTemplateStudioOpen(true)}
+                  className="flex items-center gap-1.5 rounded-full bg-secondary px-3 py-2 text-xs font-semibold transition hover:bg-accent"
+                >
+                  <LayoutTemplate className="h-3.5 w-3.5 text-[#25F4EE]" />
+                  Templates
+                </button>
+              )}
               {isPhoto && chosenSound && (
                 <button
                   type="button"
@@ -537,6 +552,25 @@ export function UploadDialog({
         }}
         onOpenSoundPicker={() => setSoundPickerOpen(true)}
         soundLabel={chosenSound ? chosenSound.title : "Original sound"}
+        userId={auth.user?.id}
+        authorHandle={auth.handle}
+        profileLinks={auth.profile?.links}
+        onOpenTemplateStudio={() => {
+          setEditStudioOpen(false);
+          setTemplateStudioOpen(true);
+        }}
+      />
+      <TikTokTemplateStudio
+        open={templateStudioOpen}
+        onClose={() => setTemplateStudioOpen(false)}
+        initialFiles={files.length > 0 ? files : undefined}
+        userId={auth.user?.id}
+        authorHandle={auth.handle}
+        profileLinks={auth.profile?.links}
+        onExported={(exportedFile) => {
+          autoOpenedSound.current = true;
+          setFiles([exportedFile]);
+        }}
       />
     </>
   );

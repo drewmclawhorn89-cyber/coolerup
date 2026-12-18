@@ -6,6 +6,7 @@ import {
   Gift,
   Heart,
   Image as ImageIcon,
+  LayoutTemplate,
   Loader2,
   Lock,
   MessageCircle,
@@ -155,6 +156,7 @@ type Props = {
   onPhoto: () => void;
   onUpload: () => void;
   onStory?: () => void;
+  onTemplates?: () => void;
 };
 
 const viewerId = () =>
@@ -204,6 +206,7 @@ export function LiveStreamDialog({
   onPhoto,
   onUpload,
   onStory,
+  onTemplates,
 }: Props) {
   const music = useMusicPlayer();
   const [mode, setMode] = useState<Mode>(null);
@@ -1572,6 +1575,32 @@ export function LiveStreamDialog({
                 </span>
               </span>
             </button>
+            {onTemplates && (
+              <button
+                onClick={() => {
+                  closeMenu();
+                  onTemplates();
+                }}
+                type="button"
+                data-testid="templates-menu-button"
+                className="box-border flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-2xl border border-white/10 px-4 py-[14px] text-left hover:bg-white/5"
+              >
+                <span
+                  data-testid="create-sheet-row-icon"
+                  className="flex h-[52px] w-[52px] min-w-[52px] shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-[#25f4ee] via-[#2563EB] to-[#fe2c55] text-white"
+                >
+                  <LayoutTemplate />
+                </span>
+                <span className="min-w-0 flex-1 overflow-hidden">
+                  <span className="block w-full truncate text-[17px] font-semibold leading-tight text-white">
+                    Templates
+                  </span>
+                  <span className="block w-full truncate text-[14px] leading-snug text-zinc-400">
+                    Use beat-sync templates or create your own
+                  </span>
+                </span>
+              </button>
+            )}
             {onStory && (
               <button
                 onClick={() => {

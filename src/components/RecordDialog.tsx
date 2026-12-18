@@ -846,6 +846,9 @@ export function RecordDialog({
         }}
         onOpenSoundPicker={() => setSoundPickerOpen(true)}
         soundLabel={chosenSound ? chosenSound.title : "Original sound"}
+        userId={auth.user?.id}
+        authorHandle={auth.handle}
+        profileLinks={auth.profile?.links}
       />
     </>
   );

@@ -13,6 +13,7 @@ import { errorText } from "@/lib/uploadErrors";
 import { checkCustomizationTextSafety } from "@/lib/profileCustomization";
 import { FacebookProfileAddonsDialog } from "@/components/FacebookProfileAddonsDialog";
 import { extractFacebookPageAddons, FACEBOOK_PAGE_ADDONS_KEY } from "@/lib/facebookProfileAddons";
+import { VIDEO_TEMPLATES_KEY } from "@/lib/videoTemplates";
 
 export const LINK_FIELDS = [
   { key: "tiktok", label: "TikTok", placeholder: "https://tiktok.com/@you" },
@@ -120,6 +121,9 @@ export function EditProfileDialog({
       }
       if (existingRawLinks[FACEBOOK_PAGE_ADDONS_KEY] !== undefined) {
         cleanLinks[FACEBOOK_PAGE_ADDONS_KEY] = existingRawLinks[FACEBOOK_PAGE_ADDONS_KEY];
+      }
+      if (existingRawLinks[VIDEO_TEMPLATES_KEY] !== undefined) {
+        cleanLinks[VIDEO_TEMPLATES_KEY] = existingRawLinks[VIDEO_TEMPLATES_KEY];
       }
     }
     for (const f of LINK_FIELDS) {

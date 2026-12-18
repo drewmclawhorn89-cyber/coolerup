@@ -120,54 +120,68 @@ describe("ShareMenu", () => {
     expect(screen.getByTestId("bottom-nav-hidden")).toHaveTextContent("false");
   });
 
-  it("aligns the 4x2 grid with 64px circle icons and preserves empty slots in row 2", () => {
+  it("lines up all ShareMenu buttons row by row in a single 4-column grid without empty spacer holes", () => {
     render(
       <ShareMenu
         video={sampleVideo}
         qualityLabel="Auto"
+        muted={false}
+        repostCount={42}
         onOpenQuality={() => {}}
         onReport={() => {}}
+        onToggleMute={() => {}}
+        onToggleRepost={() => {}}
         onClose={() => {}}
         onShared={() => {}}
       />,
     );
 
-    const labels = ["Share", "Copy link", "Download", "Save offline", "Quality · Auto", "Report"];
-    for (const label of labels) {
+    const dialog = screen.getByRole("dialog", { name: "Share" });
+    const grids = dialog.querySelectorAll("div.grid.grid-cols-4");
+    expect(grids).toHaveLength(1);
+
+    const expectedOrder = [
+      "Share",
+      "Copy link",
+      "Download",
+      "Save offline",
+      "Add to story",
+      "Mute",
+      "Repost · 42",
+      "Quality · Auto",
+      "Report",
+    ];
+    const children = Array.from(grids[0]!.children);
+    expect(children).toHaveLength(expectedOrder.length);
+    expect(children.every((el) => el.tagName === "BUTTON")).toBe(true);
+    expect(children.some((el) => el.getAttribute("aria-hidden") === "true")).toBe(false);
+
+    expectedOrder.forEach((label, idx) => {
       const btn = screen.getByRole("button", { name: label });
+      expect(children[idx]).toBe(btn);
       const circle = btn.querySelector("div");
       expect(circle?.className).toContain("h-16");
       expect(circle?.className).toContain("w-16");
-    }
-
-    const shareBtn = screen.getByRole("button", { name: "Share" });
-    const copyBtn = screen.getByRole("button", { name: "Copy link" });
-    const downloadBtn = screen.getByRole("button", { name: "Download" });
-    const offlineBtn = screen.getByRole("button", { name: "Save offline" });
-    const qualityBtn = screen.getByRole("button", { name: "Quality · Auto" });
-    const reportBtn = screen.getByRole("button", { name: "Report" });
-
-    expect(shareBtn.className).toContain("col-start-1 row-start-1");
-    expect(copyBtn.className).toContain("col-start-2 row-start-1");
-    expect(downloadBtn.className).toContain("col-start-3 row-start-1");
-    expect(offlineBtn.className).toContain("col-start-4 row-start-1");
-    expect(qualityBtn.className).toContain("col-start-1 row-start-2");
-    expect(reportBtn.className).toContain("col-start-2 row-start-2");
-
-    // Columns 3 & 4 of row 2 are explicit blank spacers for non-owners.
-    const grid = shareBtn.parentElement;
-    expect(grid?.children).toHaveLength(8);
-    expect(grid?.children[6]?.getAttribute("aria-hidden")).toBe("true");
-    expect(grid?.children[7]?.getAttribute("aria-hidden")).toBe("true");
+      expect(circle?.className).toContain("shrink-0");
+    });
   });
 
-  it("keeps Report in column 2 even when Quality is omitted, and hides Share URL footer", () => {
+  it("keeps optional rows compact when Quality or Mute are omitted, and hides Share URL footer", () => {
     render(
       <ShareMenu video={sampleVideo} onReport={() => {}} onClose={() => {}} onShared={() => {}} />,
     );
 
-    const reportBtn = screen.getByRole("button", { name: "Report" });
-    expect(reportBtn.className).toContain("col-start-2 row-start-2");
+    const dialog = screen.getByRole("dialog", { name: "Share" });
+    const grid = dialog.querySelector("div.grid.grid-cols-4");
+    const buttons = Array.from(grid?.children ?? []);
+    expect(buttons.map((b) => b.textContent)).toEqual([
+      "Share",
+      "Copy link",
+      "Download",
+      "Save offline",
+      "Add to story",
+      "Report",
+    ]);
   });
 
   it("also hides bottom nav when QualitySelector is open and enforces theme/safe-area in source", () => {
@@ -197,7 +211,7 @@ describe("ShareMenu", () => {
     expect(shareSource).toContain("calc(env(safe-area-inset-bottom) + 16px)");
   });
 
-  it("lines up every button across both ShareMenu grids and FullVideoShareMenu", () => {
+  it("lines up every button across ShareMenu (owner) and FullVideoShareMenu", () => {
     mockHandle = "creator";
     const { unmount } = render(
       <ShareMenu
@@ -216,11 +230,10 @@ describe("ShareMenu", () => {
 
     const dialog = screen.getByRole("dialog", { name: "Share" });
     const grids = dialog.querySelectorAll("div.grid.grid-cols-4");
-    expect(grids).toHaveLength(2);
-    expect(grids[0]?.className).toBe(grids[1]?.className);
+    expect(grids).toHaveLength(1);
 
     const tileButtons = Array.from(dialog.querySelectorAll("div.grid.grid-cols-4 button"));
-    expect(tileButtons.length).toBeGreaterThanOrEqual(11);
+    expect(tileButtons).toHaveLength(11);
     for (const btn of tileButtons) {
       expect(btn.className).toContain("w-full");
       expect(btn.className).toContain("min-w-0");

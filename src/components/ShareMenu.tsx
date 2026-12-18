@@ -270,12 +270,11 @@ export function ShareMenu({
             </button>
           </div>
 
-          {/* 4x2 action grid. Row 2 columns 3 & 4 stay as explicit blank spacers
-              so Report never drifts to the right for non-owners. */}
+          {/* Unified 4-column action grid so every row fills left-to-right cleanly without blank mid-row gaps. */}
           <div className="grid grid-cols-4 gap-x-2 gap-y-4 sm:gap-x-3">
             <button
               type="button"
-              className={`col-start-1 row-start-1 ${tile}`}
+              className={tile}
               onClick={async () => {
                 if (navigator.share) {
                   try {
@@ -299,7 +298,7 @@ export function ShareMenu({
 
             <button
               type="button"
-              className={`col-start-2 row-start-1 ${tile}`}
+              className={tile}
               onClick={async () => {
                 const ok = await safeCopyText(url);
                 if (ok) {
@@ -316,7 +315,7 @@ export function ShareMenu({
               <span className={label}>Copy link</span>
             </button>
 
-            <button type="button" className={`col-start-3 row-start-1 ${tile}`} onClick={download}>
+            <button type="button" className={tile} onClick={download}>
               <div className={circle}>
                 <Download size={22} />
               </div>
@@ -325,7 +324,7 @@ export function ShareMenu({
 
             <button
               type="button"
-              className={`col-start-4 row-start-1 ${tile}`}
+              className={tile}
               onClick={async () => {
                 // Keep the explicit save action separate (fourth slot) in case users want offline saving.
                 if (savedSize) {
@@ -353,46 +352,6 @@ export function ShareMenu({
               </span>
             </button>
 
-            {onOpenQuality ? (
-              <button
-                type="button"
-                className={`col-start-1 row-start-2 ${tile}`}
-                onClick={onOpenQuality}
-              >
-                <div className={circle}>
-                  <Gauge size={22} />
-                </div>
-                <span className={label}>Quality{qualityLabel ? ` · ${qualityLabel}` : ""}</span>
-              </button>
-            ) : (
-              <div aria-hidden="true" className="col-start-1 row-start-2" />
-            )}
-
-            {onReport ? (
-              <button
-                type="button"
-                className={`col-start-2 row-start-2 ${tile}`}
-                onClick={() => {
-                  onClose();
-                  onReport();
-                }}
-              >
-                <div className={circle}>
-                  <Flag size={22} />
-                </div>
-                <span className={label}>Report</span>
-              </button>
-            ) : (
-              <div aria-hidden="true" className="col-start-2 row-start-2" />
-            )}
-
-            <div aria-hidden="true" className="col-start-3 row-start-2" />
-            <div aria-hidden="true" className="col-start-4 row-start-2" />
-          </div>
-
-          {/* Secondary actions live outside the core grid so the 4x2 layout stays
-              fixed no matter which of them are wired up on a surface. */}
-          <div className="grid grid-cols-4 gap-x-2 gap-y-4 sm:gap-x-3">
             <button
               type="button"
               className={`${tile} ${!storyEligibility.ok ? "opacity-50" : ""}`}
@@ -447,6 +406,31 @@ export function ShareMenu({
               </button>
             )}
 
+            {onOpenQuality && (
+              <button type="button" className={tile} onClick={onOpenQuality}>
+                <div className={circle}>
+                  <Gauge size={22} />
+                </div>
+                <span className={label}>Quality{qualityLabel ? ` · ${qualityLabel}` : ""}</span>
+              </button>
+            )}
+
+            {onReport && (
+              <button
+                type="button"
+                className={tile}
+                onClick={() => {
+                  onClose();
+                  onReport();
+                }}
+              >
+                <div className={circle}>
+                  <Flag size={22} />
+                </div>
+                <span className={label}>Report</span>
+              </button>
+            )}
+
             {/* EDIT — owner-only. Opens the trim/caption editor for this Short. */}
             {isOwner && (
               <button type="button" className={tile} onClick={() => setEditing(true)}>
@@ -468,13 +452,13 @@ export function ShareMenu({
               </button>
             )}
           </div>
-        </div>
 
-        {progress !== null && (
-          <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
-            <div className="h-full bg-white transition-all" style={{ width: `${progress}%` }} />
-          </div>
-        )}
+          {progress !== null && (
+            <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
+              <div className="h-full bg-white transition-all" style={{ width: `${progress}%` }} />
+            </div>
+          )}
+        </div>
 
         <OfflinePaywallDialog open={paywallOpen} onClose={() => setPaywallOpen(false)} />
 

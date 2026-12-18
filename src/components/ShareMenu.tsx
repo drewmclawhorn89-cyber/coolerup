@@ -234,8 +234,10 @@ export function ShareMenu({
     return () => closeBottomSheetOverlay();
   }, []);
 
-  const circle = "flex h-16 w-16 items-center justify-center rounded-full bg-white/10 text-white";
-  const tile = "flex flex-col items-center gap-2";
+  const circle =
+    "flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-white/10 text-white";
+  const tile = "flex w-full min-w-0 flex-col items-center justify-start gap-2 text-center";
+  const label = "min-h-[2rem] w-full text-center text-xs leading-tight text-white/80";
 
   const sheet = (
     <div
@@ -248,222 +250,224 @@ export function ShareMenu({
       aria-label="Share"
     >
       <aside
-        className="sheet-up fixed bottom-0 left-0 w-screen space-y-4 rounded-t-2xl bg-background px-5 pt-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] text-white"
+        className="sheet-up fixed bottom-0 left-0 w-screen rounded-t-2xl bg-background px-4 pt-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] text-white sm:px-5"
         style={{
           backgroundColor: "var(--background)",
           paddingBottom: "calc(env(safe-area-inset-bottom) + 16px)",
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between">
-          <h3 className="text-lg font-bold text-white">Share</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white"
-          >
-            <X size={18} />
-          </button>
-        </div>
-
-        {/* 4x2 action grid. Row 2 columns 3 & 4 stay as explicit blank spacers
-            so Report never drifts to the right for non-owners. */}
-        <div className="grid grid-cols-4 gap-3 pt-1">
-          <button
-            type="button"
-            className={`col-start-1 row-start-1 ${tile}`}
-            onClick={async () => {
-              if (navigator.share) {
-                try {
-                  await navigator.share({ title: "CoolerUp", url });
-                  onShared();
-                } catch {
-                  /* user dismissed the share sheet - not an error */
-                }
-              } else {
-                const ok = await safeCopyText(url);
-                if (ok) toast.success("Link copied");
-                else toast.error("Couldn't copy the link");
-              }
-            }}
-          >
-            <div className={circle}>
-              <Share2 size={22} />
-            </div>
-            <span className="text-xs text-white/80">Share</span>
-          </button>
-
-          <button
-            type="button"
-            className={`col-start-2 row-start-1 ${tile}`}
-            onClick={async () => {
-              const ok = await safeCopyText(url);
-              if (ok) {
-                toast.success("Link copied");
-                onShared();
-              } else {
-                toast.error("Couldn't copy the link");
-              }
-            }}
-          >
-            <div className={circle}>
-              <Link2 size={22} />
-            </div>
-            <span className="text-xs text-white/80">Copy link</span>
-          </button>
-
-          <button type="button" className={`col-start-3 row-start-1 ${tile}`} onClick={download}>
-            <div className={circle}>
-              <Download size={22} />
-            </div>
-            <span className="text-xs text-white/80">Download</span>
-          </button>
-
-          <button
-            type="button"
-            className={`col-start-4 row-start-1 ${tile}`}
-            onClick={async () => {
-              // Keep the explicit save action separate (fourth slot) in case users want offline saving.
-              if (savedSize) {
-                await remove();
-              } else {
-                await save();
-              }
-            }}
-          >
-            <div className={`${circle} ${offlineUnlocked || savedSize ? "" : "opacity-60"}`}>
-              {savedSize ? (
-                <Trash2 size={22} />
-              ) : offlineUnlocked ? (
-                <Check size={22} />
-              ) : (
-                <Lock size={22} />
-              )}
-            </div>
-            <span className="text-center text-xs leading-tight text-white/80">
-              {savedSize
-                ? `Remove (${formatBytes(savedSize)})`
-                : offlineUnlocked
-                  ? "Save offline"
-                  : "Offline · Paid"}
-            </span>
-          </button>
-
-          {onOpenQuality ? (
+        <div className="mx-auto w-full max-w-md space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-lg font-bold text-white">Share</h3>
             <button
               type="button"
-              className={`col-start-1 row-start-2 ${tile}`}
-              onClick={onOpenQuality}
+              onClick={onClose}
+              aria-label="Close"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-white"
             >
-              <div className={circle}>
-                <Gauge size={22} />
-              </div>
-              <span className="text-xs text-white/80">
-                Quality{qualityLabel ? ` · ${qualityLabel}` : ""}
-              </span>
+              <X size={18} />
             </button>
-          ) : (
-            <div aria-hidden="true" className="col-start-1 row-start-2" />
-          )}
+          </div>
 
-          {onReport ? (
+          {/* 4x2 action grid. Row 2 columns 3 & 4 stay as explicit blank spacers
+              so Report never drifts to the right for non-owners. */}
+          <div className="grid grid-cols-4 gap-x-2 gap-y-4 sm:gap-x-3">
             <button
               type="button"
-              className={`col-start-2 row-start-2 ${tile}`}
-              onClick={() => {
-                onClose();
-                onReport();
+              className={`col-start-1 row-start-1 ${tile}`}
+              onClick={async () => {
+                if (navigator.share) {
+                  try {
+                    await navigator.share({ title: "CoolerUp", url });
+                    onShared();
+                  } catch {
+                    /* user dismissed the share sheet - not an error */
+                  }
+                } else {
+                  const ok = await safeCopyText(url);
+                  if (ok) toast.success("Link copied");
+                  else toast.error("Couldn't copy the link");
+                }
               }}
             >
               <div className={circle}>
-                <Flag size={22} />
+                <Share2 size={22} />
               </div>
-              <span className="text-xs text-white/80">Report</span>
+              <span className={label}>Share</span>
             </button>
-          ) : (
-            <div aria-hidden="true" className="col-start-2 row-start-2" />
-          )}
 
-          <div aria-hidden="true" className="col-start-3 row-start-2" />
-          <div aria-hidden="true" className="col-start-4 row-start-2" />
-        </div>
-
-        {/* Secondary actions live outside the core grid so the 4x2 layout stays
-            fixed no matter which of them are wired up on a surface. */}
-        <div className="grid grid-cols-4 gap-3">
-          <button
-            type="button"
-            className={`${tile} ${!storyEligibility.ok ? "opacity-50" : ""}`}
-            aria-disabled={!storyEligibility.ok}
-            onClick={openStoryComposer}
-          >
-            <div className={circle}>
-              <CircleFadingPlus size={22} className="text-white" />
-            </div>
-            <span className="text-center text-xs leading-tight text-white/80">Add to story</span>
-          </button>
-
-          {/* MUTE / UNMUTE — inside Share while keeping the video picture clean */}
-          {onToggleMute && (
             <button
               type="button"
-              className={tile}
-              aria-pressed={!!muted}
-              aria-label={muted ? "Unmute" : "Mute"}
-              onClick={onToggleMute}
+              className={`col-start-2 row-start-1 ${tile}`}
+              onClick={async () => {
+                const ok = await safeCopyText(url);
+                if (ok) {
+                  toast.success("Link copied");
+                  onShared();
+                } else {
+                  toast.error("Couldn't copy the link");
+                }
+              }}
             >
-              <div className={`${circle} ${muted ? "bg-yellow-400/20" : ""}`}>
-                {muted ? (
-                  <VolumeX size={22} className="text-yellow-400" />
+              <div className={circle}>
+                <Link2 size={22} />
+              </div>
+              <span className={label}>Copy link</span>
+            </button>
+
+            <button type="button" className={`col-start-3 row-start-1 ${tile}`} onClick={download}>
+              <div className={circle}>
+                <Download size={22} />
+              </div>
+              <span className={label}>Download</span>
+            </button>
+
+            <button
+              type="button"
+              className={`col-start-4 row-start-1 ${tile}`}
+              onClick={async () => {
+                // Keep the explicit save action separate (fourth slot) in case users want offline saving.
+                if (savedSize) {
+                  await remove();
+                } else {
+                  await save();
+                }
+              }}
+            >
+              <div className={`${circle} ${offlineUnlocked || savedSize ? "" : "opacity-60"}`}>
+                {savedSize ? (
+                  <Trash2 size={22} />
+                ) : offlineUnlocked ? (
+                  <Check size={22} />
                 ) : (
-                  <Volume2 size={22} className="text-white" />
+                  <Lock size={22} />
                 )}
               </div>
-              <span className="text-xs text-white/80">{muted ? "Unmute" : "Mute"}</span>
-            </button>
-          )}
-
-          {/* REPOST — the same action the ❤️ long-press sheet offers, now
-              reachable straight from Share. Yellow once it's posted. */}
-          {onToggleRepost && (
-            <button
-              type="button"
-              className={tile}
-              aria-pressed={!!reposted}
-              onClick={() => {
-                onToggleRepost();
-                onClose();
-              }}
-            >
-              <div className={`${circle} ${reposted ? "bg-yellow-400/20" : ""}`}>
-                <Repeat2 size={22} className={reposted ? "text-yellow-400" : "text-white"} />
-              </div>
-              <span className="text-xs text-white/80">
-                {reposted ? "Remove repost" : "Repost"}
-                {repostCount ? ` · ${formatCount(repostCount)}` : ""}
+              <span className={label}>
+                {savedSize
+                  ? `Remove (${formatBytes(savedSize)})`
+                  : offlineUnlocked
+                    ? "Save offline"
+                    : "Offline · Paid"}
               </span>
             </button>
-          )}
 
-          {/* EDIT — owner-only. Opens the trim/caption editor for this Short. */}
-          {isOwner && (
-            <button type="button" className={tile} onClick={() => setEditing(true)}>
+            {onOpenQuality ? (
+              <button
+                type="button"
+                className={`col-start-1 row-start-2 ${tile}`}
+                onClick={onOpenQuality}
+              >
+                <div className={circle}>
+                  <Gauge size={22} />
+                </div>
+                <span className={label}>Quality{qualityLabel ? ` · ${qualityLabel}` : ""}</span>
+              </button>
+            ) : (
+              <div aria-hidden="true" className="col-start-1 row-start-2" />
+            )}
+
+            {onReport ? (
+              <button
+                type="button"
+                className={`col-start-2 row-start-2 ${tile}`}
+                onClick={() => {
+                  onClose();
+                  onReport();
+                }}
+              >
+                <div className={circle}>
+                  <Flag size={22} />
+                </div>
+                <span className={label}>Report</span>
+              </button>
+            ) : (
+              <div aria-hidden="true" className="col-start-2 row-start-2" />
+            )}
+
+            <div aria-hidden="true" className="col-start-3 row-start-2" />
+            <div aria-hidden="true" className="col-start-4 row-start-2" />
+          </div>
+
+          {/* Secondary actions live outside the core grid so the 4x2 layout stays
+              fixed no matter which of them are wired up on a surface. */}
+          <div className="grid grid-cols-4 gap-x-2 gap-y-4 sm:gap-x-3">
+            <button
+              type="button"
+              className={`${tile} ${!storyEligibility.ok ? "opacity-50" : ""}`}
+              aria-disabled={!storyEligibility.ok}
+              onClick={openStoryComposer}
+            >
               <div className={circle}>
-                <Pencil size={22} />
+                <CircleFadingPlus size={22} className="text-white" />
               </div>
-              <span className="text-xs text-white/80">Edit</span>
+              <span className={label}>Add to story</span>
             </button>
-          )}
 
-          {isOwner && (
-            <button type="button" className={tile} onClick={deleteMine}>
-              <div className={`${circle} bg-red-600`}>
-                <Trash2 size={22} />
-              </div>
-              <span className="text-xs text-red-400">Delete</span>
-            </button>
-          )}
+            {/* MUTE / UNMUTE — inside Share while keeping the video picture clean */}
+            {onToggleMute && (
+              <button
+                type="button"
+                className={tile}
+                aria-pressed={!!muted}
+                aria-label={muted ? "Unmute" : "Mute"}
+                onClick={onToggleMute}
+              >
+                <div className={`${circle} ${muted ? "bg-yellow-400/20" : ""}`}>
+                  {muted ? (
+                    <VolumeX size={22} className="text-yellow-400" />
+                  ) : (
+                    <Volume2 size={22} className="text-white" />
+                  )}
+                </div>
+                <span className={label}>{muted ? "Unmute" : "Mute"}</span>
+              </button>
+            )}
+
+            {/* REPOST — the same action the ❤️ long-press sheet offers, now
+                reachable straight from Share. Yellow once it's posted. */}
+            {onToggleRepost && (
+              <button
+                type="button"
+                className={tile}
+                aria-pressed={!!reposted}
+                onClick={() => {
+                  onToggleRepost();
+                  onClose();
+                }}
+              >
+                <div className={`${circle} ${reposted ? "bg-yellow-400/20" : ""}`}>
+                  <Repeat2 size={22} className={reposted ? "text-yellow-400" : "text-white"} />
+                </div>
+                <span className={label}>
+                  {reposted ? "Remove repost" : "Repost"}
+                  {repostCount ? ` · ${formatCount(repostCount)}` : ""}
+                </span>
+              </button>
+            )}
+
+            {/* EDIT — owner-only. Opens the trim/caption editor for this Short. */}
+            {isOwner && (
+              <button type="button" className={tile} onClick={() => setEditing(true)}>
+                <div className={circle}>
+                  <Pencil size={22} />
+                </div>
+                <span className={label}>Edit</span>
+              </button>
+            )}
+
+            {isOwner && (
+              <button type="button" className={tile} onClick={deleteMine}>
+                <div className={`${circle} bg-red-600`}>
+                  <Trash2 size={22} />
+                </div>
+                <span className="min-h-[2rem] w-full text-center text-xs leading-tight text-red-400">
+                  Delete
+                </span>
+              </button>
+            )}
+          </div>
         </div>
 
         {progress !== null && (

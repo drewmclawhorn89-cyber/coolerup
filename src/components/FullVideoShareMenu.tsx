@@ -193,6 +193,12 @@ export function FullVideoShareMenu({
           ? "Save offline"
           : "Offline · Paid";
 
+  const tile = "flex w-full min-w-0 flex-col items-center justify-start gap-2 text-center";
+  const circle =
+    "flex h-16 w-16 shrink-0 items-center justify-center rounded-full border border-white/25";
+  const label =
+    "w-full truncate whitespace-nowrap text-center text-[11px] font-medium leading-tight text-white";
+
   const content = (
     <div
       className="fixed inset-0 z-[90] bg-black/55"
@@ -215,102 +221,74 @@ export function FullVideoShareMenu({
             type="button"
             onClick={onClose}
             aria-label="Close share menu"
-            className="flex h-8 w-8 items-center justify-center rounded-full text-white"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white"
           >
             <X className="h-5 w-5" />
           </button>
         </header>
 
         <div className="grid grid-cols-4 gap-x-2 gap-y-4 pt-1">
-          <button
-            type="button"
-            className="flex w-full flex-col items-center gap-2 text-center"
-            onClick={() => void share()}
-          >
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white">
+          <button type="button" className={tile} onClick={() => void share()}>
+            <div className={`${circle} bg-white/15 text-white`}>
               <Share2 className="h-6 w-6" />
             </div>
-            <span className="w-full truncate whitespace-nowrap text-center text-[11px] font-medium leading-none text-white">
-              Share
-            </span>
+            <span className={label}>Share</span>
           </button>
 
           <button
             type="button"
-            className={`flex w-full flex-col items-center gap-2 text-center ${
-              !storyEligibility.ok ? "opacity-50" : ""
-            }`}
+            className={`${tile} ${!storyEligibility.ok ? "opacity-50" : ""}`}
             onClick={openStoryComposer}
             aria-disabled={!storyEligibility.ok}
           >
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white">
+            <div className={`${circle} bg-white/15 text-white`}>
               <CircleFadingPlus className="h-6 w-6" />
             </div>
-            <span className="w-full truncate whitespace-nowrap text-center text-[11px] font-medium leading-none text-white">
-              Add to story
-            </span>
+            <span className={label}>Add to story</span>
           </button>
 
           {onToggleMute && (
             <button
               type="button"
-              className="flex w-full flex-col items-center gap-2 text-center"
+              className={tile}
               aria-pressed={!!muted}
               aria-label={muted ? "Unmute" : "Mute"}
               onClick={onToggleMute}
             >
               <div
-                className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-full border border-white/25 ${
+                className={`${circle} ${
                   muted ? "bg-yellow-400/20 text-yellow-400" : "bg-white/15 text-white"
                 }`}
               >
                 {muted ? <VolumeX className="h-6 w-6" /> : <Volume2 className="h-6 w-6" />}
               </div>
-              <span className="w-full truncate whitespace-nowrap text-center text-[11px] font-medium leading-none text-white">
-                {muted ? "Unmute" : "Mute"}
-              </span>
+              <span className={label}>{muted ? "Unmute" : "Mute"}</span>
             </button>
           )}
 
-          <button
-            type="button"
-            className="flex w-full flex-col items-center gap-2 text-center"
-            onClick={() => void copyLink()}
-          >
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white">
+          <button type="button" className={tile} onClick={() => void copyLink()}>
+            <div className={`${circle} bg-white/15 text-white`}>
               <Copy className="h-6 w-6" />
             </div>
-            <span className="w-full truncate whitespace-nowrap text-center text-[11px] font-medium leading-none text-white">
-              Copy link
-            </span>
+            <span className={label}>Copy link</span>
           </button>
 
-          <button
-            type="button"
-            className="flex w-full flex-col items-center gap-2 text-center"
-            onClick={() => void download()}
-          >
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border border-white/25 bg-white/15 text-white">
+          <button type="button" className={tile} onClick={() => void download()}>
+            <div className={`${circle} bg-white/15 text-white`}>
               <Download className="h-6 w-6" />
             </div>
-            <span className="w-full truncate whitespace-nowrap text-center text-[11px] font-medium leading-none text-white">
-              Download
-            </span>
+            <span className={label}>Download</span>
           </button>
 
           <button
             type="button"
-            className="flex w-full flex-col items-center gap-2 text-center"
+            className={tile}
             onClick={() => void toggle()}
             disabled={progress !== null}
             aria-pressed={isSaved}
             aria-label={offlineLabel}
           >
-            <div
-              className={`flex h-16 w-16 shrink-0 items-center justify-center rounded-full border border-white/25 text-white ${
-                isSaved ? "bg-emerald-600" : "bg-white/15"
-              }`}
-            >
+            <div className={`${circle} text-white ${isSaved ? "bg-emerald-600" : "bg-white/15"}`}>
               {progress !== null ? (
                 <Loader2 className="h-6 w-6 animate-spin" />
               ) : isSaved ? (
@@ -321,9 +299,7 @@ export function FullVideoShareMenu({
                 <Lock className="h-6 w-6" />
               )}
             </div>
-            <span className="w-full truncate whitespace-nowrap text-center text-[11px] font-medium leading-none text-white">
-              {offlineLabel}
-            </span>
+            <span className={label}>{offlineLabel}</span>
           </button>
         </div>
 

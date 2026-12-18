@@ -139,9 +139,7 @@ describe("TikTok feed & nav layout parity without removing any controls", () => 
     expect(indexTsx).toContain('label: "Music"');
     expect(indexTsx).toContain('label: "More"');
     expect(indexTsx).toContain("border-t border-white/10 bg-black");
-    expect(indexTsx).toContain(
-      "create-dual-accent m-auto h-8 w-11 rounded-[9px] bg-white px-0 text-black",
-    );
+    expect(indexTsx).toContain("m-auto h-8 w-11 rounded-[9px] bg-[#2563EB] px-0 text-white");
 
     const css = read("src/styles.css");
     expect(css).toContain("--create-blue: #25f4ee;");
@@ -153,6 +151,8 @@ describe("TikTok feed & nav layout parity without removing any controls", () => 
     expect(videoCardTsx).toContain("TikTokCommentIcon");
     expect(videoCardTsx).toContain("TikTokShareIcon");
     expect(videoCardTsx).toContain("fill-white text-white");
+    expect(videoCardTsx).not.toContain("christmas-heart fill-current");
+    expect(videoCardTsx).toContain("christmas-tree-pop flex h-8 w-8 items-center justify-center");
     expect(videoCardTsx).toContain(
       "h-12 w-12 items-center justify-center overflow-hidden rounded-full border-2 border-white",
     );

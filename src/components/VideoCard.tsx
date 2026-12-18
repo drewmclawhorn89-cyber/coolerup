@@ -2396,7 +2396,7 @@ function VideoCardImpl({
             label={formatCount(Math.max(likes ?? 0, liked ? 1 : 0))}
             onClick={handleLikeClick}
             pressed={liked}
-            activeClass={christmas ? "christmas-heart" : "text-[#fe2c55]"}
+            activeClass={christmas ? "text-[#2ecc55]" : "text-[#fe2c55]"}
             onPointerDown={startLikePress}
             onPointerUp={cancelLikePress}
             onPointerLeave={cancelLikePress}
@@ -2405,7 +2405,7 @@ function VideoCardImpl({
           >
             {christmas && liked ? (
               <span
-                className={`christmas-tree-pop text-[28px] leading-none [filter:drop-shadow(0_2px_6px_rgba(0,0,0,0.45))] ${
+                className={`christmas-tree-pop flex h-8 w-8 items-center justify-center text-[28px] leading-none [filter:drop-shadow(0_2px_6px_rgba(0,0,0,0.45))] ${
                   burst ? "heart-pop-btn" : ""
                 }`}
                 aria-hidden
@@ -2419,9 +2419,7 @@ function VideoCardImpl({
                     ? christmas
                       ? "fill-[#2ecc55] text-[#2ecc55]"
                       : "fill-[#fe2c55] text-[#fe2c55]"
-                    : christmas
-                      ? "christmas-heart fill-current"
-                      : "fill-white text-white"
+                    : "fill-white text-white"
                 } ${liked && burst ? "heart-pop-btn" : ""}`}
               />
             )}

@@ -294,11 +294,12 @@ describe("Facebook-style profile page additions", () => {
     expect(mockState.savedLinksPayload?.[FACEBOOK_PAGE_ADDONS_KEY]).toBeTruthy();
   });
 
-  it("wires Facebook profile add-ons into u.$username.tsx without altering existing profile tabs", () => {
+  it("wires Facebook profile add-ons into u.$username.tsx without showing Add to page or Balance buttons on the profile bar", () => {
     const profileTsx = read("src/routes/u.$username.tsx");
     expect(profileTsx).toContain("FacebookProfileAddonsSection");
     expect(profileTsx).toContain("FacebookProfileAddonsDialog");
-    expect(profileTsx).toContain("Add to page");
+    expect(profileTsx).not.toContain("Add to page");
+    expect(profileTsx).not.toContain("Balance");
     expect(profileTsx).toContain('isOwn ? "grid-cols-8" : "grid-cols-6"');
   });
 });

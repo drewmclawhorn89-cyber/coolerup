@@ -21,7 +21,6 @@ import {
   Repeat2,
   UserRoundPlus,
   UserRoundCheck,
-  Wallet,
   X,
 } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
@@ -1641,37 +1640,6 @@ function Profile() {
                   >
                     <Pencil className="mr-2 h-3.5 w-3.5" /> Edit profile
                   </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setFbAddonsOpen(true)}
-                    className="border-white/25 bg-transparent text-white"
-                    style={
-                      hasCustomAccent || readableTextColor
-                        ? {
-                            borderColor: hasCustomAccent ? accentColor : undefined,
-                            color: readableTextColor ?? "#ffffff",
-                          }
-                        : undefined
-                    }
-                  >
-                    <Plus className="mr-1.5 h-3.5 w-3.5" /> Add to page
-                  </Button>
-                  <Link
-                    to="/wallet"
-                    className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md border border-white/25 bg-black/30 px-3 py-1 text-sm font-medium text-white"
-                    style={
-                      hasCustomAccent || readableTextColor
-                        ? {
-                            borderColor: hasCustomAccent ? accentColor : undefined,
-                            color: readableTextColor ?? "#ffffff",
-                          }
-                        : undefined
-                    }
-                  >
-                    <Wallet className="h-3.5 w-3.5" /> Balance
-                  </Link>
                   <Link
                     to="/settings"
                     className="inline-flex min-h-[32px] items-center rounded-md border border-white/25 bg-white px-3 py-1 text-sm font-medium text-black"

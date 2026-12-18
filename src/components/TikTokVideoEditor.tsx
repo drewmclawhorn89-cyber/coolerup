@@ -25,6 +25,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CAMERA_FILTERS } from "@/lib/filters";
 import {
+  EXPORT_RESOLUTION_OPTIONS,
   MIN_TRIM_SECONDS,
   PLAYBACK_SPEEDS,
   buildCssFilterString,
@@ -32,6 +33,7 @@ import {
   editVideoFile,
   hasPixelOrTimingEdits,
   isTrimmed,
+  type ExportResolutionId,
   type PlaybackSpeed,
   type TextOverlayStyle,
   type TrimProgress,
@@ -344,6 +346,9 @@ export function TikTokVideoEditor({
       ? options.originalVolume <= 0.01
         ? "Muted"
         : `${Math.round(options.originalVolume * 100)}% Vol`
+      : null,
+    options.exportResolution && options.exportResolution !== "original"
+      ? options.exportResolution.toUpperCase()
       : null,
   ].filter(Boolean);
 
@@ -721,6 +726,45 @@ export function TikTokVideoEditor({
                   Reset trim
                 </button>
               )}
+            </div>
+
+            <div className="space-y-1.5 border-t border-border/60 pt-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-foreground">Export resolution</span>
+                <span className="text-[11px] text-muted-foreground">
+                  {EXPORT_RESOLUTION_OPTIONS.find(
+                    (o) => o.id === (options.exportResolution ?? "original"),
+                  )?.label ?? "Original"}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Export resolution">
+                {EXPORT_RESOLUTION_OPTIONS.map((opt) => {
+                  const selected = (options.exportResolution ?? "original") === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={disabled}
+                      aria-pressed={selected}
+                      onClick={() =>
+                        onChange({
+                          ...options,
+                          exportResolution: opt.id as ExportResolutionId,
+                        })
+                      }
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition disabled:opacity-50 ${
+                        selected
+                          ? opt.id === "8k" || opt.id === "4k"
+                            ? "bg-[#2563EB] text-white"
+                            : "bg-white text-black"
+                          : "bg-secondary text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {opt.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}
@@ -1352,22 +1396,32 @@ export function TikTokVideoEditorModal({
           )}
         </div>
 
-        <footer className="flex shrink-0 touch-none items-center justify-end gap-2 border-t border-white/10 bg-zinc-950 px-4 py-3">
-          <Button variant="ghost" onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          <Button onClick={() => void handleApply()} disabled={busy}>
-            {busy ? (
-              <>
-                <Loader2 className="mr-2 size-4 animate-spin" />
-                Exporting…
-              </>
-            ) : dirty ? (
-              "Apply edits"
-            ) : (
-              "Done"
-            )}
-          </Button>
+        <footer className="flex shrink-0 touch-none items-center justify-between gap-2 border-t border-white/10 bg-zinc-950 px-4 py-3">
+          <span className="text-[11px] font-semibold text-zinc-400">
+            Output:{" "}
+            <span className="text-white">
+              {EXPORT_RESOLUTION_OPTIONS.find(
+                (o) => o.id === (options.exportResolution ?? "original"),
+              )?.shortLabel ?? "Original"}
+            </span>
+          </span>
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" onClick={onClose} disabled={busy}>
+              Cancel
+            </Button>
+            <Button onClick={() => void handleApply()} disabled={busy}>
+              {busy ? (
+                <>
+                  <Loader2 className="mr-2 size-4 animate-spin" />
+                  Exporting…
+                </>
+              ) : dirty ? (
+                "Apply edits"
+              ) : (
+                "Done"
+              )}
+            </Button>
+          </div>
         </footer>
       </div>
     </div>

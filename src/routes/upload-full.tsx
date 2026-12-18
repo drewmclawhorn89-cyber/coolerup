@@ -34,10 +34,12 @@ import {
   type TikTokPrivacy,
 } from "@/lib/tiktokLink";
 import {
+  UPLOAD_QUALITY_OPTIONS,
   cancelCompression,
-  compressVideoTo720p,
+  compressVideoToResolution,
   compressionHint,
-  shouldCompress,
+  shouldCompressForPreset,
+  type UploadQualityPreset,
 } from "@/lib/videoCompression";
 import { detectUploadVideoSource } from "@/lib/videoSource";
 
@@ -130,7 +132,9 @@ function UploadFullPage() {
   const [adProgress, setAdProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  /** 720p re-encode progress, shown before the bytes start moving. */
+  /** Preferred upload resolution — defaults to Original so 4K & 8K stay sharp. */
+  const [uploadQuality, setUploadQuality] = useState<UploadQualityPreset>("original");
+  /** Re-encode progress, shown before the bytes start moving. */
   const [compProgress, setCompProgress] = useState(0);
   const [compStage, setCompStage] = useState("");
   /** True while a large file is being compressed (drives the skip button). */
@@ -293,32 +297,34 @@ function UploadFullPage() {
         );
       }
 
-      // ---- Compress long, heavy videos to 720p before sending them ----
-      //
-      // A 10-minute 1080p clip is ~500 MB; at 720p it is ~150 MB, so the
-      // upload finishes about three times sooner and comfortably fits under
-      // the storage cap. Compression is best-effort: if ffmpeg.wasm cannot
-      // load, we fall straight through to uploading the original.
+      // ---- Preserve 4K/8K Original by default, or encode to the selected preset ----
       let toUpload = next;
-      if (shouldCompress(next, seconds)) {
+      if (uploadQuality !== "original" && shouldCompressForPreset(next, seconds, uploadQuality)) {
         setStage("compressing");
         setCompressing(true);
         setCompProgress(0);
         setCompStage("Preparing");
-        const compressed = await compressVideoTo720p(next, seconds, ({ percent, stage }) => {
-          if (flow !== flowRef.current) return;
-          setCompProgress(percent);
-          setCompStage(stage);
-        });
+        const compressed = await compressVideoToResolution(
+          next,
+          seconds,
+          uploadQuality,
+          ({ percent, stage }) => {
+            if (flow !== flowRef.current) return;
+            setCompProgress(percent);
+            setCompStage(stage);
+          },
+        );
         if (flow !== flowRef.current) return;
         setCompressing(false);
         if (compressed) {
           toUpload = compressed;
           const before = (next.size / (1024 * 1024)).toFixed(0);
           const after = (compressed.size / (1024 * 1024)).toFixed(0);
-          toast.success(`Compressed to 720p — ${before} MB → ${after} MB. Uploading now.`);
+          toast.success(
+            `Prepared ${uploadQuality.toUpperCase()} — ${before} MB → ${after} MB. Uploading now.`,
+          );
         } else {
-          toast.message("Couldn't compress this one — uploading the original instead.", {
+          toast.message("Couldn't re-encode this one — uploading the original instead.", {
             duration: 8_000,
           });
         }
@@ -514,8 +520,41 @@ function UploadFullPage() {
         <section className="space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold">Video</h2>
-            <span className="text-xs text-muted-foreground">Up to 60 minutes</span>
+            <span className="text-xs text-muted-foreground">Up to 8K &amp; 60 minutes</span>
           </div>
+
+          {!file && (
+            <div className="space-y-1.5 rounded-xl border border-border bg-card p-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-foreground">Upload quality</span>
+                <span className="text-[11px] text-muted-foreground">
+                  {UPLOAD_QUALITY_OPTIONS.find((o) => o.id === uploadQuality)?.hint}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Upload quality">
+                {UPLOAD_QUALITY_OPTIONS.map((opt) => {
+                  const active = uploadQuality === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      disabled={busy}
+                      onClick={() => setUploadQuality(opt.id)}
+                      className={`rounded-full px-3 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
+                        active
+                          ? "bg-foreground text-background"
+                          : "border border-border bg-background hover:bg-muted"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {file ? (
             <div className="overflow-hidden rounded-xl border border-border bg-card">
@@ -578,13 +617,13 @@ function UploadFullPage() {
                 {stage === "probing"
                   ? "Reading video…"
                   : stage === "compressing"
-                    ? `Compressing to 720p — ${Math.round(compProgress)}%`
+                    ? `Encoding ${uploadQuality.toUpperCase()} — ${Math.round(compProgress)}%`
                     : "Select a video to upload"}
               </span>
               <span className="text-xs text-muted-foreground">
                 {stage === "compressing"
-                  ? `${compStage || "Working"} · this makes the upload ~3× faster`
-                  : "MP4, MOV or WebM · horizontal or vertical · max 60 minutes"}
+                  ? `${compStage || "Working"} · preparing your upload`
+                  : "MP4, MOV or WebM · up to 4K & 8K · horizontal or vertical · max 60 minutes"}
               </span>
             </button>
           )}
@@ -593,7 +632,7 @@ function UploadFullPage() {
             <div className="space-y-2 rounded-xl border border-border bg-card p-4">
               <div className="flex items-center justify-between text-sm">
                 <span className="font-medium">
-                  Compressing to 720p — {Math.round(compProgress)}%
+                  Encoding {uploadQuality.toUpperCase()} — {Math.round(compProgress)}%
                 </span>
                 <span className="tabular-nums text-xs text-muted-foreground">
                   {compStage || "Working"}
@@ -608,8 +647,8 @@ function UploadFullPage() {
               <div className="flex items-center justify-between gap-3">
                 <p className="text-[11px] text-muted-foreground">
                   {sourceFile
-                    ? compressionHint(sourceFile)
-                    : "Making the file smaller before upload."}{" "}
+                    ? compressionHint(sourceFile, uploadQuality)
+                    : "Optimizing resolution before upload."}{" "}
                   Keep this tab open.
                 </p>
                 <Button type="button" variant="ghost" size="sm" onClick={skipCompression}>
@@ -852,11 +891,7 @@ function UploadFullPage() {
           <Button
             onClick={() => void submit()}
             disabled={
-              publishing ||
-              stage === "probing" ||
-              stage === "saving" ||
-              !file ||
-              !auth.user
+              publishing || stage === "probing" || stage === "saving" || !file || !auth.user
             }
             className="create-pink"
           >

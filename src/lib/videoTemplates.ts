@@ -9,6 +9,11 @@ import { supabase } from "@/integrations/supabase/client";
 import { checkCustomizationTextSafety } from "@/lib/profileCustomization";
 import { loadFfmpeg, type FfmpegLike } from "@/lib/videoCompression";
 import {
+  getResolutionPreset,
+  readCaptureResolution,
+  type CaptureResolutionId,
+} from "@/lib/videoQuality";
+import {
   MIN_TRIM_SECONDS,
   buildFfmpegVideoFilters,
   createDefaultEditOptions,
@@ -805,15 +810,21 @@ async function readFileBytes(file: File): Promise<Uint8Array> {
 
 /**
  * Assemble 1 or more video/photo slot files using a `VideoTemplate` (plus any
- * live user tweaks from `optionsOverride`) into a single 720x1280 MP4 reel.
+ * live user tweaks from `optionsOverride`) into a portrait MP4 reel up to 4K / 8K.
  */
 export async function assembleTemplateVideo(params: {
   template: VideoTemplate;
   slotFiles: Array<File | null>;
   optionsOverride?: VideoEditOptions | undefined;
+  exportResolution?: CaptureResolutionId | undefined;
   onProgress: (progress: TrimProgress) => void;
 }): Promise<File> {
   const { template, slotFiles, optionsOverride, onProgress } = params;
+  const targetRes: CaptureResolutionId = params.exportResolution ?? readCaptureResolution();
+  const preset = getResolutionPreset(targetRes);
+  const outW = preset.portraitWidth;
+  const outH = preset.portraitHeight;
+
   const filledEntries = template.slots
     .map((slot, idx) => ({ slot, file: slotFiles[idx] ?? null }))
     .filter((entry): entry is { slot: TemplateSlot; file: File } => entry.file !== null);
@@ -840,10 +851,15 @@ export async function assembleTemplateVideo(params: {
   // Fast path: 1 video clip -> delegate straight to `editVideoFile` so original audio stays crisp.
   if (filledEntries.length === 1 && !isImageFile(firstEntry.file)) {
     const clipDur = Math.max(MIN_TRIM_SECONDS, firstEntry.slot.durationSeconds);
+    const resolvedExport =
+      effectiveOptions.exportResolution && effectiveOptions.exportResolution !== "original"
+        ? effectiveOptions.exportResolution
+        : targetRes;
     return editVideoFile(
       firstEntry.file,
       {
         ...effectiveOptions,
+        exportResolution: resolvedExport,
         startSeconds: 0,
         endSeconds: effectiveOptions.endSeconds > 0 ? effectiveOptions.endSeconds : clipDur,
         durationSeconds:
@@ -895,8 +911,8 @@ export async function assembleTemplateVideo(params: {
       }
 
       const normChain = [
-        "scale=720:1280:force_original_aspect_ratio=increase",
-        "crop=720:1280",
+        `scale=${outW}:${outH}:force_original_aspect_ratio=increase`,
+        `crop=${outW}:${outH}`,
         "setsar=1",
         "fps=30",
         "format=yuv420p",
@@ -909,8 +925,8 @@ export async function assembleTemplateVideo(params: {
     const overlayPng = await renderOverlaysToPng(
       effectiveOptions.textOverlays,
       effectiveOptions.stickerOverlays,
-      720,
-      1280,
+      outW,
+      outH,
     );
     if (overlayPng) {
       await ffmpeg.writeFile(overlayName, overlayPng);
@@ -927,7 +943,10 @@ export async function assembleTemplateVideo(params: {
     const concatInputs = filledEntries.map((_, i) => `[v${i}]`).join("");
     filterChains.push(`${concatInputs}concat=n=${filledEntries.length}:v=1:a=0[vcat]`);
 
-    const styleFilters = buildFfmpegVideoFilters(effectiveOptions);
+    const styleFilters = buildFfmpegVideoFilters({
+      ...effectiveOptions,
+      exportResolution: "original",
+    });
     if (styleFilters.length > 0) {
       filterChains.push(`[vcat]${styleFilters.join(",")}[vstyled]`);
     } else {
@@ -952,7 +971,11 @@ export async function assembleTemplateVideo(params: {
       "-preset",
       "veryfast",
       "-crf",
-      "23",
+      String(preset.crf),
+      "-maxrate",
+      preset.maxrate,
+      "-bufsize",
+      preset.bufsize,
       "-pix_fmt",
       "yuv420p",
       "-movflags",

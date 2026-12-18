@@ -6,6 +6,12 @@
  * without dropping viewers or mic audio.
  */
 
+import {
+  getResolutionPreset,
+  getUserMediaWithFallback,
+  readCaptureResolution,
+} from "./videoQuality";
+
 export type NativeScreenShareResult =
   | { status: "ok"; stream: MediaStream; track: MediaStreamTrack }
   | { status: "cancelled" }
@@ -37,7 +43,9 @@ export function supportsScreenShare(): boolean {
 export function supportsCanvasStreamCapture(): boolean {
   if (typeof document === "undefined") return false;
   const canvas = document.createElement("canvas");
-  return typeof (canvas as HTMLCanvasElement & { captureStream?: unknown }).captureStream === "function";
+  return (
+    typeof (canvas as HTMLCanvasElement & { captureStream?: unknown }).captureStream === "function"
+  );
 }
 
 function getErrorName(err: unknown): string {
@@ -142,9 +150,12 @@ export async function createMediaFileScreenShare(file: File): Promise<MediaScree
     throw new Error("Live media sharing isn't supported on this browser.");
   }
 
+  const preset = getResolutionPreset(readCaptureResolution());
+  // Live WebRTC canvas capture works best up to 4K portrait (2160x3840) to avoid browser encoder bottlenecks,
+  // while still exceeding 1080p for crystal-clear screen & photo sharing.
   const canvas = document.createElement("canvas");
-  canvas.width = 720;
-  canvas.height = 1280;
+  canvas.width = Math.min(2160, preset.portraitWidth);
+  canvas.height = Math.min(3840, preset.portraitHeight);
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Couldn't initialize screen canvas.");
 
@@ -152,8 +163,7 @@ export async function createMediaFileScreenShare(file: File): Promise<MediaScree
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   const objectUrl = URL.createObjectURL(file);
-  const isVideo =
-    file.type.startsWith("video/") || /\.(mp4|mov|webm|m4v|3gp)$/i.test(file.name);
+  const isVideo = file.type.startsWith("video/") || /\.(mp4|mov|webm|m4v|3gp)$/i.test(file.name);
 
   let disposed = false;
   let rafId: number | null = null;
@@ -293,10 +303,7 @@ export async function requestRearCameraShare(): Promise<MediaStream> {
   if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
     throw new Error("Camera access isn't available on this device.");
   }
-  return navigator.mediaDevices.getUserMedia({
-    video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
-    audio: false,
-  });
+  return getUserMediaWithFallback(readCaptureResolution(), { ideal: "environment" }, false);
 }
 
 /**

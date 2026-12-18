@@ -49,6 +49,12 @@ import {
   youtubeEmbedUrl,
   youtubeSongId,
 } from "@/lib/youtubeSongs";
+import {
+  createMediaRecorderWithQuality,
+  getUserMediaWithFallback,
+  nextCaptureResolution,
+  useCaptureResolution,
+} from "@/lib/videoQuality";
 
 const MAX_SECONDS = 60;
 const MIME_CANDIDATES = [
@@ -103,6 +109,11 @@ export function RecordDialog({
   const filter = filterById(filterId);
 
   const [facingMode, setFacingMode] = useState<FacingMode>("user");
+  const {
+    resolution: captureRes,
+    setResolution: setCaptureRes,
+    preset: capturePreset,
+  } = useCaptureResolution();
   const [cameraState, setCameraState] = useState<CameraState>("loading");
   const [cameraAttempt, setCameraAttempt] = useState(0);
   const [recording, setRecording] = useState(false);
@@ -196,11 +207,7 @@ export function RecordDialog({
     let cancelled = false;
     setCameraState("loading");
 
-    navigator.mediaDevices
-      .getUserMedia({
-        video: { facingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
-        audio: true,
-      })
+    getUserMediaWithFallback(captureRes, facingMode, true)
       .then((stream) => {
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
@@ -224,7 +231,7 @@ export function RecordDialog({
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     };
-  }, [open, facingMode, recordedBlob, cameraAttempt]);
+  }, [open, facingMode, captureRes, recordedBlob, cameraAttempt]);
 
   useEffect(() => {
     if (!recordedBlob) {
@@ -312,9 +319,7 @@ export function RecordDialog({
     }
     let recorder: MediaRecorder;
     try {
-      recorder = mimeType
-        ? new MediaRecorder(recordStream, { mimeType })
-        : new MediaRecorder(recordStream);
+      recorder = createMediaRecorderWithQuality(recordStream, mimeType, captureRes);
     } catch {
       cancelAnimationFrame(drawRef.current);
       releaseMixRef.current?.();
@@ -557,17 +562,32 @@ export function RecordDialog({
               )}
 
               {showCamera ? (
-                <button
-                  type="button"
-                  onClick={() => setFacingMode((m) => (m === "user" ? "environment" : "user"))}
-                  aria-label={
-                    facingMode === "user" ? "Switch to back camera" : "Switch to front camera"
-                  }
-                  disabled={recording || cameraState === "loading"}
-                  className="flex h-10 w-10 items-center justify-center rounded-full bg-black/40 disabled:opacity-40"
-                >
-                  <RefreshCw className="h-5 w-5" />
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = nextCaptureResolution(captureRes);
+                      setCaptureRes(next);
+                      toast.message(`Camera quality: ${next.toUpperCase()}`);
+                    }}
+                    aria-label={`Camera resolution ${capturePreset.shortLabel}`}
+                    disabled={recording || cameraState === "loading"}
+                    className="flex h-10 min-w-[44px] items-center justify-center rounded-full bg-black/50 px-2.5 text-xs font-extrabold tracking-wide text-white disabled:opacity-40"
+                  >
+                    {capturePreset.shortLabel}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFacingMode((m) => (m === "user" ? "environment" : "user"))}
+                    aria-label={
+                      facingMode === "user" ? "Switch to back camera" : "Switch to front camera"
+                    }
+                    disabled={recording || cameraState === "loading"}
+                    className="flex h-10 w-10 items-center justify-center rounded-full bg-black/40 disabled:opacity-40"
+                  >
+                    <RefreshCw className="h-5 w-5" />
+                  </button>
+                </div>
               ) : (
                 <span className="h-10 w-10" />
               )}

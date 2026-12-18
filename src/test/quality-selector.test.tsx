@@ -21,7 +21,7 @@ describe("QualitySelector", () => {
       />,
     );
     expect(screen.getByRole("dialog", { name: /video quality/i })).toBeInTheDocument();
-    for (const label of ["Auto", "1080p", "720p", "480p", "360p", "Data Saver"]) {
+    for (const label of ["Auto", "8K", "4K", "1080p", "720p", "480p", "360p", "Data Saver"]) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
     const active = screen.getByRole("button", { name: /720p/ });
@@ -29,8 +29,8 @@ describe("QualitySelector", () => {
     expect(screen.getByRole("button", { name: /Auto/ })).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("spells out what Auto is playing", () => {
-    render(
+  it("spells out what Auto is playing including 4K and 8K on fast links", () => {
+    const { rerender } = render(
       <QualitySelector
         open
         quality="auto"
@@ -40,14 +40,42 @@ describe("QualitySelector", () => {
       />,
     );
     expect(screen.getByText(/Auto · playing 720p/)).toBeInTheDocument();
+
+    rerender(
+      <QualitySelector
+        open
+        quality="auto"
+        effectiveType="4g"
+        downlink={25}
+        onSelect={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByText(/Auto · playing 4K/)).toBeInTheDocument();
+
+    rerender(
+      <QualitySelector
+        open
+        quality="auto"
+        effectiveType="4g"
+        downlink={60}
+        onSelect={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByText(/Auto · playing 8K/)).toBeInTheDocument();
   });
 
-  it("selects a quality and closes", () => {
+  it("selects 8K, 4K, and Data Saver and closes", () => {
     const onSelect = vi.fn();
     const onClose = vi.fn();
     render(<QualitySelector open quality="auto" onSelect={onSelect} onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: /8K/ }));
+    expect(onSelect).toHaveBeenCalledWith("8k");
+    fireEvent.click(screen.getByRole("button", { name: /4K/ }));
+    expect(onSelect).toHaveBeenCalledWith("4k");
     fireEvent.click(screen.getByRole("button", { name: /Data Saver/ }));
     expect(onSelect).toHaveBeenCalledWith("data");
-    expect(onClose).toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(3);
   });
 });

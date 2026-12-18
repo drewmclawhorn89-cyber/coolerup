@@ -58,7 +58,9 @@ export type Video = {
   sound_name?: string | null;
   /** Embedded sound row when the feed joins `sounds`. */
   sound?: SoundSummary | null;
-  /** Quality renditions. All four point at the original until transcoding lands. */
+  /** Quality renditions (4K & 8K play the original upload unless separately transcoded). */
+  video_8k_url?: string | null;
+  video_4k_url?: string | null;
   video_1080_url?: string | null;
   video_720_url?: string | null;
   video_480_url?: string | null;

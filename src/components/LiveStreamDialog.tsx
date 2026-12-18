@@ -67,6 +67,7 @@ import { openAuthDialog } from "@/hooks/useAuth";
 import { followUser, isFollowing, unfollowUser } from "@/lib/follow";
 import { useChristmasMode } from "@/lib/christmas";
 import { SIGNAL_LOSS_GRACE_MS, isLiteMode, useNetwork } from "@/lib/network";
+import { getUserMediaWithFallback, readCaptureResolution } from "@/lib/videoQuality";
 import {
   MUTE_OPTIONS,
   addModerator,
@@ -424,11 +425,7 @@ export function LiveStreamDialog({
     let cancelled = false;
     setCameraReady(false);
     setCameraError("");
-    navigator.mediaDevices
-      ?.getUserMedia({
-        video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
-        audio: true,
-      })
+    getUserMediaWithFallback(readCaptureResolution(), "user", true)
       .then((stream) => {
         if (cancelled) {
           stream.getTracks().forEach((track) => track.stop());
@@ -469,11 +466,7 @@ export function LiveStreamDialog({
     if (localStream.current) return;
     let cancelled = false;
     setCameraError("");
-    navigator.mediaDevices
-      ?.getUserMedia({
-        video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
-        audio: true,
-      })
+    getUserMediaWithFallback(readCaptureResolution(), "user", true)
       .then((stream) => {
         if (cancelled) {
           stream.getTracks().forEach((track) => track.stop());
@@ -640,12 +633,9 @@ export function LiveStreamDialog({
       camStream?.getVideoTracks().some((track) => track.readyState === "live"),
     );
 
-    if (!hasLiveCamVideo && navigator.mediaDevices?.getUserMedia) {
+    if (!hasLiveCamVideo && typeof navigator.mediaDevices?.getUserMedia === "function") {
       try {
-        camStream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
-          audio: true,
-        });
+        camStream = await getUserMediaWithFallback(readCaptureResolution(), "user", true);
         cameraStreamRef.current = camStream;
       } catch {
         // Keep whatever camera stream existed if re-acquiring fails.

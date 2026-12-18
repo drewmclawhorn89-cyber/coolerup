@@ -537,7 +537,13 @@ function VideoCardImpl({
   const lite = isLiteMode(net);
   // What actually plays for the current selection, with a fallback to the
   // original upload when the row has no rendition for that quality.
-  const qualitySource = resolveQualitySource(currentVideo, quality, net.effectiveType, lowData);
+  const qualitySource = resolveQualitySource(
+    currentVideo,
+    quality,
+    net.effectiveType,
+    lowData,
+    net.downlink,
+  );
   const qualityLabel =
     quality === "auto"
       ? lowData
@@ -2596,6 +2602,7 @@ function VideoCardImpl({
         open={showQuality}
         quality={quality}
         effectiveType={net.effectiveType}
+        downlink={net.downlink}
         onSelect={(next) => {
           setQuality(next);
           toast.success(

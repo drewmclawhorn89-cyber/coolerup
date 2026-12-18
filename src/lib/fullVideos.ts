@@ -109,6 +109,8 @@ export type FullVideo = {
   views: number;
   category: string;
   tags: string[];
+  video_8k_url?: string | null;
+  video_4k_url?: string | null;
   video_1080_url?: string | null;
   video_720_url?: string | null;
   video_480_url?: string | null;
@@ -905,18 +907,18 @@ export function captureThumbnail(file: File, atSeconds = 1): Promise<Blob | null
     };
     el.onseeked = () => {
       try {
-        // Cap the long edge at 1280px: a 4K frame is ~8 MB of JPEG and buys
-        // nothing on a card that renders 300px wide.
-        const srcW = el.videoWidth || 1280;
-        const srcH = el.videoHeight || 720;
-        const scale = Math.min(1, 1280 / Math.max(srcW, srcH));
+        // Cap the long edge at 1920px so 4K/8K videos still get sharp thumbnails
+        // without bloating JPEG storage.
+        const srcW = el.videoWidth || 1920;
+        const srcH = el.videoHeight || 1080;
+        const scale = Math.min(1, 1920 / Math.max(srcW, srcH));
         const canvas = document.createElement("canvas");
         canvas.width = Math.max(1, Math.round(srcW * scale));
         canvas.height = Math.max(1, Math.round(srcH * scale));
         const ctx = canvas.getContext("2d");
         if (!ctx) return done(null);
         ctx.drawImage(el, 0, 0, canvas.width, canvas.height);
-        canvas.toBlob((blob) => done(blob), "image/jpeg", 0.8);
+        canvas.toBlob((blob) => done(blob), "image/jpeg", 0.85);
       } catch {
         done(null);
       }

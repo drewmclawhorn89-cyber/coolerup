@@ -77,7 +77,12 @@ import { syncOfflineLibrary, type OfflineSyncProgress } from "@/lib/offlineAutoD
 import { setOfflineModeOn, useOfflineMode } from "@/lib/offlineMode";
 import { ThemePicker } from "@/components/ThemePicker";
 import { TikTokLinkedAccounts } from "@/components/TikTokLinkedAccounts";
-import { QUALITY_OPTIONS, useVideoQuality } from "@/lib/videoQuality";
+import {
+  CAPTURE_RESOLUTION_OPTIONS,
+  QUALITY_OPTIONS,
+  useCaptureResolution,
+  useVideoQuality,
+} from "@/lib/videoQuality";
 import {
   BACKGROUND_PLAY_HELP,
   isMediaSessionSupported,
@@ -144,6 +149,8 @@ function Settings() {
   } = useAgeVerification(Boolean(auth.user));
   // Playback quality is a device preference (localStorage `video_quality`).
   const { quality: videoQuality, setQuality: setVideoQuality } = useVideoQuality();
+  const { resolution: captureResolution, setResolution: setCaptureResolution } =
+    useCaptureResolution();
   // Low Data Mode: lower quality video first, no auto-play, smaller images.
   const lowDataMode = useLowDataMode();
   const autoNext = useAutoNext();
@@ -1594,6 +1601,51 @@ function Settings() {
                         {option.hint && (
                           <span className="block text-xs text-white/60">{option.hint}</span>
                         )}
+                      </span>
+                      {active && <span className="shrink-0 text-sm font-bold text-white">✓</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Capture, Camera & Export Resolution */}
+            <div className={cardClass}>
+              <h3 className="text-base font-semibold text-white">
+                Camera, Live &amp; Studio Resolution
+              </h3>
+              <p className="mt-1 text-sm text-white/60">
+                Choose how sharp camera recordings, photos, live streams, and templates export (up
+                to 4K &amp; 8K when supported by your device).
+              </p>
+              <div className="mt-3 space-y-1.5">
+                {CAPTURE_RESOLUTION_OPTIONS.map((option) => {
+                  const active = captureResolution === option.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      onClick={() => {
+                        setCaptureResolution(option.id);
+                        toast.success(`Capture resolution set to ${option.label}`);
+                      }}
+                      aria-pressed={active}
+                      className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-left text-white transition ${
+                        active
+                          ? "border-white/40 bg-white/15"
+                          : "border-white/10 bg-white/[0.03] hover:bg-white/[0.07]"
+                      }`}
+                    >
+                      <span className="min-w-0">
+                        <span className="flex items-center gap-2 text-sm font-medium text-white">
+                          <span>{option.label}</span>
+                          {(option.id === "8k" || option.id === "4k") && (
+                            <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#25F4EE]">
+                              UHD
+                            </span>
+                          )}
+                        </span>
+                        <span className="block text-xs text-white/60">{option.hint}</span>
                       </span>
                       {active && <span className="shrink-0 text-sm font-bold text-white">✓</span>}
                     </button>

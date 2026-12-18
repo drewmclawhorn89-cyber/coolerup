@@ -33,6 +33,11 @@ import {
   type VideoTextOverlay,
 } from "@/lib/videoEdit";
 import {
+  CAPTURE_RESOLUTION_OPTIONS,
+  readCaptureResolution,
+  type CaptureResolutionId,
+} from "@/lib/videoQuality";
+import {
   BUILTIN_VIDEO_TEMPLATES,
   COOLERUP_TEMPLATES_CHANGED_EVENT,
   MAX_TEMPLATE_SLOTS,
@@ -190,6 +195,9 @@ export function TikTokTemplateStudio({
   const [playingPreview, setPlayingPreview] = useState(true);
   const [useSubTab, setUseSubTab] = useState<"clips" | "style" | "text">("clips");
   const [newOverlayText, setNewOverlayText] = useState("");
+  const [exportResolution, setExportResolution] = useState<CaptureResolutionId>(() =>
+    readCaptureResolution(),
+  );
   const [exporting, setExporting] = useState(false);
   const [progress, setProgress] = useState<TrimProgress | null>(null);
   const multiInputRef = useRef<HTMLInputElement | null>(null);
@@ -295,6 +303,7 @@ export function TikTokTemplateStudio({
     setActiveSlotIdx(0);
     setPlayingPreview(true);
     setUseSubTab("clips");
+    setExportResolution(readCaptureResolution());
     setView("use");
   }
 
@@ -380,6 +389,7 @@ export function TikTokTemplateStudio({
         template: activeTemplate,
         slotFiles,
         optionsOverride: editOptions,
+        exportResolution,
         onProgress: setProgress,
       });
       toast.success(`"${activeTemplate.name}" rendered! Ready to post.`);
@@ -1075,6 +1085,37 @@ export function TikTokTemplateStudio({
                       </div>
                     </div>
                   )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-zinc-900/70 px-3 py-2">
+                <span className="text-xs font-semibold text-zinc-200">Export resolution</span>
+                <div
+                  className="flex flex-wrap gap-1.5"
+                  role="group"
+                  aria-label="Template export resolution"
+                >
+                  {CAPTURE_RESOLUTION_OPTIONS.map((opt) => {
+                    const active = exportResolution === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        disabled={exporting}
+                        aria-pressed={active}
+                        onClick={() => setExportResolution(opt.id)}
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition disabled:opacity-50 ${
+                          active
+                            ? opt.id === "8k" || opt.id === "4k"
+                              ? "bg-[#2563EB] text-white"
+                              : "bg-white text-black"
+                            : "bg-zinc-800 text-zinc-300 hover:bg-zinc-700 hover:text-white"
+                        }`}
+                      >
+                        {opt.shortLabel}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

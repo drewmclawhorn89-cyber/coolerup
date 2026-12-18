@@ -14,6 +14,7 @@ import { SoundPickerDialog } from "@/components/SoundPickerDialog";
 import { isYouTubeSound, soundAudioUrl, type Sound } from "@/lib/sounds";
 import { loadYouTubeAudio, stopYouTubeAudio } from "@/lib/youtubeAudio";
 import { youtubeSongId } from "@/lib/youtubeSongs";
+import { getUserMediaWithFallback, useCaptureResolution } from "@/lib/videoQuality";
 
 const MGK_QUERY = "mgk machine gun kelly";
 
@@ -36,6 +37,7 @@ export function PhotoDialog({
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [facingMode, setFacingMode] = useState<FacingMode>("user");
+  const { resolution: captureRes } = useCaptureResolution();
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -139,11 +141,7 @@ export function PhotoDialog({
     let cancelled = false;
     setReady(false);
     setError("");
-    navigator.mediaDevices
-      .getUserMedia({
-        video: { facingMode, width: { ideal: 1920 }, height: { ideal: 1080 } },
-        audio: false,
-      })
+    getUserMediaWithFallback(captureRes, facingMode, false)
       .then((stream) => {
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
@@ -165,7 +163,7 @@ export function PhotoDialog({
       streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     };
-  }, [open, facingMode, photo, attempt]);
+  }, [open, facingMode, captureRes, photo, attempt]);
 
   useEffect(() => {
     if (!photo) {
@@ -197,7 +195,11 @@ export function PhotoDialog({
         animal,
         facingMode === "user" ? mirrorFace(faceRef.current, canvas.width) : faceRef.current,
       );
-    canvas.toBlob((b) => b && setPhoto(b), "image/jpeg", 0.92);
+    canvas.toBlob(
+      (b) => b && setPhoto(b),
+      "image/jpeg",
+      captureRes === "8k" || captureRes === "4k" ? 0.95 : 0.92,
+    );
   }
 
   function reset() {

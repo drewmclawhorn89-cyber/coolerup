@@ -13,12 +13,19 @@ import {
 import { formatDuration } from "@/lib/fullVideos";
 import { createWatchDurationTracker } from "@/lib/watchHistory";
 
-export type Quality = "1080p" | "720p" | "480p" | "auto";
+export type Quality = "8k" | "4k" | "1080p" | "720p" | "480p" | "auto";
 
 /** Quarter turns, in degrees, that the video can be rotated by in fullscreen. */
 type Rotation = 0 | 90 | 180 | 270;
 
-const QUALITIES: Quality[] = ["auto", "1080p", "720p", "480p"];
+const QUALITIES: Quality[] = ["auto", "8k", "4k", "1080p", "720p", "480p"];
+
+function playerQualityLabel(q: Quality): string {
+  if (q === "auto") return "Auto";
+  if (q === "8k") return "8K (4320p)";
+  if (q === "4k") return "4K (2160p)";
+  return q;
+}
 
 export type YouTubePlayerProps = {
   /** Resolved (signed) URL for the default rendition. */
@@ -497,22 +504,24 @@ export function YouTubePlayer({
                   className="flex items-center gap-1 p-1 text-[12px] font-semibold"
                 >
                   <Settings className="h-5 w-5" />
-                  <span className="hidden sm:inline">{quality === "auto" ? "Auto" : quality}</span>
+                  <span className="hidden sm:inline">
+                    {quality === "auto" ? "Auto" : quality.toUpperCase()}
+                  </span>
                 </button>
                 {qualityOpen && (
-                  <div className="absolute bottom-9 right-0 min-w-28 overflow-hidden rounded-md bg-black/95 py-1 text-[13px] shadow-lg">
+                  <div className="absolute bottom-9 right-0 min-w-32 overflow-hidden rounded-md bg-black/95 py-1 text-[13px] shadow-lg">
                     {availableQualities.map((q) => (
                       <button
                         key={q}
                         type="button"
                         onClick={() => pickQuality(q)}
-                        className={`block w-full px-3 py-1.5 text-left hover:bg-white/15 ${
+                        className={`block w-full whitespace-nowrap px-3 py-1.5 text-left hover:bg-white/15 ${
                           quality === q
                             ? `font-bold ${isFullscreen ? "text-white" : "text-red-500"}`
                             : "text-white"
                         }`}
                       >
-                        {q === "auto" ? "Auto" : q}
+                        {playerQualityLabel(q)}
                       </button>
                     ))}
                   </div>

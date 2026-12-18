@@ -144,6 +144,8 @@ function WatchPage() {
   const [src, setSrc] = useState("");
   const [poster, setPoster] = useState("");
   const [renditions, setRenditions] = useState<{
+    "8k"?: string | null;
+    "4k"?: string | null;
     "1080p"?: string | null;
     "720p"?: string | null;
     "480p"?: string | null;
@@ -229,17 +231,26 @@ function WatchPage() {
         // disk, so play that instead of waiting for the object to exist.
         const local = row.status === "processing" ? getPendingVideo(row.id) : undefined;
 
-        const [main, thumb, hd, sd, low] = await Promise.all([
+        const [main, thumb, uhd8k, uhd4k, hd, sd, low] = await Promise.all([
           resolveFullVideoUrl(row.video_url),
           resolveFullVideoUrl(row.thumbnail_url),
+          resolveFullVideoUrl(row.video_8k_url ?? row.video_url),
+          resolveFullVideoUrl(row.video_4k_url ?? row.video_url),
           resolveFullVideoUrl(row.video_1080_url),
           resolveFullVideoUrl(row.video_720_url),
           resolveFullVideoUrl(row.video_480_url),
         ]);
         if (!alive) return;
-        setSrc(local ? local.objectUrl : main);
+        const localOrMain = local ? local.objectUrl : main;
+        setSrc(localOrMain);
         setPoster(local?.thumbUrl ?? thumb);
-        setRenditions({ "1080p": hd || null, "720p": sd || null, "480p": low || null });
+        setRenditions({
+          "8k": uhd8k || localOrMain || null,
+          "4k": uhd4k || localOrMain || null,
+          "1080p": hd || null,
+          "720p": sd || null,
+          "480p": low || null,
+        });
 
         const [counts, relatedRows] = await Promise.all([
           getReactionCounts(row.id),

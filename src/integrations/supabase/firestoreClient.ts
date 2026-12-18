@@ -926,6 +926,8 @@ function hydrateFromFirestore(
     return {
       ...raw,
       reposts: nonNegInt(raw["reposts_count"], 0),
+      video_8k_url: vurl,
+      video_4k_url: vurl,
       video_1080_url: vurl,
       video_720_url: vurl,
       video_480_url: vurl,
@@ -936,8 +938,10 @@ function hydrateFromFirestore(
   }
 
   if (col === "full_videos") {
+    const vurl = raw["video_url"] ? String(raw["video_url"]) : null;
     return {
       ...raw,
+      ...(vurl ? { video_8k_url: vurl, video_4k_url: vurl } : {}),
       is_youtube: raw["source"] === "youtube" || Boolean(raw["youtube_id"]),
       duration: nonNegInt(raw["duration_seconds"], 0),
       status: "ready",

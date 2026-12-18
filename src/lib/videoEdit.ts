@@ -8,6 +8,21 @@
 
 import { filterById } from "./filters";
 import { loadFfmpeg, type FfmpegLike } from "./videoCompression";
+import { getResolutionPreset } from "./videoQuality";
+
+export type ExportResolutionId = "original" | "8k" | "4k" | "1080p" | "720p";
+
+export const EXPORT_RESOLUTION_OPTIONS: ReadonlyArray<{
+  id: ExportResolutionId;
+  label: string;
+  shortLabel: string;
+}> = [
+  { id: "original", label: "Original", shortLabel: "Original" },
+  { id: "8k", label: "8K Ultra HD", shortLabel: "8K" },
+  { id: "4k", label: "4K Ultra HD", shortLabel: "4K" },
+  { id: "1080p", label: "1080p Full HD", shortLabel: "1080p" },
+  { id: "720p", label: "720p HD", shortLabel: "720p" },
+];
 
 export type TrimProgress = {
   /** 0–100. */
@@ -64,6 +79,8 @@ export type VideoEditOptions = {
   originalVolume: number;
   textOverlays: VideoTextOverlay[];
   stickerOverlays: VideoStickerOverlay[];
+  /** Target output resolution; omitted / "original" preserves source dimensions (up to 4K/8K). */
+  exportResolution?: ExportResolutionId | undefined;
 };
 
 export function createDefaultEditOptions(durationSeconds = 0): VideoEditOptions {
@@ -103,7 +120,8 @@ export function hasPixelOrTimingEdits(opts: VideoEditOptions): boolean {
     opts.flipHorizontal ||
     Math.abs(opts.originalVolume - 1) > 0.02 ||
     opts.textOverlays.some((t) => t.text.trim().length > 0) ||
-    opts.stickerOverlays.length > 0
+    opts.stickerOverlays.length > 0 ||
+    Boolean(opts.exportResolution && opts.exportResolution !== "original")
   );
 }
 
@@ -187,6 +205,13 @@ export function buildFfmpegVideoFilters(opts: VideoEditOptions): string[] {
     vf.push(`eq=${eqParts.join(":")}`);
   }
 
+  if (opts.exportResolution && opts.exportResolution !== "original") {
+    const preset = getResolutionPreset(opts.exportResolution);
+    vf.push(
+      `scale='if(gte(iw,ih),${preset.width},-2)':'if(gte(iw,ih),-2,${preset.portraitHeight})'`,
+    );
+  }
+
   if (opts.speed !== 1) {
     vf.push(`setpts=${(1 / opts.speed).toFixed(4)}*PTS`);
   }
@@ -237,12 +262,13 @@ export async function renderOverlaysToPng(
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
 
+  const uiScale = Math.max(0.5, width / 720);
   ctx.clearRect(0, 0, width, height);
 
   for (const sticker of stickerOverlays) {
     const x = (sticker.xPercent / 100) * width;
     const y = (sticker.yPercent / 100) * height;
-    const size = Math.round(76 * sticker.scale);
+    const size = Math.round(76 * uiScale * sticker.scale);
     ctx.save();
     ctx.font = `${size}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
     ctx.textAlign = "center";
@@ -254,7 +280,7 @@ export async function renderOverlaysToPng(
   for (const item of activeTexts) {
     const x = (item.xPercent / 100) * width;
     const y = (item.yPercent / 100) * height;
-    const fontSize = Math.round(42 * item.fontScale);
+    const fontSize = Math.round(42 * uiScale * item.fontScale);
     const lines = item.text.split("\n").slice(0, 5);
     const lineHeight = fontSize * 1.24;
     const startY = y - ((lines.length - 1) * lineHeight) / 2;
@@ -268,36 +294,36 @@ export async function renderOverlaysToPng(
       const ly = startY + idx * lineHeight;
       if (item.style === "box") {
         const metrics = ctx.measureText(line);
-        const padX = 20;
-        const padY = 10;
+        const padX = Math.round(20 * uiScale);
+        const padY = Math.round(10 * uiScale);
         const boxW = metrics.width + padX * 2;
         const boxH = fontSize + padY * 1.4;
         const isDarkText =
           item.color.toLowerCase() === "#000000" || item.color.toLowerCase() === "#111111";
         ctx.fillStyle = isDarkText ? "#ffffff" : item.color;
         ctx.beginPath();
-        ctx.roundRect(x - boxW / 2, ly - boxH / 2, boxW, boxH, 14);
+        ctx.roundRect(x - boxW / 2, ly - boxH / 2, boxW, boxH, Math.round(14 * uiScale));
         ctx.fill();
         ctx.fillStyle = isDarkText ? "#000000" : isLightHex(item.color) ? "#000000" : "#ffffff";
         ctx.fillText(line, x, ly);
       } else if (item.style === "outline") {
         ctx.lineJoin = "round";
-        ctx.lineWidth = Math.max(6, Math.round(fontSize * 0.16));
+        ctx.lineWidth = Math.max(Math.round(6 * uiScale), Math.round(fontSize * 0.16));
         ctx.strokeStyle = "#000000";
         ctx.strokeText(line, x, ly);
         ctx.fillStyle = item.color;
         ctx.fillText(line, x, ly);
       } else if (item.style === "neon") {
         ctx.shadowColor = item.color;
-        ctx.shadowBlur = 22;
+        ctx.shadowBlur = Math.round(22 * uiScale);
         ctx.fillStyle = "#ffffff";
         ctx.fillText(line, x, ly);
-        ctx.shadowBlur = 10;
+        ctx.shadowBlur = Math.round(10 * uiScale);
         ctx.fillText(line, x, ly);
       } else {
         ctx.shadowColor = "rgba(0,0,0,0.85)";
-        ctx.shadowBlur = 8;
-        ctx.shadowOffsetY = 2;
+        ctx.shadowBlur = Math.round(8 * uiScale);
+        ctx.shadowOffsetY = Math.round(2 * uiScale);
         ctx.fillStyle = item.color;
         ctx.fillText(line, x, ly);
       }
@@ -306,7 +332,13 @@ export async function renderOverlaysToPng(
   }
 
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-  if (!blob) return null;
+  if (!blob) {
+    // Fallback to 4K or 1080p overlay canvas if a device caps browser canvas dimensions below 8K.
+    if (width > 2160) {
+      return renderOverlaysToPng(textOverlays, stickerOverlays, 2160, 3840);
+    }
+    return null;
+  }
   return new Uint8Array(await blob.arrayBuffer());
 }
 
@@ -323,6 +355,22 @@ function isLightHex(hex: string): boolean {
 function extensionOf(name: string): string {
   const match = /\.[a-z0-9]+$/i.exec(name);
   return match ? match[0].toLowerCase() : ".mp4";
+}
+
+async function readFileBytes(file: File): Promise<Uint8Array> {
+  if (typeof file.arrayBuffer === "function") {
+    return new Uint8Array(await file.arrayBuffer());
+  }
+  const buf = await new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (reader.result instanceof ArrayBuffer) resolve(reader.result);
+      else reject(new Error("Couldn't read clip bytes"));
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("Couldn't read clip bytes"));
+    reader.readAsArrayBuffer(file);
+  });
+  return new Uint8Array(buf);
 }
 
 /**
@@ -378,10 +426,23 @@ export async function editVideoFile(
     ffmpeg = await loadFfmpeg();
 
     onProgress({ percent: 3, stage: "Reading video" });
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    const bytes = await readFileBytes(file);
     await ffmpeg.writeFile(inName, bytes);
 
-    const overlayPng = await renderOverlaysToPng(options.textOverlays, options.stickerOverlays);
+    const targetRes =
+      options.exportResolution && options.exportResolution !== "original"
+        ? options.exportResolution
+        : null;
+    const preset = targetRes ? getResolutionPreset(targetRes) : null;
+    const overlayW = preset ? preset.portraitWidth : 2160;
+    const overlayH = preset ? preset.portraitHeight : 3840;
+
+    const overlayPng = await renderOverlaysToPng(
+      options.textOverlays,
+      options.stickerOverlays,
+      overlayW,
+      overlayH,
+    );
     if (overlayPng) {
       await ffmpeg.writeFile(overlayName, overlayPng);
       hasOverlay = true;
@@ -416,7 +477,11 @@ export async function editVideoFile(
       args.push("-vf", videoFilters.join(","));
     }
 
-    args.push("-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p");
+    args.push("-c:v", "libx264", "-preset", "veryfast", "-crf", String(preset ? preset.crf : 21));
+    if (preset) {
+      args.push("-maxrate", preset.maxrate, "-bufsize", preset.bufsize);
+    }
+    args.push("-pix_fmt", "yuv420p");
 
     if (audioPlan.muted) {
       args.push("-an");
@@ -424,7 +489,8 @@ export async function editVideoFile(
       if (audioPlan.filters.length > 0) {
         args.push("-af", audioPlan.filters.join(","));
       }
-      args.push("-c:a", "aac", "-b:a", "128k");
+      const audioBitrate = targetRes === "4k" || targetRes === "8k" ? "192k" : "128k";
+      args.push("-c:a", "aac", "-b:a", audioBitrate);
     }
 
     args.push("-movflags", "+faststart", outName);

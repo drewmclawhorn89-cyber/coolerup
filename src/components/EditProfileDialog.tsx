@@ -7,10 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import { Camera, Loader2, Sparkles } from "lucide-react";
+import { Camera, LayoutGrid, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { errorText } from "@/lib/uploadErrors";
 import { checkCustomizationTextSafety } from "@/lib/profileCustomization";
+import { FacebookProfileAddonsDialog } from "@/components/FacebookProfileAddonsDialog";
+import { extractFacebookPageAddons, FACEBOOK_PAGE_ADDONS_KEY } from "@/lib/facebookProfileAddons";
 
 export const LINK_FIELDS = [
   { key: "tiktok", label: "TikTok", placeholder: "https://tiktok.com/@you" },
@@ -62,6 +64,7 @@ export function EditProfileDialog({
   const [showLiked, setShowLiked] = useState(true);
   const [photo, setPhoto] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
+  const [fbAddonsOpen, setFbAddonsOpen] = useState(false);
   useEffect(() => {
     if (!open) return;
     setDisplayName(auth.profile?.display_name || auth.name || "");
@@ -114,6 +117,9 @@ export function EditProfileDialog({
       }
       if (existingRawLinks["_backgrounds"] !== undefined) {
         cleanLinks["_backgrounds"] = existingRawLinks["_backgrounds"];
+      }
+      if (existingRawLinks[FACEBOOK_PAGE_ADDONS_KEY] !== undefined) {
+        cleanLinks[FACEBOOK_PAGE_ADDONS_KEY] = existingRawLinks[FACEBOOK_PAGE_ADDONS_KEY];
       }
     }
     for (const f of LINK_FIELDS) {
@@ -240,6 +246,18 @@ export function EditProfileDialog({
             <p className="text-xs text-muted-foreground">Username: @{auth.handle}</p>
           </div>
 
+          {auth.user?.id && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setFbAddonsOpen(true)}
+              className="min-h-[44px] w-full gap-2 border-white/25"
+            >
+              <LayoutGrid className="h-4 w-4 text-[#2563EB]" />
+              Add to Page (Intro, Hobbies, Life events)
+            </Button>
+          )}
+
           <Button
             type="button"
             variant="outline"
@@ -259,6 +277,15 @@ export function EditProfileDialog({
           </Button>
         </div>
       </DialogContent>
+
+      {auth.user?.id && (
+        <FacebookProfileAddonsDialog
+          open={fbAddonsOpen}
+          onOpenChange={setFbAddonsOpen}
+          userId={auth.user.id}
+          initialAddons={extractFacebookPageAddons(auth.profile?.links)}
+        />
+      )}
     </Dialog>
   );
 }

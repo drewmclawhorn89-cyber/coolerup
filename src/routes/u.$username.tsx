@@ -60,6 +60,14 @@ import { CreatorSubscribeButton } from "@/components/CreatorSubscribeButton";
 import { ProfileBackgroundLayer } from "@/components/ProfileBackgroundLayer";
 import { ProfileSongPlayer } from "@/components/ProfileSongPlayer";
 import { TopFriendsRow } from "@/components/TopFriendsRow";
+import { FacebookProfileAddonsDialog } from "@/components/FacebookProfileAddonsDialog";
+import { FacebookProfileAddonsSection } from "@/components/FacebookProfileAddonsSection";
+import {
+  extractFacebookPageAddons,
+  FACEBOOK_PAGE_ADDONS_CHANGED_EVENT,
+  FACEBOOK_PAGE_ADDONS_KEY,
+  type FacebookPageAddons,
+} from "@/lib/facebookProfileAddons";
 import {
   bioFontClassName,
   createDefaultCustomization,
@@ -436,6 +444,7 @@ function Profile() {
   const [profile, setProfile] = useState<ProfileRow | null>(null);
   const [avatar, setAvatar] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
+  const [fbAddonsOpen, setFbAddonsOpen] = useState(false);
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
   const [muted, setMuted] = useState(false);
   const [tab, setTab] = useState<TabKey>("videos");
@@ -537,6 +546,10 @@ function Profile() {
     isFollowing: followStatus === "following",
   });
   const canSeeLiked = !isLockedPrivate && (showLiked || isOwn);
+  const fbPageAddons = useMemo(
+    () => extractFacebookPageAddons(profile?.links ?? (isOwn ? auth.profile?.links : null)),
+    [profile?.links, isOwn, auth.profile?.links],
+  );
   const mediaCounts = useProfileMediaCounts(
     profile?.id ?? null,
     !isLockedPrivate && canSeeProfileSection(profile?.profile_visibility, "full_videos", isOwn),
@@ -850,10 +863,32 @@ function Profile() {
     };
     void loadProfile();
     const onPrivChange = () => void loadProfile();
+    const onFbAddonsChange = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ userId?: string; data?: FacebookPageAddons }>).detail;
+      if (detail?.data) {
+        setProfile((prev) => {
+          if (!prev || (detail.userId && prev.id !== detail.userId)) return prev;
+          const prevLinks =
+            prev.links && typeof prev.links === "object"
+              ? (prev.links as Record<string, unknown>)
+              : {};
+          return {
+            ...prev,
+            links: {
+              ...prevLinks,
+              [FACEBOOK_PAGE_ADDONS_KEY]: detail.data,
+            } as unknown as Record<string, string>,
+          };
+        });
+      }
+      void loadProfile();
+    };
     window.addEventListener(PRIVATE_ACCOUNT_CHANGED_EVENT, onPrivChange);
+    window.addEventListener(FACEBOOK_PAGE_ADDONS_CHANGED_EVENT, onFbAddonsChange);
     return () => {
       alive = false;
       window.removeEventListener(PRIVATE_ACCOUNT_CHANGED_EVENT, onPrivChange);
+      window.removeEventListener(FACEBOOK_PAGE_ADDONS_CHANGED_EVENT, onFbAddonsChange);
     };
   }, [
     username,
@@ -863,6 +898,7 @@ function Profile() {
     auth.profile?.display_name,
     auth.profile?.bio,
     auth.profile?.is_private,
+    auth.profile?.links,
   ]);
 
   // Keep cover banner & profile header synced immediately for visitors when owner updates it.
@@ -1605,6 +1641,23 @@ function Profile() {
                   >
                     <Pencil className="mr-2 h-3.5 w-3.5" /> Edit profile
                   </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setFbAddonsOpen(true)}
+                    className="border-white/25 bg-transparent text-white"
+                    style={
+                      hasCustomAccent || readableTextColor
+                        ? {
+                            borderColor: hasCustomAccent ? accentColor : undefined,
+                            color: readableTextColor ?? "#ffffff",
+                          }
+                        : undefined
+                    }
+                  >
+                    <Plus className="mr-1.5 h-3.5 w-3.5" /> Add to page
+                  </Button>
                   <Link
                     to="/wallet"
                     className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md border border-white/25 bg-black/30 px-3 py-1 text-sm font-medium text-white"
@@ -1655,6 +1708,16 @@ function Profile() {
                 onOpenProfile={(handle) => {
                   void navigate({ to: "/u/$username", params: { username: handle } });
                 }}
+              />
+              <FacebookProfileAddonsSection
+                addons={fbPageAddons}
+                isOwn={isOwn}
+                isLockedPrivate={isLockedPrivate}
+                accentColor={accentColor}
+                textColor={readableTextColor}
+                needsDarkPanel={showReadabilityPanel}
+                hasMediaBackground={hasMediaBackground}
+                onEdit={() => setFbAddonsOpen(true)}
               />
               {isOwn && <TikTokProfileCard username={username} />}
               {profile?.id && (
@@ -2038,6 +2101,31 @@ function Profile() {
       )}
 
       {isOwn && <EditProfileDialog open={editing} onOpenChange={setEditing} />}
+
+      {isOwn && (profile?.id || auth.user?.id) && (
+        <FacebookProfileAddonsDialog
+          open={fbAddonsOpen}
+          onOpenChange={setFbAddonsOpen}
+          userId={profile?.id ?? auth.user!.id}
+          initialAddons={fbPageAddons}
+          onSaved={(next) => {
+            setProfile((prev) => {
+              if (!prev) return prev;
+              const prevLinks =
+                prev.links && typeof prev.links === "object"
+                  ? (prev.links as Record<string, unknown>)
+                  : {};
+              return {
+                ...prev,
+                links: {
+                  ...prevLinks,
+                  [FACEBOOK_PAGE_ADDONS_KEY]: next,
+                } as unknown as Record<string, string>,
+              };
+            });
+          }}
+        />
+      )}
 
       <Dialog open={followingOpen} onOpenChange={setFollowingOpen}>
         <DialogContent className="max-h-[80dvh] max-w-md overflow-hidden">

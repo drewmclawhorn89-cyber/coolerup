@@ -62,7 +62,9 @@ function getErrorName(err: unknown): string {
  * falling back to simpler constraints on mobile browsers that reject detailed
  * video constraint objects.
  */
-export async function requestNativeScreenShare(): Promise<NativeScreenShareResult> {
+export async function requestNativeScreenShare(
+  options: { withAudio?: boolean } = {},
+): Promise<NativeScreenShareResult> {
   if (!supportsScreenShare()) return { status: "unsupported" };
 
   const invoke = (constraints: DisplayMediaStreamOptions): Promise<MediaStream> => {
@@ -75,8 +77,8 @@ export async function requestNativeScreenShare(): Promise<NativeScreenShareResul
   let stream: MediaStream;
   try {
     stream = await invoke({
-      video: { frameRate: { ideal: 30 } },
-      audio: false,
+      video: { frameRate: { ideal: options.withAudio ? 60 : 30 } },
+      audio: options.withAudio === true,
     });
   } catch (err) {
     const name = getErrorName(err);
@@ -110,7 +112,8 @@ export async function requestNativeScreenShare(): Promise<NativeScreenShareResul
     return { status: "error", message: "No screen video was selected." };
   }
   try {
-    track.contentHint = "detail";
+    // Games are fast-moving, so favour smooth motion over sharp still text.
+    track.contentHint = options.withAudio ? "motion" : "detail";
   } catch {
     // Not all browsers allow setting contentHint.
   }
@@ -369,4 +372,78 @@ export function stopStreamTracks(stream: MediaStream | null | undefined): void {
       // Ignore already-stopped tracks.
     }
   }
+}
+
+export type GameAudioMix = { track: MediaStreamTrack; cleanup: () => void };
+
+type AudioContextCtor = new () => AudioContext;
+
+/**
+ * Blends the game's own sound (captured with the screen) with the host's mic
+ * into one outgoing audio track, so viewers hear the game and the streamer.
+ * Returns null when the capture has no sound or the browser can't mix audio.
+ */
+export function mixGameAudio(
+  micSource: MediaStream | null,
+  gameSource: MediaStream,
+): GameAudioMix | null {
+  const gameTracks = gameSource.getAudioTracks().filter((t) => t.readyState !== "ended");
+  if (gameTracks.length === 0 || typeof window === "undefined") return null;
+  const Ctor: AudioContextCtor | undefined =
+    window.AudioContext ??
+    (window as unknown as { webkitAudioContext?: AudioContextCtor }).webkitAudioContext;
+  if (!Ctor) return null;
+  try {
+    const ctx = new Ctor();
+    const destination = ctx.createMediaStreamDestination();
+    ctx.createMediaStreamSource(new MediaStream(gameTracks)).connect(destination);
+    const micTracks = (micSource?.getAudioTracks() ?? []).filter((t) => t.readyState !== "ended");
+    if (micTracks.length > 0) {
+      ctx.createMediaStreamSource(new MediaStream(micTracks)).connect(destination);
+    }
+    void ctx.resume().catch(() => {});
+    const track = destination.stream.getAudioTracks()[0];
+    if (!track) {
+      void ctx.close().catch(() => {});
+      return null;
+    }
+    return {
+      track,
+      cleanup: () => {
+        try {
+          track.stop();
+        } catch {
+          // Already stopped.
+        }
+        void ctx.close().catch(() => {});
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Swaps the outgoing audio track on every connected viewer; best effort per viewer. */
+export async function replaceAudioTrackOnPeers(
+  peers: Iterable<RTCPeerConnection>,
+  nextTrack: MediaStreamTrack,
+  stream?: MediaStream,
+): Promise<number> {
+  let updated = 0;
+  for (const peer of peers) {
+    if (peer.connectionState === "closed") continue;
+    try {
+      const sender = peer.getSenders().find((s) => s.track?.kind === "audio");
+      if (sender) {
+        await sender.replaceTrack(nextTrack);
+        updated += 1;
+      } else if (stream) {
+        peer.addTrack(nextTrack, stream);
+        updated += 1;
+      }
+    } catch {
+      // Ignore viewers that disconnected mid-switch.
+    }
+  }
+  return updated;
 }

@@ -4,7 +4,7 @@ import { ProfileBannerBackdrop } from "@/components/ProfileCover";
 import { SearchAvatar } from "@/components/SearchAvatar";
 import { formatCount, isImageUrl, parseCaption, resolveVideoUrl, type Video } from "@/lib/loop";
 import { soundAudioUrl, type Sound } from "@/lib/sounds";
-import type { LiveHost } from "@/lib/liveDirectory";
+import { liveHostSubtitle, type LiveHost } from "@/lib/liveDirectory";
 import { useCompressedThumbnail } from "@/lib/thumbnailCache";
 import { ListRowSkeleton, SearchSkeleton } from "@/components/Skeletons";
 import { FeedLoadingSpinner } from "@/components/FeedLoadingSpinner";
@@ -289,7 +289,9 @@ function LiveRow({ host, onWatch }: { host: LiveHost; onWatch: (host: LiveHost) 
         </span>
         <span className="min-w-0">
           <span className="block truncate text-[14px] font-bold text-white">@{host.username}</span>
-          <span className="block truncate text-[12px] text-white/45">{host.title}</span>
+          <span className="block truncate text-[12px] text-white/45">
+            {liveHostSubtitle(host)}
+          </span>
         </span>
       </button>
       <button

@@ -139,7 +139,10 @@ export function filterLiveHosts(hosts: LiveHost[], raw: string): LiveHost[] {
   const q = sanitizeLike(raw).toLowerCase();
   if (!q) return hosts;
   return hosts.filter(
-    (host) => host.username.toLowerCase().includes(q) || host.title.toLowerCase().includes(q),
+    (host) =>
+      host.username.toLowerCase().includes(q) ||
+      host.title.toLowerCase().includes(q) ||
+      (host.game ?? "").toLowerCase().includes(q),
   );
 }
 

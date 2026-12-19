@@ -1,5 +1,5 @@
-import { Lock, Radio } from "lucide-react";
-import type { LiveHost } from "@/lib/liveDirectory";
+import { Gamepad2, Lock, Radio } from "lucide-react";
+import { liveHostSubtitle, type LiveHost } from "@/lib/liveDirectory";
 
 /** Initials for the avatar bubble, so cards look like people not placeholders. */
 function initials(name: string) {
@@ -23,7 +23,10 @@ export function LiveCard({ host, onWatch }: { host: LiveHost; onWatch: (host: Li
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-bold">@{host.username}</span>
-        <span className="block truncate text-xs text-white/50">{host.title}</span>
+        <span className="flex min-w-0 items-center gap-1 text-xs text-white/50">
+          {host.game && <Gamepad2 className="h-3.5 w-3.5 shrink-0 text-white/70" />}
+          <span className="truncate">{liveHostSubtitle(host)}</span>
+        </span>
       </span>
       <span className="flex shrink-0 items-center rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-bold text-white/80 group-hover:bg-[#fe2c55] group-hover:text-white">
         Watch

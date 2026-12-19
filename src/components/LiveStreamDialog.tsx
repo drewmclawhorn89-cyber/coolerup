@@ -11,6 +11,7 @@ import {
   Lock,
   MessageCircle,
   MessageSquareOff,
+  Gamepad2,
   MonitorOff,
   MonitorUp,
   MoreVertical,
@@ -49,15 +50,24 @@ import { supabase } from "@/integrations/supabase/client";
 import {
   buildBroadcastStream,
   createMediaFileScreenShare,
+  mixGameAudio,
+  replaceAudioTrackOnPeers,
   replaceVideoTrackOnPeers,
   requestNativeScreenShare,
   requestRearCameraShare,
   stopStreamTracks,
   supportsCanvasStreamCapture,
+  type GameAudioMix,
   type MediaScreenShareController,
   type PhoneScreenShareMode,
 } from "@/lib/liveScreenShare";
-import { useLiveDirectory, type LiveHost } from "@/lib/liveDirectory";
+import {
+  cleanGameName,
+  gameLabel,
+  liveHostSubtitle,
+  useLiveDirectory,
+  type LiveHost,
+} from "@/lib/liveDirectory";
 import {
   fetchGoLiveEligibility,
   goLiveGateMessage,
@@ -213,6 +223,9 @@ export function LiveStreamDialog({
   const [mode, setMode] = useState<Mode>(null);
   const [hostId, setHostId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
+  /** True when the host chose "Stream a game" instead of a camera live. */
+  const [gaming, setGaming] = useState(false);
+  const [game, setGame] = useState("");
   const [cameraReady, setCameraReady] = useState(false);
   const [cameraError, setCameraError] = useState("");
   const [broadcasting, setBroadcasting] = useState(false);
@@ -249,6 +262,8 @@ export function LiveStreamDialog({
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
   const mediaShareControllerRef = useRef<MediaScreenShareController | null>(null);
+  /** Game sound blended with the mic while a game stream shares its screen. */
+  const gameAudioRef = useRef<GameAudioMix | null>(null);
   const screenMediaInputRef = useRef<HTMLInputElement | null>(null);
   const sharingScreenRef = useRef(false);
   const room = useRef<RealtimeChannel | null>(null);
@@ -263,7 +278,10 @@ export function LiveStreamDialog({
   const { hosts: liveNow, channel: directory } = useLiveDirectory({
     enabled: open || mode !== null,
     key: userId ?? viewerToken.current,
-    host: mode === "host" && broadcasting ? { userId, username, title } : null,
+    host:
+      mode === "host" && broadcasting
+        ? { userId, username, title, ...(gaming ? { game: gameLabel(game) } : {}) }
+        : null,
   });
 
   // --- mods / guests ---------------------------------------------------------
@@ -443,6 +461,8 @@ export function LiveStreamDialog({
       if (!broadcasting) {
         mediaShareControllerRef.current?.cleanup();
         mediaShareControllerRef.current = null;
+        gameAudioRef.current?.cleanup();
+        gameAudioRef.current = null;
         stopStreamTracks(screenStreamRef.current);
         screenStreamRef.current = null;
         stopStreamTracks(cameraStreamRef.current);
@@ -591,7 +611,15 @@ export function LiveStreamDialog({
     }
     screenStreamRef.current = stream;
 
-    const combined = buildBroadcastStream(track, cameraStreamRef.current ?? localStream.current);
+    const micSource = cameraStreamRef.current ?? localStream.current;
+    // A game capture can carry the game's sound: blend it with the mic so
+    // viewers hear both. Other shares keep the plain mic audio.
+    const previousMix = gameAudioRef.current;
+    const mix = nextMode === "native" && gaming ? mixGameAudio(micSource, stream) : null;
+    gameAudioRef.current = mix;
+    const combined = mix
+      ? new MediaStream([track, mix.track])
+      : buildBroadcastStream(track, micSource);
     localStream.current = combined;
     setLocalStreamState(combined);
     setCameraReady(true);
@@ -599,6 +627,9 @@ export function LiveStreamDialog({
     if (localVideo.current) localVideo.current.srcObject = combined;
 
     await replaceVideoTrackOnPeers(peers.current.values(), track, combined);
+    const nextAudio = mix?.track ?? (previousMix ? combined.getAudioTracks()[0] : undefined);
+    if (nextAudio) await replaceAudioTrackOnPeers(peers.current.values(), nextAudio, combined);
+    previousMix?.cleanup();
 
     const wasAlreadySharing = sharingScreenRef.current;
     sharingScreenRef.current = true;
@@ -650,12 +681,19 @@ export function LiveStreamDialog({
       if (camVideoTrack) {
         await replaceVideoTrackOnPeers(peers.current.values(), camVideoTrack, camStream);
       }
+      const camAudioTrack = camStream.getAudioTracks()[0];
+      if (gameAudioRef.current && camAudioTrack) {
+        await replaceAudioTrackOnPeers(peers.current.values(), camAudioTrack, camStream);
+      }
     } else {
       localStream.current = null;
       setLocalStreamState(null);
       if (localVideo.current) localVideo.current.srcObject = null;
       setCameraReady(false);
     }
+
+    gameAudioRef.current?.cleanup();
+    gameAudioRef.current = null;
 
     const wasSharing = sharingScreenRef.current;
     sharingScreenRef.current = false;
@@ -671,7 +709,7 @@ export function LiveStreamDialog({
 
   async function startScreenShare() {
     if (mode !== "host") return;
-    const result = await requestNativeScreenShare();
+    const result = await requestNativeScreenShare({ withAudio: gaming });
     if (result.status === "cancelled") return;
     if (result.status === "unsupported") {
       setPhoneShareSheetOpen(true);
@@ -775,6 +813,10 @@ export function LiveStreamDialog({
       stopStreamTracks(screenStreamRef.current);
       screenStreamRef.current = null;
     }
+    gameAudioRef.current?.cleanup();
+    gameAudioRef.current = null;
+    setGaming(false);
+    setGame("");
     stopStreamTracks(cameraStreamRef.current);
     cameraStreamRef.current = null;
     stopStreamTracks(localStream.current);
@@ -960,6 +1002,7 @@ export function LiveStreamDialog({
         userId,
         username,
         title: title.trim() || "Live now",
+        ...(gaming ? { game: gameLabel(game) } : {}),
         since: Date.now(),
         live: true,
       });
@@ -1143,6 +1186,7 @@ export function LiveStreamDialog({
             userId,
             username,
             title: title.trim() || "Live now",
+            ...(gaming ? { game: gameLabel(game) } : {}),
             since: Date.now(),
             live: true,
           });
@@ -1165,7 +1209,7 @@ export function LiveStreamDialog({
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("online", onOnline);
     };
-  }, [mode, broadcasting, ended, hostId, userId, username, title]);
+  }, [mode, broadcasting, ended, hostId, userId, username, title, gaming, game]);
 
   // Deep link: `?host=` opens straight into that stream.
   useEffect(() => {
@@ -1179,7 +1223,7 @@ export function LiveStreamDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialHost]);
 
-  const startHost = async () => {
+  const startHost = async (gameStream = false) => {
     if (!userId || !username) {
       toast.error("Sign in to start a live stream.");
       return;
@@ -1191,6 +1235,7 @@ export function LiveStreamDialog({
       toast.error(goLiveGateMessage(latest));
       return;
     }
+    setGaming(gameStream);
     setMode("host");
   };
 

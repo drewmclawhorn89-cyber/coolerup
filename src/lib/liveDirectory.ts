@@ -15,6 +15,8 @@ export type LiveHost = {
   userId: string;
   username: string;
   title: string;
+  /** Set when the host is streaming a video game; the game's name. */
+  game?: string;
   /** Epoch ms the host went live; used to keep the list stable/ordered. */
   since: number;
 };
@@ -24,11 +26,33 @@ type Presence = {
   userId?: string;
   username?: string;
   title?: string;
+  game?: string;
   since?: number;
   live?: boolean;
 };
 
 const FALLBACK_TITLE = "Live now";
+const FALLBACK_GAME = "Gaming";
+
+/** Tidies a typed game name: single spaces, no edges, at most 40 characters. */
+export function cleanGameName(raw: string | null | undefined): string {
+  return String(raw ?? "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 40);
+}
+
+/** The game label a game stream publishes; never empty so the badge always shows. */
+export function gameLabel(raw: string | null | undefined): string {
+  return cleanGameName(raw) || FALLBACK_GAME;
+}
+
+/** One-line description of a stream for lists: the game first, then the topic. */
+export function liveHostSubtitle(host: Pick<LiveHost, "title" | "game">): string {
+  if (!host.game) return host.title;
+  const playing = host.game === FALLBACK_GAME ? "Streaming a game" : `Playing ${host.game}`;
+  return host.title && host.title !== FALLBACK_TITLE ? `${playing} · ${host.title}` : playing;
+}
 
 /** Stable per-tab id so signed-out viewers still get a unique presence key. */
 export const liveViewerId = () =>
@@ -49,6 +73,7 @@ export function hostsFromPresence(entries: Presence[]): LiveHost[] {
         username: entry.username!,
         title: entry.title || FALLBACK_TITLE,
         since: entry.since || Date.now(),
+        ...(cleanGameName(entry.game) ? { game: cleanGameName(entry.game) } : {}),
       });
     });
   return [...unique.values()].sort((a, b) => a.since - b.since);
@@ -138,6 +163,8 @@ type DirectoryOptions = {
     userId?: string | null | undefined;
     username?: string | null | undefined;
     title?: string | null | undefined;
+    /** Game name while streaming a video game; omit for a camera live. */
+    game?: string | null | undefined;
   } | null;
 };
 
@@ -157,8 +184,11 @@ export function useLiveDirectory({ enabled = true, key, host }: DirectoryOptions
   const hostUserId = host?.userId ?? null;
   const hostUsername = host?.username ?? null;
   const hostTitle = host?.title ?? null;
+  const hostGame = cleanGameName(host?.game);
   const latestTitleRef = useRef(hostTitle);
   latestTitleRef.current = hostTitle;
+  const latestGameRef = useRef(hostGame);
+  latestGameRef.current = hostGame;
 
   useEffect(() => {
     if (!enabled) return;
@@ -177,6 +207,7 @@ export function useLiveDirectory({ enabled = true, key, host }: DirectoryOptions
           userId: hostUserId,
           username: hostUsername,
           title: latestTitleRef.current?.trim() || FALLBACK_TITLE,
+          ...(latestGameRef.current ? { game: latestGameRef.current } : {}),
           since: sinceRef.current,
           live: true,
         });
@@ -203,10 +234,11 @@ export function useLiveDirectory({ enabled = true, key, host }: DirectoryOptions
       userId: hostUserId,
       username: hostUsername,
       title: hostTitle?.trim() || FALLBACK_TITLE,
+      ...(hostGame ? { game: hostGame } : {}),
       since: sinceRef.current,
       live: true,
     });
-  }, [hostUserId, hostUsername, hostTitle]);
+  }, [hostUserId, hostUsername, hostTitle, hostGame]);
 
   return { hosts, channel: channelRef };
 }

@@ -14,7 +14,13 @@ import { SoundPickerDialog } from "@/components/SoundPickerDialog";
 import { isYouTubeSound, soundAudioUrl, type Sound } from "@/lib/sounds";
 import { loadYouTubeAudio, stopYouTubeAudio } from "@/lib/youtubeAudio";
 import { youtubeSongId } from "@/lib/youtubeSongs";
-import { getUserMediaWithFallback, useCaptureResolution } from "@/lib/videoQuality";
+import {
+  clampCaptureResolution,
+  getUserMediaWithFallback,
+  useCaptureResolution,
+} from "@/lib/videoQuality";
+import { useAuth } from "@/hooks/useAuth";
+import { useQualityEntitlement } from "@/lib/subscriptions";
 
 const MGK_QUERY = "mgk machine gun kelly";
 
@@ -36,8 +42,11 @@ export function PhotoDialog({
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const auth = useAuth();
+  const qualityEntitlement = useQualityEntitlement(username ?? auth.handle);
   const [facingMode, setFacingMode] = useState<FacingMode>("user");
-  const { resolution: captureRes } = useCaptureResolution();
+  const { resolution: rawCaptureRes } = useCaptureResolution();
+  const captureRes = clampCaptureResolution(rawCaptureRes, qualityEntitlement.maxQuality);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);

@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 
 import {
+  ALL_PLANS,
   LIFETIME_PLAN,
   PLAN_FOLLOWER_REQUIREMENTS,
   PLANS,
+  QUALITY_PLANS,
   aiCallPlan,
   backgroundPlayPlan,
   formatPlanPrice,
+  isQualityPlanId,
   meetsPlanFollowerRequirement,
   musicOfflinePlan,
   offlinePlan,
@@ -15,8 +18,10 @@ import {
   planIncludesBackgroundPlay,
   planIncludesMusicOffline,
   planIncludesOffline,
+  planPriceCents,
   requiredFollowersForPlan,
   type Plan,
+  type QualityPlanId,
 } from "@/lib/plans";
 import {
   TRIAL_EVENT,
@@ -26,6 +31,7 @@ import {
   hasUsedTrial,
   isTrialActive,
 } from "@/lib/trial";
+import * as accountSubs from "@/lib/accountSubscriptions";
 import {
   ACCOUNT_SUBSCRIPTION_EVENT,
   cachedAccountSubscription,
@@ -45,16 +51,20 @@ import {
   refreshLifetime,
 } from "@/lib/subscription";
 
-export type { Plan };
+export type { Plan, QualityPlanId };
 export {
+  ALL_PLANS,
   LIFETIME_PLAN,
   PLAN_FOLLOWER_REQUIREMENTS,
   PLANS,
+  QUALITY_PLANS,
+  isQualityPlanId,
   planById,
   planIncludesAiCall,
   planIncludesBackgroundPlay,
   planIncludesMusicOffline,
   planIncludesOffline,
+  planPriceCents,
   aiCallPlan,
   backgroundPlayPlan,
   musicOfflinePlan,
@@ -247,6 +257,7 @@ export type Subscription = {
 export const SUBSCRIPTION_EVENT = "subscription-change";
 const EVT = SUBSCRIPTION_EVENT;
 const key = (handle: string) => `sub:${handle}`;
+const qualityKey = (handle: string) => `quality-sub:${handle}`;
 
 function toAccountInput(sub: Subscription): AccountSubscriptionInput {
   return {
@@ -298,9 +309,9 @@ function fromAccountRow(row: AccountSubscriptionRow): Subscription {
   };
 }
 
-function readRaw(handle: string): Subscription | null {
+function readRaw(handle: string, storageKey = key(handle)): Subscription | null {
   try {
-    const raw = localStorage.getItem(key(handle));
+    const raw = localStorage.getItem(storageKey);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<Subscription>;
     if (!parsed.planId) return null;
@@ -366,9 +377,54 @@ export function getSubscription(handle?: string | null): Subscription | null {
   return device;
 }
 
+/**
+ * Active paid 4K ($1.99/mo) or 8K ($2.99/mo) quality subscription for this handle
+ * (or lifetime "all" access when active). Stored separately so it never
+ * overwrites Plus / Pro / VIP perks.
+ */
+export function getQualitySubscription(handle?: string | null): Subscription | null {
+  if (!handle || typeof window === "undefined") return null;
+
+  const lifetime = cachedLifetime(handle);
+  if (isLifetimeRevoked(lifetime)) return null;
+  if (lifetime && isLifetimeActive(lifetime) && lifetime.plan === LIFETIME_PLAN.id) {
+    return {
+      planId: lifetime.plan,
+      status: "active",
+      startedAt: lifetime.grantedAt ?? new Date().toISOString(),
+      paidAt: lifetime.grantedAt ?? null,
+      paymentMethod: null,
+      source: "payment",
+      code: null,
+      currentPeriodEnd: null,
+      isLifetime: true,
+      grantedBy: lifetime.grantedBy,
+    };
+  }
+
+  const account =
+    typeof accountSubs.cachedQualityAccountSubscription === "function"
+      ? accountSubs.cachedQualityAccountSubscription(handle)
+      : null;
+  const device = readRaw(handle, qualityKey(handle));
+  if (account) {
+    const fromAccount = fromAccountRow(account);
+    return device && device.planId === fromAccount.planId
+      ? {
+          ...fromAccount,
+          paymentMethod: device.paymentMethod,
+          paidAt: device.paidAt ?? fromAccount.paidAt,
+        }
+      : fromAccount;
+  }
+  return device;
+}
+
 /** True when there is a usable card on file. */
 export function hasPaymentMethod(handle?: string | null): boolean {
-  return Boolean(getSubscription(handle)?.paymentMethod);
+  return Boolean(
+    getSubscription(handle)?.paymentMethod || getQualitySubscription(handle)?.paymentMethod,
+  );
 }
 
 function write(handle: string, sub: Subscription | null, opts?: { skipServerPersist?: boolean }) {
@@ -388,6 +444,31 @@ function write(handle: string, sub: Subscription | null, opts?: { skipServerPers
   window.dispatchEvent(new Event(EVT));
 }
 
+function writeQuality(
+  handle: string,
+  sub: Subscription | null,
+  opts?: { skipServerPersist?: boolean },
+) {
+  if (sub) {
+    localStorage.setItem(qualityKey(handle), JSON.stringify(sub));
+    const input = toAccountInput(sub);
+    if (typeof accountSubs.setCachedQualityAccountSubscription === "function") {
+      accountSubs.setCachedQualityAccountSubscription(handle, input);
+    }
+    if (!opts?.skipServerPersist) {
+      void persistAccountSubscriptionForHandle(handle, input).catch(() => {
+        /* background sync */
+      });
+    }
+  } else {
+    localStorage.removeItem(qualityKey(handle));
+    if (typeof accountSubs.clearCachedQualityAccountSubscription === "function") {
+      accountSubs.clearCachedQualityAccountSubscription(handle);
+    }
+  }
+  window.dispatchEvent(new Event(EVT));
+}
+
 /** Sync a server-verified paid subscription onto the local device + cache. */
 export function activatePaidSubscription(
   handle: string,
@@ -399,8 +480,28 @@ export function activatePaidSubscription(
     billing?: "monthly" | "yearly";
   },
 ) {
-  const existing = getSubscription(handle);
   const now = new Date().toISOString();
+  if (isQualityPlanId(opts.planId)) {
+    const existingQuality = getQualitySubscription(handle);
+    writeQuality(
+      handle,
+      {
+        planId: opts.planId,
+        status: "active",
+        startedAt: existingQuality?.startedAt ?? now,
+        paidAt: now,
+        paymentMethod: opts.paymentMethod ?? existingQuality?.paymentMethod ?? null,
+        source: "payment",
+        code: null,
+        currentPeriodEnd: opts.expiresAt ?? null,
+        billing: opts.billing ?? "monthly",
+      },
+      ...(opts.skipServerPersist ? [{ skipServerPersist: true }] : []),
+    );
+    return;
+  }
+
+  const existing = getSubscription(handle);
   write(
     handle,
     {
@@ -420,7 +521,8 @@ export function activatePaidSubscription(
 
 /**
  * Unlock a free subscription tier (Plus = 100, Pro = 200, VIP = 300 followers)
- * after verifying the follower threshold.
+ * after verifying the follower threshold. Paid plans (4K, 8K) cannot be
+ * activated for free.
  */
 export function activateFreeSubscription(
   handle: string,
@@ -434,6 +536,12 @@ export function activateFreeSubscription(
   const plan = planById(opts.planId);
   if (!plan || plan.id === LIFETIME_PLAN.id) {
     return { ok: false, message: "Unknown subscription plan." };
+  }
+  if (plan.price > 0) {
+    return {
+      ok: false,
+      message: `${plan.label} costs $${plan.price.toFixed(2)}/mo and cannot be unlocked for free.`,
+    };
   }
   if (!meetsPlanFollowerRequirement(plan.id, opts.followerCount, Boolean(opts.isAdmin), handle)) {
     const safeCount = Math.max(0, Math.trunc(Number(opts.followerCount) || 0));
@@ -546,9 +654,22 @@ export function applyCodeSubscription(
 }
 
 /**
- * Cancel the plan on the device and account.
+ * Cancel the plan on the device and account. Pass `planId` (`"4k"` / `"8k"`) to
+ * cancel only the Ultra HD quality add-on without cancelling Plus / Pro / VIP.
  */
-export function cancelSubscription(handle: string) {
+export function cancelSubscription(handle: string, targetPlanId?: string) {
+  if (isQualityPlanId(targetPlanId)) {
+    const existingQuality = getQualitySubscription(handle);
+    const qualityId = existingQuality?.planId ?? targetPlanId;
+    writeQuality(handle, null);
+    if (qualityId && qualityId !== LIFETIME_PLAN.id) {
+      void cancelAccountSubscriptionForHandle(handle, qualityId).catch(() => {
+        /* background sync */
+      });
+    }
+    return;
+  }
+
   const existing = getSubscription(handle);
   const planId = existing?.planId;
   write(handle, null);
@@ -580,13 +701,39 @@ export function planInForce(handle?: string | null): string | null {
 }
 
 export function hasPlanAccess(handle: string | null | undefined, planId: string): boolean {
-  const required = PLAN_RANK[planId];
   const sub = getSubscription(handle);
   const plans = activeTrials(handle).map((trial) => trial.planId);
   if (sub && isActive(sub)) plans.push(sub.planId);
+
+  if (planId === "4k" || planId === "8k") {
+    if (plans.includes("all")) return true;
+    const qualitySub = getQualitySubscription(handle);
+    if (!qualitySub || !isActive(qualitySub)) return false;
+    if (qualitySub.planId === "all" || qualitySub.planId === "8k") return true;
+    return planId === "4k" && qualitySub.planId === "4k";
+  }
+
+  const required = PLAN_RANK[planId];
   // All Access deliberately covers future tiers too.
   if (!required) return plans.includes("all");
   return plans.some((actual) => (PLAN_RANK[actual] ?? 0) >= required);
+}
+
+/** True when the account has active 4K ($1.99/mo), 8K ($2.99/mo), or All Access. */
+export function has4kAccess(handle?: string | null): boolean {
+  return hasPlanAccess(handle, "4k");
+}
+
+/** True when the account has active 8K ($2.99/mo) or All Access. */
+export function has8kAccess(handle?: string | null): boolean {
+  return hasPlanAccess(handle, "8k");
+}
+
+/** Highest streaming/capture resolution the account is entitled to use. */
+export function maxAllowedQuality(handle?: string | null): "8k" | "4k" | "1080p" {
+  if (has8kAccess(handle)) return "8k";
+  if (has4kAccess(handle)) return "4k";
+  return "1080p";
 }
 
 export function isTrialing(handle?: string | null, planId?: string | null): boolean {
@@ -813,4 +960,46 @@ export function useSubscription(handle?: string | null) {
   }, [handle]);
 
   return sub;
+}
+
+export function useQualitySubscription(handle?: string | null) {
+  const [sub, setSub] = useState<Subscription | null>(() => getQualitySubscription(handle));
+
+  useEffect(() => {
+    const sync = () => setSub(getQualitySubscription(handle));
+    sync();
+    window.addEventListener(EVT, sync);
+    window.addEventListener(ACCOUNT_SUBSCRIPTION_EVENT, sync);
+    window.addEventListener(LIFETIME_EVENT, sync);
+    window.addEventListener("focus", sync);
+    window.addEventListener("storage", sync);
+    void refreshAccountSubscription(handle);
+    void refreshLifetime(handle);
+    return () => {
+      window.removeEventListener(EVT, sync);
+      window.removeEventListener(ACCOUNT_SUBSCRIPTION_EVENT, sync);
+      window.removeEventListener(LIFETIME_EVENT, sync);
+      window.removeEventListener("focus", sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, [handle]);
+
+  return sub;
+}
+
+/** Reactive 4K/8K entitlement state for the signed-in handle. */
+export function useQualityEntitlement(handle?: string | null): {
+  has4k: boolean;
+  has8k: boolean;
+  maxQuality: "8k" | "4k" | "1080p";
+  sub: Subscription | null;
+} {
+  usePlanEntitlementSync(handle);
+  const sub = useQualitySubscription(handle);
+  return {
+    has4k: has4kAccess(handle),
+    has8k: has8kAccess(handle),
+    maxQuality: maxAllowedQuality(handle),
+    sub,
+  };
 }

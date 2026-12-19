@@ -1,10 +1,25 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { Check, Copy, Eye, EyeOff, Loader2, Lock, Sparkles, Ticket } from "lucide-react";
+import { Check, Copy, Eye, EyeOff, Gift, Loader2, Lock, Sparkles, Ticket } from "lucide-react";
 import { toast } from "sonner";
 import { SHOP_ITEMS, equip, useEquipped, type ShopItem } from "@/lib/shop";
 import { useExclusiveShopUnlocked } from "@/lib/subscriptions";
-import { formatUsd, maskCode, type GiftCardOrder } from "@/lib/giftcards";
+import {
+  FREE_MILESTONE_GIFT_CARDS,
+  GIFT_CARD_TAGS,
+  claimFreeMilestoneGiftCard,
+  evaluateGiftCardMilestone,
+  formatUsd,
+  getClaimedFreeMilestoneGiftCards,
+  maskCode,
+  type ClaimedFreeMilestoneGiftCard,
+  type CreatorGiftCardStats,
+  type FreeMilestoneGiftCard,
+  type GiftCardOrder,
+  type GiftCardTag,
+} from "@/lib/giftcards";
+import { emptyCreatorGiftCardStats, fetchCreatorGiftCardStats } from "@/lib/giftcardStats";
+import { claimFreeMilestoneGiftCardServer } from "@/lib/giftcards.functions";
 import {
   SUBSCRIPTION_GIFT_CARDS,
   SUBSCRIPTION_GIFT_MONTHS,
@@ -18,6 +33,8 @@ import { SubscriptionGiftCardSheet } from "@/components/SubscriptionGiftCardShee
 import { supabase } from "@/integrations/supabase/client";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type GiftCardFilter = GiftCardTag | "unlocked";
 
 export function ShopPanel({
   handle,
@@ -40,6 +57,41 @@ export function ShopPanel({
   const [orders, setOrders] = useState<GiftCardOrder[]>([]);
   const [revealedIds, setRevealedIds] = useState<Set<string>>(() => new Set());
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const [creatorStats, setCreatorStats] = useState<CreatorGiftCardStats>(() =>
+    emptyCreatorGiftCardStats(posts),
+  );
+  const [statsLoading, setStatsLoading] = useState(Boolean(handle || userId));
+  const [giftFilter, setGiftFilter] = useState<GiftCardFilter>("all");
+  const [claimedRewards, setClaimedRewards] = useState<ClaimedFreeMilestoneGiftCard[]>(() =>
+    getClaimedFreeMilestoneGiftCards(handle),
+  );
+  const [claimingCardId, setClaimingCardId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setClaimedRewards(getClaimedFreeMilestoneGiftCards(handle));
+  }, [handle]);
+
+  useEffect(() => {
+    let alive = true;
+    if (!handle && !userId) {
+      setCreatorStats(emptyCreatorGiftCardStats(posts));
+      setStatsLoading(false);
+      return;
+    }
+    setStatsLoading(true);
+    void fetchCreatorGiftCardStats(userId, handle, posts)
+      .then((next) => {
+        if (!alive) return;
+        setCreatorStats(next);
+      })
+      .finally(() => {
+        if (alive) setStatsLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [handle, userId, posts]);
 
   const fetchOrders = useCallback(async () => {
     if (!handle) {
@@ -131,16 +183,20 @@ export function ShopPanel({
     }
   };
 
-  const copyOrderCode = async (order: GiftCardOrder) => {
-    if (!order.code) return;
+  const copyCode = async (id: string, code: string) => {
     try {
-      await navigator.clipboard.writeText(order.code);
-      setCopiedId(order.id);
+      await navigator.clipboard.writeText(code);
+      setCopiedId(id);
       toast.success("Gift card code copied");
-      setTimeout(() => setCopiedId((cur) => (cur === order.id ? null : cur)), 2000);
+      setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 2000);
     } catch {
       toast.error("Couldn't copy code");
     }
+  };
+
+  const copyOrderCode = async (order: GiftCardOrder) => {
+    if (!order.code) return;
+    await copyCode(order.id, order.code);
   };
 
   const toggleReveal = (id: string) => {
@@ -150,6 +206,57 @@ export function ShopPanel({
       else next.add(id);
       return next;
     });
+  };
+
+  const handleClaimMilestoneCard = async (card: FreeMilestoneGiftCard) => {
+    if (!handle) {
+      toast.error("Sign in to unlock and claim free gift cards");
+      onSignIn?.();
+      return;
+    }
+
+    const evaluation = evaluateGiftCardMilestone(card, creatorStats);
+    if (!evaluation.unlocked) {
+      const missing = evaluation.checks.find((c) => !c.met);
+      toast.error(
+        missing
+          ? `Need ${(missing.required - missing.current).toLocaleString()} more ${missing.label} to unlock ${card.name}.`
+          : `Keep growing your creator stats to unlock ${card.name}.`,
+      );
+      return;
+    }
+
+    setClaimingCardId(card.id);
+    try {
+      let issuedCode: string | undefined;
+      let verifiedStats = creatorStats;
+
+      if (userId && UUID_RE.test(userId)) {
+        try {
+          const res = await claimFreeMilestoneGiftCardServer({ data: { cardId: card.id } });
+          if (res.stats) {
+            verifiedStats = res.stats;
+            setCreatorStats(res.stats);
+          }
+          if (!res.ok) {
+            toast.error(res.message);
+            return;
+          }
+          issuedCode = res.code;
+        } catch {
+          // Offline / test runtime fallback — milestone check runs again below
+        }
+      }
+
+      const claimed = claimFreeMilestoneGiftCard(handle, card.id, verifiedStats, issuedCode);
+      setClaimedRewards(getClaimedFreeMilestoneGiftCards(handle));
+      setRevealedIds((prev) => new Set(prev).add(card.id));
+      toast.success(`Claimed your free $${claimed.valueUsd} ${claimed.cardName} gift card!`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not claim gift card");
+    } finally {
+      setClaimingCardId(null);
+    }
   };
 
   const isUnlocked = (item: ShopItem) =>
@@ -212,16 +319,284 @@ export function ShopPanel({
     </section>
   );
 
+  const unlockedFreeCount = FREE_MILESTONE_GIFT_CARDS.filter(
+    (card) => evaluateGiftCardMilestone(card, creatorStats).unlocked,
+  ).length;
+
+  const filteredMilestoneCards = FREE_MILESTONE_GIFT_CARDS.filter((card) => {
+    if (giftFilter === "all") return true;
+    if (giftFilter === "unlocked") {
+      return evaluateGiftCardMilestone(card, creatorStats).unlocked;
+    }
+    return card.tags.includes(giftFilter);
+  });
+
+  const claimedByCardId = new Map(claimedRewards.map((c) => [c.cardId, c]));
+
   return (
     <div className="mx-auto w-full max-w-4xl space-y-8 bg-black p-4 pb-28 text-white md:p-10">
       <div>
         <h2 className="font-display text-2xl text-white md:text-3xl">Shop</h2>
         <p className="text-sm text-white/70">
-          Buy Coolerup subscription gift cards with a card — or equip profile unlocks from your{" "}
-          {posts} video
-          {posts === 1 ? "" : "s"}.
+          Unlock free gift cards with followers, likes, posts &amp; views, buy Coolerup subscription
+          gift cards, or equip profile unlocks from your {posts} video{posts === 1 ? "" : "s"}.
         </p>
       </div>
+
+      {/* Free Milestone Gift Cards */}
+      <section aria-labelledby="free-milestone-gift-cards-heading" className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div>
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-emerald-400">
+              <Gift className="h-3.5 w-3.5" />
+              $0 Free Rewards · {FREE_MILESTONE_GIFT_CARDS.length} Gift Cards
+            </div>
+            <h3
+              id="free-milestone-gift-cards-heading"
+              className="mt-0.5 font-display text-xl font-bold text-white sm:text-2xl"
+            >
+              Free Gift Cards
+            </h3>
+            <p className="text-xs text-white/70 sm:text-sm">
+              Every gift card here is $0 (free). Reach follower, like, post, view, or comment
+              milestones to unlock and claim yours.
+            </p>
+          </div>
+          <span className="rounded-lg border border-emerald-500/40 bg-emerald-950/40 px-3 py-1.5 text-xs font-bold tabular-nums text-emerald-300">
+            {unlockedFreeCount} / {FREE_MILESTONE_GIFT_CARDS.length} unlocked
+          </span>
+        </div>
+
+        {/* Live Creator Milestone Stats */}
+        <div
+          aria-label="Your creator milestone stats"
+          className="grid grid-cols-2 gap-2 rounded-2xl border border-white/15 bg-black p-3 sm:grid-cols-5"
+        >
+          {(
+            [
+              ["Followers", creatorStats.followers],
+              ["Likes", creatorStats.likes],
+              ["Posts", creatorStats.posts],
+              ["Views", creatorStats.views],
+              ["Comments", creatorStats.comments],
+            ] as const
+          ).map(([label, value]) => (
+            <div
+              key={label}
+              className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2"
+            >
+              <span className="block text-[10px] font-semibold uppercase tracking-wider text-white/60">
+                {label}
+              </span>
+              <span className="mt-0.5 block font-display text-base font-extrabold tabular-nums text-white">
+                {statsLoading ? "…" : value.toLocaleString()}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        {/* Filter Buttons */}
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Filter free gift cards">
+          <button
+            type="button"
+            onClick={() => setGiftFilter("all")}
+            className={`min-h-[44px] rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+              giftFilter === "all"
+                ? "border-white bg-white text-black"
+                : "border-white/20 bg-black text-white/80 hover:border-white/40"
+            }`}
+          >
+            All ({FREE_MILESTONE_GIFT_CARDS.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setGiftFilter("unlocked")}
+            className={`min-h-[44px] rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+              giftFilter === "unlocked"
+                ? "border-emerald-400 bg-emerald-400 text-black"
+                : "border-white/20 bg-black text-white/80 hover:border-white/40"
+            }`}
+          >
+            Unlocked ({unlockedFreeCount})
+          </button>
+          {GIFT_CARD_TAGS.filter((tag) => tag.id !== "all").map((tag) => (
+            <button
+              key={tag.id}
+              type="button"
+              onClick={() => setGiftFilter(tag.id)}
+              className={`min-h-[44px] rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+                giftFilter === tag.id
+                  ? "border-white bg-white text-black"
+                  : "border-white/20 bg-black text-white/80 hover:border-white/40"
+              }`}
+            >
+              {tag.label}
+            </button>
+          ))}
+        </div>
+
+        {filteredMilestoneCards.length === 0 ? (
+          <div className="rounded-2xl border border-white/15 bg-black p-6 text-center text-sm text-white/70">
+            No gift cards unlocked in this filter yet — keep posting and growing your followers and
+            likes to unlock free rewards!
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {filteredMilestoneCards.map((card) => {
+              const evaluation = evaluateGiftCardMilestone(card, creatorStats);
+              const claimed = claimedByCardId.get(card.id);
+              const revealed = revealedIds.has(card.id);
+              const busy = claimingCardId === card.id;
+
+              return (
+                <article
+                  key={card.id}
+                  data-testid={`free-gift-card-${card.id}`}
+                  className={`flex flex-col overflow-hidden rounded-3xl border bg-black shadow-sm ${
+                    claimed
+                      ? "border-emerald-400/60"
+                      : evaluation.unlocked
+                        ? "border-white/60"
+                        : "border-white/20"
+                  }`}
+                >
+                  <div className={`bg-gradient-to-br ${card.face} p-4 text-white`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="inline-flex items-center gap-1 rounded-md bg-black/35 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                          Free · $0
+                        </span>
+                        <p className="mt-1 font-display text-lg font-extrabold leading-tight">
+                          {card.name}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-2xl" aria-hidden>
+                          {card.emoji}
+                        </span>
+                        <span className="mt-0.5 block text-xs font-extrabold tabular-nums text-white/95">
+                          ${card.valueUsd} Value
+                        </span>
+                      </div>
+                    </div>
+                    <p className="mt-2 line-clamp-2 text-xs text-white/85">{card.blurb}</p>
+                  </div>
+
+                  <div className="flex flex-1 flex-col justify-between gap-3 p-3.5">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between text-[11px] font-semibold">
+                        <span className="text-white/70">Unlock progress</span>
+                        <span className="tabular-nums text-white">{evaluation.progressPct}%</span>
+                      </div>
+                      <div
+                        className="h-2 w-full overflow-hidden rounded-full bg-white/10"
+                        role="progressbar"
+                        aria-valuenow={evaluation.progressPct}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-label={`${card.name} unlock progress`}
+                      >
+                        <div
+                          className={`h-full transition-all ${
+                            evaluation.unlocked ? "bg-emerald-400" : "bg-white"
+                          }`}
+                          style={{ width: `${evaluation.progressPct}%` }}
+                        />
+                      </div>
+
+                      <ul className="space-y-1 pt-1 text-xs">
+                        {evaluation.checks.map((check) => (
+                          <li
+                            key={check.metric}
+                            className={`flex items-center justify-between gap-2 ${
+                              check.met ? "text-emerald-300" : "text-white/75"
+                            }`}
+                          >
+                            <span className="flex items-center gap-1.5 capitalize">
+                              {check.met ? (
+                                <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                              ) : (
+                                <Lock className="h-3 w-3 shrink-0 text-white/50" />
+                              )}
+                              {check.label}
+                            </span>
+                            <span className="font-mono text-[11px] tabular-nums">
+                              {check.current.toLocaleString()} / {check.required.toLocaleString()}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    {claimed ? (
+                      <div className="space-y-2 rounded-2xl border border-emerald-500/35 bg-emerald-950/20 p-2.5">
+                        <div className="flex items-center justify-between text-[11px] font-bold text-emerald-300">
+                          <span className="flex items-center gap-1">
+                            <Check className="h-3.5 w-3.5" />
+                            Claimed Free ($0)
+                          </span>
+                          <span>${card.valueUsd}</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-white/15 bg-black px-2.5 py-1.5">
+                          <code className="flex-1 break-all font-mono text-xs font-semibold text-white">
+                            {revealed ? claimed.code : maskCode(claimed.code)}
+                          </code>
+                          <button
+                            type="button"
+                            onClick={() => toggleReveal(card.id)}
+                            className="inline-flex min-h-[32px] items-center gap-1 rounded-md border border-white/25 bg-black px-2 py-1 text-[11px] font-semibold text-white"
+                          >
+                            {revealed ? (
+                              <EyeOff className="h-3 w-3" />
+                            ) : (
+                              <Eye className="h-3 w-3" />
+                            )}
+                            {revealed ? "Hide" : "Reveal"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void copyCode(card.id, claimed.code)}
+                            className="inline-flex min-h-[32px] items-center gap-1 rounded-md border border-white/25 bg-black px-2 py-1 text-[11px] font-semibold text-white"
+                          >
+                            {copiedId === card.id ? (
+                              <Check className="h-3 w-3" />
+                            ) : (
+                              <Copy className="h-3 w-3" />
+                            )}
+                            Copy
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleClaimMilestoneCard(card)}
+                        className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition disabled:opacity-50 ${
+                          evaluation.unlocked
+                            ? "bg-emerald-400 text-black hover:bg-emerald-300"
+                            : "border border-white/20 bg-black text-white/70 hover:border-white/40"
+                        }`}
+                      >
+                        {busy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : evaluation.unlocked ? (
+                          <Gift className="h-3.5 w-3.5" />
+                        ) : (
+                          <Lock className="h-3.5 w-3.5" />
+                        )}
+                        {evaluation.unlocked
+                          ? `Claim Free $${card.valueUsd} Card ($0)`
+                          : "Locked · Reach milestones"}
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {/* Coolerup Subscription Gift Cards */}
       <section aria-labelledby="coolerup-sub-gift-cards-heading" className="space-y-4">

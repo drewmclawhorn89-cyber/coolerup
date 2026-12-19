@@ -29,7 +29,7 @@ vi.mock("@/integrations/supabase/client.server", () => ({
   },
 }));
 
-import { callerPlanId, planIncludesPlan } from "@/lib/appEntitlements.server";
+import { callerPlanId, callerQualityTier, planIncludesPlan } from "@/lib/appEntitlements.server";
 
 beforeEach(() => {
   state.paid = [];
@@ -64,5 +64,18 @@ describe("server plan entitlements", () => {
     expect(planIncludesPlan(plan, "vip")).toBe(true);
     expect(planIncludesPlan(plan, "pro")).toBe(true);
     expect(planIncludesPlan(plan, "plus")).toBe(true);
+    await expect(callerQualityTier("user-123")).resolves.toBe("8k");
+  });
+
+  it("keeps 4k ($1.99/mo) and 8k ($2.99/mo) quality tiers independent from VIP", async () => {
+    state.paid = [{ plan_id: "vip" }];
+    await expect(callerQualityTier("user-123")).resolves.toBe("1080p");
+
+    state.paid = [{ plan_id: "vip" }, { plan_id: "4k" }];
+    await expect(callerPlanId("user-123")).resolves.toBe("vip");
+    await expect(callerQualityTier("user-123")).resolves.toBe("4k");
+
+    state.paid = [{ plan_id: "8k" }];
+    await expect(callerQualityTier("user-123")).resolves.toBe("8k");
   });
 });

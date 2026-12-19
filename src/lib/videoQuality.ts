@@ -124,6 +124,36 @@ export type QualitySources = {
 export const AUTO_4K_MIN_DOWNLINK_MBPS = 20;
 export const AUTO_8K_MIN_DOWNLINK_MBPS = 50;
 
+export type MaxAllowedQuality = "8k" | "4k" | "1080p";
+
+/** Clamps a playback rendition to the user's highest unlocked quality tier. */
+export function clampRenditionForEntitlement(
+  rendition: RenditionId,
+  maxAllowed: MaxAllowedQuality = "8k",
+): RenditionId {
+  if (maxAllowed === "1080p" && (rendition === "8k" || rendition === "4k")) {
+    return "1080p";
+  }
+  if (maxAllowed === "4k" && rendition === "8k") {
+    return "4k";
+  }
+  return rendition;
+}
+
+/** Clamps a capture/export preset to the user's highest unlocked quality tier. */
+export function clampCaptureResolution(
+  resolution: CaptureResolutionId,
+  maxAllowed: MaxAllowedQuality = "8k",
+): CaptureResolutionId {
+  if (maxAllowed === "1080p" && (resolution === "8k" || resolution === "4k")) {
+    return "1080p";
+  }
+  if (maxAllowed === "4k" && resolution === "8k") {
+    return "4k";
+  }
+  return resolution;
+}
+
 /**
  * Auto picks a rendition from the connection:
  * Low Data Mode → 360p,
@@ -134,14 +164,15 @@ export function autoRendition(
   effectiveType: EffectiveType = "unknown",
   lowData: boolean = isLowDataMode(),
   downlinkMbps?: number,
+  maxAllowed: MaxAllowedQuality = "8k",
 ): RenditionId {
   if (lowData) return "360p";
   if (effectiveType === "4g") {
     if (typeof downlinkMbps === "number" && downlinkMbps >= AUTO_8K_MIN_DOWNLINK_MBPS) {
-      return "8k";
+      return clampRenditionForEntitlement("8k", maxAllowed);
     }
     if (typeof downlinkMbps === "number" && downlinkMbps >= AUTO_4K_MIN_DOWNLINK_MBPS) {
-      return "4k";
+      return clampRenditionForEntitlement("4k", maxAllowed);
     }
     return "1080p";
   }
@@ -158,10 +189,11 @@ export function resolveRendition(
   effectiveType: EffectiveType = "unknown",
   lowData: boolean = isLowDataMode(),
   downlinkMbps?: number,
+  maxAllowed: MaxAllowedQuality = "8k",
 ): RenditionId {
-  if (quality === "auto") return autoRendition(effectiveType, lowData, downlinkMbps);
+  if (quality === "auto") return autoRendition(effectiveType, lowData, downlinkMbps, maxAllowed);
   if (quality === "data") return "360p";
-  return quality;
+  return clampRenditionForEntitlement(quality, maxAllowed);
 }
 
 export type ResolvedSource = {
@@ -182,8 +214,9 @@ export function resolveQualitySource(
   effectiveType: EffectiveType = "unknown",
   lowData: boolean = isLowDataMode(),
   downlinkMbps?: number,
+  maxAllowed: MaxAllowedQuality = "8k",
 ): ResolvedSource {
-  const rendition = resolveRendition(quality, effectiveType, lowData, downlinkMbps);
+  const rendition = resolveRendition(quality, effectiveType, lowData, downlinkMbps, maxAllowed);
   const url = video[qualityUrlKey(rendition)];
   return {
     url: url || video.video_url,

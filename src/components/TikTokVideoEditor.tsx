@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import {
   BookmarkPlus,
   Clapperboard,
@@ -6,6 +6,7 @@ import {
   Gauge,
   LayoutTemplate,
   Loader2,
+  Lock,
   Music,
   Pause,
   Play,
@@ -23,6 +24,12 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { useSafeOptionalAuth } from "@/hooks/useSafeAuth";
+import { planById, useQualityEntitlement, type Plan } from "@/lib/subscriptions";
+
+const PaymentSheet = lazy(() =>
+  import("./PaymentSheet").then((m) => ({ default: m.PaymentSheet })),
+);
 import { CAMERA_FILTERS } from "@/lib/filters";
 import {
   EXPORT_RESOLUTION_OPTIONS,
@@ -151,6 +158,11 @@ export function TikTokVideoEditor({
 }) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const optAuth = useSafeOptionalAuth();
+  const effectiveHandle = authorHandle ?? optAuth?.handle ?? null;
+  const gateQuality = Boolean(optAuth || authorHandle);
+  const qualityEntitlement = useQualityEntitlement(effectiveHandle);
+  const [upgradePlan, setUpgradePlan] = useState<Plan | null>(null);
   const [activeTool, setActiveTool] = useState<EditorToolTab>("trim");
   const [playing, setPlaying] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
@@ -739,20 +751,35 @@ export function TikTokVideoEditor({
               </div>
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="Export resolution">
                 {EXPORT_RESOLUTION_OPTIONS.map((opt) => {
-                  const selected = (options.exportResolution ?? "original") === opt.id;
+                  const locked =
+                    gateQuality &&
+                    ((opt.id === "8k" && !qualityEntitlement.has8k) ||
+                      (opt.id === "4k" && !qualityEntitlement.has4k));
+                  const selected = !locked && (options.exportResolution ?? "original") === opt.id;
                   return (
                     <button
                       key={opt.id}
                       type="button"
                       disabled={disabled}
                       aria-pressed={selected}
-                      onClick={() =>
+                      onClick={() => {
+                        if (locked) {
+                          const target = planById(opt.id);
+                          if (target) setUpgradePlan(target);
+                          else
+                            toast.info(
+                              opt.id === "8k"
+                                ? "8K Ultra HD is $2.99/mo in Subscriptions."
+                                : "4K Ultra HD is $1.99/mo in Subscriptions.",
+                            );
+                          return;
+                        }
                         onChange({
                           ...options,
                           exportResolution: opt.id as ExportResolutionId,
-                        })
-                      }
-                      className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition disabled:opacity-50 ${
+                        });
+                      }}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition disabled:opacity-50 ${
                         selected
                           ? opt.id === "8k" || opt.id === "4k"
                             ? "bg-[#2563EB] text-white"
@@ -761,10 +788,16 @@ export function TikTokVideoEditor({
                       }`}
                     >
                       {opt.shortLabel}
+                      {locked && <Lock className="size-2.5 text-amber-400" aria-hidden />}
                     </button>
                   );
                 })}
               </div>
+              {gateQuality && (!qualityEntitlement.has4k || !qualityEntitlement.has8k) && (
+                <p className="text-[10px] text-muted-foreground">
+                  4K export is $1.99/mo · 8K export is $2.99/mo
+                </p>
+              )}
             </div>
           </div>
         )}
@@ -1270,6 +1303,19 @@ export function TikTokVideoEditor({
           </div>
         )}
       </div>
+      {upgradePlan && (
+        <Suspense fallback={null}>
+          <PaymentSheet
+            plan={upgradePlan}
+            billing="monthly"
+            handle={effectiveHandle}
+            userId={userId ?? optAuth?.user?.id}
+            sub={qualityEntitlement.sub}
+            onClose={() => setUpgradePlan(null)}
+            onSignIn={optAuth?.signIn}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

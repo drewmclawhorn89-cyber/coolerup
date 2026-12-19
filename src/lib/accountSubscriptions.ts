@@ -6,6 +6,7 @@
  * in `localStorage` so synchronous reads work offline and across renders.
  */
 import { supabase } from "@/integrations/supabase/client";
+import { isQualityPlanId } from "@/lib/plans";
 import { clearLocalTrialCache, saveAccountTrial } from "@/lib/trial";
 
 export type AccountSubscriptionStatus = "active" | "pending" | "cancelled" | "expired" | "trialing";
@@ -40,7 +41,9 @@ export type AccountSubscriptionInput = {
 export const ACCOUNT_SUBSCRIPTION_EVENT = "account-subscription-change";
 
 const CACHE_PREFIX = "acct-sub:";
+const QUALITY_CACHE_PREFIX = "acct-quality-sub:";
 const cacheKey = (handle: string) => `${CACHE_PREFIX}${handle}`;
+const qualityCacheKey = (handle: string) => `${QUALITY_CACHE_PREFIX}${handle}`;
 
 /* -------------------------------------------------------------------------- */
 /*  Supabase plumbing                                                         */
@@ -302,13 +305,76 @@ export function clearCachedAccountSubscription(handle?: string | null): void {
   emit();
 }
 
+export function cachedQualityAccountSubscription(
+  handle?: string | null,
+): AccountSubscriptionRow | null {
+  if (!handle || typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(qualityCacheKey(handle));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AccountSubscriptionRow;
+    const normalizedStatus = normalizeRowStatus(
+      parseStatus(parsed.status),
+      parsed.expires_at ?? null,
+    );
+    if (normalizedStatus !== parsed.status) {
+      return { ...parsed, status: normalizedStatus, auto_renew: false };
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function setCachedQualityAccountSubscription(
+  handle: string,
+  input: AccountSubscriptionInput,
+): AccountSubscriptionRow {
+  const existing = cachedQualityAccountSubscription(handle);
+  const now = new Date().toISOString();
+  const status = normalizeRowStatus(input.status, input.expiresAt ?? null);
+  const row: AccountSubscriptionRow = {
+    id: existing?.id ?? `local:${handle}:${input.planId}`,
+    user_id: existing?.user_id ?? "",
+    plan_id: input.planId,
+    plan_name: input.planName ?? null,
+    status,
+    started_at: input.startedAt,
+    expires_at: input.expiresAt ?? null,
+    auto_renew: status === "active" ? (input.autoRenew ?? false) : false,
+    billing_interval: input.billing ?? "monthly",
+    ...(typeof input.source === "string" ? { source: input.source } : {}),
+    created_at: existing?.created_at ?? now,
+    updated_at: now,
+  };
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.setItem(qualityCacheKey(handle), JSON.stringify(row));
+    } catch {
+      /* private mode / quota */
+    }
+  }
+  emit();
+  return row;
+}
+
+export function clearCachedQualityAccountSubscription(handle?: string | null): void {
+  if (!handle || typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(qualityCacheKey(handle));
+  } catch {
+    /* ignore */
+  }
+  emit();
+}
+
 export function clearAccountSubscriptionCache(): void {
   if (typeof window === "undefined") return;
   try {
     const keys: string[] = [];
     for (let i = 0; i < localStorage.length; i += 1) {
       const k = localStorage.key(i);
-      if (k && k.startsWith(CACHE_PREFIX)) keys.push(k);
+      if (k && (k.startsWith(CACHE_PREFIX) || k.startsWith(QUALITY_CACHE_PREFIX))) keys.push(k);
     }
     for (const k of keys) localStorage.removeItem(k);
   } catch {
@@ -360,17 +426,36 @@ export async function loadAccountSubscription(
         ? subRes.data.map(toRow).filter((row): row is AccountSubscriptionRow => row !== null)
         : [];
 
-    const row = choose([...dbRows, ...codeRows, ...trialRows]);
-    if (handle && typeof window !== "undefined" && (subOk || trialOk || row !== null)) {
+    const allRows = [...dbRows, ...codeRows, ...trialRows];
+    const baseRows = allRows.filter((r) => !isQualityPlanId(r.plan_id));
+    const qualityRows = allRows.filter((r) => isQualityPlanId(r.plan_id));
+
+    const row = choose(baseRows);
+    const qualityRow = choose(qualityRows);
+    if (
+      handle &&
+      typeof window !== "undefined" &&
+      (subOk || trialOk || row !== null || qualityRow !== null)
+    ) {
       try {
         if (row) localStorage.setItem(cacheKey(handle), JSON.stringify(row));
         else localStorage.removeItem(cacheKey(handle));
+
+        if (subOk) {
+          if (qualityRow) localStorage.setItem(qualityCacheKey(handle), JSON.stringify(qualityRow));
+          else localStorage.removeItem(qualityCacheKey(handle));
+        }
 
         // `sub:` is only a pre-sync fallback. Once every account source says
         // there is no plan, remove it so a stale device grant cannot reappear.
         if (!row && subOk && trialOk && !codeRes.error) {
           for (const variant of new Set([handle, handle.toLowerCase()])) {
             localStorage.removeItem(`sub:${variant}`);
+          }
+        }
+        if (!qualityRow && subOk) {
+          for (const variant of new Set([handle, handle.toLowerCase()])) {
+            localStorage.removeItem(`quality-sub:${variant}`);
           }
         }
       } catch {
@@ -422,11 +507,23 @@ export async function persistAccountSubscriptionForHandle(
     return;
   }
 
-  await db
+  const updateChain = db
     .from("user_subscriptions")
     .update({ status: "cancelled", auto_renew: false, updated_at: now })
-    .eq("user_id", userId)
-    .neq("plan_id", input.planId);
+    .eq("user_id", userId) as DbBuilder & {
+    in?: (col: string, vals: string[]) => DbBuilder;
+  };
+  if (isQualityPlanId(input.planId)) {
+    const sibling = input.planId === "4k" ? "8k" : "4k";
+    await updateChain.eq("plan_id", sibling);
+  } else if (typeof updateChain.in === "function") {
+    await updateChain.in(
+      "plan_id",
+      ["plus", "pro", "vip"].filter((id) => id !== input.planId),
+    );
+  } else {
+    await updateChain.neq("plan_id", input.planId);
+  }
 
   await loadAccountSubscription(userId, handle);
 }
@@ -436,7 +533,11 @@ export async function cancelAccountSubscriptionForHandle(
   planId?: string,
 ): Promise<void> {
   const userId = await currentUserId();
-  clearCachedAccountSubscription(handle);
+  if (isQualityPlanId(planId)) {
+    clearCachedQualityAccountSubscription(handle);
+  } else {
+    clearCachedAccountSubscription(handle);
+  }
   if (!userId) return;
 
   try {

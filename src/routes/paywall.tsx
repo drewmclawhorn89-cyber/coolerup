@@ -39,7 +39,8 @@ function PaywallPage() {
             Plans
           </h1>
           <p className="text-xs text-white/70">
-            All plans are free — unlock with followers or redeem a code.
+            Plus, Pro &amp; VIP are free with followers; 4K ($1.99/mo) &amp; 8K ($2.99/mo) unlock
+            Ultra HD.
           </p>
         </div>
       </header>

@@ -1,6 +1,16 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { giftCardById, giftCardPriceCents, isEmail, type GiftCardOrder } from "@/lib/giftcards";
+import {
+  evaluateGiftCardMilestone,
+  freeMilestoneGiftCardById,
+  generateMilestoneRewardCode,
+  giftCardById,
+  giftCardPriceCents,
+  isEmail,
+  type CreatorGiftCardStats,
+  type GiftCardOrder,
+} from "@/lib/giftcards";
+import { applyOwnerFollowerFloor } from "@/lib/followerRequirement";
 import { chargeGooglePayToken } from "@/lib/googlepay.server";
 import { stripeServerConfigured } from "@/lib/stripe.server";
 
@@ -125,3 +135,104 @@ export const giftCardStatus = createServerFn({ method: "GET" })
     providerConfigured: giftCardProviderConfigured(),
     stripeConfigured: stripeServerConfigured(),
   }));
+
+export type MilestoneGiftCardClaimResult =
+  | { ok: true; code: string; stats: CreatorGiftCardStats }
+  | { ok: false; message: string; stats?: CreatorGiftCardStats };
+
+/**
+ * Verifies the signed-in creator's real stats server-side before unlocking a
+ * $0 milestone gift card so client-side stat tampering cannot claim locked cards.
+ */
+export const claimFreeMilestoneGiftCardServer = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .validator((d: { cardId: string }) => {
+    if (!d?.cardId || typeof d.cardId !== "string") {
+      throw new Error("Choose a free gift card");
+    }
+    return { cardId: d.cardId.trim() };
+  })
+  .handler(async ({ data, context }): Promise<MilestoneGiftCardClaimResult> => {
+    const card = freeMilestoneGiftCardById(data.cardId);
+    if (!card) {
+      return { ok: false, message: "That free gift card is not available" };
+    }
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: profileRow } = await supabaseAdmin
+      .from("profiles")
+      .select("username")
+      .eq("id", context.userId)
+      .maybeSingle();
+    const handle = profileRow?.username ?? null;
+
+    let rawFollowers = 0;
+    const { data: fcData, error: fcError } = await supabaseAdmin.rpc("follower_count", {
+      _user_id: context.userId,
+    });
+    if (!fcError && fcData != null) {
+      rawFollowers = Number(fcData) || 0;
+    } else if (handle) {
+      const { count } = await supabaseAdmin
+        .from("follows")
+        .select("id", { count: "exact", head: true })
+        .eq("following_username", handle);
+      rawFollowers = Number(count) || 0;
+    }
+    const followers = applyOwnerFollowerFloor(handle, rawFollowers);
+
+    const { data: vRows } = await supabaseAdmin
+      .from("videos")
+      .select("likes_count, views_count, comments_count")
+      .eq("user_id", context.userId)
+      .eq("hidden", false);
+    const { data: fRows } = await supabaseAdmin
+      .from("full_videos")
+      .select("views")
+      .eq("user_id", context.userId)
+      .eq("hidden", false);
+    const { count: commentCount } = await supabaseAdmin
+      .from("comments")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", context.userId)
+      .eq("hidden", false);
+
+    let likes = 0;
+    let views = 0;
+    let comments = Number(commentCount) || 0;
+    if (Array.isArray(vRows)) {
+      for (const r of vRows) {
+        likes += Number(r.likes_count) || 0;
+        views += Number(r.views_count) || 0;
+        comments += Number(r.comments_count) || 0;
+      }
+    }
+    if (Array.isArray(fRows)) {
+      for (const r of fRows) {
+        views += Number(r.views) || 0;
+      }
+    }
+
+    const serverStats: CreatorGiftCardStats = {
+      followers,
+      likes,
+      posts: (vRows?.length ?? 0) + (fRows?.length ?? 0),
+      views,
+      comments,
+    };
+
+    const evaluation = evaluateGiftCardMilestone(card, serverStats);
+    if (!evaluation.unlocked) {
+      const next = evaluation.checks.find((c) => !c.met);
+      const message = next
+        ? `Locked: need ${(next.required - next.current).toLocaleString()} more ${next.label} to unlock ${card.name}.`
+        : `Unlock requirements not met yet for ${card.name}.`;
+      return { ok: false, message, stats: serverStats };
+    }
+
+    return {
+      ok: true,
+      code: generateMilestoneRewardCode(card.id),
+      stats: serverStats,
+    };
+  });

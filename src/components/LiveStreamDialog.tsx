@@ -77,7 +77,12 @@ import { openAuthDialog } from "@/hooks/useAuth";
 import { followUser, isFollowing, unfollowUser } from "@/lib/follow";
 import { useChristmasMode } from "@/lib/christmas";
 import { SIGNAL_LOSS_GRACE_MS, isLiteMode, useNetwork } from "@/lib/network";
-import { getUserMediaWithFallback, readCaptureResolution } from "@/lib/videoQuality";
+import {
+  clampCaptureResolution,
+  getUserMediaWithFallback,
+  readCaptureResolution,
+} from "@/lib/videoQuality";
+import { useQualityEntitlement } from "@/lib/subscriptions";
 import {
   MUTE_OPTIONS,
   addModerator,
@@ -220,6 +225,7 @@ export function LiveStreamDialog({
   onTemplates,
 }: Props) {
   const music = useMusicPlayer();
+  const qualityEntitlement = useQualityEntitlement(username);
   const [mode, setMode] = useState<Mode>(null);
   const [hostId, setHostId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
@@ -443,7 +449,11 @@ export function LiveStreamDialog({
     let cancelled = false;
     setCameraReady(false);
     setCameraError("");
-    getUserMediaWithFallback(readCaptureResolution(), "user", true)
+    getUserMediaWithFallback(
+      clampCaptureResolution(readCaptureResolution(), qualityEntitlement.maxQuality),
+      "user",
+      true,
+    )
       .then((stream) => {
         if (cancelled) {
           stream.getTracks().forEach((track) => track.stop());
@@ -486,7 +496,11 @@ export function LiveStreamDialog({
     if (localStream.current) return;
     let cancelled = false;
     setCameraError("");
-    getUserMediaWithFallback(readCaptureResolution(), "user", true)
+    getUserMediaWithFallback(
+      clampCaptureResolution(readCaptureResolution(), qualityEntitlement.maxQuality),
+      "user",
+      true,
+    )
       .then((stream) => {
         if (cancelled) {
           stream.getTracks().forEach((track) => track.stop());
@@ -666,7 +680,11 @@ export function LiveStreamDialog({
 
     if (!hasLiveCamVideo && typeof navigator.mediaDevices?.getUserMedia === "function") {
       try {
-        camStream = await getUserMediaWithFallback(readCaptureResolution(), "user", true);
+        camStream = await getUserMediaWithFallback(
+          clampCaptureResolution(readCaptureResolution(), qualityEntitlement.maxQuality),
+          "user",
+          true,
+        );
         cameraStreamRef.current = camStream;
       } catch {
         // Keep whatever camera stream existed if re-acquiring fails.
@@ -735,7 +753,7 @@ export function LiveStreamDialog({
   async function handlePhoneMediaFile(file: File) {
     if (mode !== "host") return;
     try {
-      const controller = await createMediaFileScreenShare(file);
+      const controller = await createMediaFileScreenShare(file, qualityEntitlement.maxQuality);
       if (mediaShareControllerRef.current) {
         mediaShareControllerRef.current.cleanup();
       }
@@ -769,7 +787,7 @@ export function LiveStreamDialog({
     if (mode !== "host") return;
     setPhoneShareSheetOpen(false);
     try {
-      const rearStream = await requestRearCameraShare();
+      const rearStream = await requestRearCameraShare(qualityEntitlement.maxQuality);
       const rearTrack = rearStream.getVideoTracks()[0];
       if (!rearTrack) {
         stopStreamTracks(rearStream);

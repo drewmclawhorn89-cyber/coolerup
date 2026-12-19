@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import {
+  Lock,
   Maximize,
   Minimize,
   Pause,
@@ -10,8 +11,15 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
+import { toast } from "sonner";
 import { formatDuration } from "@/lib/fullVideos";
 import { createWatchDurationTracker } from "@/lib/watchHistory";
+import { useSafeOptionalAuth } from "@/hooks/useSafeAuth";
+import { planById, useQualityEntitlement, type Plan } from "@/lib/subscriptions";
+
+const PaymentSheet = lazy(() =>
+  import("./PaymentSheet").then((m) => ({ default: m.PaymentSheet })),
+);
 
 export type Quality = "8k" | "4k" | "1080p" | "720p" | "480p" | "auto";
 
@@ -101,8 +109,26 @@ export function YouTubePlayer({
     };
   }, [src]);
 
+  const optAuth = useSafeOptionalAuth();
+  const gateQuality = Boolean(optAuth);
+  const qualityEntitlement = useQualityEntitlement(optAuth?.handle);
+  const [upgradePlan, setUpgradePlan] = useState<Plan | null>(null);
+
+  /** Effective quality clamped to the signed-in user's 4K/8K entitlement. */
+  const effectiveQuality: Quality =
+    gateQuality && quality === "8k" && !qualityEntitlement.has8k
+      ? qualityEntitlement.has4k
+        ? "4k"
+        : "1080p"
+      : gateQuality && quality === "4k" && !qualityEntitlement.has4k
+        ? "1080p"
+        : quality;
+
   /** Which URL should actually be playing right now. */
-  const activeSrc = quality !== "auto" && sources?.[quality] ? (sources[quality] as string) : src;
+  const activeSrc =
+    effectiveQuality !== "auto" && sources?.[effectiveQuality]
+      ? (sources[effectiveQuality] as string)
+      : src;
 
   /* ---------------- playback ---------------- */
 
@@ -268,6 +294,20 @@ export function YouTubePlayer({
   /* ---------------- quality switching keeps position ---------------- */
 
   const pickQuality = (q: Quality) => {
+    if (gateQuality && q === "8k" && !qualityEntitlement.has8k) {
+      setQualityOpen(false);
+      const p = planById("8k");
+      if (p) setUpgradePlan(p);
+      else toast.info("8K Ultra HD is $2.99/mo in Subscriptions.");
+      return;
+    }
+    if (gateQuality && q === "4k" && !qualityEntitlement.has4k) {
+      setQualityOpen(false);
+      const p = planById("4k");
+      if (p) setUpgradePlan(p);
+      else toast.info("4K Ultra HD is $1.99/mo in Subscriptions.");
+      return;
+    }
     const el = videoRef.current;
     const at = el?.currentTime ?? 0;
     const wasPlaying = el ? !el.paused : false;
@@ -505,25 +545,37 @@ export function YouTubePlayer({
                 >
                   <Settings className="h-5 w-5" />
                   <span className="hidden sm:inline">
-                    {quality === "auto" ? "Auto" : quality.toUpperCase()}
+                    {effectiveQuality === "auto" ? "Auto" : effectiveQuality.toUpperCase()}
                   </span>
                 </button>
                 {qualityOpen && (
-                  <div className="absolute bottom-9 right-0 min-w-32 overflow-hidden rounded-md bg-black/95 py-1 text-[13px] shadow-lg">
-                    {availableQualities.map((q) => (
-                      <button
-                        key={q}
-                        type="button"
-                        onClick={() => pickQuality(q)}
-                        className={`block w-full whitespace-nowrap px-3 py-1.5 text-left hover:bg-white/15 ${
-                          quality === q
-                            ? `font-bold ${isFullscreen ? "text-white" : "text-red-500"}`
-                            : "text-white"
-                        }`}
-                      >
-                        {playerQualityLabel(q)}
-                      </button>
-                    ))}
+                  <div className="absolute bottom-9 right-0 min-w-44 overflow-hidden rounded-md bg-black/95 py-1 text-[13px] shadow-lg">
+                    {availableQualities.map((q) => {
+                      const locked =
+                        gateQuality &&
+                        ((q === "8k" && !qualityEntitlement.has8k) ||
+                          (q === "4k" && !qualityEntitlement.has4k));
+                      return (
+                        <button
+                          key={q}
+                          type="button"
+                          onClick={() => pickQuality(q)}
+                          className={`flex w-full items-center justify-between gap-2 whitespace-nowrap px-3 py-1.5 text-left hover:bg-white/15 ${
+                            effectiveQuality === q
+                              ? `font-bold ${isFullscreen ? "text-white" : "text-red-500"}`
+                              : "text-white"
+                          }`}
+                        >
+                          <span>{playerQualityLabel(q)}</span>
+                          {locked && (
+                            <span className="flex items-center gap-1 text-[11px] font-semibold text-amber-300">
+                              <Lock className="h-3 w-3" />
+                              {q === "8k" ? "$2.99/mo" : "$1.99/mo"}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -552,6 +604,19 @@ export function YouTubePlayer({
           </div>
         </div>
       </div>
+      {upgradePlan && (
+        <Suspense fallback={null}>
+          <PaymentSheet
+            plan={upgradePlan}
+            billing="monthly"
+            handle={optAuth?.handle}
+            userId={optAuth?.user?.id}
+            sub={qualityEntitlement.sub}
+            onClose={() => setUpgradePlan(null)}
+            onSignIn={optAuth?.signIn}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

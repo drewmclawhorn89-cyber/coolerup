@@ -74,8 +74,7 @@ export const chargePlanWithGooglePay = createServerFn({ method: "POST" })
       return {
         ok: false,
         configured: false,
-        message:
-          "All Coolerup subscriptions are free — unlock them with followers in Subscriptions.",
+        message: "This plan is free — unlock it with followers in Subscriptions.",
       };
     }
 

@@ -7,9 +7,11 @@
  */
 
 import {
+  clampCaptureResolution,
   getResolutionPreset,
   getUserMediaWithFallback,
   readCaptureResolution,
+  type MaxAllowedQuality,
 } from "./videoQuality";
 
 export type NativeScreenShareResult =
@@ -148,12 +150,15 @@ export function drawContainedFrame(
  * WebRTC-ready MediaStream via canvas capture so hosts on iPhone and Android
  * can stream their phone content live even when `getDisplayMedia` is blocked.
  */
-export async function createMediaFileScreenShare(file: File): Promise<MediaScreenShareController> {
+export async function createMediaFileScreenShare(
+  file: File,
+  maxAllowed: MaxAllowedQuality = "8k",
+): Promise<MediaScreenShareController> {
   if (typeof document === "undefined" || !supportsCanvasStreamCapture()) {
     throw new Error("Live media sharing isn't supported on this browser.");
   }
 
-  const preset = getResolutionPreset(readCaptureResolution());
+  const preset = getResolutionPreset(clampCaptureResolution(readCaptureResolution(), maxAllowed));
   // Live WebRTC canvas capture works best up to 4K portrait (2160x3840) to avoid browser encoder bottlenecks,
   // while still exceeding 1080p for crystal-clear screen & photo sharing.
   const canvas = document.createElement("canvas");
@@ -302,11 +307,17 @@ export async function createMediaFileScreenShare(file: File): Promise<MediaScree
  * Opens the phone's rear camera so the host can point their phone at another
  * screen (TV, laptop, console, or another device) while keeping mic audio live.
  */
-export async function requestRearCameraShare(): Promise<MediaStream> {
+export async function requestRearCameraShare(
+  maxAllowed: MaxAllowedQuality = "8k",
+): Promise<MediaStream> {
   if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
     throw new Error("Camera access isn't available on this device.");
   }
-  return getUserMediaWithFallback(readCaptureResolution(), { ideal: "environment" }, false);
+  return getUserMediaWithFallback(
+    clampCaptureResolution(readCaptureResolution(), maxAllowed),
+    { ideal: "environment" },
+    false,
+  );
 }
 
 /**

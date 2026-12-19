@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import {
   Camera,
   Loader2,
@@ -50,11 +50,18 @@ import {
   youtubeSongId,
 } from "@/lib/youtubeSongs";
 import {
+  clampCaptureResolution,
   createMediaRecorderWithQuality,
+  getResolutionPreset,
   getUserMediaWithFallback,
   nextCaptureResolution,
   useCaptureResolution,
 } from "@/lib/videoQuality";
+import { planById, useQualityEntitlement, type Plan } from "@/lib/subscriptions";
+
+const PaymentSheet = lazy(() =>
+  import("./PaymentSheet").then((m) => ({ default: m.PaymentSheet })),
+);
 
 const MAX_SECONDS = 60;
 const MIME_CANDIDATES = [
@@ -108,12 +115,13 @@ export function RecordDialog({
   const christmasEffect = getChristmasEffect(christmasEffectId);
   const filter = filterById(filterId);
 
+  const auth = useAuth();
+  const qualityEntitlement = useQualityEntitlement(username ?? auth.handle);
+  const [upgradeQualityPlan, setUpgradeQualityPlan] = useState<Plan | null>(null);
   const [facingMode, setFacingMode] = useState<FacingMode>("user");
-  const {
-    resolution: captureRes,
-    setResolution: setCaptureRes,
-    preset: capturePreset,
-  } = useCaptureResolution();
+  const { resolution: rawCaptureRes, setResolution: setCaptureRes } = useCaptureResolution();
+  const captureRes = clampCaptureResolution(rawCaptureRes, qualityEntitlement.maxQuality);
+  const capturePreset = getResolutionPreset(captureRes);
   const [cameraState, setCameraState] = useState<CameraState>("loading");
   const [cameraAttempt, setCameraAttempt] = useState(0);
   const [recording, setRecording] = useState(false);
@@ -125,7 +133,6 @@ export function RecordDialog({
     (!!animal || (!!christmasEffect && needsFace(christmasEffect.id))) && open && !recordedBlob,
   );
   const [previewUrl, setPreviewUrl] = useState("");
-  const auth = useAuth();
   const [caption, setCaption] = useState("");
   const [kidSafe, setKidSafe] = useState(false);
   const [kidAgeGroup, setKidAgeGroup] = useState<VideoKidAgeGroup>("all");
@@ -567,6 +574,21 @@ export function RecordDialog({
                     type="button"
                     onClick={() => {
                       const next = nextCaptureResolution(captureRes);
+                      if (
+                        (next === "4k" && !qualityEntitlement.has4k) ||
+                        (next === "8k" && !qualityEntitlement.has8k)
+                      ) {
+                        const wrapped = clampCaptureResolution(next, qualityEntitlement.maxQuality);
+                        const p = planById(next);
+                        if (p) setUpgradeQualityPlan(p);
+                        if (wrapped !== captureRes) setCaptureRes(wrapped);
+                        toast.info(
+                          next === "8k"
+                            ? "8K Ultra HD is $2.99/mo in Subscriptions."
+                            : "4K Ultra HD is $1.99/mo in Subscriptions.",
+                        );
+                        return;
+                      }
                       setCaptureRes(next);
                       toast.message(`Camera quality: ${next.toUpperCase()}`);
                     }}
@@ -870,6 +892,19 @@ export function RecordDialog({
         authorHandle={auth.handle}
         profileLinks={auth.profile?.links}
       />
+      {upgradeQualityPlan && (
+        <Suspense fallback={null}>
+          <PaymentSheet
+            plan={upgradeQualityPlan}
+            billing="monthly"
+            handle={username ?? auth.handle}
+            userId={auth.user?.id}
+            sub={qualityEntitlement.sub}
+            onClose={() => setUpgradeQualityPlan(null)}
+            onSignIn={auth.signIn}
+          />
+        </Suspense>
+      )}
     </>
   );
 }

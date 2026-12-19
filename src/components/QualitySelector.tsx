@@ -1,10 +1,11 @@
-import { Check } from "lucide-react";
+import { Check, Lock } from "lucide-react";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import {
   QUALITY_OPTIONS,
   renditionLabel,
   resolveRendition,
+  type MaxAllowedQuality,
   type QualityId,
 } from "@/lib/videoQuality";
 import { closeBottomSheetOverlay, openBottomSheetOverlay } from "@/lib/commentsOverlay";
@@ -22,7 +23,10 @@ export function QualitySelector({
   quality,
   effectiveType = "unknown",
   downlink,
+  has4k = true,
+  has8k = true,
   onSelect,
+  onUpgradeRequired,
   onClose,
 }: {
   open: boolean;
@@ -31,7 +35,13 @@ export function QualitySelector({
   effectiveType?: EffectiveType;
   /** Optional connection downlink in Mbps for Auto 4K/8K display. */
   downlink?: number;
+  /** Whether 4K ($1.99/mo) is unlocked for the viewer. */
+  has4k?: boolean;
+  /** Whether 8K ($2.99/mo) is unlocked for the viewer. */
+  has8k?: boolean;
   onSelect: (quality: QualityId) => void;
+  /** Called when viewer picks locked 4K or 8K so the checkout modal can open. */
+  onUpgradeRequired?: (planId: "4k" | "8k") => void;
   onClose: () => void;
 }) {
   // Hide the mobile bottom nav while the picker is up, like every other sheet.
@@ -53,7 +63,10 @@ export function QualitySelector({
 
   if (!open) return null;
 
-  const autoPicks = renditionLabel(resolveRendition("auto", effectiveType, undefined, downlink));
+  const maxAllowed: MaxAllowedQuality = has8k ? "8k" : has4k ? "4k" : "1080p";
+  const autoPicks = renditionLabel(
+    resolveRendition("auto", effectiveType, undefined, downlink, maxAllowed),
+  );
 
   const picker = (
     <div
@@ -67,21 +80,41 @@ export function QualitySelector({
         aria-label="Video quality"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
-        className="absolute bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-3 flex max-h-[75dvh] w-60 flex-col overflow-hidden rounded-xl border border-white/10 bg-black/90 p-2 text-white shadow-2xl backdrop-blur"
+        className="absolute bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-3 flex max-h-[75dvh] w-64 flex-col overflow-hidden rounded-xl border border-white/10 bg-black/90 p-2 text-white shadow-2xl backdrop-blur"
       >
         <p className="shrink-0 px-2 pb-1 pt-0.5 text-[11px] font-bold uppercase tracking-widest text-white/50">
           Quality
         </p>
         <div className="flex flex-col overflow-y-auto overscroll-contain">
           {QUALITY_OPTIONS.map((option) => {
-            const active = quality === option.id;
-            const hint = option.id === "auto" ? `Auto \u00b7 playing ${autoPicks}` : option.hint;
+            const locked4k = option.id === "4k" && !has4k;
+            const locked8k = option.id === "8k" && !has8k;
+            const locked = locked4k || locked8k;
+            const active = quality === option.id && !locked;
+            const priceLabel =
+              option.id === "8k" ? "$2.99/mo" : option.id === "4k" ? "$1.99/mo" : null;
+            const hint =
+              option.id === "auto"
+                ? `Auto \u00b7 playing ${autoPicks}`
+                : locked && priceLabel
+                  ? `${option.hint} \u00b7 ${priceLabel}`
+                  : option.hint;
             const isUhd = option.id === "8k" || option.id === "4k";
             return (
               <button
                 key={option.id}
                 type="button"
                 onClick={() => {
+                  if (locked4k) {
+                    onUpgradeRequired?.("4k");
+                    onClose();
+                    return;
+                  }
+                  if (locked8k) {
+                    onUpgradeRequired?.("8k");
+                    onClose();
+                    return;
+                  }
                   onSelect(option.id);
                   onClose();
                 }}
@@ -94,14 +127,14 @@ export function QualitySelector({
                   <span className="flex items-center gap-1.5">
                     <span
                       className={`block text-sm font-semibold leading-tight ${
-                        active ? "text-white" : "text-gray-300"
+                        active ? "text-white" : locked ? "text-white/60" : "text-gray-300"
                       }`}
                     >
                       {option.label}
                     </span>
                     {isUhd && (
                       <span className="rounded bg-white/15 px-1 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[#25F4EE]">
-                        UHD
+                        {locked && priceLabel ? priceLabel : "UHD"}
                       </span>
                     )}
                   </span>
@@ -111,13 +144,21 @@ export function QualitySelector({
                     </span>
                   )}
                 </span>
-                {active && <Check className="h-4 w-4 shrink-0 text-[#1ce783]" />}
+                {locked ? (
+                  <Lock className="h-3.5 w-3.5 shrink-0 text-white/55" />
+                ) : (
+                  active && <Check className="h-4 w-4 shrink-0 text-[#1ce783]" />
+                )}
               </button>
             );
           })}
         </div>
         <p className="shrink-0 px-2 pt-1 text-[10px] leading-tight text-white/35">
-          Auto adjusts up to 4K &amp; 8K based on your connection.
+          {has8k
+            ? "Auto adjusts up to 4K & 8K based on your connection."
+            : has4k
+              ? "Auto adjusts up to 4K. 8K Ultra HD is $2.99/mo."
+              : "1080p is free. 4K is $1.99/mo and 8K is $2.99/mo."}
         </p>
       </div>
     </div>

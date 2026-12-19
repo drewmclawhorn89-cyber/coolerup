@@ -37,6 +37,13 @@ export const claimFreeSubscription = createServerFn({ method: "POST" })
     if (!plan || plan.id === "all") {
       return { ok: false, message: "Choose a valid subscription plan." };
     }
+    if (plan.price > 0) {
+      return {
+        ok: false,
+        message:
+          "4K Ultra HD ($1.99/mo) and 8K Ultra HD ($2.99/mo) are paid plans — subscribe in Plans.",
+      };
+    }
 
     const hasServerSupabase = Boolean(
       process.env["SUPABASE_SERVICE_ROLE_KEY"] && process.env["SUPABASE_URL"],

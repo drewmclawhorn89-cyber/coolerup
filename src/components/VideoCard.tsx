@@ -70,8 +70,14 @@ import {
 import { followUser, unfollowUser } from "@/lib/follow";
 import { cancelFollowRequest, getFollowRelation } from "@/lib/privateAccount";
 import { useChristmasMode } from "@/lib/christmas";
-import { QUALITY_OPTIONS, resolveQualitySource, useVideoQuality } from "@/lib/videoQuality";
+import {
+  QUALITY_OPTIONS,
+  clampRenditionForEntitlement,
+  resolveQualitySource,
+  useVideoQuality,
+} from "@/lib/videoQuality";
 import { QualitySelector } from "@/components/QualitySelector";
+import { planById, useQualityEntitlement, type Plan } from "@/lib/subscriptions";
 import { createWatchDurationTracker, recordWatchHistory } from "@/lib/watchHistory";
 import { MATURE_LABEL, useMatureGate } from "@/lib/matureVideos";
 import type { HighlightCommentTarget } from "@/lib/inboxNotifications";
@@ -100,6 +106,9 @@ const ChristmasGiftSheet = lazy(() =>
 );
 const AgeVerificationDialog = lazy(() =>
   import("./AgeVerificationDialog").then((m) => ({ default: m.AgeVerificationDialog })),
+);
+const PaymentSheet = lazy(() =>
+  import("./PaymentSheet").then((m) => ({ default: m.PaymentSheet })),
 );
 
 /** In-memory first-frame poster cache so videos show an image immediately while buffering. */
@@ -263,6 +272,8 @@ function VideoCardImpl({
   const [isFollowing, setIsFollowing] = useState(isFollowingProp ?? false);
   const auth = useAuth();
   const myUsername = auth.handle;
+  const qualityEntitlement = useQualityEntitlement(myUsername);
+  const [upgradeQualityPlan, setUpgradeQualityPlan] = useState<Plan | null>(null);
   // 18+ Mature: the row flag plus the viewer's account birthday. The video is
   // blurred and locked until an adult taps to unlock it; under-18 accounts are
   // blocked outright. No camera or face scan is involved.
@@ -535,21 +546,27 @@ function VideoCardImpl({
   const lowData = useLowDataMode();
   const autoNext = useAutoNext();
   const lite = isLiteMode(net);
-  // What actually plays for the current selection, with a fallback to the
-  // original upload when the row has no rendition for that quality.
+  // What actually plays for the current selection, clamped to the user's 4K/8K
+  // tier with a fallback to the original upload when no rendition exists.
   const qualitySource = resolveQualitySource(
     currentVideo,
     quality,
     net.effectiveType,
     lowData,
     net.downlink,
+    qualityEntitlement.maxQuality,
   );
+  const effectiveQuality =
+    (quality === "8k" && !qualityEntitlement.has8k) ||
+    (quality === "4k" && !qualityEntitlement.has4k)
+      ? clampRenditionForEntitlement(quality, qualityEntitlement.maxQuality)
+      : quality;
   const qualityLabel =
-    quality === "auto"
+    effectiveQuality === "auto"
       ? lowData
         ? "Low Data (360p)"
         : "Auto"
-      : (QUALITY_OPTIONS.find((o) => o.id === quality)?.label ?? "Auto");
+      : (QUALITY_OPTIONS.find((o) => o.id === effectiveQuality)?.label ?? "Auto");
   const [autoplayPref] = useState(() => readBool("autoplay", true));
   const autoplay = !lowData && autoplayPref;
 
@@ -2603,6 +2620,13 @@ function VideoCardImpl({
         quality={quality}
         effectiveType={net.effectiveType}
         downlink={net.downlink}
+        has4k={qualityEntitlement.has4k}
+        has8k={qualityEntitlement.has8k}
+        onUpgradeRequired={(planId) => {
+          setShowQuality(false);
+          const p = planById(planId);
+          if (p) setUpgradeQualityPlan(p);
+        }}
         onSelect={(next) => {
           setQuality(next);
           toast.success(
@@ -2613,6 +2637,19 @@ function VideoCardImpl({
         }}
         onClose={() => setShowQuality(false)}
       />
+      {upgradeQualityPlan && (
+        <Suspense fallback={null}>
+          <PaymentSheet
+            plan={upgradeQualityPlan}
+            billing="monthly"
+            handle={myUsername}
+            userId={auth.user?.id}
+            sub={qualityEntitlement.sub}
+            onClose={() => setUpgradeQualityPlan(null)}
+            onSignIn={auth.signIn}
+          />
+        </Suspense>
+      )}
       {showShare && (
         <Suspense fallback={<PanelSkeleton />}>
           <ShareMenu

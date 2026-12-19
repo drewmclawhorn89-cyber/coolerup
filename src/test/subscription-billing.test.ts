@@ -13,10 +13,14 @@ describe("subscription billing periods", () => {
     expect(subscriptionBilling("yearly")).toBe("yearly");
     expect(() => subscriptionBilling("weekly")).toThrow();
   });
-  it("keeps all monthly plans free (0 cents)", () => {
+  it("keeps all follower monthly plans free (0 cents) and charges $1.99/mo for 4K and $2.99/mo for 8K", () => {
     expect(subscriptionPriceCents("plus", "monthly")).toBe(0);
     expect(subscriptionPriceCents("pro", "monthly")).toBe(0);
     expect(subscriptionPriceCents("vip", "monthly")).toBe(0);
+    expect(subscriptionPriceCents("4k", "monthly")).toBe(199);
+    expect(subscriptionPriceCents("8k", "monthly")).toBe(299);
+    expect(subscriptionPriceCents("4k", "yearly")).toBeNull();
+    expect(subscriptionPriceCents("8k", "yearly")).toBeNull();
   });
   it.each([
     ["plus", 0],

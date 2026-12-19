@@ -18,6 +18,12 @@ export const startSubscriptionTrial = createServerFn({ method: "POST" })
   .validator((input: { planId: string }) => input)
   .handler(async ({ data, context }): Promise<TrialResult> => {
     const plan = planById(data.planId);
+    if (plan && plan.price > 0) {
+      return {
+        ok: false,
+        error: "4K Ultra HD ($1.99/mo) and 8K Ultra HD ($2.99/mo) do not include a free trial.",
+      };
+    }
     if (!plan || !PLANS.some((p) => p.id === data.planId)) {
       return { ok: false, error: "Choose a valid plan." };
     }

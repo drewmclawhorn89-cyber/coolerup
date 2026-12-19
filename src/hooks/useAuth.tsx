@@ -362,3 +362,8 @@ export function useAuth(): AuthValue {
   if (!ctx) throw new Error("useAuth must be used within <AuthProvider>");
   return ctx;
 }
+
+/** Optional auth reader for components that may also mount in standalone tests without AuthProvider. */
+export function useOptionalAuth(): AuthValue | null {
+  return useContext(AuthContext);
+}

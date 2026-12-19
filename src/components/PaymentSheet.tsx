@@ -97,7 +97,12 @@ export function PaymentSheet({
 }: Props) {
   const open = Boolean(plan);
   const manage = Boolean(
-    plan && sub && sub.planId === plan.id && sub.status === "active" && !hasTrial && (sub.billing ?? "monthly") === billing,
+    plan &&
+    sub &&
+    sub.planId === plan.id &&
+    sub.status === "active" &&
+    !hasTrial &&
+    (sub.billing ?? "monthly") === billing,
   );
 
   const [checking, setChecking] = useState(false);
@@ -230,7 +235,8 @@ export function PaymentSheet({
               {manage ? `${plan.label} subscription` : `Get ${plan.label}`}
             </DialogTitle>
             <DialogDescription className="text-white/70">
-              {plan.emoji} {plan.label} · ${amountUsd.toFixed(2)}{billing === "yearly" ? "/year" : "/mo"}
+              {plan.emoji} {plan.label} · ${amountUsd.toFixed(2)}
+              {billing === "yearly" ? "/year" : "/mo"}
             </DialogDescription>
           </DialogHeader>
           <button
@@ -253,7 +259,7 @@ export function PaymentSheet({
             <button
               type="button"
               onClick={() => {
-                if (handle) cancelSubscription(handle);
+                if (handle) cancelSubscription(handle, plan.id);
                 toast.success(`Cancelled ${plan.label}`);
                 handleClose();
               }}
@@ -319,7 +325,12 @@ export function PaymentSheet({
               />
             )}
 
-            {hasTrial && <ManualVenmoButton request={{ purpose: "plan", planId: plan.id }} disabled={busy !== null} />}
+            {hasTrial && (
+              <ManualVenmoButton
+                request={{ purpose: "plan", planId: plan.id }}
+                disabled={busy !== null}
+              />
+            )}
 
             {googlePayReady && (
               <div className="space-y-1.5">
@@ -353,7 +364,11 @@ export function PaymentSheet({
         <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-white/60">
           <ShieldCheck className="h-3.5 w-3.5" /> Saves to your account across devices.
         </p>
-        {billing === "yearly" && <p className="text-center text-xs text-muted-foreground">One payment covers 365 days. Yearly plans do not renew automatically.</p>}
+        {billing === "yearly" && (
+          <p className="text-center text-xs text-muted-foreground">
+            One payment covers 365 days. Yearly plans do not renew automatically.
+          </p>
+        )}
       </DialogContent>
     </Dialog>
   );

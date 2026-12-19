@@ -43,6 +43,8 @@ export type Plan = {
    * and Pro keep their monthly text-message allowance but cannot call.
    */
   aiCall: boolean;
+  /** Highest video quality unlocked by this plan (defaults to 1080p for base plans). */
+  maxQuality?: "1080p" | "4k" | "8k";
 };
 
 /** Follower thresholds required to unlock each free subscription tier. */
@@ -118,6 +120,57 @@ export const PLANS: Plan[] = [
 ];
 
 /**
+ * Paid Ultra HD video quality plans. Kept separate from `PLANS` so free-tier
+ * trials and follower unlocks stay $0 while 4K ($1.99/mo) and 8K ($2.99/mo)
+ * use authoritative paid billing and never overwrite Plus/Pro/VIP.
+ */
+export const QUALITY_PLANS: Plan[] = [
+  {
+    id: "4k",
+    label: "4K Ultra HD",
+    emoji: "✨",
+    price: 1.99,
+    requiredFollowers: 0,
+    perks: [
+      "Watch, record, go live & export in 4K (2160p) Ultra HD",
+      "Automatic smart 4K playback on fast connections",
+      "Monthly subscription · $1.99/mo · cancel anytime",
+    ],
+    offline: false,
+    musicOffline: false,
+    backgroundPlay: false,
+    aiCall: false,
+    maxQuality: "4k",
+  },
+  {
+    id: "8k",
+    label: "8K Ultra HD",
+    emoji: "💎",
+    price: 2.99,
+    requiredFollowers: 0,
+    perks: [
+      "Watch, record, go live & export in 8K (4320p) Ultra HD",
+      "Includes full 4K (2160p) Ultra HD access",
+      "Maximum bitrate capture, live screen-share & studio export",
+      "Monthly subscription · $2.99/mo · cancel anytime",
+    ],
+    offline: false,
+    musicOffline: false,
+    backgroundPlay: false,
+    aiCall: false,
+    maxQuality: "8k",
+  },
+];
+
+export const ALL_PLANS: Plan[] = [...PLANS, ...QUALITY_PLANS];
+
+export type QualityPlanId = "4k" | "8k";
+
+export function isQualityPlanId(id?: string | null): id is QualityPlanId {
+  return id === "4k" || id === "8k";
+}
+
+/**
  * The lifetime tier.
  *
  * Deliberately *not* in `PLANS`: that array is the main subscription catalogue,
@@ -133,6 +186,7 @@ export const LIFETIME_PLAN: Plan = {
   requiredFollowers: PLAN_FOLLOWER_REQUIREMENTS.all,
   perks: [
     "Everything in Plus, Pro and VIP",
+    "4K & 8K Ultra HD streaming, capture and export",
     "Offline video downloads",
     "Offline music downloads",
     "Background play",
@@ -143,11 +197,12 @@ export const LIFETIME_PLAN: Plan = {
   musicOffline: true,
   backgroundPlay: true,
   aiCall: true,
+  maxQuality: "8k",
 };
 
 export function planById(id?: string | null): Plan | undefined {
   if (id === LIFETIME_PLAN.id) return LIFETIME_PLAN;
-  return PLANS.find((p) => p.id === id);
+  return PLANS.find((p) => p.id === id) ?? QUALITY_PLANS.find((p) => p.id === id);
 }
 
 /** Followers required to unlock the given plan id (0 when unknown or all-access). */
@@ -163,7 +218,7 @@ export function meetsPlanFollowerRequirement(
   handle?: string | null,
 ): boolean {
   const plan = planById(planId);
-  if (!plan) return false;
+  if (!plan || plan.price > 0) return false;
   if (isAdmin) return true;
   const cleanHandle = (handle ?? "").trim().replace(/^@+/, "").toLowerCase();
   const safe = Number.isFinite(followerCount) ? Math.max(0, Math.trunc(followerCount)) : 0;

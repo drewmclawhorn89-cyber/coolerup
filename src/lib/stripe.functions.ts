@@ -63,9 +63,7 @@ export const createStripeIntent = createServerFn({ method: "POST" })
       if (!plan || amountCents == null)
         return fail("That subscription option is not available yet.");
       if (amountCents <= 0) {
-        return fail(
-          "All Coolerup subscriptions are free — unlock them with followers in Subscriptions.",
-        );
+        return fail("This plan is free — unlock it with followers in Subscriptions.");
       }
       return createStripePaymentIntent({
         amountCents,

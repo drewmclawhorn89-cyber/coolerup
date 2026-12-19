@@ -1,4 +1,4 @@
-import { planById } from "@/lib/plans";
+import { isQualityPlanId, planById } from "@/lib/plans";
 
 function isMissingColumnError(
   error: { code?: string; message?: string } | null | undefined,
@@ -10,6 +10,9 @@ function isMissingColumnError(
     msg.includes("does not exist") || msg.includes("schema cache") || msg.includes("could not find")
   );
 }
+
+const BASE_PLAN_IDS = ["plus", "pro", "vip"] as const;
+const QUALITY_PLAN_IDS = ["4k", "8k"] as const;
 
 export async function persistServerAppSubscription(opts: {
   userId: string;
@@ -47,20 +50,22 @@ export async function persistServerAppSubscription(opts: {
     ...(opts.source !== undefined ? { source: opts.source } : {}),
   };
 
+  type UpdateChain = {
+    eq: (
+      col: string,
+      val: unknown,
+    ) => Promise<{ error: { message?: string } | null }> & UpdateChain;
+    neq: (col: string, val: unknown) => Promise<{ error: { message?: string } | null }>;
+    in?: (col: string, vals: string[]) => Promise<{ error: { message?: string } | null }>;
+  };
+
   const admin = resolvedClient as unknown as {
     from: (table: string) => {
       upsert: (
         values: Record<string, unknown>,
         options?: { onConflict?: string },
       ) => Promise<{ error: { code?: string; message?: string } | null }>;
-      update: (values: Record<string, unknown>) => {
-        eq: (
-          col: string,
-          val: unknown,
-        ) => {
-          neq: (col: string, val: unknown) => Promise<{ error: { message?: string } | null }>;
-        };
-      };
+      update: (values: Record<string, unknown>) => UpdateChain;
     };
   };
 
@@ -78,10 +83,28 @@ export async function persistServerAppSubscription(opts: {
   }
 
   if (opts.status === "active" || opts.status === "trialing") {
-    await admin
+    const cancelChain = admin
       .from("user_subscriptions")
       .update({ status: "cancelled", auto_renew: false, updated_at: now })
-      .eq("user_id", opts.userId)
-      .neq("plan_id", opts.planId);
+      .eq("user_id", opts.userId);
+
+    if (isQualityPlanId(opts.planId)) {
+      const sibling = opts.planId === "4k" ? "8k" : "4k";
+      if (typeof cancelChain.in === "function") {
+        await cancelChain.in(
+          "plan_id",
+          QUALITY_PLAN_IDS.filter((id) => id !== opts.planId),
+        );
+      } else {
+        await cancelChain.eq("plan_id", sibling);
+      }
+    } else if (typeof cancelChain.in === "function") {
+      await cancelChain.in(
+        "plan_id",
+        BASE_PLAN_IDS.filter((id) => id !== opts.planId),
+      );
+    } else {
+      await cancelChain.neq("plan_id", opts.planId);
+    }
   }
 }

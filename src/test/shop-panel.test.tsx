@@ -62,8 +62,17 @@ afterEach(() => {
 });
 
 describe("ShopPanel gift card visibility", () => {
-  it("keeps Coolerup subscription gift cards and removes third-party/Visa gift cards", async () => {
+  it("renders free milestone gift cards alongside Coolerup subscription gift cards and excludes paid Visa orders", async () => {
     render(<ShopPanel handle="drew" userId="11111111-1111-1111-1111-111111111111" posts={3} />);
+
+    expect(screen.getByText("Free Gift Cards")).toBeTruthy();
+    expect(screen.getAllByText("Free · $0").length).toBeGreaterThanOrEqual(20);
+    expect(screen.getByLabelText("Your creator milestone stats")).toBeTruthy();
+    expect(screen.getByText("Starbucks")).toBeTruthy();
+    expect(screen.getByText("Spotify")).toBeTruthy();
+    expect(screen.getByText("Roblox")).toBeTruthy();
+    expect(screen.getByText("Amazon")).toBeTruthy();
+    expect(screen.getByText("Visa Prepaid")).toBeTruthy();
 
     expect(screen.getByText("Coolerup Subscription Gift Cards")).toBeTruthy();
     expect(screen.getByText("Coolerup Plus")).toBeTruthy();
@@ -72,12 +81,7 @@ describe("ShopPanel gift card visibility", () => {
     expect(screen.getByText("Profile Unlocks")).toBeTruthy();
 
     expect(screen.queryByText("Real Visa Gift Cards")).toBeNull();
-    expect(screen.queryByText("All Gift Cards")).toBeNull();
-    expect(screen.queryByText("Amazon")).toBeNull();
-    expect(screen.queryByText("Starbucks")).toBeNull();
-    expect(screen.queryByText("DoorDash")).toBeNull();
-
     expect(await screen.findByText(/Coolerup Plus · 1 Month/)).toBeTruthy();
-    expect(screen.queryByText(/Visa Prepaid/)).toBeNull();
+    expect(screen.queryByText(/VISA-9999/)).toBeNull();
   });
 });

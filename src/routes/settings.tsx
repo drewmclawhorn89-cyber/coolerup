@@ -63,6 +63,7 @@ import {
 import { useTrial } from "@/lib/trial";
 import { refreshAccountSubscription } from "@/lib/accountSubscriptions";
 import { lifetimePlanLabel, refreshLifetime } from "@/lib/subscription";
+import { useQualityEntitlement, type Plan } from "@/lib/subscriptions";
 import { OfflinePaywallDialog } from "@/components/OfflinePaywallDialog";
 import {
   MAX_OFFLINE_BYTES,
@@ -108,6 +109,10 @@ const SubscriptionsPanel = lazy(() =>
 
 const MoreSettings = lazy(() =>
   import("@/components/MoreSettings").then((m) => ({ default: m.MoreSettings })),
+);
+
+const PaymentSheet = lazy(() =>
+  import("@/components/PaymentSheet").then((m) => ({ default: m.PaymentSheet })),
 );
 
 export const Route = createFileRoute("/settings")({
@@ -164,6 +169,8 @@ function Settings() {
     setMediaSessionReady(isMediaSessionSupported());
   }, []);
   const subscription = useSubscription(auth.handle);
+  const qualityEntitlement = useQualityEntitlement(auth.handle);
+  const [upgradeQualityPlan, setUpgradeQualityPlan] = useState<Plan | null>(null);
   const trial = useTrial(auth.handle);
   const offlineUnlocked = useOfflineUnlocked(auth.handle);
   const offlineMode = useOfflineMode();
@@ -972,7 +979,8 @@ function Settings() {
             <div className={cardClass}>
               <h3 className="text-base font-semibold text-white">Subscriptions</h3>
               <p className="mt-1 text-sm text-white/60">
-                All plans are free — unlock Plus (100), Pro (200), or VIP (300 followers).
+                Plus, Pro, and VIP unlock free with followers — 4K ($1.99/mo) &amp; 8K ($2.99/mo)
+                unlock Ultra HD everywhere.
               </p>
               <div className="mt-3 space-y-2">
                 <button
@@ -1574,15 +1582,27 @@ function Settings() {
             {/* Video quality */}
             <div className={cardClass}>
               <h3 className="text-base font-semibold text-white">Video Quality</h3>
-              <p className="mt-1 text-sm text-white/60">Auto adjusts based on your connection.</p>
+              <p className="mt-1 text-sm text-white/60">
+                Auto adjusts based on your connection. 4K ($1.99/mo) &amp; 8K ($2.99/mo) plans
+                unlock Ultra HD streaming.
+              </p>
               <div className="mt-3 space-y-1.5">
                 {QUALITY_OPTIONS.map((option) => {
-                  const active = videoQuality === option.id;
+                  const locked =
+                    (option.id === "8k" && !qualityEntitlement.has8k) ||
+                    (option.id === "4k" && !qualityEntitlement.has4k);
+                  const active = !locked && videoQuality === option.id;
                   return (
                     <button
                       key={option.id}
                       type="button"
                       onClick={() => {
+                        if (locked) {
+                          const target = planById(option.id);
+                          if (target) setUpgradeQualityPlan(target);
+                          else setShowSubscriptions(true);
+                          return;
+                        }
                         setVideoQuality(option.id);
                         toast.success(`Video quality set to ${option.label}`);
                       }}
@@ -1594,9 +1614,17 @@ function Settings() {
                       }`}
                     >
                       <span className="min-w-0">
-                        <span className="block text-sm font-medium text-white">
-                          {option.label}
-                          {option.id === "auto" ? " (recommended)" : ""}
+                        <span className="flex items-center gap-2 text-sm font-medium text-white">
+                          <span>
+                            {option.label}
+                            {option.id === "auto" ? " (recommended)" : ""}
+                          </span>
+                          {locked && (
+                            <span className="inline-flex items-center gap-1 rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                              <Lock className="h-2.5 w-2.5" />
+                              {option.id === "8k" ? "$2.99/mo" : "$1.99/mo"}
+                            </span>
+                          )}
                         </span>
                         {option.hint && (
                           <span className="block text-xs text-white/60">{option.hint}</span>
@@ -1615,17 +1643,26 @@ function Settings() {
                 Camera, Live &amp; Studio Resolution
               </h3>
               <p className="mt-1 text-sm text-white/60">
-                Choose how sharp camera recordings, photos, live streams, and templates export (up
-                to 4K &amp; 8K when supported by your device).
+                Choose how sharp camera recordings, photos, live streams, and templates export (4K
+                is $1.99/mo and 8K is $2.99/mo).
               </p>
               <div className="mt-3 space-y-1.5">
                 {CAPTURE_RESOLUTION_OPTIONS.map((option) => {
-                  const active = captureResolution === option.id;
+                  const locked =
+                    (option.id === "8k" && !qualityEntitlement.has8k) ||
+                    (option.id === "4k" && !qualityEntitlement.has4k);
+                  const active = !locked && captureResolution === option.id;
                   return (
                     <button
                       key={option.id}
                       type="button"
                       onClick={() => {
+                        if (locked) {
+                          const target = planById(option.id);
+                          if (target) setUpgradeQualityPlan(target);
+                          else setShowSubscriptions(true);
+                          return;
+                        }
                         setCaptureResolution(option.id);
                         toast.success(`Capture resolution set to ${option.label}`);
                       }}
@@ -1639,11 +1676,17 @@ function Settings() {
                       <span className="min-w-0">
                         <span className="flex items-center gap-2 text-sm font-medium text-white">
                           <span>{option.label}</span>
-                          {(option.id === "8k" || option.id === "4k") && (
-                            <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#25F4EE]">
-                              UHD
-                            </span>
-                          )}
+                          {(option.id === "8k" || option.id === "4k") &&
+                            (locked ? (
+                              <span className="inline-flex items-center gap-1 rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                                <Lock className="h-2.5 w-2.5" />
+                                {option.id === "8k" ? "$2.99/mo" : "$1.99/mo"}
+                              </span>
+                            ) : (
+                              <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#25F4EE]">
+                                UHD
+                              </span>
+                            ))}
                         </span>
                         <span className="block text-xs text-white/60">{option.hint}</span>
                       </span>
@@ -1722,6 +1765,19 @@ function Settings() {
           open={showOfflinePaywall}
           onClose={() => setShowOfflinePaywall(false)}
         />
+        {upgradeQualityPlan && (
+          <Suspense fallback={null}>
+            <PaymentSheet
+              plan={upgradeQualityPlan}
+              billing="monthly"
+              handle={auth.handle}
+              userId={auth.user?.id}
+              sub={qualityEntitlement.sub}
+              onClose={() => setUpgradeQualityPlan(null)}
+              onSignIn={auth.signIn}
+            />
+          </Suspense>
+        )}
       </div>
     </div>
   );

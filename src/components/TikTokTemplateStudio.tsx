@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowLeft,
@@ -9,6 +9,7 @@ import {
   ImagePlus,
   LayoutTemplate,
   Loader2,
+  Lock,
   Pause,
   Play,
   Plus,
@@ -20,6 +21,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { useSafeOptionalAuth } from "@/hooks/useSafeAuth";
+import { planById, useQualityEntitlement, type Plan } from "@/lib/subscriptions";
 import { CAMERA_FILTERS } from "@/lib/filters";
 import {
   PLAYBACK_SPEEDS,
@@ -34,9 +37,14 @@ import {
 } from "@/lib/videoEdit";
 import {
   CAPTURE_RESOLUTION_OPTIONS,
+  clampCaptureResolution,
   readCaptureResolution,
   type CaptureResolutionId,
 } from "@/lib/videoQuality";
+
+const PaymentSheet = lazy(() =>
+  import("./PaymentSheet").then((m) => ({ default: m.PaymentSheet })),
+);
 import {
   BUILTIN_VIDEO_TEMPLATES,
   COOLERUP_TEMPLATES_CHANGED_EVENT,
@@ -194,9 +202,16 @@ export function TikTokTemplateStudio({
   const [activeSlotIdx, setActiveSlotIdx] = useState(0);
   const [playingPreview, setPlayingPreview] = useState(true);
   const [useSubTab, setUseSubTab] = useState<"clips" | "style" | "text">("clips");
+  const optAuth = useSafeOptionalAuth();
+  const effectiveHandle = authorHandle ?? optAuth?.handle ?? null;
+  const gateQuality = Boolean(optAuth || authorHandle);
+  const qualityEntitlement = useQualityEntitlement(effectiveHandle);
+  const [upgradePlan, setUpgradePlan] = useState<Plan | null>(null);
   const [newOverlayText, setNewOverlayText] = useState("");
   const [exportResolution, setExportResolution] = useState<CaptureResolutionId>(() =>
-    readCaptureResolution(),
+    gateQuality
+      ? clampCaptureResolution(readCaptureResolution(), qualityEntitlement.maxQuality)
+      : readCaptureResolution(),
   );
   const [exporting, setExporting] = useState(false);
   const [progress, setProgress] = useState<TrimProgress | null>(null);
@@ -385,11 +400,14 @@ export function TikTokTemplateStudio({
     setExporting(true);
     setProgress({ percent: 0, stage: "Starting template export" });
     try {
+      const resolvedResolution = gateQuality
+        ? clampCaptureResolution(exportResolution, qualityEntitlement.maxQuality)
+        : exportResolution;
       const file = await assembleTemplateVideo({
         template: activeTemplate,
         slotFiles,
         optionsOverride: editOptions,
-        exportResolution,
+        exportResolution: resolvedResolution,
         onProgress: setProgress,
       });
       toast.success(`"${activeTemplate.name}" rendered! Ready to post.`);
@@ -1089,22 +1107,44 @@ export function TikTokTemplateStudio({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-zinc-900/70 px-3 py-2">
-                <span className="text-xs font-semibold text-zinc-200">Export resolution</span>
+                <div>
+                  <span className="text-xs font-semibold text-zinc-200">Export resolution</span>
+                  {gateQuality && (!qualityEntitlement.has4k || !qualityEntitlement.has8k) && (
+                    <p className="text-[10px] text-zinc-400">4K $1.99/mo · 8K $2.99/mo</p>
+                  )}
+                </div>
                 <div
                   className="flex flex-wrap gap-1.5"
                   role="group"
                   aria-label="Template export resolution"
                 >
                   {CAPTURE_RESOLUTION_OPTIONS.map((opt) => {
-                    const active = exportResolution === opt.id;
+                    const locked =
+                      gateQuality &&
+                      ((opt.id === "8k" && !qualityEntitlement.has8k) ||
+                        (opt.id === "4k" && !qualityEntitlement.has4k));
+                    const active = !locked && exportResolution === opt.id;
                     return (
                       <button
                         key={opt.id}
                         type="button"
                         disabled={exporting}
                         aria-pressed={active}
-                        onClick={() => setExportResolution(opt.id)}
-                        className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition disabled:opacity-50 ${
+                        onClick={() => {
+                          if (locked) {
+                            const target = planById(opt.id);
+                            if (target) setUpgradePlan(target);
+                            else
+                              toast.info(
+                                opt.id === "8k"
+                                  ? "8K Ultra HD is $2.99/mo in Subscriptions."
+                                  : "4K Ultra HD is $1.99/mo in Subscriptions.",
+                              );
+                            return;
+                          }
+                          setExportResolution(opt.id);
+                        }}
+                        className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition disabled:opacity-50 ${
                           active
                             ? opt.id === "8k" || opt.id === "4k"
                               ? "bg-[#2563EB] text-white"
@@ -1113,6 +1153,7 @@ export function TikTokTemplateStudio({
                         }`}
                       >
                         {opt.shortLabel}
+                        {locked && <Lock className="size-2.5 text-amber-300" aria-hidden />}
                       </button>
                     );
                   })}
@@ -1544,6 +1585,19 @@ export function TikTokTemplateStudio({
           )}
         </footer>
       </div>
+      {upgradePlan && (
+        <Suspense fallback={null}>
+          <PaymentSheet
+            plan={upgradePlan}
+            billing="monthly"
+            handle={effectiveHandle}
+            userId={userId ?? optAuth?.user?.id}
+            sub={qualityEntitlement.sub}
+            onClose={() => setUpgradePlan(null)}
+            onSignIn={optAuth?.signIn}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

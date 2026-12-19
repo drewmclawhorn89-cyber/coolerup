@@ -1,11 +1,16 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, CheckCircle2, ImagePlus, Loader2, Upload, X } from "lucide-react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { ArrowLeft, CheckCircle2, ImagePlus, Loader2, Lock, Upload, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/hooks/useAuth";
+import { planById, useQualityEntitlement, type Plan } from "@/lib/subscriptions";
+
+const PaymentSheet = lazy(() =>
+  import("@/components/PaymentSheet").then((m) => ({ default: m.PaymentSheet })),
+);
 import {
   FULL_VIDEO_CATEGORIES,
   MAX_FULL_VIDEO_SECONDS,
@@ -132,7 +137,9 @@ function UploadFullPage() {
   const [adProgress, setAdProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  /** Preferred upload resolution — defaults to Original so 4K & 8K stay sharp. */
+  const qualityEntitlement = useQualityEntitlement(auth.handle);
+  const [upgradePlan, setUpgradePlan] = useState<Plan | null>(null);
+  /** Preferred upload resolution — defaults to Original, or 4K/8K when unlocked. */
   const [uploadQuality, setUploadQuality] = useState<UploadQualityPreset>("original");
   /** Re-encode progress, shown before the bytes start moving. */
   const [compProgress, setCompProgress] = useState(0);
@@ -533,7 +540,10 @@ function UploadFullPage() {
               </div>
               <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Upload quality">
                 {UPLOAD_QUALITY_OPTIONS.map((opt) => {
-                  const active = uploadQuality === opt.id;
+                  const locked =
+                    (opt.id === "8k" && !qualityEntitlement.has8k) ||
+                    (opt.id === "4k" && !qualityEntitlement.has4k);
+                  const active = !locked && uploadQuality === opt.id;
                   return (
                     <button
                       key={opt.id}
@@ -541,14 +551,33 @@ function UploadFullPage() {
                       role="radio"
                       aria-checked={active}
                       disabled={busy}
-                      onClick={() => setUploadQuality(opt.id)}
-                      className={`rounded-full px-3 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
+                      onClick={() => {
+                        if (locked) {
+                          const target = planById(opt.id);
+                          if (target) setUpgradePlan(target);
+                          else
+                            toast.info(
+                              opt.id === "8k"
+                                ? "8K Ultra HD is $2.99/mo in Subscriptions."
+                                : "4K Ultra HD is $1.99/mo in Subscriptions.",
+                            );
+                          return;
+                        }
+                        setUploadQuality(opt.id);
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition disabled:opacity-50 ${
                         active
                           ? "bg-foreground text-background"
                           : "border border-border bg-background hover:bg-muted"
                       }`}
                     >
-                      {opt.label}
+                      <span>{opt.label}</span>
+                      {locked && (
+                        <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-500">
+                          <Lock className="size-3" />
+                          {opt.id === "8k" ? "$2.99/mo" : "$1.99/mo"}
+                        </span>
+                      )}
                     </button>
                   );
                 })}
@@ -908,6 +937,19 @@ function UploadFullPage() {
           </Button>
         </div>
       </div>
+      {upgradePlan && (
+        <Suspense fallback={null}>
+          <PaymentSheet
+            plan={upgradePlan}
+            billing="monthly"
+            handle={auth.handle}
+            userId={auth.user?.id}
+            sub={qualityEntitlement.sub}
+            onClose={() => setUpgradePlan(null)}
+            onSignIn={auth.signIn}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

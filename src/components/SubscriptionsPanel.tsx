@@ -2,18 +2,22 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { RedeemCodeBox } from "@/components/RedeemCodeBox";
 import { LifetimeBanner } from "@/components/LifetimeBadge";
+import { PaymentSheet } from "@/components/PaymentSheet";
 import { supabase } from "@/integrations/supabase/client";
 import { refreshAccountSubscription } from "@/lib/accountSubscriptions";
 import { applyOwnerFollowerFloor, useFollowerCount } from "@/lib/followerRequirement";
 import { claimFreeSubscription } from "@/lib/subscriptions.functions";
 import {
   PLANS,
+  QUALITY_PLANS,
   activateFreeSubscription,
   cancelSubscription,
   formatExpiry,
+  formatPlanPrice,
   maskCard,
   meetsPlanFollowerRequirement,
   planById,
+  useQualityEntitlement,
   useSubscription,
   type Plan,
 } from "@/lib/subscriptions";
@@ -45,6 +49,8 @@ export function SubscriptionsPanel({
   onSignIn?: (() => void) | undefined;
 }) {
   const sub = useSubscription(handle);
+  const qualityEntitlement = useQualityEntitlement(handle);
+  const qualitySub = qualityEntitlement.sub;
   const trial = useTrial(handle);
   const codeSummary = codeSubscriptionSummary(sub);
   const fetched = useFollowerCount(
@@ -54,6 +60,7 @@ export function SubscriptionsPanel({
   const effectiveFollowerCount = applyOwnerFollowerFloor(handle, followerCount ?? fetched.count);
   const loadingFollowers = followerCount === undefined && fetched.loading;
   const [claimingPlan, setClaimingPlan] = useState<string | null>(null);
+  const [checkoutPlan, setCheckoutPlan] = useState<Plan | null>(null);
 
   const handleClaimPlan = async (plan: Plan) => {
     if (!handle) {
@@ -144,22 +151,23 @@ export function SubscriptionsPanel({
 
   const handleCancel = (planId: string) => {
     if (!handle) return;
-    cancelSubscription(handle);
-    toast.success(`Cancelled ${PLANS.find((p) => p.id === planId)?.label ?? "subscription"}`);
+    cancelSubscription(handle, planId);
+    toast.success(`Cancelled ${planById(planId)?.label ?? "subscription"}`);
   };
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-3 bg-black p-4 pb-24 text-white">
       <h2 className="text-xl font-bold text-white">Subscriptions</h2>
       <p className="text-sm text-white/70">
-        All Coolerup subscriptions are free — unlock them with followers: 100 followers for Plus,
-        200 followers for Pro, and 300 followers for VIP.
+        Plus, Pro, and VIP are free — unlock them with followers: 100 followers for Plus, 200
+        followers for Pro, and 300 followers for VIP. 4K Ultra HD is $1.99/mo and 8K Ultra HD is
+        $2.99/mo.
       </p>
       <p className="text-sm text-muted-foreground">
         Video and music download limits are separate and apply to this device. YouTube streams
         cannot be downloaded; offline songs need an available audio file or your own file. Creator
-        memberships are separate purchases. AI FaceTime shows a talking AI face; the AI does not see
-        your camera.
+        memberships and 4K/8K Ultra HD add-ons are billed separately. AI FaceTime shows a talking AI
+        face; the AI does not see your camera.
       </p>
 
       {!handle ? (
@@ -306,7 +314,115 @@ export function SubscriptionsPanel({
         );
       })}
 
+      {/* Paid Ultra HD Video Quality Subscriptions */}
+      <section aria-labelledby="uhd-plans-heading" className="space-y-3 pt-3">
+        <div>
+          <h3 id="uhd-plans-heading" className="text-lg font-bold text-white">
+            Ultra HD Video Quality (4K &amp; 8K)
+          </h3>
+          <p className="text-xs text-white/70">
+            Watch, record, go live, and export in Ultra HD. Runs alongside Plus, Pro, and VIP.
+          </p>
+        </div>
+
+        {QUALITY_PLANS.map((p) => {
+          const lifetimeAll = Boolean(qualitySub?.isLifetime && qualitySub.planId === "all");
+          const current =
+            !lifetimeAll && qualitySub?.planId === p.id && qualitySub.status === "active";
+          const includedBy8k =
+            p.id === "4k" &&
+            !lifetimeAll &&
+            qualitySub?.planId === "8k" &&
+            qualitySub.status === "active";
+          const highlighted = current || includedBy8k || lifetimeAll;
+
+          return (
+            <div
+              key={p.id}
+              aria-label={`${p.label} plan`}
+              className={`rounded-xl border bg-black p-4 text-white ${
+                highlighted ? "border-white" : "border-white/20"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2 text-lg font-semibold text-white">
+                  <span>{p.emoji}</span>
+                  <span>{p.label}</span>
+                  {current && <StatusBadge label="Active" tone="active" />}
+                  {includedBy8k && <StatusBadge label="Included with 8K" tone="active" />}
+                  {lifetimeAll && <StatusBadge label="Lifetime" tone="active" />}
+                </div>
+                <div className="text-right text-white">
+                  <div className="font-bold tabular-nums">{formatPlanPrice(p.price)}/mo</div>
+                  <div className="text-xs font-medium text-white/70">Monthly add-on</div>
+                </div>
+              </div>
+
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-white/75">
+                {p.perks.map((perk) => (
+                  <li key={perk}>{perk}</li>
+                ))}
+              </ul>
+
+              {lifetimeAll ? (
+                <p className="mt-3 rounded-lg border border-amber-400/40 bg-black px-3 py-2 text-xs font-medium text-amber-300">
+                  Included in your lifetime plan
+                </p>
+              ) : current ? (
+                <div className="mt-3 space-y-2">
+                  {qualitySub?.paymentMethod && (
+                    <div className="rounded-lg border border-white/20 bg-black px-3 py-2 text-xs text-white">
+                      {maskCard(qualitySub.paymentMethod)} &middot; exp{" "}
+                      {formatExpiry(qualitySub.paymentMethod)}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleCancel(p.id)}
+                    className="h-10 w-full rounded-xl border border-white/25 bg-black text-sm font-bold text-white"
+                  >
+                    Cancel {p.label}
+                  </button>
+                </div>
+              ) : includedBy8k ? (
+                <p className="mt-3 rounded-lg border border-emerald-500/40 bg-black px-3 py-2 text-xs font-medium text-emerald-300">
+                  Included with your active 8K Ultra HD subscription
+                </p>
+              ) : !handle ? (
+                <button
+                  type="button"
+                  onClick={() => onSignIn?.()}
+                  className="mt-3 h-10 w-full rounded-xl border border-white bg-black text-sm font-bold text-white"
+                >
+                  Sign in to subscribe &middot; {formatPlanPrice(p.price)}/mo
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setCheckoutPlan(p)}
+                  className="mt-3 h-10 w-full rounded-xl border border-white bg-black text-sm font-bold text-white"
+                >
+                  {qualitySub?.status === "active"
+                    ? `Switch to ${p.label} — ${formatPlanPrice(p.price)}/mo`
+                    : `Subscribe to ${p.label} — ${formatPlanPrice(p.price)}/mo`}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </section>
+
       <RedeemCodeBox handle={handle} onSignIn={onSignIn} className="mt-1" />
+
+      <PaymentSheet
+        plan={checkoutPlan}
+        billing="monthly"
+        handle={handle}
+        userId={userId}
+        sub={qualitySub}
+        onClose={() => setCheckoutPlan(null)}
+        onSignIn={onSignIn}
+      />
     </div>
   );
 }

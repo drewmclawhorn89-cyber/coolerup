@@ -11,8 +11,7 @@ import { offlinePlan } from "@/lib/subscriptions";
 
 /**
  * Shown whenever an account without Plus/Pro/VIP tries to turn on Offline Mode
- * or download a video. Subscriptions are free and unlock by follower count
- * (Plus = 100 followers, Pro = 200, VIP = 300).
+ * or download a video.
  */
 export function OfflinePaywallDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const plan = offlinePlan();
@@ -33,8 +32,7 @@ export function OfflinePaywallDialog({ open, onClose }: { open: boolean; onClose
             Offline Mode requires {plan.label}
           </DialogTitle>
           <DialogDescription className="text-center text-sm text-white/70">
-            All subscriptions are free — unlock {plan.label} at {plan.requiredFollowers} followers
-            (Pro at 200, VIP at 300) to download videos and watch offline.
+            Subscribe to {plan.label} or higher to download videos and watch offline.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="mt-2 flex-col gap-2 sm:flex-col">
@@ -43,7 +41,7 @@ export function OfflinePaywallDialog({ open, onClose }: { open: boolean; onClose
             onClick={goToSubscriptions}
             className="w-full rounded-md bg-white px-4 py-2 font-semibold text-black transition hover:bg-white/90"
           >
-            Unlock {plan.label} — Free ({plan.requiredFollowers} followers)
+            View {plan.label} plans
           </button>
           <button
             type="button"

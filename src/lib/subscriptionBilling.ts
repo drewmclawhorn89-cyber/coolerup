@@ -1,4 +1,4 @@
-import { planPriceCents } from "@/lib/plans";
+import { PLANS, planPriceCents } from "@/lib/plans";
 
 export type SubscriptionBilling = "monthly" | "yearly";
 
@@ -9,14 +9,16 @@ export function subscriptionBilling(value: unknown): SubscriptionBilling {
   throw new Error("Choose monthly or yearly billing.");
 }
 
-const YEARLY_PRICES_CENTS: Record<string, number> = { plus: 0, pro: 0, vip: 0 };
+// Only base plans have yearly billing, at twelve times the monthly rate.
+const YEARLY_PLAN_IDS = new Set(PLANS.map((plan) => plan.id));
 
 export function subscriptionPriceCents(
   planId: string,
   billing: SubscriptionBilling,
 ): number | null {
-  if (billing === "monthly") return planPriceCents(planId);
-  return YEARLY_PRICES_CENTS[planId] ?? null;
+  const monthly = planPriceCents(planId);
+  if (billing === "monthly") return monthly;
+  return monthly !== null && YEARLY_PLAN_IDS.has(planId) ? monthly * 12 : null;
 }
 
 export function subscriptionExpiresAt(billing: SubscriptionBilling, now = new Date()): string {

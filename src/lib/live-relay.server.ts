@@ -27,7 +27,7 @@ async function verifyCaller(token: unknown): Promise<string | null> {
 /** Copy shown when someone without VIP tries to call Coolerup AI. */
 export function aiCallUpgradeMessage(): string {
   const plan = aiCallPlan();
-  return `Calling Coolerup AI is a ${plan.label} perk. Unlock ${plan.label} free at ${plan.requiredFollowers} followers.`;
+  return `Calling Coolerup AI is a ${plan.label} perk. See Plans for ${plan.label} subscription options.`;
 }
 
 export type LiveConfig = {

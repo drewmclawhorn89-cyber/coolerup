@@ -3,19 +3,15 @@ import { toast } from "sonner";
 import { RedeemCodeBox } from "@/components/RedeemCodeBox";
 import { LifetimeBanner } from "@/components/LifetimeBadge";
 import { PaymentSheet } from "@/components/PaymentSheet";
-import { supabase } from "@/integrations/supabase/client";
-import { refreshAccountSubscription } from "@/lib/accountSubscriptions";
-import { applyOwnerFollowerFloor, useFollowerCount } from "@/lib/followerRequirement";
-import { claimFreeSubscription } from "@/lib/subscriptions.functions";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { subscriptionPriceCents, type SubscriptionBilling } from "@/lib/subscriptionBilling";
 import {
   PLANS,
   QUALITY_PLANS,
-  activateFreeSubscription,
   cancelSubscription,
   formatExpiry,
   formatPlanPrice,
   maskCard,
-  meetsPlanFollowerRequirement,
   planById,
   useQualityEntitlement,
   useSubscription,
@@ -38,14 +34,10 @@ function StatusBadge({ label, tone }: { label: string; tone: "active" | "pending
 export function SubscriptionsPanel({
   handle,
   userId,
-  isAdmin,
-  followerCount,
   onSignIn,
 }: {
   handle?: string | null | undefined;
   userId?: string | null | undefined;
-  isAdmin?: boolean | undefined;
-  followerCount?: number | undefined;
   onSignIn?: (() => void) | undefined;
 }) {
   const sub = useSubscription(handle);
@@ -53,100 +45,17 @@ export function SubscriptionsPanel({
   const qualitySub = qualityEntitlement.sub;
   const trial = useTrial(handle);
   const codeSummary = codeSubscriptionSummary(sub);
-  const fetched = useFollowerCount(
-    followerCount === undefined ? userId : null,
-    followerCount === undefined ? handle : null,
+  const [billing, setBilling] = useState<SubscriptionBilling>("monthly");
+  const [checkout, setCheckout] = useState<{ plan: Plan; billing: SubscriptionBilling } | null>(
+    null,
   );
-  const effectiveFollowerCount = applyOwnerFollowerFloor(handle, followerCount ?? fetched.count);
-  const loadingFollowers = followerCount === undefined && fetched.loading;
-  const [claimingPlan, setClaimingPlan] = useState<string | null>(null);
-  const [checkoutPlan, setCheckoutPlan] = useState<Plan | null>(null);
 
-  const handleClaimPlan = async (plan: Plan) => {
+  const openCheckout = (plan: Plan, period: SubscriptionBilling) => {
     if (!handle) {
       onSignIn?.();
       return;
     }
-    if (!meetsPlanFollowerRequirement(plan.id, effectiveFollowerCount, Boolean(isAdmin), handle)) {
-      toast.error(
-        `You need ${plan.requiredFollowers.toLocaleString()} followers to unlock ${plan.label}. You have ${effectiveFollowerCount.toLocaleString()}.`,
-      );
-      return;
-    }
-
-    setClaimingPlan(plan.id);
-    try {
-      let handledOnServer = false;
-      try {
-        const res = await claimFreeSubscription({ data: { planId: plan.id } });
-        if (res.ok) {
-          activateFreeSubscription(handle, {
-            planId: plan.id,
-            followerCount: res.followerCount,
-            isAdmin: Boolean(isAdmin),
-            skipServerPersist: true,
-          });
-          void refreshAccountSubscription(handle);
-          toast.success(`${plan.label} unlocked for free!`);
-          handledOnServer = true;
-        } else if (res.insufficientFollowers) {
-          toast.error(res.message);
-          handledOnServer = true;
-        }
-      } catch {
-        /* Try direct Supabase RPC or local/Firebase fallback below. */
-      }
-
-      if (!handledOnServer && typeof supabase?.rpc === "function") {
-        try {
-          const { data: rpcData, error: rpcError } = await supabase.rpc(
-            "claim_free_subscription" as never,
-            { p_plan_id: plan.id } as never,
-          );
-          const parsed =
-            rpcData && typeof rpcData === "object" ? (rpcData as Record<string, unknown>) : null;
-          if (!rpcError && parsed) {
-            if (parsed["ok"] === true) {
-              const count = Number(parsed["followerCount"] ?? effectiveFollowerCount);
-              activateFreeSubscription(handle, {
-                planId: plan.id,
-                followerCount: count,
-                isAdmin: Boolean(isAdmin),
-                skipServerPersist: true,
-              });
-              void refreshAccountSubscription(handle);
-              toast.success(`${plan.label} unlocked for free!`);
-              handledOnServer = true;
-            } else if (parsed["insufficientFollowers"] === true) {
-              toast.error(
-                String(
-                  parsed["error"] ??
-                    `You need ${plan.requiredFollowers.toLocaleString()} followers to unlock ${plan.label}.`,
-                ),
-              );
-              handledOnServer = true;
-            }
-          }
-        } catch {
-          /* Fall back to client activation below */
-        }
-      }
-
-      if (!handledOnServer) {
-        const local = activateFreeSubscription(handle, {
-          planId: plan.id,
-          followerCount: effectiveFollowerCount,
-          isAdmin: Boolean(isAdmin),
-        });
-        if (!local.ok) {
-          toast.error(local.message);
-          return;
-        }
-        toast.success(`${plan.label} unlocked for free!`);
-      }
-    } finally {
-      setClaimingPlan(null);
-    }
+    setCheckout({ plan, billing: period });
   };
 
   const handleCancel = (planId: string) => {
@@ -159,9 +68,7 @@ export function SubscriptionsPanel({
     <div className="mx-auto w-full max-w-2xl space-y-3 bg-black p-4 pb-24 text-white">
       <h2 className="text-xl font-bold text-white">Subscriptions</h2>
       <p className="text-sm text-white/70">
-        Plus, Pro, and VIP are free — unlock them with followers: 100 followers for Plus, 200
-        followers for Pro, and 300 followers for VIP. 4K Ultra HD is $1.99/mo and 8K Ultra HD is
-        $2.99/mo.
+        Coolerup is free to use. Plus, Pro, and VIP are optional subscriptions.
       </p>
       <p className="text-sm text-muted-foreground">
         Video and music download limits are separate and apply to this device. YouTube streams
@@ -170,21 +77,27 @@ export function SubscriptionsPanel({
         face; the AI does not see your camera.
       </p>
 
-      {!handle ? (
-        <p className="text-sm text-white/70">Sign in to check your followers and unlock a plan.</p>
-      ) : (
-        <div className="rounded-xl border border-white/20 bg-black px-3 py-2 text-sm text-white">
-          Your followers:{" "}
-          <span className="font-bold">
-            {loadingFollowers ? "…" : effectiveFollowerCount.toLocaleString()}
-          </span>
-        </div>
-      )}
+      <ToggleGroup
+        type="single"
+        value={billing}
+        onValueChange={(value) => {
+          if (value === "monthly" || value === "yearly") setBilling(value);
+        }}
+        aria-label="Subscription billing period"
+        className="justify-start"
+      >
+        <ToggleGroupItem value="monthly" aria-label="Monthly subscriptions">
+          Monthly
+        </ToggleGroupItem>
+        <ToggleGroupItem value="yearly" aria-label="Yearly subscriptions">
+          Yearly
+        </ToggleGroupItem>
+      </ToggleGroup>
 
       {sub?.status === "expired" && (
         <div className="rounded-xl border border-amber-500/40 bg-black p-3 text-sm text-white">
-          <span className="font-semibold">Your subscription isn&apos;t active.</span> Unlock a free
-          tier below once you meet its follower requirement.
+          <span className="font-semibold">Your subscription isn&apos;t active.</span> Choose a plan
+          below to subscribe again.
         </div>
       )}
 
@@ -209,10 +122,16 @@ export function SubscriptionsPanel({
       )}
 
       {PLANS.map((p) => {
+        const cents = subscriptionPriceCents(p.id, billing);
+        const price =
+          cents === null
+            ? "Price unavailable"
+            : `${formatPlanPrice(cents / 100)}${billing === "yearly" ? "/year" : "/mo"}`;
         const current = sub?.planId === p.id;
+        const currentBilling = sub?.billing ?? "monthly";
         const trialing = isTrialActive(handle, p.id);
-        const pending = current && sub?.status === "pending";
-        const active = current && sub?.status === "active" && !trialing;
+        const pending = current && sub?.status === "pending" && currentBilling === billing;
+        const active = current && sub?.status === "active";
         const expired = current && sub?.status === "expired";
         const highlighted = pending || active || trialing;
         const lifetime = Boolean(sub?.isLifetime);
@@ -222,13 +141,6 @@ export function SubscriptionsPanel({
             current ||
             (sub?.planId === "vip" && (p.id === "pro" || p.id === "plus")) ||
             (sub?.planId === "pro" && p.id === "plus"));
-        const eligible = meetsPlanFollowerRequirement(
-          p.id,
-          effectiveFollowerCount,
-          Boolean(isAdmin),
-          handle,
-        );
-        const busy = claimingPlan === p.id;
 
         return (
           <div
@@ -242,16 +154,14 @@ export function SubscriptionsPanel({
               <div className="flex flex-wrap items-center gap-2 text-lg font-semibold text-white">
                 <span>{p.emoji}</span>
                 <span>{p.label}</span>
+                {pending && <StatusBadge label="Payment pending" tone="pending" />}
                 {active && <StatusBadge label="Active" tone="active" />}
                 {trialing && !active && <StatusBadge label="Unlocked" tone="active" />}
                 {expired && <StatusBadge label="Inactive" tone="expired" />}
                 {coveredByLifetime && <StatusBadge label="Lifetime" tone="active" />}
               </div>
               <div className="text-right text-white">
-                <div className="font-bold">Free</div>
-                <div className="text-xs font-medium text-white/70">
-                  {p.requiredFollowers.toLocaleString()} followers
-                </div>
+                <div className="font-bold tabular-nums">{price}</div>
               </div>
             </div>
 
@@ -280,34 +190,20 @@ export function SubscriptionsPanel({
                   Cancel subscription
                 </button>
               </div>
-            ) : !handle ? (
-              <button
-                type="button"
-                onClick={() => onSignIn?.()}
-                className="mt-3 h-10 w-full rounded-xl border border-white bg-black text-sm font-bold text-white"
-              >
-                Sign in to unlock {p.label} &middot; Free ({p.requiredFollowers} followers)
-              </button>
-            ) : eligible ? (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleClaimPlan(p)}
-                className="mt-3 h-10 w-full rounded-xl border border-white bg-black text-sm font-bold text-white disabled:opacity-50"
-              >
-                {busy
-                  ? "Activating…"
-                  : sub?.status === "active" && !trialing
-                    ? `Switch to ${p.label} — Free`
-                    : `Unlock ${p.label} — Free`}
-              </button>
             ) : (
               <button
                 type="button"
-                disabled
-                className="mt-3 h-10 w-full rounded-xl border border-white/20 bg-black text-sm font-bold text-white/60 disabled:cursor-not-allowed"
+                disabled={cents === null}
+                onClick={() => openCheckout(p, billing)}
+                className="mt-3 h-10 w-full rounded-xl border border-white bg-black text-sm font-bold text-white disabled:opacity-50"
               >
-                {`Need ${p.requiredFollowers.toLocaleString()} followers (${effectiveFollowerCount.toLocaleString()}/${p.requiredFollowers.toLocaleString()})`}
+                {!handle
+                  ? `Sign in to subscribe: ${p.label} · ${price}`
+                  : pending
+                    ? `Finish payment: ${p.label} · ${price}`
+                    : sub?.status === "active"
+                      ? `Switch to ${p.label} · ${price}`
+                      : `Subscribe to ${p.label} · ${price}`}
               </button>
             )}
           </div>
@@ -399,7 +295,7 @@ export function SubscriptionsPanel({
               ) : (
                 <button
                   type="button"
-                  onClick={() => setCheckoutPlan(p)}
+                  onClick={() => openCheckout(p, "monthly")}
                   className="mt-3 h-10 w-full rounded-xl border border-white bg-black text-sm font-bold text-white"
                 >
                   {qualitySub?.status === "active"
@@ -415,12 +311,12 @@ export function SubscriptionsPanel({
       <RedeemCodeBox handle={handle} onSignIn={onSignIn} className="mt-1" />
 
       <PaymentSheet
-        plan={checkoutPlan}
-        billing="monthly"
+        plan={checkout?.plan ?? null}
+        billing={checkout?.billing ?? "monthly"}
         handle={handle}
         userId={userId}
-        sub={qualitySub}
-        onClose={() => setCheckoutPlan(null)}
+        sub={checkout?.plan.maxQuality ? qualitySub : sub}
+        onClose={() => setCheckout(null)}
         onSignIn={onSignIn}
       />
     </div>

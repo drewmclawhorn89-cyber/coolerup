@@ -31,38 +31,70 @@ const confirm = confirmStripePurchase as unknown as (args: {
   context: { userId: string };
 }) => Promise<{ ok: boolean; expiresAt?: string }>;
 const create = createStripeIntent as unknown as (args: {
-  data: { purpose: "plan"; planId: string; billing: "yearly" };
+  data: { purpose: "plan"; planId: string; billing: "monthly" | "yearly" };
   context: { userId: string };
 }) => Promise<{ ok: boolean; message?: string }>;
 
-describe("free subscription Stripe safeguards", () => {
+describe("paid subscription Stripe safeguards", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.persist.mockResolvedValue(undefined);
     mocks.intent.mockResolvedValue({ ok: true });
   });
-  it.each(["plus", "pro", "vip"] as const)(
-    "refuses to create a Stripe payment intent for free %s plan",
-    async (plan) => {
-      const res = await create({
-        data: { purpose: "plan", planId: plan, billing: "yearly" },
-        context: { userId: "buyer" },
-      });
-      expect(res.ok).toBe(false);
-      expect(mocks.intent).not.toHaveBeenCalled();
-    },
-  );
-  it.each([0, 2400] as const)(
-    "refuses to confirm a Stripe plan charge of %i cents now that plans are free",
-    async (cents) => {
+
+  it.each([
+    ["plus", "monthly", 200],
+    ["pro", "monthly", 400],
+    ["vip", "monthly", 600],
+    ["plus", "yearly", 2400],
+    ["pro", "yearly", 4800],
+    ["vip", "yearly", 7200],
+  ] as const)("charges and verifies %s %s at %i cents", async (planId, billing, amountCents) => {
+    const res = await create({
+      data: { purpose: "plan", planId, billing },
+      context: { userId: "buyer" },
+    });
+    expect(res.ok).toBe(true);
+    expect(mocks.intent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amountCents,
+        metadata: { planId, billing },
+      }),
+    );
+    mocks.verify.mockResolvedValue({
+      ok: true,
+      amountCents,
+      metadata: { purpose: "plan", planId, billing },
+    });
+    const before = Date.now();
+    const result = await confirm({
+      data: { paymentIntentId: "pi_fixture" },
+      context: { userId: "buyer" },
+    });
+    expect(result.ok).toBe(true);
+    const duration = (billing === "yearly" ? 365 : 30) * 86_400_000;
+    expect(Date.parse(result.expiresAt!)).toBeGreaterThanOrEqual(before + duration);
+    expect(Date.parse(result.expiresAt!)).toBeLessThanOrEqual(Date.now() + duration);
+    expect(mocks.persist).toHaveBeenCalledWith(
+      expect.objectContaining({
+        planId,
+        billing,
+        status: "active",
+        ...(billing === "yearly" ? { autoRenew: false } : {}),
+      }),
+    );
+  });
+
+  it.each([0, 99, 200] as const)(
+    "rejects a mismatched annual payment of %i cents",
+    async (amountCents) => {
       mocks.verify.mockResolvedValue({
         ok: true,
-        amountCents: cents,
+        amountCents,
         metadata: { purpose: "plan", planId: "plus", billing: "yearly" },
       });
       expect(
-        (await confirm({ data: { paymentIntentId: "pi_yearly" }, context: { userId: "buyer" } }))
-          .ok,
+        (await confirm({ data: { paymentIntentId: "pi_wrong" }, context: { userId: "buyer" } })).ok,
       ).toBe(false);
       expect(mocks.persist).not.toHaveBeenCalled();
     },

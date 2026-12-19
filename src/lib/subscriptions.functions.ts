@@ -40,8 +40,7 @@ export const claimFreeSubscription = createServerFn({ method: "POST" })
     if (plan.price > 0) {
       return {
         ok: false,
-        message:
-          "4K Ultra HD ($1.99/mo) and 8K Ultra HD ($2.99/mo) are paid plans — subscribe in Plans.",
+        message: `${plan.label} is a paid plan. Open Plans to subscribe.`,
       };
     }
 

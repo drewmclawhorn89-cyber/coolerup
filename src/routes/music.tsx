@@ -850,7 +850,7 @@ function MusicPage() {
             </p>
             <p className="truncate text-xs text-white/55">
               {!backgroundUnlocked
-                ? `Free with ${backgroundPlayPlan().label} (${backgroundPlayPlan().requiredFollowers} followers) — keep playing with screen off.`
+                ? `Included with ${backgroundPlayPlan().label} — keep playing with screen off.`
                 : backgroundPlay
                   ? "Keeps playing when you switch tabs, lock your phone, or open another app."
                   : "Music stops when you leave the app."}
@@ -1060,7 +1060,7 @@ function MusicPage() {
               Offline music with {musicOfflinePlan().label}
             </h2>
             <p className="mx-auto mt-1 max-w-xs text-sm leading-relaxed text-muted-foreground">
-              {`Subscriptions are free — unlock ${musicOfflinePlan().label} at ${musicOfflinePlan().requiredFollowers} followers to keep songs on your phone and play them with 0 signal.`}
+              {`Subscribe to ${musicOfflinePlan().label} or higher to save songs and listen without a connection.`}
             </p>
             <div className="mt-5 flex flex-col items-center gap-2">
               <Button
@@ -1073,7 +1073,7 @@ function MusicPage() {
                   void navigate({ to: "/settings", search: { subscriptions: true } });
                 }}
               >
-                {`Unlock ${musicOfflinePlan().label} — Free (${musicOfflinePlan().requiredFollowers} followers)`}
+                {`View ${musicOfflinePlan().label} plans`}
               </Button>
             </div>
             <p className="mt-3 text-[11px] text-muted-foreground">

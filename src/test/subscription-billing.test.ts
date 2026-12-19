@@ -13,22 +13,32 @@ describe("subscription billing periods", () => {
     expect(subscriptionBilling("yearly")).toBe("yearly");
     expect(() => subscriptionBilling("weekly")).toThrow();
   });
-  it("keeps all follower monthly plans free (0 cents) and charges $1.99/mo for 4K and $2.99/mo for 8K", () => {
-    expect(subscriptionPriceCents("plus", "monthly")).toBe(0);
-    expect(subscriptionPriceCents("pro", "monthly")).toBe(0);
-    expect(subscriptionPriceCents("vip", "monthly")).toBe(0);
+  it.each([
+    ["plus", 200, 2400],
+    ["pro", 400, 4800],
+    ["vip", 600, 7200],
+  ] as const)("%s has the restored monthly and yearly prices in Venmo", (plan, month, year) => {
+    expect(subscriptionPriceCents(plan, "monthly")).toBe(month);
+    expect(subscriptionPriceCents(plan, "yearly")).toBe(year);
+    expect(venmoPurchaseDetails({ purpose: "plan", planId: plan })).toMatchObject({
+      cents: month,
+      itemId: plan,
+      billing: "monthly",
+    });
+    expect(
+      venmoPurchaseDetails({ purpose: "plan", planId: plan, billing: "yearly" }),
+    ).toMatchObject({
+      cents: year,
+      itemId: `${plan}:yearly`,
+      billing: "yearly",
+    });
+  });
+  it("keeps Ultra HD monthly-only and All Access unavailable for purchase", () => {
     expect(subscriptionPriceCents("4k", "monthly")).toBe(199);
     expect(subscriptionPriceCents("8k", "monthly")).toBe(299);
     expect(subscriptionPriceCents("4k", "yearly")).toBeNull();
     expect(subscriptionPriceCents("8k", "yearly")).toBeNull();
-  });
-  it.each([
-    ["plus", 0],
-    ["pro", 0],
-    ["vip", 0],
-  ] as const)("%s yearly costs %i cents (free) and skips Venmo", (plan, cents) => {
-    expect(subscriptionPriceCents(plan, "yearly")).toBe(cents);
-    expect(venmoPurchaseDetails({ purpose: "plan", planId: plan, billing: "yearly" })).toBeNull();
+    expect(venmoPurchaseDetails({ purpose: "plan", planId: "all" })).toBeNull();
   });
   it("does not offer an unknown yearly purchase", () => {
     expect(subscriptionPriceCents("unknown", "yearly")).toBeNull();

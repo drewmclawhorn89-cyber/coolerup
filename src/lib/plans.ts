@@ -63,7 +63,7 @@ export const PLANS: Plan[] = [
     id: "plus",
     label: "Plus",
     emoji: "\u2b50",
-    price: 0,
+    price: 2,
     requiredFollowers: PLAN_FOLLOWER_REQUIREMENTS.plus,
     perks: [
       "Plus badge on your profile",
@@ -80,7 +80,7 @@ export const PLANS: Plan[] = [
     id: "pro",
     label: "Pro",
     emoji: "\ud83d\ude80",
-    price: 0,
+    price: 4,
     requiredFollowers: PLAN_FOLLOWER_REQUIREMENTS.pro,
     perks: [
       "Pro badge on your profile",
@@ -99,7 +99,7 @@ export const PLANS: Plan[] = [
     id: "vip",
     label: "VIP",
     emoji: "\ud83d\udc51",
-    price: 0,
+    price: 6,
     requiredFollowers: PLAN_FOLLOWER_REQUIREMENTS.vip,
     perks: [
       "VIP badge on your profile",
@@ -120,9 +120,8 @@ export const PLANS: Plan[] = [
 ];
 
 /**
- * Paid Ultra HD video quality plans. Kept separate from `PLANS` so free-tier
- * trials and follower unlocks stay $0 while 4K ($1.99/mo) and 8K ($2.99/mo)
- * use authoritative paid billing and never overwrite Plus/Pro/VIP.
+ * Paid Ultra HD video quality plans. Kept separate from `PLANS` so 4K ($1.99/mo)
+ * and 8K ($2.99/mo) stay monthly add-ons and never overwrite Plus/Pro/VIP.
  */
 export const QUALITY_PLANS: Plan[] = [
   {

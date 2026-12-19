@@ -39,18 +39,12 @@ function PaywallPage() {
             Plans
           </h1>
           <p className="text-xs text-white/70">
-            Plus, Pro &amp; VIP are free with followers; 4K ($1.99/mo) &amp; 8K ($2.99/mo) unlock
-            Ultra HD.
+            Compare Plus, Pro, and VIP subscriptions and optional 4K and 8K add-ons.
           </p>
         </div>
       </header>
 
-      <SubscriptionsPanel
-        handle={auth.handle}
-        userId={auth.user?.id}
-        isAdmin={auth.isAdmin}
-        onSignIn={auth.signIn}
-      />
+      <SubscriptionsPanel handle={auth.handle} userId={auth.user?.id} onSignIn={auth.signIn} />
 
       <p className="mt-2 px-4 text-center text-xs text-white/60">
         Codes are case-insensitive. Each code can only be redeemed once per account.

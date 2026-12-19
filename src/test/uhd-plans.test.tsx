@@ -44,8 +44,19 @@ describe("4K ($1.99/mo) & 8K ($2.99/mo) quality subscriptions", () => {
     expect(activateFreeSubscription("drew", { planId: "8k", followerCount: 5000 }).ok).toBe(false);
   });
 
-  it("keeps 4K/8K independent from free follower VIP tier and 8K includes 4K", () => {
-    expect(activateFreeSubscription("drew", { planId: "vip", followerCount: 500 }).ok).toBe(true);
+  it("keeps 4K/8K independent from paid VIP and 8K includes 4K", () => {
+    expect(activateFreeSubscription("drew", { planId: "vip", followerCount: 500 }).ok).toBe(false);
+    activatePaidSubscription("drew", {
+      planId: "vip",
+      paymentMethod: {
+        brand: "visa",
+        last4: "4242",
+        expMonth: 12,
+        expYear: 2029,
+        holder: "Fixture",
+        addedAt: new Date().toISOString(),
+      },
+    });
     expect(getSubscription("drew")?.planId).toBe("vip");
     expect(has4kAccess("drew")).toBe(false);
     expect(has8kAccess("drew")).toBe(false);

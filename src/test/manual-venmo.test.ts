@@ -4,10 +4,8 @@ import { PGlite } from "@electric-sql/pglite";
 import { venmoPurchaseDetails } from "@/lib/manualVenmo";
 
 describe("Venmo purchase catalogue", () => {
-  it("returns null for free app subscription plans", () => {
-    expect(venmoPurchaseDetails({ purpose: "plan", planId: "plus" })).toBeNull();
-    expect(venmoPurchaseDetails({ purpose: "plan", planId: "pro" })).toBeNull();
-    expect(venmoPurchaseDetails({ purpose: "plan", planId: "vip" })).toBeNull();
+  it("does not offer unknown or grant-only plans", () => {
+    expect(venmoPurchaseDetails({ purpose: "plan", planId: "all" })).toBeNull();
     expect(venmoPurchaseDetails({ purpose: "plan", planId: "fake" })).toBeNull();
   });
   it("does not bypass creator membership or paid video payment gates", () => {
@@ -33,6 +31,17 @@ describe("atomic manual Venmo approval", () => {
     );
     await db.exec(readFileSync("drizzle/migrations/0036_unlock_approved_venmo_orders.sql", "utf8"));
     await db.exec(readFileSync("drizzle/migrations/0041_yearly_app_subscriptions.sql", "utf8"));
+    await db.exec(`CREATE FUNCTION public.claim_free_subscription(text) RETURNS void LANGUAGE sql AS $$ SELECT $$;
+      INSERT INTO public.user_subscriptions(user_id,plan_id,status,auto_renew,source)
+      VALUES('${buyer}','vip','active',false,'free');`);
+    const migration = readFileSync(
+      "drizzle/migrations/0064_restore_paid_app_subscriptions.sql",
+      "utf8",
+    );
+    expect(
+      readFileSync("supabase/migrations/20261350000000_restore_paid_app_subscriptions.sql", "utf8"),
+    ).toBe(migration);
+    await db.exec(migration);
   });
   afterAll(async () => {
     await db.close();
@@ -50,6 +59,26 @@ describe("atomic manual Venmo approval", () => {
       [order, buyer, type, cents, metadata],
     );
   }
+  it("stops new follower claims without changing prior access", async () => {
+    expect(
+      (await db.query("SELECT to_regprocedure('public.claim_free_subscription(text)') AS rpc"))
+        .rows,
+    ).toEqual([{ rpc: null }]);
+    expect(
+      (await db.query("SELECT plan_id,status,source,auto_renew FROM user_subscriptions")).rows,
+    ).toEqual([{ plan_id: "vip", status: "active", source: "free", auto_renew: false }]);
+  });
+  it("does not cancel an unrelated Ultra HD add-on when approving a base plan", async () => {
+    await seed();
+    await db.query(
+      "INSERT INTO user_subscriptions(user_id,plan_id,status) VALUES($1,'8k','active')",
+      [buyer],
+    );
+    await db.query("SELECT review_manual_venmo_purchase($1,true)", [order]);
+    expect(
+      (await db.query("SELECT status FROM user_subscriptions WHERE plan_id='8k'")).rows,
+    ).toEqual([{ status: "active" }]);
+  });
   it("keeps pending orders locked and requires an admin", async () => {
     await seed();
     expect((await db.query("SELECT * FROM user_subscriptions")).rows).toHaveLength(0);

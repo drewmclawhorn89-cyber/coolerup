@@ -204,24 +204,10 @@ describe("hasOfflineAccess", () => {
   });
 });
 
-describe("pricing and follower requirements", () => {
-  it("makes every subscription plan free ($0)", () => {
-    for (const plan of PLANS) {
-      expect(plan.price).toBe(0);
-    }
-  });
-
-  it("keeps the follower tiers ordered Plus < Pro < VIP", () => {
-    const plus = PLANS.find((p) => p.id === "plus")!;
-    const pro = PLANS.find((p) => p.id === "pro")!;
-    const vip = PLANS.find((p) => p.id === "vip")!;
-    expect(plus.requiredFollowers).toBeLessThan(pro.requiredFollowers);
-    expect(pro.requiredFollowers).toBeLessThan(vip.requiredFollowers);
-  });
-
-  it("requires 100 followers for Plus, 200 for Pro, and 300 for VIP", () => {
-    expect(PLANS.find((p) => p.id === "plus")!.requiredFollowers).toBe(100);
-    expect(PLANS.find((p) => p.id === "pro")!.requiredFollowers).toBe(200);
-    expect(PLANS.find((p) => p.id === "vip")!.requiredFollowers).toBe(300);
-  });
+it("restores paid base tiers without changing their offline perks", () => {
+  expect(PLANS.map((plan) => [plan.id, plan.price, plan.offline])).toEqual([
+    ["plus", 2, true],
+    ["pro", 4, true],
+    ["vip", 6, true],
+  ]);
 });

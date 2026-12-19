@@ -666,7 +666,6 @@ function Settings() {
             <SubscriptionsPanel
               handle={auth.handle}
               userId={auth.user?.id}
-              isAdmin={auth.isAdmin}
               onSignIn={auth.signIn}
             />
           </Suspense>
@@ -979,8 +978,7 @@ function Settings() {
             <div className={cardClass}>
               <h3 className="text-base font-semibold text-white">Subscriptions</h3>
               <p className="mt-1 text-sm text-white/60">
-                Plus, Pro, and VIP unlock free with followers — 4K ($1.99/mo) &amp; 8K ($2.99/mo)
-                unlock Ultra HD everywhere.
+                Compare Plus, Pro, and VIP subscriptions, and separate 4K and 8K add-ons.
               </p>
               <div className="mt-3 space-y-2">
                 <button
@@ -1353,9 +1351,7 @@ function Settings() {
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-base font-semibold text-white">Offline Mode</h3>
                 <span className="rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-0.5 text-[11px] font-medium text-white/75">
-                  {offlineUnlocked
-                    ? "Unlocked"
-                    : `${offlinePlan().label} (${offlinePlan().requiredFollowers} followers)`}
+                  {offlineUnlocked ? "Unlocked" : offlinePlan().label}
                 </span>
               </div>
 
@@ -1448,12 +1444,11 @@ function Settings() {
                     <Lock className="mt-0.5 h-4 w-4 shrink-0 text-white/60" />
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-white">
-                        Offline Mode requires {offlinePlan().label} (
-                        {offlinePlan().requiredFollowers} followers)
+                        Offline Mode requires {offlinePlan().label} or higher
                       </p>
                       <p className="mt-1 text-xs text-white/60">
-                        Offline Mode is free with Plus (100 followers), Pro (200 followers), and VIP
-                        (300 followers). Nothing is downloaded until unlocked.
+                        Offline Mode is included with Plus, Pro, and VIP. Nothing is downloaded
+                        until unlocked.
                       </p>
                     </div>
                   </div>
@@ -1470,8 +1465,7 @@ function Settings() {
                       onClick={() => setShowSubscriptions(true)}
                       className="rounded-xl border border-white/15 bg-white/[0.06] px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/10"
                     >
-                      Unlock {offlinePlan().label} — Free ({offlinePlan().requiredFollowers}{" "}
-                      followers)
+                      View {offlinePlan().label} plans
                     </button>
                   </div>
                 </>
@@ -1521,8 +1515,7 @@ function Settings() {
                   onClick={() => setShowSubscriptions(true)}
                   className="mt-3 w-full rounded-xl bg-white px-4 py-2 text-sm font-semibold text-black transition hover:bg-white/90"
                 >
-                  Unlock Background Play with {backgroundPlayPlan().label} — Free (
-                  {backgroundPlayPlan().requiredFollowers} followers)
+                  View {backgroundPlayPlan().label} plans for Background Play
                 </button>
               )}
               <p className="mt-2.5 text-xs text-white/60">

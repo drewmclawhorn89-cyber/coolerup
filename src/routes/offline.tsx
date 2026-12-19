@@ -232,14 +232,14 @@ function OfflinePage() {
           </div>
           <h2 className="mt-3 font-semibold">Offline Mode requires {plan.label}</h2>
           <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
-            {`Offline Mode is free with ${plan.label} (${plan.requiredFollowers} followers), Pro (200 followers), and VIP (300 followers).`}
+            Offline Mode is included with {plan.label} or higher.
           </p>
           <Link
             to="/"
             search={{ tab: "subscriptions" }}
             className="mt-4 inline-flex rounded-md bg-black px-4 py-2 font-medium text-white"
           >
-            Unlock {plan.label} — Free ({plan.requiredFollowers} followers)
+            View {plan.label} plans
           </Link>
           <p className="mt-3 text-xs text-muted-foreground">
             {auth.handle

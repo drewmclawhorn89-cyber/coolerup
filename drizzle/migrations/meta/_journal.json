@@ -414,6 +414,13 @@
       "when": 1797500000000,
       "tag": "0063_add_facebook_full_videos",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797700000000,
+      "tag": "0064_restore_paid_app_subscriptions",
+      "breakpoints": true
     }
   ]
 }

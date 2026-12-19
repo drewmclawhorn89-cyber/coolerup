@@ -35,13 +35,18 @@ describe("Coolerup Subscription Gift Cards catalog", () => {
     expect(isCoolerupSubGiftOrder("visa-prepaid")).toBe(false);
   });
 
-  it("computes exact server-side prices in cents for 1, 3, and 12 months (free $0)", () => {
-    for (const planId of ["plus", "pro", "vip"] as const) {
-      expect(subscriptionGiftPriceCents(planId, 1)).toBe(0);
-      expect(subscriptionGiftPriceCents(planId, 3)).toBe(0);
-      expect(subscriptionGiftPriceCents(planId, 12)).toBe(0);
-    }
-  });
+  it.each([
+    ["plus", 200, 600, 2400],
+    ["pro", 400, 1200, 4800],
+    ["vip", 600, 1800, 7200],
+  ] as const)(
+    "computes exact %s prices in cents for 1, 3, and 12 months",
+    (plan, one, three, twelve) => {
+      expect(subscriptionGiftPriceCents(plan, 1)).toBe(one);
+      expect(subscriptionGiftPriceCents(plan, 3)).toBe(three);
+      expect(subscriptionGiftPriceCents(plan, 12)).toBe(twelve);
+    },
+  );
 
   it("rejects invalid plans or unsupported month durations", () => {
     expect(subscriptionGiftPriceCents("all", 1)).toBeNull();

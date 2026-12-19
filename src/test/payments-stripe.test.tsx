@@ -1,7 +1,7 @@
+import { fireEvent, render, screen } from "@testing-library/react";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const mocks = vi.hoisted(() => ({
   stripeConfigured: true,
@@ -63,11 +63,18 @@ vi.mock("@/lib/accountSubscriptions", () => ({
   ACCOUNT_SUBSCRIPTION_EVENT: "account-subscription-change",
 }));
 
+vi.mock("@/components/ManualVenmoButton", () => ({
+  ManualVenmoButton: ({ request }: { request: unknown }) => (
+    <button type="button" data-request={JSON.stringify(request)}>
+      Pay with Venmo
+    </button>
+  ),
+}));
+
 import { PaymentSheet } from "@/components/PaymentSheet";
 import {
   PAYMENT_FAILED_MESSAGE,
   PAYMENT_TIMEOUT_MS,
-  PAYMENTS_UNAVAILABLE_MESSAGE,
   PaymentTimeoutError,
   withPaymentTimeout,
 } from "@/lib/paymentTimeout";
@@ -192,81 +199,46 @@ describe("PaymentSheet safeguards", () => {
     vi.useRealTimers();
   });
 
-  it("shows a card button plus Google Pay, and no Venmo button", async () => {
-    render(<PaymentSheet plan={plusPlan} handle="alex" sub={null} onClose={() => {}} />);
-
-    expect(await screen.findByRole("button", { name: /Pay with card/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Pay with Google Pay/i })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Venmo/i })).not.toBeInTheDocument();
+  it.each(["monthly", "yearly"] as const)("offers only Venmo for a %s paid plan", (billing) => {
+    render(
+      <PaymentSheet
+        plan={plusPlan}
+        billing={billing}
+        handle="alex"
+        sub={null}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Pay with Venmo" })).toHaveAttribute(
+      "data-request",
+      JSON.stringify({ purpose: "plan", planId: "plus", billing }),
+    );
     expect(
-      screen.queryByRole("button", { name: /Apple Pay|Cash App|PayPal/i }),
+      screen.queryByRole("button", { name: /Pay with card|Google Pay/i }),
     ).not.toBeInTheDocument();
   });
-
-  it("shows a card-only checkout when Google Pay is unavailable", async () => {
-    mocks.googlePayReady = false;
-
-    render(<PaymentSheet plan={plusPlan} handle="alex" sub={null} onClose={() => {}} />);
-
-    expect(await screen.findByRole("button", { name: /Pay with card/i })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Pay with Google Pay/i })).not.toBeInTheDocument();
-  });
-
-  it("prevents double-charging and allows closing via X while Processing...", async () => {
-    mocks.requestGooglePay.mockImplementation(() => new Promise(() => {}));
+  it("keeps close available independently of checkout", () => {
     const onClose = vi.fn();
-
     render(<PaymentSheet plan={plusPlan} handle="alex" sub={null} onClose={onClose} />);
-
-    const gpayBtn = await screen.findByRole("button", { name: /Pay with Google Pay/i });
-    fireEvent.click(gpayBtn);
-    fireEvent.click(gpayBtn);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Processing\.\.\./i)).toBeInTheDocument();
-    });
-    expect(gpayBtn).toBeDisabled();
-    expect(mocks.requestGooglePay).toHaveBeenCalledTimes(1);
-
-    const closeButtons = screen.getAllByRole("button", { name: /^Close$/i });
-    expect(closeButtons.length).toBeGreaterThanOrEqual(2);
-    for (const btn of closeButtons) {
-      expect(btn).toBeEnabled();
-    }
-    fireEvent.click(closeButtons[0]!);
-    expect(onClose).toHaveBeenCalledTimes(1);
+    const close = screen.getAllByRole("button", { name: "Close" });
+    expect(close).toHaveLength(2);
+    fireEvent.click(close[0]!);
+    expect(onClose).toHaveBeenCalledOnce();
   });
-
-  it("times out after 10 seconds and shows 'Payment did not go through' with a Close button", async () => {
-    vi.useFakeTimers();
-    mocks.requestGooglePay.mockImplementation(() => new Promise(() => {}));
-
-    render(<PaymentSheet plan={plusPlan} handle="alex" sub={null} onClose={() => {}} />);
-
-    await act(async () => {
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-
-    const gpayBtn = screen.getByRole("button", { name: /Pay with Google Pay/i });
-    fireEvent.click(gpayBtn);
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(PAYMENT_TIMEOUT_MS + 100);
-    });
-
-    expect(screen.getByText(PAYMENT_FAILED_MESSAGE)).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /Close/i }).length).toBeGreaterThan(0);
-  });
-
-  it("shows 'Payments are unavailable right now' when neither Stripe nor Google Pay is configured", async () => {
+  it("does not depend on Stripe or Google Pay for paid plans", () => {
     mocks.stripeConfigured = false;
     mocks.googlePayReady = false;
-
+    render(<PaymentSheet plan={plusPlan} handle="alex" sub={null} onClose={() => {}} />);
+    expect(screen.getByRole("button", { name: "Pay with Venmo" })).toBeVisible();
+  });
+  it("preserves free-trial card setup without collecting a Venmo payment", () => {
     render(<PaymentSheet plan={plusPlan} handle="alex" sub={null} hasTrial onClose={() => {}} />);
-
-    expect(await screen.findByText(PAYMENTS_UNAVAILABLE_MESSAGE)).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: /Close/i }).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: /Start Plus free trial/i })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Pay with Venmo" })).not.toBeInTheDocument();
+  });
+  it("explains unavailable trial setup without altering existing trials", () => {
+    mocks.stripeConfigured = false;
+    render(<PaymentSheet plan={plusPlan} handle="alex" sub={null} hasTrial onClose={() => {}} />);
+    expect(screen.getByText(/Free-trial card setup is currently unavailable/)).toBeVisible();
   });
 });

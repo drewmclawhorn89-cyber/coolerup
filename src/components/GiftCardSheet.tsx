@@ -1,6 +1,4 @@
-import { useEffect, useRef, useState } from "react";
-import { Check, Copy, ExternalLink, Gift, Loader2, ShieldCheck, X } from "lucide-react";
-import { toast } from "sonner";
+import { ManualVenmoButton } from "@/components/ManualVenmoButton";
 import {
   Dialog,
   DialogContent,
@@ -16,18 +14,9 @@ import {
   type GiftCardBrand,
   type GiftCardOrder,
 } from "@/lib/giftcards";
-import { giftCardStatus, purchaseGiftCard } from "@/lib/giftcards.functions";
-import { googlePayDiagnose, type GooglePayDiagnosis } from "@/lib/googlepay";
-import {
-  PAYMENT_FAILED_MESSAGE,
-  PAYMENT_TIMEOUT_MS,
-  PAYMENTS_UNAVAILABLE_MESSAGE,
-  withPaymentTimeout,
-} from "@/lib/paymentTimeout";
-import { payWithGooglePayFlow } from "@/lib/walletPay";
-import { GooglePayButton } from "@/components/GooglePayButton";
-import { StripePayButton } from "@/components/StripeCardForm";
-import { stripeConfigured } from "@/lib/stripeConfig";
+import { Check, Copy, ExternalLink, Gift, ShieldCheck, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
 
 type Props = {
   /** The card being bought. `null` closes the sheet. */
@@ -42,7 +31,7 @@ type Props = {
 };
 
 /**
- * Gift card checkout sheet (card via Stripe + Google Pay).
+ * Gift card checkout with reviewed Venmo payment.
  *
  * Enforces a strict 10-second timeout, working X / Close buttons, and
  * double-submit protection.
@@ -58,27 +47,16 @@ export function GiftCardSheet({
   const open = Boolean(card);
   const [amount, setAmount] = useState<number>(0);
   const [email, setEmail] = useState("");
-  const [checking, setChecking] = useState(false);
-  const [cardReady, setCardReady] = useState<boolean>(stripeConfigured());
-  const [gpDiag, setGpDiag] = useState<GooglePayDiagnosis | null>(null);
-  const [busy, setBusy] = useState<"gpay" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [deliveredOrder, setDeliveredOrder] = useState<GiftCardOrder | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const inFlightRef = useRef(false);
-  const attemptIdRef = useRef(0);
-
   useEffect(() => {
     if (!open || !card) {
-      attemptIdRef.current += 1;
-      inFlightRef.current = false;
-      setBusy(null);
       setError(null);
       return;
     }
-    attemptIdRef.current += 1;
-    inFlightRef.current = false;
+
     const preferred =
       initialAmount && card.amounts.includes(initialAmount)
         ? initialAmount
@@ -86,38 +64,10 @@ export function GiftCardSheet({
     setAmount(preferred);
     setDeliveredOrder(null);
     setError(null);
-    setBusy(null);
+
     setCopied(false);
-    setChecking(true);
 
     let alive = true;
-    withPaymentTimeout(
-      Promise.all([
-        giftCardStatus().catch(() => ({
-          providerConfigured: false,
-          stripeConfigured: stripeConfigured(),
-        })),
-        googlePayDiagnose().catch((): GooglePayDiagnosis => ({
-          ready: false,
-          reason: "unsupported",
-        })),
-      ]),
-      4_000,
-    )
-      .then(([status, diag]) => {
-        if (!alive) return;
-        setCardReady(Boolean(status?.stripeConfigured));
-        setGpDiag(diag);
-      })
-      .catch(() => {
-        if (!alive) return;
-        setCardReady(stripeConfigured());
-        setGpDiag({ ready: false, reason: "unsupported" });
-      })
-      .finally(() => {
-        if (alive) setChecking(false);
-      });
-
     if (typeof supabase?.auth?.getUser === "function") {
       supabase.auth
         .getUser()
@@ -139,13 +89,8 @@ export function GiftCardSheet({
   const priceCents = giftCardPriceCents(card.id, amount) ?? 0;
   const trimmedEmail = email.trim().toLowerCase();
   const emailOk = isEmail(trimmedEmail);
-  const googlePayReady = Boolean(gpDiag?.ready);
-  const noMethodsAvailable = !checking && !cardReady && !googlePayReady;
 
   const handleClose = () => {
-    attemptIdRef.current += 1;
-    inFlightRef.current = false;
-    setBusy(null);
     setError(null);
     onClose();
   };
@@ -161,63 +106,6 @@ export function GiftCardSheet({
       toast.error("Couldn't copy — highlight the code manually");
     }
   };
-
-  async function payWithGooglePay() {
-    if (!card || inFlightRef.current) return;
-    if (!handle) {
-      onSignIn?.();
-      return;
-    }
-    if (!emailOk) {
-      setError("Enter a valid delivery email address first");
-      return;
-    }
-
-    inFlightRef.current = true;
-    const myAttempt = ++attemptIdRef.current;
-    setBusy("gpay");
-    setError(null);
-
-    try {
-      const out = await payWithGooglePayFlow({
-        amountUsd: priceCents / 100,
-        label: `${card.name} $${amount} gift card`,
-        timeoutMs: PAYMENT_TIMEOUT_MS,
-        execute: ({ paymentToken }) =>
-          purchaseGiftCard({
-            data: {
-              cardId: card.id,
-              amount,
-              recipientEmail: trimmedEmail,
-              paymentToken,
-            },
-          }),
-      });
-      if (attemptIdRef.current !== myAttempt) return;
-      if (out.kind === "cancelled") return;
-      if (out.kind !== "done") {
-        setError(out.message || PAYMENT_FAILED_MESSAGE);
-        return;
-      }
-      if (!out.result.ok) {
-        setError(out.result.message || PAYMENT_FAILED_MESSAGE);
-        return;
-      }
-
-      setDeliveredOrder(out.result.order);
-      onPurchased?.(out.result.order);
-      toast.success("Gift card delivered!");
-    } catch {
-      if (attemptIdRef.current === myAttempt) {
-        setError(PAYMENT_FAILED_MESSAGE);
-      }
-    } finally {
-      if (attemptIdRef.current === myAttempt) {
-        inFlightRef.current = false;
-        setBusy(null);
-      }
-    }
-  }
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && handleClose()}>
@@ -262,6 +150,13 @@ export function GiftCardSheet({
               </p>
             </div>
 
+            <p role="status" className="text-sm text-white/75">
+              {deliveredOrder.status === "pending"
+                ? "Payment approved — retailer gift card delivery is pending. Check My Gift Cards for delivery."
+                : deliveredOrder.status === "failed"
+                  ? "Gift card delivery needs attention. Contact support with your order reference."
+                  : "Gift card delivered."}
+            </p>
             {deliveredOrder.code && (
               <div className="rounded-xl border border-white/20 bg-black p-4">
                 <p className="text-xs uppercase tracking-wide text-white/60">Redemption code</p>
@@ -363,50 +258,34 @@ export function GiftCardSheet({
               >
                 Sign in to buy
               </button>
-            ) : checking ? (
-              <div className="flex items-center justify-center gap-2 py-3 text-sm text-white/70">
-                <Loader2 className="h-4 w-4 animate-spin" /> Checking payment options…
-              </div>
-            ) : noMethodsAvailable ? (
-              <div className="space-y-3 rounded-xl border border-white/20 bg-black p-4 text-center">
-                <p className="text-sm font-semibold text-white">{PAYMENTS_UNAVAILABLE_MESSAGE}</p>
-                <button
-                  type="button"
-                  onClick={handleClose}
-                  className="h-10 w-full rounded-xl border border-white/25 bg-black text-sm font-bold text-white"
-                >
-                  Close
-                </button>
-              </div>
             ) : (
               <div className="space-y-2.5">
-                {cardReady && emailOk && (
-                  <StripePayButton
+                {emailOk && (
+                  <ManualVenmoButton
+                    onApproved={async (approved) => {
+                      const { data: delivery } = await supabase
+                        .from("gift_card_orders")
+                        .select("*")
+                        .eq("payment_intent_id", `venmo:${approved.id}`)
+                        .maybeSingle();
+                      if (delivery) {
+                        const saved = delivery as unknown as GiftCardOrder;
+                        setDeliveredOrder(saved);
+                        onPurchased?.(saved);
+                      }
+                    }}
+                    key={JSON.stringify({
+                      purpose: "giftcard",
+                      cardId: card.id,
+                      amount,
+                      recipientEmail: trimmedEmail,
+                    })}
                     request={{
                       purpose: "giftcard",
                       cardId: card.id,
                       amount,
                       recipientEmail: trimmedEmail,
                     }}
-                    amountLabel={formatUsd(priceCents)}
-                    label="Pay with card"
-                    disabled={busy !== null}
-                    onPaid={(result) => {
-                      if (result.ok && result.order) {
-                        setDeliveredOrder(result.order);
-                        onPurchased?.(result.order);
-                        toast.success("Gift card delivered!");
-                      }
-                    }}
-                    onError={setError}
-                  />
-                )}
-
-                {googlePayReady && (
-                  <GooglePayButton
-                    onClick={() => void payWithGooglePay()}
-                    disabled={busy !== null}
-                    busy={busy === "gpay"}
                   />
                 )}
               </div>

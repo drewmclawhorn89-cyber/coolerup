@@ -1,31 +1,19 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useServerFn } from "@tanstack/react-start";
-import { CalendarDays, X } from "lucide-react";
-import { toast } from "sonner";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { paidMembershipActive } from "@/lib/creatorMembership";
+import { cancelCreatorMembership } from "@/lib/creatorMembership.functions";
 import {
   creatorOfferAvailable,
   formatCreatorMonthlyPrice,
   useCreatorSubscriptionOffer,
 } from "@/lib/creatorSubscriptionSettings";
-import { paidMembershipActive } from "@/lib/creatorMembership";
-import {
-  cancelCreatorMembership,
-  chargeCreatorMembershipWithGooglePay,
-} from "@/lib/creatorMembership.functions";
-import { googlePayDiagnose, type GooglePayDiagnosis } from "@/lib/googlepay";
-import {
-  PAYMENT_FAILED_MESSAGE,
-  PAYMENT_TIMEOUT_MS,
-  withPaymentTimeout,
-} from "@/lib/paymentTimeout";
-import { payWithGooglePayFlow } from "@/lib/walletPay";
-import { GooglePayButton } from "@/components/GooglePayButton";
-import { StripePayButton } from "@/components/StripeCardForm";
-import { stripeConfigured } from "@/lib/stripeConfig";
+import { PAYMENT_TIMEOUT_MS, withPaymentTimeout } from "@/lib/paymentTimeout";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { CalendarDays, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 
 export function CreatorSubscribeButton({
   creatorId,
@@ -42,8 +30,6 @@ export function CreatorSubscribeButton({
 
   const [open, setOpen] = useState(false);
   const [busyCancel, setBusyCancel] = useState(false);
-  const [busyPay, setBusyPay] = useState<"gpay" | null>(null);
-  const [gpDiag, setGpDiag] = useState<GooglePayDiagnosis | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const inFlightRef = useRef(false);
@@ -78,21 +64,10 @@ export function CreatorSubscribeButton({
       attemptIdRef.current += 1;
       inFlightRef.current = false;
       setBusyCancel(false);
-      setBusyPay(null);
+
       setError(null);
       return;
     }
-    let alive = true;
-    googlePayDiagnose()
-      .then((diag) => {
-        if (alive) setGpDiag(diag);
-      })
-      .catch(() => {
-        if (alive) setGpDiag({ ready: false, reason: "unsupported" });
-      });
-    return () => {
-      alive = false;
-    };
   }, [open]);
 
   if (!creatorOfferAvailable(offer) && !membership.data) return null;
@@ -104,7 +79,7 @@ export function CreatorSubscribeButton({
     attemptIdRef.current += 1;
     inFlightRef.current = false;
     setBusyCancel(false);
-    setBusyPay(null);
+
     setError(null);
     setOpen(false);
   };
@@ -132,42 +107,6 @@ export function CreatorSubscribeButton({
       if (attemptIdRef.current === myAttempt) {
         inFlightRef.current = false;
         setBusyCancel(false);
-      }
-    }
-  }
-
-  async function startGooglePay() {
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
-    const myAttempt = ++attemptIdRef.current;
-    setBusyPay("gpay");
-    setError(null);
-    try {
-      const out = await payWithGooglePayFlow({
-        amountUsd: priceCents / 100,
-        label: `@${username} Membership`,
-        timeoutMs: PAYMENT_TIMEOUT_MS,
-        execute: ({ paymentToken }) =>
-          chargeCreatorMembershipWithGooglePay({ data: { creatorId, paymentToken } }),
-      });
-      if (attemptIdRef.current !== myAttempt) return;
-      if (out.kind === "cancelled") return;
-      if (out.kind !== "done") {
-        setError(out.message || PAYMENT_FAILED_MESSAGE);
-        return;
-      }
-      invalidateMembershipQueries();
-      await membership.refetch();
-      toast.success(`Subscribed to @${username}!`);
-      handleClose();
-    } catch {
-      if (attemptIdRef.current === myAttempt) {
-        setError(PAYMENT_FAILED_MESSAGE);
-      }
-    } finally {
-      if (attemptIdRef.current === myAttempt) {
-        inFlightRef.current = false;
-        setBusyPay(null);
       }
     }
   }
@@ -274,29 +213,13 @@ export function CreatorSubscribeButton({
                 {price}/month &mdash; unlock members-only posts from @{username}.
               </p>
 
-              {stripeConfigured() && (
-                <StripePayButton
-                  request={{ purpose: "membership", creatorId }}
-                  amountLabel={`${price}/month`}
-                  label="Pay with card"
-                  disabled={busyPay !== null}
-                  onPaid={async () => {
-                    invalidateMembershipQueries();
-                    await membership.refetch();
-                    toast.success(`Subscribed to @${username}!`);
-                    handleClose();
-                  }}
-                  onError={setError}
-                />
-              )}
-
-              {gpDiag?.ready && (
-                <GooglePayButton
-                  onClick={() => void startGooglePay()}
-                  disabled={busyPay !== null}
-                  busy={busyPay === "gpay"}
-                />
-              )}
+              <p
+                role="status"
+                className="rounded-xl border border-white/20 p-3 text-sm text-white/80"
+              >
+                Creator checkout is unavailable until creator payouts and tax setup are ready. No
+                payment is collected.
+              </p>
 
               {error && (
                 <p className="rounded-lg border border-red-500/40 bg-black px-3 py-2 text-center text-xs text-red-400">

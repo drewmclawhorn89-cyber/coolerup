@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
-import { venmoPurchaseDetails } from "@/lib/manualVenmo";
+import { venmoPurchaseDetails, manualVenmoPayUrl } from "@/lib/manualVenmo";
 
 describe("Venmo purchase catalogue", () => {
   it("does not offer unknown or grant-only plans", () => {
@@ -11,6 +11,54 @@ describe("Venmo purchase catalogue", () => {
   it("does not bypass creator membership or paid video payment gates", () => {
     expect(venmoPurchaseDetails({ purpose: "membership", creatorId: "creator" })).toBeNull();
     expect(venmoPurchaseDetails({ purpose: "video", videoId: "video", kind: "full" })).toBeNull();
+  });
+});
+
+describe("Venmo universal payment links", () => {
+  it("prefills the configured recipient, exact amount and account-linked order reference", () => {
+    const url = new URL(
+      manualVenmoPayUrl({
+        id: "order-fixture",
+        user_id: "buyer-fixture",
+        item_label: "Gift card",
+        amount_cents: 2499,
+        status: "pending",
+        metadata: { recipient: "Configured-Handle" },
+      }),
+    );
+    expect(url.origin + url.pathname).toBe("https://venmo.com/Configured-Handle");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      txn: "pay",
+      amount: "24.99",
+      note: "Coolerup order order-fixture",
+    });
+    expect(url.searchParams.get("note")).not.toContain("buyer-fixture");
+  });
+  it("supports fixed-price gift catalogues and validates recipient email", () => {
+    expect(
+      venmoPurchaseDetails({
+        purpose: "subscription_gift",
+        planId: "pro",
+        months: 3,
+        recipientEmail: "fixture@example.test",
+      }),
+    ).toMatchObject({ itemType: "subscription_gift", cents: 1200 });
+    expect(
+      venmoPurchaseDetails({
+        purpose: "subscription_gift",
+        planId: "vip",
+        months: 2,
+        recipientEmail: "fixture@example.test",
+      }),
+    ).toBeNull();
+    expect(
+      venmoPurchaseDetails({
+        purpose: "subscription_gift",
+        planId: "vip",
+        months: 1,
+        recipientEmail: "bad",
+      }),
+    ).toBeNull();
   });
 });
 
@@ -42,6 +90,20 @@ describe("atomic manual Venmo approval", () => {
       readFileSync("supabase/migrations/20261350000000_restore_paid_app_subscriptions.sql", "utf8"),
     ).toBe(migration);
     await db.exec(migration);
+    await db.exec(`CREATE TABLE videos(id uuid PRIMARY KEY,is_paid boolean,price_cents int,user_id uuid);
+      CREATE TABLE full_videos(LIKE videos INCLUDING ALL);
+      CREATE TABLE video_purchases(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),video_id uuid,kind text,buyer_id uuid,creator_id uuid,
+        amount_cents int,creator_cents int,platform_cents int,paid_with text CHECK(paid_with IN ('coins','card')),coins_spent int,UNIQUE(video_id,kind,buyer_id));
+      ALTER TABLE user_coins ADD COLUMN diamonds int DEFAULT 0;
+      ALTER TABLE user_coins ADD COLUMN total_earned int DEFAULT 0;
+      CREATE FUNCTION paid_video_split(integer) RETURNS TABLE(creator_cents int,platform_cents int) LANGUAGE sql AS $$ SELECT floor($1*.8)::int,$1-floor($1*.8)::int $$;
+      CREATE TABLE subscription_codes(code text PRIMARY KEY,plan text,months int,max_uses int,created_by text,active boolean);
+      CREATE TABLE gift_card_orders(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),user_id uuid,card_id text,card_name text,amount_cents int,recipient_email text,status text,code text,payment_intent_id text);`);
+    const venmoMigration = readFileSync("drizzle/migrations/0065_venmo_all_payments.sql", "utf8");
+    expect(readFileSync("supabase/migrations/20261351000000_venmo_all_payments.sql", "utf8")).toBe(
+      venmoMigration,
+    );
+    await db.exec(venmoMigration);
   });
   afterAll(async () => {
     await db.close();
@@ -52,7 +114,7 @@ describe("atomic manual Venmo approval", () => {
     metadata = '{"method":"venmo","submitted":true}',
   ) {
     await db.exec(
-      "TRUNCATE pending_purchases,user_subscriptions,user_coins; SET test.is_admin='yes';",
+      "TRUNCATE pending_purchases,user_subscriptions,user_coins,subscription_codes,gift_card_orders,videos,full_videos,video_purchases; SET test.is_admin='yes';",
     );
     await db.query(
       "INSERT INTO pending_purchases(id,user_id,item_type,item_id,amount_cents,status,metadata) VALUES($1,$2,$3,$3,$4,'pending',$5)",
@@ -166,5 +228,122 @@ describe("atomic manual Venmo approval", () => {
     await expect(db.query("SELECT review_manual_venmo_purchase($1,true)", [order])).rejects.toThrow(
       "Order price mismatch",
     );
+  });
+  it.each([
+    ["4k", 199],
+    ["8k", 299],
+  ] as const)("approves %s without replacing a base plan", async (plan, cents) => {
+    await seed(plan, cents);
+    await db.query(
+      "INSERT INTO user_subscriptions(user_id,plan_id,status) VALUES($1,'vip','active')",
+      [buyer],
+    );
+    await db.query("SELECT review_manual_venmo_purchase($1,true)", [order]);
+    expect(
+      (
+        await db.query(
+          "SELECT plan_id FROM user_subscriptions WHERE status='active' ORDER BY plan_id",
+        )
+      ).rows,
+    ).toEqual([{ plan_id: plan }, { plan_id: "vip" }]);
+  });
+  it("creates a redeemable single-use gift code only after review, exactly once", async () => {
+    await seed(
+      "subscription_gift",
+      1200,
+      JSON.stringify({
+        method: "venmo",
+        submitted: true,
+        cardId: "coolerup-sub-pro",
+        cardName: "Coolerup Pro Code (3 Months)",
+        planId: "pro",
+        months: 3,
+        recipientEmail: "fixture@example.test",
+      }),
+    );
+    expect((await db.query("SELECT * FROM subscription_codes")).rows).toHaveLength(0);
+    await db.query("SELECT review_manual_venmo_purchase($1,true)", [order]);
+    await db.query("SELECT review_manual_venmo_purchase($1,true)", [order]);
+    const codes = (
+      await db.query<{ code: string; plan: string; months: number; max_uses: number }>(
+        "SELECT code,plan,months,max_uses FROM subscription_codes",
+      )
+    ).rows;
+    expect(codes).toHaveLength(1);
+    expect(codes[0]).toMatchObject({ plan: "pro", months: 3, max_uses: 1 });
+    expect((await db.query("SELECT code,status FROM gift_card_orders")).rows).toEqual([
+      { code: codes[0]?.["code"], status: "delivered" },
+    ]);
+  });
+  it("queues retailer gift delivery after approval rather than claiming it was delivered", async () => {
+    await seed(
+      "giftcard",
+      2500,
+      JSON.stringify({
+        method: "venmo",
+        submitted: true,
+        cardId: "fixture-retailer",
+        cardName: "Fixture retailer",
+        recipientEmail: "fixture@example.test",
+      }),
+    );
+    await db.query("SELECT review_manual_venmo_purchase($1,true)", [order]);
+    expect((await db.query("SELECT status,code FROM gift_card_orders")).rows).toEqual([
+      { status: "pending", code: null },
+    ]);
+  });
+  it.each(["short", "full"])(
+    "grants a %s video and creator revenue only after approval",
+    async (kind) => {
+      await seed(
+        "video",
+        199,
+        JSON.stringify({ method: "venmo", submitted: true, videoId: order, kind }),
+      );
+      await db.query(
+        `INSERT INTO ${kind === "full" ? "full_videos" : "videos"}(id,is_paid,price_cents,user_id) VALUES($1,true,199,$2)`,
+        [order, "00000000-0000-4000-8000-000000000003"],
+      );
+      expect((await db.query("SELECT * FROM video_purchases")).rows).toHaveLength(0);
+      await db.query("SELECT review_manual_venmo_purchase($1,true)", [order]);
+      await db.query("SELECT review_manual_venmo_purchase($1,true)", [order]);
+      expect(
+        (await db.query("SELECT kind,paid_with,creator_cents FROM video_purchases")).rows,
+      ).toEqual([{ kind, paid_with: "venmo", creator_cents: 159 }]);
+      expect(
+        (await db.query("SELECT diamonds FROM user_coins WHERE user_id <> $1", [buyer])).rows,
+      ).toEqual([{ diamonds: 159 }]);
+    },
+  );
+  it("does not approve a paid video whose current server price changed", async () => {
+    await seed(
+      "video",
+      199,
+      JSON.stringify({ method: "venmo", submitted: true, videoId: order, kind: "full" }),
+    );
+    await db.query(
+      "INSERT INTO full_videos(id,is_paid,price_cents,user_id) VALUES($1,true,299,$2)",
+      [order, buyer],
+    );
+    await expect(db.query("SELECT review_manual_venmo_purchase($1,true)", [order])).rejects.toThrow(
+      "Order price mismatch",
+    );
+    expect((await db.query("SELECT * FROM video_purchases")).rows).toHaveLength(0);
+  });
+  it("prevents browser roles from creating or approving forged orders directly", async () => {
+    expect(
+      (
+        await db.query(
+          "SELECT has_table_privilege('authenticated','pending_purchases','INSERT') AS allowed",
+        )
+      ).rows,
+    ).toEqual([{ allowed: false }]);
+    expect(
+      (
+        await db.query(
+          "SELECT has_table_privilege('authenticated','pending_purchases','UPDATE') AS allowed",
+        )
+      ).rows,
+    ).toEqual([{ allowed: false }]);
   });
 });

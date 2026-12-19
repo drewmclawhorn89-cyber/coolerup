@@ -33,6 +33,7 @@ import { Route as RedeemRouteImport } from './routes/redeem'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as UpdatesRouteImport } from './routes/updates'
 import { Route as UploadFullRouteImport } from './routes/upload-full'
 import { Route as VideosRouteImport } from './routes/videos'
 import { Route as WalletRouteImport } from './routes/wallet'
@@ -43,6 +44,7 @@ import { Route as AdminPayoutsRouteImport } from './routes/admin_.payouts'
 import { Route as AdminSubscriptionsRouteImport } from './routes/admin_.subscriptions'
 import { Route as AiIndexRouteImport } from './routes/ai/index'
 import { Route as AiThreadIdRouteImport } from './routes/ai/$threadId'
+import { Route as ApiSiteStatsRouteImport } from './routes/api/site-stats'
 import { Route as AuthCallbackRouteImport } from './routes/auth.callback'
 import { Route as BrowserIndexRouteImport } from './routes/browser.index'
 import { Route as BrowserBookmarksRouteImport } from './routes/browser.bookmarks'
@@ -203,6 +205,11 @@ const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   path: '/sitemap.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
+const UpdatesRoute = UpdatesRouteImport.update({
+  id: '/updates',
+  path: '/updates',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const UploadFullRoute = UploadFullRouteImport.update({
   id: '/upload-full',
   path: '/upload-full',
@@ -252,6 +259,11 @@ const AiThreadIdRoute = AiThreadIdRouteImport.update({
   id: '/$threadId',
   path: '/$threadId',
   getParentRoute: () => AiRoute,
+} as any)
+const ApiSiteStatsRoute = ApiSiteStatsRouteImport.update({
+  id: '/api/site-stats',
+  path: '/api/site-stats',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AuthCallbackRoute = AuthCallbackRouteImport.update({
   id: '/auth/callback',
@@ -477,6 +489,7 @@ export interface FileRoutesByFullPath {
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/updates': typeof UpdatesRoute
   '/upload-full': typeof UploadFullRoute
   '/videos': typeof VideosRoute
   '/wallet': typeof WalletRoute
@@ -486,6 +499,7 @@ export interface FileRoutesByFullPath {
   '/admin/payouts': typeof AdminPayoutsRoute
   '/admin/subscriptions': typeof AdminSubscriptionsRoute
   '/ai/$threadId': typeof AiThreadIdRoute
+  '/api/site-stats': typeof ApiSiteStatsRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/browser/bookmarks': typeof BrowserBookmarksRoute
   '/browser/history': typeof BrowserHistoryRoute
@@ -549,6 +563,7 @@ export interface FileRoutesByTo {
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/updates': typeof UpdatesRoute
   '/upload-full': typeof UploadFullRoute
   '/videos': typeof VideosRoute
   '/wallet': typeof WalletRoute
@@ -558,6 +573,7 @@ export interface FileRoutesByTo {
   '/admin/payouts': typeof AdminPayoutsRoute
   '/admin/subscriptions': typeof AdminSubscriptionsRoute
   '/ai/$threadId': typeof AiThreadIdRoute
+  '/api/site-stats': typeof ApiSiteStatsRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/browser/bookmarks': typeof BrowserBookmarksRoute
   '/browser/history': typeof BrowserHistoryRoute
@@ -625,6 +641,7 @@ export interface FileRoutesById {
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/updates': typeof UpdatesRoute
   '/upload-full': typeof UploadFullRoute
   '/videos': typeof VideosRoute
   '/wallet': typeof WalletRoute
@@ -634,6 +651,7 @@ export interface FileRoutesById {
   '/admin_/payouts': typeof AdminPayoutsRoute
   '/admin_/subscriptions': typeof AdminSubscriptionsRoute
   '/ai/$threadId': typeof AiThreadIdRoute
+  '/api/site-stats': typeof ApiSiteStatsRoute
   '/auth/callback': typeof AuthCallbackRoute
   '/browser/bookmarks': typeof BrowserBookmarksRoute
   '/browser/history': typeof BrowserHistoryRoute
@@ -702,6 +720,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/settings'
     | '/sitemap.xml'
+    | '/updates'
     | '/upload-full'
     | '/videos'
     | '/wallet'
@@ -711,6 +730,7 @@ export interface FileRouteTypes {
     | '/admin/payouts'
     | '/admin/subscriptions'
     | '/ai/$threadId'
+    | '/api/site-stats'
     | '/auth/callback'
     | '/browser/bookmarks'
     | '/browser/history'
@@ -774,6 +794,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/settings'
     | '/sitemap.xml'
+    | '/updates'
     | '/upload-full'
     | '/videos'
     | '/wallet'
@@ -783,6 +804,7 @@ export interface FileRouteTypes {
     | '/admin/payouts'
     | '/admin/subscriptions'
     | '/ai/$threadId'
+    | '/api/site-stats'
     | '/auth/callback'
     | '/browser/bookmarks'
     | '/browser/history'
@@ -849,6 +871,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/settings'
     | '/sitemap.xml'
+    | '/updates'
     | '/upload-full'
     | '/videos'
     | '/wallet'
@@ -858,6 +881,7 @@ export interface FileRouteTypes {
     | '/admin_/payouts'
     | '/admin_/subscriptions'
     | '/ai/$threadId'
+    | '/api/site-stats'
     | '/auth/callback'
     | '/browser/bookmarks'
     | '/browser/history'
@@ -925,6 +949,7 @@ export interface RootRouteChildren {
   SearchRoute: typeof SearchRoute
   SettingsRoute: typeof SettingsRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
+  UpdatesRoute: typeof UpdatesRoute
   UploadFullRoute: typeof UploadFullRoute
   VideosRoute: typeof VideosRoute
   WalletRoute: typeof WalletRoute
@@ -933,6 +958,7 @@ export interface RootRouteChildren {
   AdminFreeCoinsRoute: typeof AdminFreeCoinsRoute
   AdminPayoutsRoute: typeof AdminPayoutsRoute
   AdminSubscriptionsRoute: typeof AdminSubscriptionsRoute
+  ApiSiteStatsRoute: typeof ApiSiteStatsRoute
   AuthCallbackRoute: typeof AuthCallbackRoute
   CoinsRechargeRoute: typeof CoinsRechargeRoute
   SoundSoundIdRoute: typeof SoundSoundIdRoute
@@ -1138,6 +1164,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SitemapDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/updates': {
+      id: '/updates'
+      path: '/updates'
+      fullPath: '/updates'
+      preLoaderRoute: typeof UpdatesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/upload-full': {
       id: '/upload-full'
       path: '/upload-full'
@@ -1207,6 +1240,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/ai/$threadId'
       preLoaderRoute: typeof AiThreadIdRouteImport
       parentRoute: typeof AiRoute
+    }
+    '/api/site-stats': {
+      id: '/api/site-stats'
+      path: '/api/site-stats'
+      fullPath: '/api/site-stats'
+      preLoaderRoute: typeof ApiSiteStatsRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/auth/callback': {
       id: '/auth/callback'
@@ -1559,6 +1599,7 @@ const rootRouteChildren: RootRouteChildren = {
   SearchRoute: SearchRoute,
   SettingsRoute: SettingsRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
+  UpdatesRoute: UpdatesRoute,
   UploadFullRoute: UploadFullRoute,
   VideosRoute: VideosRoute,
   WalletRoute: WalletRoute,
@@ -1567,6 +1608,7 @@ const rootRouteChildren: RootRouteChildren = {
   AdminFreeCoinsRoute: AdminFreeCoinsRoute,
   AdminPayoutsRoute: AdminPayoutsRoute,
   AdminSubscriptionsRoute: AdminSubscriptionsRoute,
+  ApiSiteStatsRoute: ApiSiteStatsRoute,
   AuthCallbackRoute: AuthCallbackRoute,
   CoinsRechargeRoute: CoinsRechargeRoute,
   SoundSoundIdRoute: SoundSoundIdRoute,

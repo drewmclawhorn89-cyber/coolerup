@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   stripeConfigured: true,
@@ -39,6 +39,14 @@ vi.mock("@/components/StripeCardForm", () => ({
   StripePayButton: ({ label }: { label: string }) => <button type="button">{label}</button>,
 }));
 
+vi.mock("@/components/ManualVenmoButton", () => ({
+  ManualVenmoButton: ({ request }: { request: unknown }) => (
+    <button type="button" data-request={JSON.stringify(request)}>
+      Pay with Venmo
+    </button>
+  ),
+}));
+
 import { GiftCardSheet } from "@/components/GiftCardSheet";
 import { giftCardById } from "@/lib/giftcards";
 
@@ -48,7 +56,7 @@ describe("GiftCardSheet", () => {
     mocks.googlePayReady = false;
   });
 
-  it("shows the retailer's denominations, total, and a card option", async () => {
+  it("shows the retailer's denominations, total, and a Venmo option", async () => {
     const amazon = giftCardById("amazon")!;
     render(<GiftCardSheet card={amazon} handle="drew" onClose={() => {}} />);
 
@@ -59,7 +67,7 @@ describe("GiftCardSheet", () => {
     expect(screen.getByText("Total today")).toBeInTheDocument();
     expect(screen.getAllByText("$25.00").length).toBeGreaterThan(0);
 
-    expect(screen.queryByRole("button", { name: /Venmo/i })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Venmo/i })).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /Apple Pay|Cash App|PayPal/i }),
     ).not.toBeInTheDocument();
@@ -73,13 +81,13 @@ describe("GiftCardSheet", () => {
     expect(screen.getAllByText("$100.00").length).toBeGreaterThan(0);
   });
 
-  it("shows an unavailable message with a Close button when neither Stripe nor Google Pay is available", async () => {
+  it("offers Venmo and Close even when Stripe and Google Pay are unavailable", async () => {
     mocks.stripeConfigured = false;
     mocks.googlePayReady = false;
     const amazon = giftCardById("amazon")!;
     render(<GiftCardSheet card={amazon} handle="drew" onClose={() => {}} />);
 
-    expect(await screen.findByText("Payments are unavailable right now")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Pay with Venmo/i })).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /Close/i }).length).toBeGreaterThan(0);
   });
 

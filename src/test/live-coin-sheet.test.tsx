@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   stripeConfigured: true,
@@ -35,7 +35,16 @@ vi.mock("@/components/StripeCardForm", () => ({
   StripePayButton: ({ label }: { label: string }) => <button type="button">{label}</button>,
 }));
 
+vi.mock("@/components/ManualVenmoButton", () => ({
+  ManualVenmoButton: ({ request }: { request: unknown }) => (
+    <button type="button" data-request={JSON.stringify(request)}>
+      Pay with Venmo
+    </button>
+  ),
+}));
+
 import { LiveCoinSheet } from "@/components/LiveCoinSheet";
+import { COIN_PACKS } from "@/lib/coins";
 
 /**
  * Buying coins inside a LIVE stream must open a real card checkout (Stripe)
@@ -43,20 +52,17 @@ import { LiveCoinSheet } from "@/components/LiveCoinSheet";
  * X working even while processing.
  */
 describe("LiveCoinSheet", () => {
-  it("opens a card checkout for the chosen pack and offers only Card + Google Pay", async () => {
+  it("opens Venmo checkout for the chosen pack without card or Google Pay tabs", async () => {
     render(
       <LiveCoinSheet open onOpenChange={() => {}} balance={100} signedIn onSignIn={() => {}} />,
     );
 
-    expect(await screen.findByRole("button", { name: /^Card$/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Google Pay$/i })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Venmo/i })).not.toBeInTheDocument();
-
+    expect(screen.queryByRole("button", { name: /^Card$|^Google Pay$/i })).not.toBeInTheDocument();
     const pack = await screen.findByRole("button", { name: /100 coins/i });
     await waitFor(() => expect(pack).toBeEnabled());
     fireEvent.click(pack);
 
-    expect(await screen.findByRole("button", { name: /Pay with card/i })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Pay with Venmo/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Back to packs/i })).toBeInTheDocument();
   });
 
@@ -77,10 +83,10 @@ describe("LiveCoinSheet", () => {
     fireEvent.click(pack);
 
     expect(onSignIn).toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: /Pay with card/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Pay with Venmo/i })).not.toBeInTheDocument();
   });
 
-  it("shows an unavailable message when neither Stripe nor Google Pay is configured", async () => {
+  it("keeps Venmo available without Stripe or Google Pay configuration", async () => {
     mocks.stripeConfigured = false;
     mocks.googlePayReady = false;
 
@@ -88,7 +94,11 @@ describe("LiveCoinSheet", () => {
       <LiveCoinSheet open onOpenChange={() => {}} balance={100} signedIn onSignIn={() => {}} />,
     );
 
-    expect(await screen.findByText("Payments are unavailable right now")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /100 coins/i }));
+    expect(screen.getByRole("button", { name: /Pay with Venmo/i })).toHaveAttribute(
+      "data-request",
+      JSON.stringify({ purpose: "coins", packId: COIN_PACKS[0]!.id }),
+    );
 
     mocks.stripeConfigured = true;
   });

@@ -8,8 +8,44 @@ export const startManualVenmo = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((data: StripeIntentRequest) => data)
   .handler(async ({ data, context }) => {
-    const item = venmoPurchaseDetails(data);
-    if (!item) return { error: "Venmo is available for app plans and coin packs only." };
+    // Creator payments remain disabled until payout and tax onboarding is ready.
+    if (data.purpose === "membership")
+      return {
+        error: "Creator checkout is unavailable until creator payouts and tax setup are ready.",
+      };
+    let item: {
+      itemType: string;
+      itemId: string;
+      label: string;
+      cents: number;
+      coins: number;
+      billing?: string;
+      metadata?: Record<string, string | number>;
+    } | null = venmoPurchaseDetails(data);
+    if (data.purpose === "video") {
+      if (data.kind !== "short" && data.kind !== "full") return { error: "Unknown video kind." };
+      const { data: video, error } = await context.supabase
+        .from(data.kind === "full" ? "full_videos" : "videos")
+        .select("is_paid, price_cents")
+        .eq("id", data.videoId)
+        .maybeSingle();
+      if (
+        error ||
+        !video?.is_paid ||
+        !Number.isSafeInteger(video.price_cents) ||
+        Number(video.price_cents) <= 0
+      )
+        return { error: "This paid video is not available." };
+      item = {
+        itemType: "video",
+        itemId: `${data.kind}:${data.videoId}`,
+        label: `Coolerup paid ${data.kind} video`,
+        cents: Number(video.price_cents),
+        coins: 0,
+        metadata: { videoId: data.videoId, kind: data.kind },
+      };
+    }
+    if (!item) return { error: "That Venmo purchase is not available." };
     const recipient = normalizeVenmoHandle(
       process.env["VENMO_RECIPIENT"] ?? DEFAULT_VENMO_RECIPIENT,
     );
@@ -21,7 +57,8 @@ export const startManualVenmo = createServerFn({ method: "POST" })
       .eq("item_id", item.itemId)
       .eq("item_type", item.itemType)
       .eq("status", "pending")
-      .contains("metadata", { method: "venmo" })
+      .eq("amount_cents", item.cents)
+      .contains("metadata", { method: "venmo", recipient })
       .limit(1)
       .maybeSingle();
     if (existing) return { order: existing as unknown as ManualVenmoOrder };
@@ -39,6 +76,7 @@ export const startManualVenmo = createServerFn({ method: "POST" })
         metadata: {
           method: "venmo",
           coins: item.coins,
+          ...item.metadata,
           recipient,
           submitted: false,
           ...("billing" in item ? { billing: item.billing } : {}),

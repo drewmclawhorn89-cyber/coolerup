@@ -1,7 +1,4 @@
-import { useEffect, useRef, useState } from "react";
-import { Link } from "@tanstack/react-router";
-import { Check, Copy, ExternalLink, Gift, Loader2, ShieldCheck, Sparkles, X } from "lucide-react";
-import { toast } from "sonner";
+import { ManualVenmoButton } from "@/components/ManualVenmoButton";
 import {
   Dialog,
   DialogContent,
@@ -12,11 +9,9 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { redeemCode } from "@/lib/codes";
 import { formatUsd, isEmail, type GiftCardOrder } from "@/lib/giftcards";
-import { googlePayDiagnose, type GooglePayDiagnosis } from "@/lib/googlepay";
 import {
   PAYMENT_FAILED_MESSAGE,
   PAYMENT_TIMEOUT_MS,
-  PAYMENTS_UNAVAILABLE_MESSAGE,
   withPaymentTimeout,
 } from "@/lib/paymentTimeout";
 import {
@@ -26,14 +21,10 @@ import {
   type SubscriptionGiftCard,
   type SubscriptionGiftMonths,
 } from "@/lib/subscriptionGiftCards";
-import {
-  purchaseSubscriptionGiftWithGooglePay,
-  subscriptionGiftCheckoutStatus,
-} from "@/lib/subscriptionGiftCards.functions";
-import { payWithGooglePayFlow } from "@/lib/walletPay";
-import { GooglePayButton } from "@/components/GooglePayButton";
-import { StripePayButton } from "@/components/StripeCardForm";
-import { stripeConfigured } from "@/lib/stripeConfig";
+import { Link } from "@tanstack/react-router";
+import { Check, Copy, Gift, Loader2, ShieldCheck, Sparkles, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 
 type Props = {
   /** The Coolerup subscription gift card being bought. `null` closes the sheet. */
@@ -64,11 +55,7 @@ export function SubscriptionGiftCardSheet({
   const open = Boolean(card || completedOrder);
   const [months, setMonths] = useState<SubscriptionGiftMonths>(1);
   const [email, setEmail] = useState("");
-  const [checking, setChecking] = useState(false);
-  const [busy, setBusy] = useState<"gpay" | null>(null);
   const [redeeming, setRedeeming] = useState(false);
-  const [cardReady, setCardReady] = useState<boolean>(stripeConfigured());
-  const [gpDiag, setGpDiag] = useState<GooglePayDiagnosis | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<GiftCardOrder | null>(null);
   const [copied, setCopied] = useState(false);
@@ -81,7 +68,7 @@ export function SubscriptionGiftCardSheet({
     if (!open) {
       attemptIdRef.current += 1;
       inFlightRef.current = false;
-      setBusy(null);
+
       setRedeeming(false);
       return;
     }
@@ -89,40 +76,13 @@ export function SubscriptionGiftCardSheet({
     inFlightRef.current = false;
     setMonths(initialMonths ?? 1);
     setError(null);
-    setBusy(null);
+
     setRedeeming(false);
     setCopied(false);
     setRedeemed(false);
     setOrder(completedOrder ?? null);
-    setChecking(true);
 
     let alive = true;
-    withPaymentTimeout(
-      Promise.all([
-        subscriptionGiftCheckoutStatus().catch(() => ({
-          stripeConfigured: stripeConfigured(),
-        })),
-        googlePayDiagnose().catch((): GooglePayDiagnosis => ({
-          ready: false,
-          reason: "unsupported",
-        })),
-      ]),
-      4_000,
-    )
-      .then(([status, diag]) => {
-        if (!alive) return;
-        setCardReady(Boolean(status?.stripeConfigured));
-        setGpDiag(diag);
-      })
-      .catch(() => {
-        if (!alive) return;
-        setCardReady(stripeConfigured());
-        setGpDiag({ ready: false, reason: "unsupported" });
-      })
-      .finally(() => {
-        if (alive) setChecking(false);
-      });
-
     if (typeof supabase?.auth?.getUser === "function") {
       supabase.auth
         .getUser()
@@ -145,13 +105,11 @@ export function SubscriptionGiftCardSheet({
   const priceCents = activeCard ? (subscriptionGiftPriceCents(activeCard.planId, months) ?? 0) : 0;
   const trimmedEmail = email.trim().toLowerCase();
   const emailOk = isEmail(trimmedEmail);
-  const googlePayReady = Boolean(gpDiag?.ready);
-  const noMethodsAvailable = !checking && !cardReady && !googlePayReady;
 
   const handleClose = () => {
     attemptIdRef.current += 1;
     inFlightRef.current = false;
-    setBusy(null);
+
     setRedeeming(false);
     setError(null);
     onClose();
@@ -203,62 +161,6 @@ export function SubscriptionGiftCardSheet({
       }
     }
   };
-
-  async function payWithGooglePay() {
-    if (!activeCard || inFlightRef.current) return;
-    if (!handle) {
-      onSignIn?.();
-      return;
-    }
-    if (!emailOk) {
-      setError("Enter a valid receipt email address first");
-      return;
-    }
-
-    inFlightRef.current = true;
-    const myAttempt = ++attemptIdRef.current;
-    setBusy("gpay");
-    setError(null);
-
-    try {
-      const out = await payWithGooglePayFlow({
-        amountUsd: priceCents / 100,
-        label: `${activeCard.name} (${subscriptionGiftDurationLabel(months)})`,
-        timeoutMs: PAYMENT_TIMEOUT_MS,
-        execute: ({ paymentToken }) =>
-          purchaseSubscriptionGiftWithGooglePay({
-            data: {
-              planId: activeCard.planId,
-              months,
-              recipientEmail: trimmedEmail,
-              paymentToken,
-            },
-          }),
-      });
-      if (attemptIdRef.current !== myAttempt) return;
-      if (out.kind === "cancelled") return;
-      if (out.kind !== "done") {
-        setError(out.message || PAYMENT_FAILED_MESSAGE);
-        return;
-      }
-      if (!out.result.ok) {
-        setError(out.result.message || PAYMENT_FAILED_MESSAGE);
-        return;
-      }
-      setOrder(out.result.order);
-      onPurchased?.(out.result.order);
-      toast.success("Coolerup gift card ready!");
-    } catch {
-      if (attemptIdRef.current === myAttempt) {
-        setError(PAYMENT_FAILED_MESSAGE);
-      }
-    } finally {
-      if (attemptIdRef.current === myAttempt) {
-        inFlightRef.current = false;
-        setBusy(null);
-      }
-    }
-  }
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && handleClose()}>
@@ -463,50 +365,34 @@ export function SubscriptionGiftCardSheet({
               >
                 Sign in to buy
               </button>
-            ) : checking ? (
-              <div className="flex items-center justify-center gap-2 py-3 text-sm text-white/70">
-                <Loader2 className="h-4 w-4 animate-spin" /> Checking payment options…
-              </div>
-            ) : noMethodsAvailable ? (
-              <div className="space-y-3 rounded-xl border border-white/20 bg-black p-4 text-center">
-                <p className="text-sm font-semibold text-white">{PAYMENTS_UNAVAILABLE_MESSAGE}</p>
-                <button
-                  type="button"
-                  onClick={handleClose}
-                  className="h-10 w-full rounded-xl border border-white/25 bg-black text-sm font-bold text-white"
-                >
-                  Close
-                </button>
-              </div>
             ) : (
               <div className="space-y-2.5">
-                {cardReady && emailOk && activeCard && (
-                  <StripePayButton
+                {emailOk && activeCard && (
+                  <ManualVenmoButton
+                    onApproved={async (approved) => {
+                      const { data: delivery } = await supabase
+                        .from("gift_card_orders")
+                        .select("*")
+                        .eq("payment_intent_id", `venmo:${approved.id}`)
+                        .maybeSingle();
+                      if (delivery) {
+                        const saved = delivery as unknown as GiftCardOrder;
+                        setOrder(saved);
+                        onPurchased?.(saved);
+                      }
+                    }}
+                    key={JSON.stringify({
+                      purpose: "subscription_gift",
+                      planId: activeCard.planId,
+                      months,
+                      recipientEmail: trimmedEmail,
+                    })}
                     request={{
                       purpose: "subscription_gift",
                       planId: activeCard.planId,
                       months,
                       recipientEmail: trimmedEmail,
                     }}
-                    amountLabel={formatUsd(priceCents)}
-                    label="Pay with card"
-                    disabled={busy !== null}
-                    onPaid={(result) => {
-                      if (result.ok && result.order) {
-                        setOrder(result.order);
-                        onPurchased?.(result.order);
-                        toast.success("Coolerup gift card ready!");
-                      }
-                    }}
-                    onError={setError}
-                  />
-                )}
-
-                {googlePayReady && (
-                  <GooglePayButton
-                    onClick={() => void payWithGooglePay()}
-                    disabled={busy !== null}
-                    busy={busy === "gpay"}
                   />
                 )}
               </div>

@@ -1,25 +1,9 @@
-import { useEffect, useRef, useState } from "react";
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Check, Coins, Loader2, Lock, Sparkles, X } from "lucide-react";
-import { toast } from "sonner";
+import { ManualVenmoButton } from "@/components/ManualVenmoButton";
 import { useAuth } from "@/hooks/useAuth";
-import { COIN_PACKS, notifyCoinsChanged, usdFromCents, useCoins, type CoinPack } from "@/lib/coins";
-import {
-  chargeCoinPackWithToken,
-  coinPaymentStatus,
-  type CoinPaymentStatus,
-} from "@/lib/coins.functions";
-import { googlePayDiagnose, type GooglePayDiagnosis } from "@/lib/googlepay";
-import {
-  PAYMENT_FAILED_MESSAGE,
-  PAYMENT_TIMEOUT_MS,
-  PAYMENTS_UNAVAILABLE_MESSAGE,
-  withPaymentTimeout,
-} from "@/lib/paymentTimeout";
-import { payWithGooglePayFlow } from "@/lib/walletPay";
-import { GooglePayButton } from "@/components/GooglePayButton";
-import { StripePayButton } from "@/components/StripeCardForm";
-import { stripeConfigured } from "@/lib/stripeConfig";
+import { COIN_PACKS, usdFromCents, useCoins, type CoinPack } from "@/lib/coins";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { ArrowLeft, Check, Coins, Lock, Sparkles, X } from "lucide-react";
+import { useState } from "react";
 
 export const Route = createFileRoute("/coins/recharge")({
   staticData: { sitemap: false },
@@ -43,105 +27,12 @@ function RechargePage() {
   const auth = useAuth();
   const navigate = useNavigate();
   const wallet = useCoins(auth.user?.id);
-  const [payStatus, setPayStatus] = useState<CoinPaymentStatus | null>(null);
-  const [gpDiag, setGpDiag] = useState<GooglePayDiagnosis | null>(null);
-  const [checkingStatus, setCheckingStatus] = useState(true);
-  const [payMethod, setPayMethod] = useState<PayMethod>("card");
-  const [buyingPackId, setBuyingPackId] = useState<string | null>(null);
   const [selected, setSelected] = useState<CoinPack | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  const inFlightRef = useRef(false);
-  const attemptIdRef = useRef(0);
-
-  const googlePayReady = Boolean(gpDiag?.ready);
-  const cardReady = payStatus ? payStatus.stripeConfigured : stripeConfigured();
-  const noMethodsAvailable = !checkingStatus && !cardReady && !googlePayReady;
-
-  useEffect(() => {
-    let alive = true;
-    setCheckingStatus(true);
-    withPaymentTimeout(
-      Promise.all([
-        coinPaymentStatus().catch(() => null),
-        googlePayDiagnose().catch((): GooglePayDiagnosis => ({
-          ready: false,
-          reason: "unsupported",
-        })),
-      ]),
-      4_000,
-    )
-      .then(([status, diag]) => {
-        if (!alive) return;
-        setPayStatus(status);
-        setGpDiag(diag);
-      })
-      .catch(() => {
-        if (!alive) return;
-        setPayStatus(null);
-        setGpDiag({ ready: false, reason: "unsupported" });
-      })
-      .finally(() => {
-        if (alive) setCheckingStatus(false);
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   const goBackToFeed = () => {
     void navigate({ to: "/" });
   };
-
-  function creditCoins(coins: number) {
-    notifyCoinsChanged();
-    void wallet.refresh();
-    toast.success(`+${coins.toLocaleString()} coins added!`);
-  }
-
-  async function payWithGooglePay(pack: CoinPack) {
-    if (inFlightRef.current) return;
-    if (!auth.user) {
-      void auth.signIn();
-      return;
-    }
-
-    inFlightRef.current = true;
-    const myAttempt = ++attemptIdRef.current;
-    setBuyingPackId(pack.id);
-    setError(null);
-
-    try {
-      const out = await payWithGooglePayFlow({
-        amountUsd: pack.cents / 100,
-        label: pack.label,
-        timeoutMs: PAYMENT_TIMEOUT_MS,
-        execute: ({ paymentToken }) =>
-          chargeCoinPackWithToken({ data: { packId: pack.id, paymentToken } }),
-      });
-      if (attemptIdRef.current !== myAttempt) return;
-      if (out.kind === "cancelled") return;
-      if (out.kind !== "done") {
-        setError(out.message || PAYMENT_FAILED_MESSAGE);
-        return;
-      }
-      if (out.result.ok) {
-        creditCoins(out.result.coins);
-        setSelected(null);
-      } else {
-        setError(out.result.message || PAYMENT_FAILED_MESSAGE);
-      }
-    } catch {
-      if (attemptIdRef.current === myAttempt) {
-        setError(PAYMENT_FAILED_MESSAGE);
-      }
-    } finally {
-      if (attemptIdRef.current === myAttempt) {
-        inFlightRef.current = false;
-        setBuyingPackId(null);
-      }
-    }
-  }
 
   return (
     <div className="mx-auto min-h-dvh w-full max-w-lg bg-black pb-24 text-white">
@@ -191,50 +82,8 @@ function RechargePage() {
           </div>
         </section>
 
-        {noMethodsAvailable ? (
-          <section className="space-y-4 rounded-2xl border border-white/20 bg-black p-5 text-center">
-            <p className="text-sm font-semibold text-white">{PAYMENTS_UNAVAILABLE_MESSAGE}</p>
-            <button
-              type="button"
-              onClick={goBackToFeed}
-              className="h-11 w-full rounded-xl border border-white/25 bg-black text-sm font-bold text-white"
-            >
-              Close
-            </button>
-          </section>
-        ) : (
+        {
           <>
-            {checkingStatus && (
-              <div className="flex items-center gap-2 text-sm text-white/70">
-                <Loader2 className="h-4 w-4 animate-spin" /> Checking payment options…
-              </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setPayMethod("card")}
-                className={`h-10 rounded-xl border text-xs font-bold ${
-                  payMethod === "card"
-                    ? "border-white bg-black text-white"
-                    : "border-white/20 bg-black text-white/65"
-                }`}
-              >
-                Card
-              </button>
-              <button
-                type="button"
-                onClick={() => setPayMethod("gpay")}
-                className={`h-10 rounded-xl border text-xs font-bold ${
-                  payMethod === "gpay"
-                    ? "border-white bg-black text-white"
-                    : "border-white/20 bg-black text-white/65"
-                }`}
-              >
-                Google Pay
-              </button>
-            </div>
-
             <section className="space-y-3">
               {COIN_PACKS.map((pack) => {
                 const isSelected = selected?.id === pack.id;
@@ -242,7 +91,7 @@ function RechargePage() {
                   <button
                     key={pack.id}
                     type="button"
-                    disabled={buyingPackId !== null}
+
                     onClick={() => {
                       setError(null);
                       setSelected(isSelected ? null : pack);
@@ -292,36 +141,11 @@ function RechargePage() {
                   >
                     Sign in to buy
                   </button>
-                ) : payMethod === "card" ? (
-                  cardReady ? (
-                    <StripePayButton
-                      request={{ purpose: "coins", packId: selected.id }}
-                      amountLabel={usdFromCents(selected.cents)}
-                      label="Pay with card"
-                      disabled={buyingPackId !== null}
-                      onPaid={(result) => {
-                        if (result.ok && result.coins) {
-                          creditCoins(result.coins);
-                          setSelected(null);
-                        }
-                      }}
-                      onError={setError}
-                    />
-                  ) : (
-                    <p className="text-center text-xs text-white/70">
-                      {PAYMENTS_UNAVAILABLE_MESSAGE}
-                    </p>
-                  )
-                ) : googlePayReady ? (
-                  <GooglePayButton
-                    onClick={() => void payWithGooglePay(selected)}
-                    disabled={buyingPackId !== null}
-                    busy={buyingPackId === selected.id}
-                  />
                 ) : (
-                  <p className="text-center text-xs text-white/70">
-                    {PAYMENTS_UNAVAILABLE_MESSAGE}
-                  </p>
+                  <ManualVenmoButton
+                    key={selected.id}
+                    request={{ purpose: "coins", packId: selected.id }}
+                  />
                 )}
 
                 <button
@@ -343,7 +167,7 @@ function RechargePage() {
               </p>
             )}
           </>
-        )}
+        }
 
         <section className="rounded-2xl border border-white/20 bg-black p-4 text-sm text-white/75">
           <p className="mb-2 flex items-center gap-2 font-bold text-white">
@@ -352,7 +176,7 @@ function RechargePage() {
           <ul className="space-y-1.5">
             <li className="flex gap-2">
               <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" /> Choose a coin pack and
-              pay with a card or Google Pay.
+              pay with Venmo.
             </li>
             <li className="flex gap-2">
               <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" /> Payments are processed

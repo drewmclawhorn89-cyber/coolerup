@@ -1,14 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import { Link } from "@tanstack/react-router";
-import { Coins, Loader2, Lock, X } from "lucide-react";
-import { toast } from "sonner";
+import { ManualVenmoButton } from "@/components/ManualVenmoButton";
 import { useAuth } from "@/hooks/useAuth";
 import { useCoins } from "@/lib/coins";
-import { googlePayDiagnose, type GooglePayDiagnosis } from "@/lib/googlepay";
 import {
-  FREE_PREVIEW_SECONDS,
   coinsForPriceCents,
   formatPriceCents,
+  FREE_PREVIEW_SECONDS,
   notifyPaidVideoChanged,
   purchasePaidVideoWithCoins,
   rememberOwned,
@@ -18,14 +14,12 @@ import {
 import {
   PAYMENT_FAILED_MESSAGE,
   PAYMENT_TIMEOUT_MS,
-  PAYMENTS_UNAVAILABLE_MESSAGE,
   withPaymentTimeout,
 } from "@/lib/paymentTimeout";
-import { chargeVideoWithGooglePay, paymentStatus } from "@/lib/payments.functions";
-import { payWithGooglePayFlow } from "@/lib/walletPay";
-import { GooglePayButton } from "@/components/GooglePayButton";
-import { StripePayButton } from "@/components/StripeCardForm";
-import { stripeConfigured } from "@/lib/stripeConfig";
+import { Link } from "@tanstack/react-router";
+import { Coins, Loader2, Lock, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 
 const GOLD = "#FFC107";
 const RED = "#FE2C55";
@@ -33,7 +27,7 @@ const RED = "#FE2C55";
 /**
  * The lock that sits on a paid video.
  *
- * Supports Coin wallet unlock (`purchasePaidVideoWithCoins`), card via Stripe,
+ * Supports existing coin wallet unlock and manually reviewed Venmo,
  * and Google Pay (`chargeVideoWithGooglePay`). Strict 10-second timeout,
  * working X / Close button.
  */
@@ -161,56 +155,19 @@ function PurchaseSheet({
 }) {
   const auth = useAuth();
   const wallet = useCoins(auth.user?.id);
-  const [checking, setChecking] = useState(true);
-  const [cardReady, setCardReady] = useState(stripeConfigured());
-  const [gpDiag, setGpDiag] = useState<GooglePayDiagnosis | null>(null);
-  const [busy, setBusy] = useState<"coins" | "gpay" | null>(null);
+  const [busy, setBusy] = useState<"coins" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const inFlightRef = useRef(false);
   const attemptIdRef = useRef(0);
 
   useEffect(() => {
-    let alive = true;
     attemptIdRef.current += 1;
     inFlightRef.current = false;
-    setChecking(true);
-
-    withPaymentTimeout(
-      Promise.all([
-        paymentStatus().catch(() => ({
-          configured: false,
-          stripeConfigured: stripeConfigured(),
-        })),
-        googlePayDiagnose().catch((): GooglePayDiagnosis => ({
-          ready: false,
-          reason: "unsupported",
-        })),
-      ]),
-      4_000,
-    )
-      .then(([status, diag]) => {
-        if (!alive) return;
-        setCardReady(status?.stripeConfigured !== false);
-        setGpDiag(diag);
-      })
-      .catch(() => {
-        if (!alive) return;
-        setCardReady(stripeConfigured());
-        setGpDiag({ ready: false, reason: "unsupported" });
-      })
-      .finally(() => {
-        if (alive) setChecking(false);
-      });
-
-    return () => {
-      alive = false;
-    };
   }, []);
 
   const coinCost = coinsForPriceCents(priceCents);
   const hasEnoughCoins = (wallet.balance ?? 0) >= coinCost;
-  const googlePayReady = Boolean(gpDiag?.ready);
 
   const handleClose = () => {
     attemptIdRef.current += 1;
@@ -249,44 +206,6 @@ function PurchaseSheet({
         return;
       }
       void wallet.refresh();
-      finish();
-    } catch {
-      if (attemptIdRef.current === myAttempt) {
-        setError(PAYMENT_FAILED_MESSAGE);
-      }
-    } finally {
-      if (attemptIdRef.current === myAttempt) {
-        inFlightRef.current = false;
-        setBusy(null);
-      }
-    }
-  }
-
-  async function payWithGooglePay() {
-    if (inFlightRef.current) return;
-    if (!auth.user) {
-      handleClose();
-      void auth.signIn();
-      return;
-    }
-    inFlightRef.current = true;
-    const myAttempt = ++attemptIdRef.current;
-    setBusy("gpay");
-    setError(null);
-    try {
-      const out = await payWithGooglePayFlow({
-        amountUsd: priceCents / 100,
-        label: title || "Coolerup paid video",
-        timeoutMs: PAYMENT_TIMEOUT_MS,
-        execute: ({ paymentToken }) =>
-          chargeVideoWithGooglePay({ data: { videoId, kind, paymentToken } }),
-      });
-      if (attemptIdRef.current !== myAttempt) return;
-      if (out.kind === "cancelled") return;
-      if (out.kind !== "done") {
-        setError(out.message || PAYMENT_FAILED_MESSAGE);
-        return;
-      }
       finish();
     } catch {
       if (attemptIdRef.current === myAttempt) {
@@ -357,10 +276,6 @@ function PurchaseSheet({
               Close
             </button>
           </div>
-        ) : checking ? (
-          <div className="flex items-center justify-center gap-2 py-6 text-sm text-white/70">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading payment options…
-          </div>
         ) : (
           <div className="space-y-2.5">
             <button
@@ -393,28 +308,13 @@ function PurchaseSheet({
               </p>
             )}
 
-            {cardReady && (
-              <StripePayButton
+            {
+              <ManualVenmoButton
+                key={JSON.stringify({ purpose: "video", videoId, kind })}
                 request={{ purpose: "video", videoId, kind }}
-                amountLabel={formatPriceCents(priceCents)}
-                label="Pay with card"
-                disabled={busy !== null}
-                onPaid={() => finish()}
-                onError={setError}
+                onApproved={() => finish()}
               />
-            )}
-
-            {googlePayReady && (
-              <GooglePayButton
-                onClick={() => void payWithGooglePay()}
-                disabled={busy !== null}
-                busy={busy === "gpay"}
-              />
-            )}
-
-            {!cardReady && !googlePayReady && !hasEnoughCoins && (
-              <p className="text-center text-xs text-white/75">{PAYMENTS_UNAVAILABLE_MESSAGE}</p>
-            )}
+            }
 
             {error && (
               <p className="rounded-lg border border-red-500/40 bg-black px-3 py-2 text-center text-xs text-red-400">

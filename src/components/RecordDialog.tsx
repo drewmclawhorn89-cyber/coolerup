@@ -58,12 +58,21 @@ import {
   useCaptureResolution,
 } from "@/lib/videoQuality";
 import { planById, useQualityEntitlement, type Plan } from "@/lib/subscriptions";
+import {
+  DEFAULT_RECORD_SECONDS,
+  MAX_RECORD_SECONDS,
+  MIN_RECORD_SECONDS,
+  RECORD_DURATION_PRESETS,
+  clampRecordDuration,
+  formatRecordClock,
+  formatRecordPresetLabel,
+  isRecordDurationPreset,
+} from "@/lib/recordDuration";
 
 const PaymentSheet = lazy(() =>
   import("./PaymentSheet").then((m) => ({ default: m.PaymentSheet })),
 );
 
-const MAX_SECONDS = 60;
 const MIME_CANDIDATES = [
   "video/webm;codecs=vp9,opus",
   "video/webm;codecs=vp8,opus",
@@ -77,10 +86,6 @@ type FacingMode = "user" | "environment";
 function pickMimeType() {
   if (typeof MediaRecorder === "undefined" || !MediaRecorder.isTypeSupported) return undefined;
   return MIME_CANDIDATES.find((type) => MediaRecorder.isTypeSupported(type));
-}
-
-function formatTime(seconds: number) {
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
 export function RecordDialog({
@@ -125,6 +130,10 @@ export function RecordDialog({
   const [cameraState, setCameraState] = useState<CameraState>("loading");
   const [cameraAttempt, setCameraAttempt] = useState(0);
   const [recording, setRecording] = useState(false);
+  const [maxSeconds, setMaxSeconds] = useState<number>(DEFAULT_RECORD_SECONDS);
+  const [customDurationOpen, setCustomDurationOpen] = useState(false);
+  const maxSecondsRef = useRef(maxSeconds);
+  maxSecondsRef.current = maxSeconds;
   const [elapsed, setElapsed] = useState(0);
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
   const [studioFile, setStudioFile] = useState<File | null>(null);
@@ -252,10 +261,11 @@ export function RecordDialog({
 
   useEffect(() => {
     if (!recording) return;
+    const limit = maxSecondsRef.current;
     const id = window.setInterval(() => {
-      const seconds = Math.min(MAX_SECONDS, Math.floor((Date.now() - startedAtRef.current) / 1000));
+      const seconds = Math.min(limit, Math.floor((Date.now() - startedAtRef.current) / 1000));
       setElapsed(seconds);
-      if (seconds >= MAX_SECONDS) stopRecording();
+      if (seconds >= limit) stopRecording();
     }, 200);
     return () => window.clearInterval(id);
   }, [recording]);
@@ -354,7 +364,7 @@ export function RecordDialog({
     recorderRef.current = recorder;
     startedAtRef.current = Date.now();
     setElapsed(0);
-    recorder.start(250);
+    recorder.start(1000);
     setRecording(true);
   }
 
@@ -370,6 +380,8 @@ export function RecordDialog({
     releaseMixRef.current = null;
     bakedRef.current = false;
     setRecording(false);
+    setMaxSeconds(DEFAULT_RECORD_SECONDS);
+    setCustomDurationOpen(false);
     setRecordedBlob(null);
     setElapsed(0);
     setCaption("");
@@ -456,7 +468,7 @@ export function RecordDialog({
   }
 
   const showCamera = !recordedBlob;
-  const progress = (elapsed / MAX_SECONDS) * 100;
+  const progress = Math.min(100, (elapsed / maxSeconds) * 100);
   /** YouTube sound selected for this Short (null for own sounds). */
   const youTubeId = isYouTubeSound(chosenSound) ? youtubeSongId(chosenSound) : null;
 
@@ -466,7 +478,8 @@ export function RecordDialog({
         <DialogContent className="block h-[100dvh] w-screen max-w-none gap-0 overflow-hidden border-0 bg-black p-0 text-white sm:aspect-[9/16] sm:h-[min(100dvh,56rem)] sm:w-auto sm:rounded-2xl [&>button:last-child]:hidden">
           <DialogTitle className="sr-only">Record a video</DialogTitle>
           <DialogDescription className="sr-only">
-            Record up to {MAX_SECONDS} seconds, then preview and post it to your feed.
+            Record a video from 30 seconds to 10 minutes ({formatRecordPresetLabel(maxSeconds)}{" "}
+            selected), then preview and post it to your feed.
           </DialogDescription>
 
           <div className="relative h-full w-full bg-black">
@@ -502,6 +515,7 @@ export function RecordDialog({
                 <video
                   key={previewUrl}
                   src={previewUrl}
+                  controls
                   autoPlay
                   loop
                   playsInline
@@ -564,7 +578,7 @@ export function RecordDialog({
                   aria-live="polite"
                 >
                   {recording && <span className="h-2 w-2 animate-pulse rounded-full bg-white" />}
-                  {formatTime(elapsed)} / {formatTime(MAX_SECONDS)}
+                  {formatRecordClock(elapsed)} / {formatRecordClock(maxSeconds)}
                 </div>
               )}
 
@@ -730,6 +744,74 @@ export function RecordDialog({
                     animal={animalId}
                     onAnimalChange={setAnimalId}
                   />
+                  <div className="mb-3 space-y-2">
+                    <div
+                      className="no-scrollbar flex items-center justify-center gap-1.5 overflow-x-auto"
+                      role="radiogroup"
+                      aria-label="Recording duration"
+                    >
+                      {RECORD_DURATION_PRESETS.map((secs) => {
+                        const selected = maxSeconds === secs && !customDurationOpen;
+                        const label = formatRecordPresetLabel(secs);
+                        return (
+                          <button
+                            key={secs}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            aria-label={`Record up to ${label}`}
+                            disabled={recording}
+                            onClick={() => {
+                              setMaxSeconds(secs);
+                              setCustomDurationOpen(false);
+                            }}
+                            className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold transition disabled:opacity-50 ${
+                              selected
+                                ? "bg-white text-black"
+                                : "bg-white/15 text-white/85 hover:bg-white/25"
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={customDurationOpen || !isRecordDurationPreset(maxSeconds)}
+                        aria-label="Custom recording duration"
+                        disabled={recording}
+                        onClick={() => setCustomDurationOpen((prev) => !prev)}
+                        className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold transition disabled:opacity-50 ${
+                          customDurationOpen || !isRecordDurationPreset(maxSeconds)
+                            ? "bg-white text-black"
+                            : "bg-white/15 text-white/85 hover:bg-white/25"
+                        }`}
+                      >
+                        {!isRecordDurationPreset(maxSeconds)
+                          ? formatRecordPresetLabel(maxSeconds)
+                          : "Custom"}
+                      </button>
+                    </div>
+                    {customDurationOpen && !recording && (
+                      <div className="mx-auto flex max-w-xs items-center gap-2 rounded-full bg-black/65 px-3 py-1.5 backdrop-blur">
+                        <span className="shrink-0 text-[11px] font-medium text-white/70">30s</span>
+                        <input
+                          type="range"
+                          min={MIN_RECORD_SECONDS}
+                          max={MAX_RECORD_SECONDS}
+                          step={15}
+                          value={maxSeconds}
+                          aria-label="Custom recording duration slider"
+                          onChange={(e) =>
+                            setMaxSeconds(clampRecordDuration(Number(e.target.value)))
+                          }
+                          className="h-1.5 w-full accent-white"
+                        />
+                        <span className="shrink-0 text-[11px] font-medium text-white/70">10m</span>
+                      </div>
+                    )}
+                  </div>
                   <div className="grid grid-cols-3 items-center">
                     <div className="flex justify-start">
                       {onUploadInstead && !recording && (

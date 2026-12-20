@@ -98,4 +98,10 @@ describe("uploadRecording", () => {
 
     expect(inserts[0]).toMatchObject({ caption: "beach day", sound_id: "sound-9" });
   });
+
+  it("rejects empty recordings before touching storage", async () => {
+    const empty = new Blob([], { type: "video/webm" });
+    await expect(uploadRecording(empty, "drew", "empty")).rejects.toThrow(/empty/i);
+    expect(uploads).toHaveLength(0);
+  });
 });

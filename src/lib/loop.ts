@@ -1554,6 +1554,14 @@ export async function uploadRecording(
   kids?: { kidSafe: boolean; kidAgeGroup?: "all" | "younger" | "older" | "tween" } | null,
   soundTitle?: string | null,
 ): Promise<string | null> {
+  if (blob.size === 0) {
+    throw new Error("That recording is empty. Try recording again.");
+  }
+  if (blob.size > MAX_FEED_UPLOAD_BYTES) {
+    throw new Error(
+      `That recording is ${(blob.size / (1024 * 1024)).toFixed(0)} MB. The limit is ${MAX_FEED_UPLOAD_MB} MB.`,
+    );
+  }
   const contentType = blob.type || "video/webm";
   const ext = contentType.includes("mp4") ? "mp4" : "webm";
   const {

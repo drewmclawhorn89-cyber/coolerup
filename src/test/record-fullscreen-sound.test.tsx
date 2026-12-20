@@ -88,6 +88,10 @@ vi.mock("@/lib/tiktokLink", () => ({
 vi.mock("@/components/AnimalOverlay", () => ({ AnimalOverlay: () => null }));
 vi.mock("@/components/ChristmasOverlay", () => ({ ChristmasOverlay: () => null }));
 vi.mock("@/components/TikTokVideoEditor", () => ({ TikTokVideoEditorModal: () => null }));
+vi.mock("@/components/TikTokTemplateStudio", () => ({
+  TikTokTemplateStudio: ({ open }: { open: boolean }) =>
+    open ? <div data-testid="tiktok-create-studio">Template Studio</div> : null,
+}));
 vi.mock("@/components/KidsVideoFields", () => ({ KidsVideoFields: () => null }));
 vi.mock("@/components/TikTokPostFields", () => ({ TikTokPostFields: () => null }));
 vi.mock("@/components/SoundPickerDialog", () => ({ SoundPickerDialog: () => null }));
@@ -168,7 +172,7 @@ function makeTrack(canMix = true) {
   return track;
 }
 
-describe("RecordDialog full-screen camera, clean recording UI & audible sound", () => {
+describe("RecordDialog TikTok camera UI, full-screen layout & audible sound", () => {
   beforeEach(() => {
     soundMocks.mockTracks.length = 0;
     soundMocks.mockRecorders.length = 0;
@@ -204,12 +208,13 @@ describe("RecordDialog full-screen camera, clean recording UI & audible sound", 
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     cleanup();
   });
 
-  it("renders a full-screen edge-to-edge camera above snow & banners and hides setup chrome while recording", async () => {
+  it("renders the full-screen TikTok camera buttons and hides setup controls while recording", async () => {
     render(
       <RecordDialog
         open
@@ -242,16 +247,33 @@ describe("RecordDialog full-screen camera, clean recording UI & audible sound", 
     expect(videoEl.className).not.toContain("-scale-x-100");
     expect(videoEl.style.transform).toContain("scaleX(-1)");
 
+    // Top bar & TikTok vertical right rail buttons
     expect(screen.getByRole("button", { name: "Close" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Camera resolution/i })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Switch to back camera/i })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Sound: Holiday Beat/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Switch to back camera/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Turn flash on" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Countdown timer" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Camera layout" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Teleprompter" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Speed and camera settings" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Camera resolution/i })).toBeTruthy();
+
+    // Bottom mode & duration strip + circular Effects + Upload + CAMERA / CREATE dock
+    expect(screen.getByRole("radiogroup", { name: "Recording duration" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Photo mode" })).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "Text post mode" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Effects and filters" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Upload" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "CAMERA" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "CREATE" })).toBeTruthy();
+
+    // Opening Effects drawer reveals Christmas, Animal, and Color filters cleanly
+    fireEvent.click(screen.getByRole("button", { name: "Effects and filters" }));
     expect(screen.getByRole("radiogroup", { name: "Christmas filters" })).toBeTruthy();
     expect(screen.getByRole("radiogroup", { name: "Animal filters" })).toBeTruthy();
     expect(screen.getByRole("radiogroup", { name: "Filters" })).toBeTruthy();
-    expect(screen.getByRole("radiogroup", { name: "Recording duration" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Upload" })).toBeTruthy();
 
+    // Starting recording hides all setup chrome & docks
     fireEvent.click(screen.getByRole("button", { name: "Start recording" }));
 
     expect(screen.getByRole("button", { name: "Stop recording" })).toBeTruthy();
@@ -259,14 +281,72 @@ describe("RecordDialog full-screen camera, clean recording UI & audible sound", 
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Camera resolution/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /Switch to back camera/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Turn flash on" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Countdown timer" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Sound: Holiday Beat/i })).toBeNull();
     expect(screen.queryByRole("radiogroup", { name: "Christmas filters" })).toBeNull();
     expect(screen.queryByRole("radiogroup", { name: "Animal filters" })).toBeNull();
     expect(screen.queryByRole("radiogroup", { name: "Filters" })).toBeNull();
     expect(screen.queryByRole("radiogroup", { name: "Recording duration" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Upload" })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "CREATE" })).toBeNull();
     expect(screen.getAllByText("Holiday Beat").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole("button", { name: "Mute sound" })).toBeTruthy();
+  });
+
+  it("supports Flash, 3s Countdown Timer, Layout, Teleprompter, Speed, PHOTO, TEXT, and CREATE", async () => {
+    vi.useFakeTimers();
+    render(<RecordDialog open onOpenChange={vi.fn()} username="tester" />);
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Flash toggle
+    fireEvent.click(screen.getByRole("button", { name: "Turn flash on" }));
+    expect(screen.getByRole("button", { name: "Turn flash off" })).toBeTruthy();
+
+    // Layout & Speed panels
+    fireEvent.click(screen.getByRole("button", { name: "Camera layout" }));
+    expect(screen.getByRole("button", { name: "Split" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Split" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Speed and camera settings" }));
+    expect(screen.getByRole("button", { name: "2x" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "2x" }));
+
+    // Teleprompter toggle
+    fireEvent.click(screen.getByRole("button", { name: "Teleprompter" }));
+    expect(screen.getByLabelText("Teleprompter script")).toBeTruthy();
+
+    // Countdown 3s auto-starts recording
+    fireEvent.click(screen.getByRole("button", { name: "Countdown timer" }));
+    fireEvent.click(screen.getByRole("button", { name: "3s" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start recording" }));
+    expect(screen.getByText("3")).toBeTruthy();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(screen.getByRole("button", { name: "Stop recording" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
+    fireEvent.click(screen.getByRole("button", { name: "Retake" }));
+
+    // Switch to PHOTO mode & TEXT mode & CREATE studio
+    fireEvent.click(screen.getByRole("radio", { name: "Photo mode" }));
+    expect(screen.getByRole("button", { name: "Take photo" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Text post mode" }));
+    expect(screen.getByLabelText("Text post content")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Create text post" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("tab", { name: "CREATE" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId("tiktok-create-studio")).toBeTruthy();
   });
 
   it("plays Coolerup sounds cleanly when recording starts even if Web Audio mixing falls back", async () => {

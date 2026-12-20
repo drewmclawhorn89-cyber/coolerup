@@ -35,9 +35,9 @@ export function QualitySelector({
   effectiveType?: EffectiveType;
   /** Optional connection downlink in Mbps for Auto 4K/8K display. */
   downlink?: number;
-  /** Whether 4K ($1.99/mo) is unlocked for the viewer. */
+  /** Whether 4K is unlocked through Pro, VIP, or All Access. */
   has4k?: boolean;
-  /** Whether 8K ($2.99/mo) is unlocked for the viewer. */
+  /** Whether 8K is unlocked through VIP or All Access. */
   has8k?: boolean;
   onSelect: (quality: QualityId) => void;
   /** Called when viewer picks locked 4K or 8K so the checkout modal can open. */
@@ -91,13 +91,13 @@ export function QualitySelector({
             const locked8k = option.id === "8k" && !has8k;
             const locked = locked4k || locked8k;
             const active = quality === option.id && !locked;
-            const priceLabel =
-              option.id === "8k" ? "$2.99/mo" : option.id === "4k" ? "$1.99/mo" : null;
+            const requiredPlan =
+              option.id === "8k" ? "VIP" : option.id === "4k" ? "Pro" : null;
             const hint =
               option.id === "auto"
                 ? `Auto \u00b7 playing ${autoPicks}`
-                : locked && priceLabel
-                  ? `${option.hint} \u00b7 ${priceLabel}`
+                : locked && requiredPlan
+                  ? `${option.hint} \u00b7 ${requiredPlan}`
                   : option.hint;
             const isUhd = option.id === "8k" || option.id === "4k";
             return (
@@ -134,7 +134,7 @@ export function QualitySelector({
                     </span>
                     {isUhd && (
                       <span className="rounded bg-white/15 px-1 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[#25F4EE]">
-                        {locked && priceLabel ? priceLabel : "UHD"}
+                        {locked && requiredPlan ? requiredPlan : "UHD"}
                       </span>
                     )}
                   </span>
@@ -157,8 +157,8 @@ export function QualitySelector({
           {has8k
             ? "Auto adjusts up to 4K & 8K based on your connection."
             : has4k
-              ? "Auto adjusts up to 4K. 8K Ultra HD is $2.99/mo."
-              : "1080p is free. 4K is $1.99/mo and 8K is $2.99/mo."}
+              ? "Auto adjusts up to 4K. 8K Ultra HD requires VIP."
+              : "1080p is free. 4K requires Pro and 8K requires VIP."}
         </p>
       </div>
     </div>

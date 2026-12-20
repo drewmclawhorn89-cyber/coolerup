@@ -1132,13 +1132,13 @@ export function TikTokTemplateStudio({
                         aria-pressed={active}
                         onClick={() => {
                           if (locked) {
-                            const target = planById(opt.id);
+                            const target = planById(opt.id === "8k" ? "vip" : "pro");
                             if (target) setUpgradePlan(target);
                             else
                               toast.info(
                                 opt.id === "8k"
-                                  ? "8K Ultra HD is $2.99/mo in Subscriptions."
-                                  : "4K Ultra HD is $1.99/mo in Subscriptions.",
+                                  ? "8K Ultra HD is included with VIP."
+                                  : "4K Ultra HD is included with Pro.",
                               );
                             return;
                           }

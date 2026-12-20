@@ -39,7 +39,7 @@ function PaywallPage() {
             Plans
           </h1>
           <p className="text-xs text-white/70">
-            Compare Plus, Pro, and VIP subscriptions and optional 4K and 8K add-ons.
+            Compare Plus, Pro, and VIP subscriptions. Pro includes 4K; VIP includes 4K and 8K.
           </p>
         </div>
       </header>

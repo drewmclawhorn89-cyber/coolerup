@@ -38,9 +38,14 @@ beforeEach(() => {
 });
 
 describe("server plan entitlements", () => {
-  it("recognizes an account-backed VIP trial", async () => {
+  it("recognizes account-backed Pro and VIP trial quality", async () => {
+    state.trials = [{ plan_id: "pro" }];
+    await expect(callerPlanId("user-123")).resolves.toBe("pro");
+    await expect(callerQualityTier("user-123")).resolves.toBe("4k");
+
     state.trials = [{ plan_id: "vip" }];
     await expect(callerPlanId("user-123")).resolves.toBe("vip");
+    await expect(callerQualityTier("user-123")).resolves.toBe("8k");
   });
 
   it("recognizes a paid Pro plan and its included Plus benefits", async () => {
@@ -67,15 +72,18 @@ describe("server plan entitlements", () => {
     await expect(callerQualityTier("user-123")).resolves.toBe("8k");
   });
 
-  it("keeps 4k ($1.99/mo) and 8k ($2.99/mo) quality tiers independent from VIP", async () => {
-    state.paid = [{ plan_id: "vip" }];
+  it("gives Pro 4K and VIP 8K without honoring historical quality add-ons", async () => {
+    state.paid = [{ plan_id: "plus" }];
     await expect(callerQualityTier("user-123")).resolves.toBe("1080p");
 
-    state.paid = [{ plan_id: "vip" }, { plan_id: "4k" }];
-    await expect(callerPlanId("user-123")).resolves.toBe("vip");
+    state.paid = [{ plan_id: "pro" }];
     await expect(callerQualityTier("user-123")).resolves.toBe("4k");
 
-    state.paid = [{ plan_id: "8k" }];
+    state.paid = [{ plan_id: "vip" }];
     await expect(callerQualityTier("user-123")).resolves.toBe("8k");
+
+    state.paid = [{ plan_id: "4k" }, { plan_id: "8k" }];
+    await expect(callerPlanId("user-123")).resolves.toBeNull();
+    await expect(callerQualityTier("user-123")).resolves.toBe("1080p");
   });
 });

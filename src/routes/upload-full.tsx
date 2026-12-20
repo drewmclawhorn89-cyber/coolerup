@@ -553,13 +553,13 @@ function UploadFullPage() {
                       disabled={busy}
                       onClick={() => {
                         if (locked) {
-                          const target = planById(opt.id);
+                          const target = planById(opt.id === "8k" ? "vip" : "pro");
                           if (target) setUpgradePlan(target);
                           else
                             toast.info(
                               opt.id === "8k"
-                                ? "8K Ultra HD is $2.99/mo in Subscriptions."
-                                : "4K Ultra HD is $1.99/mo in Subscriptions.",
+                                ? "8K Ultra HD is included with VIP."
+                                : "4K Ultra HD is included with Pro.",
                             );
                           return;
                         }
@@ -575,7 +575,7 @@ function UploadFullPage() {
                       {locked && (
                         <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-amber-500">
                           <Lock className="size-3" />
-                          {opt.id === "8k" ? "$2.99/mo" : "$1.99/mo"}
+                          {opt.id === "8k" ? "VIP" : "Pro"}
                         </span>
                       )}
                     </button>

@@ -378,9 +378,9 @@ export function getSubscription(handle?: string | null): Subscription | null {
 }
 
 /**
- * Active paid 4K ($1.99/mo) or 8K ($2.99/mo) quality subscription for this handle
- * (or lifetime "all" access when active). Stored separately so it never
- * overwrites Plus / Pro / VIP perks.
+ * Historical quality add-on record for this handle (or lifetime All Access).
+ * Kept readable so settled purchases remain intact; these rows no longer grant
+ * 4K or 8K. Quality access comes from Pro, VIP, or All Access.
  */
 export function getQualitySubscription(handle?: string | null): Subscription | null {
   if (!handle || typeof window === "undefined") return null;
@@ -520,9 +520,8 @@ export function activatePaidSubscription(
 }
 
 /**
- * Unlock a free subscription tier (Plus = 100, Pro = 200, VIP = 300 followers)
- * after verifying the follower threshold. Paid plans (4K, 8K) cannot be
- * activated for free.
+ * Unlock an eligible free subscription tier after verifying its follower
+ * threshold. Historical 4K/8K add-on ids are not subscription plans.
  */
 export function activateFreeSubscription(
   handle: string,

@@ -296,16 +296,16 @@ export function YouTubePlayer({
   const pickQuality = (q: Quality) => {
     if (gateQuality && q === "8k" && !qualityEntitlement.has8k) {
       setQualityOpen(false);
-      const p = planById("8k");
+      const p = planById("vip");
       if (p) setUpgradePlan(p);
-      else toast.info("8K Ultra HD is $2.99/mo in Subscriptions.");
+      else toast.info("8K Ultra HD is included with VIP.");
       return;
     }
     if (gateQuality && q === "4k" && !qualityEntitlement.has4k) {
       setQualityOpen(false);
-      const p = planById("4k");
+      const p = planById("pro");
       if (p) setUpgradePlan(p);
-      else toast.info("4K Ultra HD is $1.99/mo in Subscriptions.");
+      else toast.info("4K Ultra HD is included with Pro.");
       return;
     }
     const el = videoRef.current;
@@ -570,7 +570,7 @@ export function YouTubePlayer({
                           {locked && (
                             <span className="flex items-center gap-1 text-[11px] font-semibold text-amber-300">
                               <Lock className="h-3 w-3" />
-                              {q === "8k" ? "$2.99/mo" : "$1.99/mo"}
+                              {q === "8k" ? "VIP" : "Pro"}
                             </span>
                           )}
                         </button>

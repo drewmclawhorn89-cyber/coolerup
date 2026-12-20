@@ -21,7 +21,7 @@ export const startSubscriptionTrial = createServerFn({ method: "POST" })
     if (plan && plan.price > 0) {
       return {
         ok: false,
-        error: "4K Ultra HD ($1.99/mo) and 8K Ultra HD ($2.99/mo) do not include a free trial.",
+        error: `${plan.label} is not available through this free-trial option.`,
       };
     }
     if (!plan || !PLANS.some((p) => p.id === data.planId)) {

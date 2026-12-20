@@ -33,11 +33,13 @@ describe("subscription billing periods", () => {
       billing: "yearly",
     });
   });
-  it("keeps Ultra HD monthly-only and All Access unavailable for purchase", () => {
-    expect(subscriptionPriceCents("4k", "monthly")).toBe(199);
-    expect(subscriptionPriceCents("8k", "monthly")).toBe(299);
+  it("does not sell standalone Ultra HD add-ons or All Access", () => {
+    expect(subscriptionPriceCents("4k", "monthly")).toBeNull();
+    expect(subscriptionPriceCents("8k", "monthly")).toBeNull();
     expect(subscriptionPriceCents("4k", "yearly")).toBeNull();
     expect(subscriptionPriceCents("8k", "yearly")).toBeNull();
+    expect(venmoPurchaseDetails({ purpose: "plan", planId: "4k" })).toBeNull();
+    expect(venmoPurchaseDetails({ purpose: "plan", planId: "8k" })).toBeNull();
     expect(venmoPurchaseDetails({ purpose: "plan", planId: "all" })).toBeNull();
   });
   it("does not offer an unknown yearly purchase", () => {

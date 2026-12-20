@@ -978,7 +978,7 @@ function Settings() {
             <div className={cardClass}>
               <h3 className="text-base font-semibold text-white">Subscriptions</h3>
               <p className="mt-1 text-sm text-white/60">
-                Compare Plus, Pro, and VIP subscriptions, and separate 4K and 8K add-ons.
+                Compare Plus, Pro, and VIP subscriptions. Pro includes 4K; VIP includes 4K and 8K.
               </p>
               <div className="mt-3 space-y-2">
                 <button
@@ -1576,8 +1576,8 @@ function Settings() {
             <div className={cardClass}>
               <h3 className="text-base font-semibold text-white">Video Quality</h3>
               <p className="mt-1 text-sm text-white/60">
-                Auto adjusts based on your connection. 4K ($1.99/mo) &amp; 8K ($2.99/mo) plans
-                unlock Ultra HD streaming.
+                Auto adjusts based on your connection. Pro unlocks 4K, and VIP unlocks 4K and 8K
+                Ultra HD streaming.
               </p>
               <div className="mt-3 space-y-1.5">
                 {QUALITY_OPTIONS.map((option) => {
@@ -1591,7 +1591,7 @@ function Settings() {
                       type="button"
                       onClick={() => {
                         if (locked) {
-                          const target = planById(option.id);
+                          const target = planById(option.id === "8k" ? "vip" : "pro");
                           if (target) setUpgradeQualityPlan(target);
                           else setShowSubscriptions(true);
                           return;
@@ -1615,7 +1615,7 @@ function Settings() {
                           {locked && (
                             <span className="inline-flex items-center gap-1 rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
                               <Lock className="h-2.5 w-2.5" />
-                              {option.id === "8k" ? "$2.99/mo" : "$1.99/mo"}
+                              {option.id === "8k" ? "VIP" : "Pro"}
                             </span>
                           )}
                         </span>
@@ -1636,8 +1636,8 @@ function Settings() {
                 Camera, Live &amp; Studio Resolution
               </h3>
               <p className="mt-1 text-sm text-white/60">
-                Choose how sharp camera recordings, photos, live streams, and templates export (4K
-                is $1.99/mo and 8K is $2.99/mo).
+                Choose how sharp camera recordings, photos, live streams, and templates export. 4K
+                requires Pro, and 8K requires VIP.
               </p>
               <div className="mt-3 space-y-1.5">
                 {CAPTURE_RESOLUTION_OPTIONS.map((option) => {
@@ -1651,7 +1651,7 @@ function Settings() {
                       type="button"
                       onClick={() => {
                         if (locked) {
-                          const target = planById(option.id);
+                          const target = planById(option.id === "8k" ? "vip" : "pro");
                           if (target) setUpgradeQualityPlan(target);
                           else setShowSubscriptions(true);
                           return;
@@ -1673,7 +1673,7 @@ function Settings() {
                             (locked ? (
                               <span className="inline-flex items-center gap-1 rounded bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
                                 <Lock className="h-2.5 w-2.5" />
-                                {option.id === "8k" ? "$2.99/mo" : "$1.99/mo"}
+                                {option.id === "8k" ? "VIP" : "Pro"}
                               </span>
                             ) : (
                               <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#25F4EE]">

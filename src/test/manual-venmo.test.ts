@@ -7,6 +7,8 @@ describe("Venmo purchase catalogue", () => {
   it("does not offer unknown or grant-only plans", () => {
     expect(venmoPurchaseDetails({ purpose: "plan", planId: "all" })).toBeNull();
     expect(venmoPurchaseDetails({ purpose: "plan", planId: "fake" })).toBeNull();
+    expect(venmoPurchaseDetails({ purpose: "plan", planId: "4k" })).toBeNull();
+    expect(venmoPurchaseDetails({ purpose: "plan", planId: "8k" })).toBeNull();
   });
   it("does not bypass creator membership or paid video payment gates", () => {
     expect(venmoPurchaseDetails({ purpose: "membership", creatorId: "creator" })).toBeNull();
@@ -232,7 +234,7 @@ describe("atomic manual Venmo approval", () => {
   it.each([
     ["4k", 199],
     ["8k", 299],
-  ] as const)("approves %s without replacing a base plan", async (plan, cents) => {
+  ] as const)("settles historical %s orders without replacing a base plan", async (plan, cents) => {
     await seed(plan, cents);
     await db.query(
       "INSERT INTO user_subscriptions(user_id,plan_id,status) VALUES($1,'vip','active')",

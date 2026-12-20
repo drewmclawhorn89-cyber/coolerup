@@ -23,7 +23,10 @@ describe("paid plan picker", () => {
     expect(screen.getByRole("button", { name: "Subscribe to VIP · $72.00/year" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Subscribe to Pro · $48.00/year" }));
     expect(screen.getByRole("dialog")).toHaveTextContent("pro:yearly");
-    expect(screen.getByRole("button", { name: /Subscribe to 4K.*1[.]99\/mo/ })).toBeVisible();
+    expect(screen.getByText(/4K Ultra HD \(2160p\) streaming/)).toBeVisible();
+    expect(screen.getByText(/8K Ultra HD \(4320p\) streaming/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Subscribe to 4K/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Subscribe to 8K/ })).not.toBeInTheDocument();
   });
 
   it("asks signed-out visitors to sign in before checkout", () => {

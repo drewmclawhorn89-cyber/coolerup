@@ -1110,7 +1110,7 @@ export function TikTokTemplateStudio({
                 <div>
                   <span className="text-xs font-semibold text-zinc-200">Export resolution</span>
                   {gateQuality && (!qualityEntitlement.has4k || !qualityEntitlement.has8k) && (
-                    <p className="text-[10px] text-zinc-400">4K $1.99/mo · 8K $2.99/mo</p>
+                    <p className="text-[10px] text-zinc-400">4K requires Pro · 8K requires VIP</p>
                   )}
                 </div>
                 <div

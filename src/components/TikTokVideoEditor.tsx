@@ -764,13 +764,13 @@ export function TikTokVideoEditor({
                       aria-pressed={selected}
                       onClick={() => {
                         if (locked) {
-                          const target = planById(opt.id);
+                          const target = planById(opt.id === "8k" ? "vip" : "pro");
                           if (target) setUpgradePlan(target);
                           else
                             toast.info(
                               opt.id === "8k"
-                                ? "8K Ultra HD is $2.99/mo in Subscriptions."
-                                : "4K Ultra HD is $1.99/mo in Subscriptions.",
+                                ? "8K Ultra HD is included with VIP."
+                                : "4K Ultra HD is included with Pro.",
                             );
                           return;
                         }
@@ -795,7 +795,7 @@ export function TikTokVideoEditor({
               </div>
               {gateQuality && (!qualityEntitlement.has4k || !qualityEntitlement.has8k) && (
                 <p className="text-[10px] text-muted-foreground">
-                  4K export is $1.99/mo · 8K export is $2.99/mo
+                  4K export requires Pro · 8K export requires VIP
                 </p>
               )}
             </div>

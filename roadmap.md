@@ -1,5 +1,7 @@
 # Roadmap
 
+- [ ] Include 4K Ultra HD with Pro and 8K/4K with VIP only; retire separate Ultra HD add-ons, update every quality gate and upgrade prompt, and verify paid/trial entitlements and plan screens.
+
 - [ ] Repair all sign-in methods: same Cloud accounts on public domains, phone codes, email failures, and installed-app callbacks; verify sign-in and account persistence.
 
 - [x] Restore the earlier sound and mute behavior: feed opens muted, the floating Tap for sound/Mute sound control returns, and Share has no sound control. Uploaded feed video mute/unmute, Share and reload verified on a phone-sized preview; other playback surfaces match the earlier version.

@@ -5,7 +5,6 @@ import {
   LIFETIME_PLAN,
   PLAN_FOLLOWER_REQUIREMENTS,
   PLANS,
-  QUALITY_PLANS,
   aiCallPlan,
   backgroundPlayPlan,
   formatPlanPrice,
@@ -19,6 +18,7 @@ import {
   planIncludesMusicOffline,
   planIncludesOffline,
   planPriceCents,
+  qualityPlanId,
   requiredFollowersForPlan,
   type Plan,
   type QualityPlanId,
@@ -57,7 +57,6 @@ export {
   LIFETIME_PLAN,
   PLAN_FOLLOWER_REQUIREMENTS,
   PLANS,
-  QUALITY_PLANS,
   isQualityPlanId,
   planById,
   planIncludesAiCall,
@@ -65,6 +64,7 @@ export {
   planIncludesMusicOffline,
   planIncludesOffline,
   planPriceCents,
+  qualityPlanId,
   aiCallPlan,
   backgroundPlayPlan,
   musicOfflinePlan,
@@ -706,11 +706,8 @@ export function hasPlanAccess(handle: string | null | undefined, planId: string)
   if (sub && isActive(sub)) plans.push(sub.planId);
 
   if (planId === "4k" || planId === "8k") {
-    if (plans.includes("all")) return true;
-    const qualitySub = getQualitySubscription(handle);
-    if (!qualitySub || !isActive(qualitySub)) return false;
-    if (qualitySub.planId === "all" || qualitySub.planId === "8k") return true;
-    return planId === "4k" && qualitySub.planId === "4k";
+    const requiredQualityPlan = PLAN_RANK[qualityPlanId(planId)] ?? Number.MAX_SAFE_INTEGER;
+    return plans.some((actual) => (PLAN_RANK[actual] ?? 0) >= requiredQualityPlan);
   }
 
   const required = PLAN_RANK[planId];
@@ -719,12 +716,12 @@ export function hasPlanAccess(handle: string | null | undefined, planId: string)
   return plans.some((actual) => (PLAN_RANK[actual] ?? 0) >= required);
 }
 
-/** True when the account has active 4K ($1.99/mo), 8K ($2.99/mo), or All Access. */
+/** True when Pro, VIP, or All Access is live (paid, code, lifetime, or trial). */
 export function has4kAccess(handle?: string | null): boolean {
   return hasPlanAccess(handle, "4k");
 }
 
-/** True when the account has active 8K ($2.99/mo) or All Access. */
+/** True when VIP or All Access is live (paid, code, lifetime, or trial). */
 export function has8kAccess(handle?: string | null): boolean {
   return hasPlanAccess(handle, "8k");
 }
@@ -995,7 +992,7 @@ export function useQualityEntitlement(handle?: string | null): {
   sub: Subscription | null;
 } {
   usePlanEntitlementSync(handle);
-  const sub = useQualitySubscription(handle);
+  const sub = useSubscription(handle);
   return {
     has4k: has4kAccess(handle),
     has8k: has8kAccess(handle),

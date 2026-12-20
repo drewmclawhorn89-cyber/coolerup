@@ -86,6 +86,7 @@ export const PLANS: Plan[] = [
       "Pro badge on your profile",
       "200 Coolerup AI text messages per month · resets on the 1st at midnight UTC",
       "Ad-free feed and Videos-tab viewing",
+      "4K Ultra HD (2160p) streaming, recording, live streams, and exports",
       "Save up to 50 videos offline on this device",
       "Save up to 50 songs offline on this device",
       "Exclusive profile tops and names",
@@ -94,6 +95,7 @@ export const PLANS: Plan[] = [
     musicOffline: true,
     backgroundPlay: false,
     aiCall: false,
+    maxQuality: "4k",
   },
   {
     id: "vip",
@@ -105,6 +107,8 @@ export const PLANS: Plan[] = [
       "VIP badge on your profile",
       "300 Coolerup AI text messages per month · resets on the 1st at midnight UTC",
       "Ad-free feed and Videos-tab viewing",
+      "8K Ultra HD (4320p) streaming, recording, live streams, and exports",
+      "Includes 4K Ultra HD (2160p)",
       "Offline video downloads · no video-count limit",
       "Offline music downloads · no song-count limit",
       "Exclusive profile tops and names",
@@ -116,57 +120,22 @@ export const PLANS: Plan[] = [
     musicOffline: true,
     backgroundPlay: true,
     aiCall: true,
-  },
-];
-
-/**
- * Paid Ultra HD video quality plans. Kept separate from `PLANS` so 4K ($1.99/mo)
- * and 8K ($2.99/mo) stay monthly add-ons and never overwrite Plus/Pro/VIP.
- */
-export const QUALITY_PLANS: Plan[] = [
-  {
-    id: "4k",
-    label: "4K Ultra HD",
-    emoji: "✨",
-    price: 1.99,
-    requiredFollowers: 0,
-    perks: [
-      "Watch, record, go live & export in 4K (2160p) Ultra HD",
-      "Automatic smart 4K playback on fast connections",
-      "Monthly subscription · $1.99/mo · cancel anytime",
-    ],
-    offline: false,
-    musicOffline: false,
-    backgroundPlay: false,
-    aiCall: false,
-    maxQuality: "4k",
-  },
-  {
-    id: "8k",
-    label: "8K Ultra HD",
-    emoji: "💎",
-    price: 2.99,
-    requiredFollowers: 0,
-    perks: [
-      "Watch, record, go live & export in 8K (4320p) Ultra HD",
-      "Includes full 4K (2160p) Ultra HD access",
-      "Maximum bitrate capture, live screen-share & studio export",
-      "Monthly subscription · $2.99/mo · cancel anytime",
-    ],
-    offline: false,
-    musicOffline: false,
-    backgroundPlay: false,
-    aiCall: false,
     maxQuality: "8k",
   },
 ];
 
-export const ALL_PLANS: Plan[] = [...PLANS, ...QUALITY_PLANS];
+export const ALL_PLANS: Plan[] = PLANS;
 
+/** Quality identifiers remain only for reading historical subscription rows. */
 export type QualityPlanId = "4k" | "8k";
 
 export function isQualityPlanId(id?: string | null): id is QualityPlanId {
   return id === "4k" || id === "8k";
+}
+
+/** The subscription required when someone chooses a locked Ultra HD option. */
+export function qualityPlanId(quality: QualityPlanId): "pro" | "vip" {
+  return quality === "8k" ? "vip" : "pro";
 }
 
 /**
@@ -201,7 +170,7 @@ export const LIFETIME_PLAN: Plan = {
 
 export function planById(id?: string | null): Plan | undefined {
   if (id === LIFETIME_PLAN.id) return LIFETIME_PLAN;
-  return PLANS.find((p) => p.id === id) ?? QUALITY_PLANS.find((p) => p.id === id);
+  return PLANS.find((p) => p.id === id);
 }
 
 /** Followers required to unlock the given plan id (0 when unknown or all-access). */

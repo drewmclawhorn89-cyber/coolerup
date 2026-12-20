@@ -1,5 +1,5 @@
-/** Minimum camera recording length in seconds (30 seconds). */
-export const MIN_RECORD_SECONDS = 30;
+/** Minimum camera recording length in seconds (15 seconds). */
+export const MIN_RECORD_SECONDS = 15;
 
 /** Maximum camera recording length in seconds (10 minutes). */
 export const MAX_RECORD_SECONDS = 600;
@@ -7,16 +7,16 @@ export const MAX_RECORD_SECONDS = 600;
 /** Default camera recording length when opening the recorder (1 minute). */
 export const DEFAULT_RECORD_SECONDS = 60;
 
-/** Quick-tap duration presets spanning 30 seconds to 10 minutes. */
-export const RECORD_DURATION_PRESETS = [30, 60, 180, 300, 600] as const;
+/** Quick-tap duration presets spanning 15 seconds to 10 minutes. */
+export const RECORD_DURATION_PRESETS = [15, 30, 60, 180, 300, 600] as const;
 
-/** Clamp any duration input cleanly into the supported 30s–10m range. */
+/** Clamp any duration input cleanly into the supported 15s–10m range. */
 export function clampRecordDuration(seconds: number): number {
   if (!Number.isFinite(seconds)) return DEFAULT_RECORD_SECONDS;
   return Math.min(MAX_RECORD_SECONDS, Math.max(MIN_RECORD_SECONDS, Math.round(seconds)));
 }
 
-/** Short label for duration selector buttons and descriptions ("30s", "1m", "1m 30s", "10m"). */
+/** Short label for duration selector buttons and descriptions ("15s", "30s", "1m", "1m 30s", "10m"). */
 export function formatRecordPresetLabel(seconds: number): string {
   const safe = clampRecordDuration(seconds);
   if (safe < 60) return `${safe}s`;

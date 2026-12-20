@@ -174,22 +174,28 @@ export function createSoundTrack(
     }
   });
 
-  const resume = () => {
-    if (context && context.state === "suspended") {
-      void context.resume().catch(() => {});
+  const resume = async (): Promise<boolean> => {
+    if (!context || fallbackElement) return true;
+    if (context.state === "suspended") {
+      try {
+        await context.resume();
+      } catch {
+        return false;
+      }
     }
+    return context.state === "running";
   };
 
   const play = async (): Promise<boolean> => {
     if (disposed) return false;
     wantPlay = true;
-    resume();
+    const contextRunning = await resume();
     const audio = activeAudio();
     audio.muted = mutedState;
     audio.volume = 1;
     try {
       await audio.play();
-      return true;
+      return contextRunning;
     } catch {
       return false;
     }
@@ -223,7 +229,7 @@ export function createSoundTrack(
     if (!mixable || !context || !source) {
       throw new Error("Audio mixing unavailable");
     }
-    resume();
+    void resume();
     const destination = context.createMediaStreamDestination();
 
     const micTracks = cameraStream.getAudioTracks();

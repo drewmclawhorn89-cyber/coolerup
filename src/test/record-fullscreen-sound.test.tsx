@@ -334,13 +334,20 @@ describe("RecordDialog TikTok camera UI, full-screen layout & audible sound", ()
     fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
     fireEvent.click(screen.getByRole("button", { name: "Retake" }));
 
-    // Switch to PHOTO mode & TEXT mode & CREATE studio
+    // Switch to PHOTO mode & TEXT mode & back to 15s without losing the <video> stream element
     fireEvent.click(screen.getByRole("radio", { name: "Photo mode" }));
     expect(screen.getByRole("button", { name: "Take photo" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("radio", { name: "Text post mode" }));
     expect(screen.getByLabelText("Text post content")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Create text post" })).toBeTruthy();
+
+    // Camera <video> stays mounted across TEXT mode so returning to 15s keeps live video
+    const videoElDuringText = screen.getByRole("dialog").querySelector("video") as HTMLVideoElement;
+    expect(videoElDuringText).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Record up to 15s" }));
+    expect(screen.getByText("0:00 / 0:15")).toBeTruthy();
+    expect(screen.getByRole("dialog").querySelector("video")).toBe(videoElDuringText);
 
     fireEvent.click(screen.getByRole("tab", { name: "CREATE" }));
     await act(async () => {
@@ -400,7 +407,7 @@ describe("RecordDialog TikTok camera UI, full-screen layout & audible sound", ()
     expect(soundMocks.setYouTubeSoundOverlayMuted).toHaveBeenCalledWith(true, "record-dialog");
   });
 
-  it("falls back in sound-mixer to non-CORS <audio> playback if CORS blocks Web Audio", async () => {
+  it("detects suspended AudioContext in sound-mixer and falls back cleanly on CORS error", async () => {
     const createdAudios: FakeAudio[] = [];
     class FakeAudio {
       src = "";
@@ -430,8 +437,11 @@ describe("RecordDialog TikTok camera UI, full-screen layout & audible sound", ()
         for (const cb of this.listeners.get("error") ?? []) cb();
       }
     }
+    let ctxState: "suspended" | "running" = "suspended";
     class MockAudioContext {
-      state = "running";
+      get state() {
+        return ctxState;
+      }
       destination = {};
       resume = vi.fn(async () => undefined);
       close = vi.fn(async () => undefined);
@@ -449,8 +459,15 @@ describe("RecordDialog TikTok camera UI, full-screen layout & audible sound", ()
     expect(track.canMix).toBe(true);
     expect(track.failed).toBe(false);
 
-    await track.play();
+    // Suspended AudioContext reports blocked (false) so UI shows Tap to hear sound
+    const blocked = await track.play();
+    expect(blocked).toBe(false);
     expect(createdAudios[0]!.play).toHaveBeenCalledTimes(1);
+
+    // Once resumed on tap, play() reports audible (true)
+    ctxState = "running";
+    const resumed = await track.play();
+    expect(resumed).toBe(true);
 
     createdAudios[0]!.triggerError();
 

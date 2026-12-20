@@ -263,6 +263,7 @@ export function RecordDialog({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const stoppingRef = useRef(false);
   const discardRef = useRef(false);
   const startedAtRef = useRef(0);
   const drawRef = useRef(0);
@@ -429,9 +430,14 @@ export function RecordDialog({
   }, [open, chosenSound?.id]);
 
   // Drive YouTube Music sounds through the shared 200x200 YT.Player overlay so
-  // speakers play audibly during preview and stay synced (no iframe reload) on record.
+  // speakers play audibly during preview, recording, and unbaked post-capture review.
+  const shouldPlayReviewSound = Boolean(
+    recordedBlob && chosenSound && (!bakedRef.current || capturedKind === "photo"),
+  );
+  const shouldPlayYouTube = Boolean(open && youTubeId && (showCamera || shouldPlayReviewSound));
+
   useEffect(() => {
-    if (!open || !showCamera || !youTubeId) {
+    if (!shouldPlayYouTube || !youTubeId) {
       stopYouTubeSoundOverlay(RECORD_YOUTUBE_OWNER);
       return;
     }
@@ -446,7 +452,7 @@ export function RecordDialog({
       stopYouTubeSoundOverlay(RECORD_YOUTUBE_OWNER);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, showCamera, youTubeId, chosenSound?.id]);
+  }, [shouldPlayYouTube, youTubeId, chosenSound?.id]);
 
   // Once the user taps inside the temporary YouTube escape-hatch player to unmute
   // on iOS, tuck it back off-screen so the full-screen camera stays clean.
@@ -456,18 +462,26 @@ export function RecordDialog({
     }
   }, [isYtMine, ytOverlay.visible, ytOverlay.status]);
 
-  // Pause Coolerup sound during post-record preview and restart it on retake.
+  // Pause Coolerup sound during baked video review, keep playing on unbaked/photo
+  // preview, and restart cleanly on retake.
   useEffect(() => {
     const track = soundTrackRef.current;
     if (!track) return;
     if (recordedBlob) {
-      track.pause();
-      setSoundPlayBlocked(false);
+      if (bakedRef.current && capturedKind === "video") {
+        track.pause();
+        setSoundPlayBlocked(false);
+      } else if (!soundMutedRef.current) {
+        track.seekToStart();
+        void track.play().then((ok) => setSoundPlayBlocked(!ok));
+      }
     } else {
       track.seekToStart();
-      void track.play().then((ok) => setSoundPlayBlocked(!ok));
+      if (!soundMutedRef.current) {
+        void track.play().then((ok) => setSoundPlayBlocked(!ok));
+      }
     }
-  }, [recordedBlob]);
+  }, [recordedBlob, capturedKind]);
 
   // After recording a video, ask "Add sound?" once (TikTok's post-record step) — but
   // skip it when the video was already recorded with a sound or for photo/text mode.
@@ -496,7 +510,23 @@ export function RecordDialog({
     let cancelled = false;
     setCameraState("loading");
 
-    getUserMediaWithFallback(captureRes, facingMode, true)
+    const openStream = async () => {
+      try {
+        return await getUserMediaWithFallback(captureRes, facingMode, true);
+      } catch (err: unknown) {
+        const name = err instanceof DOMException ? err.name : "";
+        if (
+          name === "NotFoundError" ||
+          name === "DevicesNotFoundError" ||
+          name === "OverconstrainedError"
+        ) {
+          return await getUserMediaWithFallback(captureRes, facingMode, false);
+        }
+        throw err;
+      }
+    };
+
+    openStream()
       .then((stream) => {
         if (cancelled) {
           stream.getTracks().forEach((t) => t.stop());
@@ -528,6 +558,17 @@ export function RecordDialog({
       streamRef.current = null;
     };
   }, [open, facingMode, captureRes, recordedBlob, cameraAttempt]);
+
+  // Re-attach the active camera stream whenever switching back from TEXT mode or review.
+  useEffect(() => {
+    if (!open || !showCamera || captureMode === "text") return;
+    const videoEl = videoRef.current;
+    const stream = streamRef.current;
+    if (videoEl && stream) {
+      if (videoEl.srcObject !== stream) videoEl.srcObject = stream;
+      videoEl.play().catch(() => {});
+    }
+  }, [open, showCamera, captureMode]);
 
   useEffect(() => {
     if (!recordedBlob) {
@@ -563,7 +604,14 @@ export function RecordDialog({
   async function startRecording() {
     const stream = streamRef.current;
     if (!stream || cameraState !== "ready") return;
+    const videoTracks = stream.getVideoTracks();
+    if (videoTracks.length > 0 && videoTracks.every((t) => t.readyState === "ended")) {
+      toast.error("Camera disconnected — reconnecting…");
+      setCameraAttempt((n) => n + 1);
+      return;
+    }
 
+    stoppingRef.current = false;
     setActiveTool("none");
     setCustomDurationOpen(false);
     setCapturedKind("video");
@@ -614,9 +662,11 @@ export function RecordDialog({
       canvas.height = videoEl.videoHeight;
       const ctx = canvas.getContext("2d");
       if (ctx) {
-        ctx.filter = filter.css;
         const draw = () => {
+          ctx.save();
+          if ("filter" in ctx) ctx.filter = filterId !== "none" ? filter.css : "none";
           ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+          ctx.restore();
           drawAnimal(ctx, animal, faceRef.current);
           drawChristmasEffect(ctx, christmasEffect, faceRef.current, {
             width: canvas.width,
@@ -650,11 +700,16 @@ export function RecordDialog({
     };
     recorder.onstop = () => {
       recorderRef.current = null;
+      stoppingRef.current = false;
       cancelAnimationFrame(drawRef.current);
       releaseMixRef.current?.();
       releaseMixRef.current = null;
       setRecording(false);
-      if (discardRef.current || chunks.length === 0) return;
+      if (discardRef.current) return;
+      if (chunks.length === 0) {
+        toast.error("Recording was too short — try recording a bit longer.");
+        return;
+      }
       setRecordedBlob(new Blob(chunks, { type: recorder.mimeType || mimeType || "video/webm" }));
     };
 
@@ -667,7 +722,14 @@ export function RecordDialog({
 
   function stopRecording() {
     const recorder = recorderRef.current;
-    if (recorder && recorder.state !== "inactive") recorder.stop();
+    if (!recorder || recorder.state === "inactive" || stoppingRef.current) return;
+    stoppingRef.current = true;
+    try {
+      if (typeof recorder.requestData === "function") recorder.requestData();
+    } catch {
+      /* some browsers disallow requestData right before stop */
+    }
+    recorder.stop();
   }
 
   function snapPhoto() {
@@ -797,6 +859,7 @@ export function RecordDialog({
   function handleSelectSound(nextSound: Sound | null) {
     setSoundMuted(false);
     setSoundPlayBlocked(false);
+    if (recordedBlob) bakedRef.current = false;
     setChosenSound(nextSound);
     if (!nextSound) {
       primedAudioRef.current = null;
@@ -806,21 +869,17 @@ export function RecordDialog({
     const nextYtId = isYouTubeSound(nextSound) ? youtubeSongId(nextSound) : null;
     if (nextYtId) {
       primedAudioRef.current = null;
-      if (!recordedBlob) {
-        void playYouTubeSoundOverlay({
-          videoId: nextYtId,
-          owner: RECORD_YOUTUBE_OWNER,
-          start: youtubeClipStart(nextSound.id),
-          muted: false,
-          volume: 100,
-        });
-      }
+      void playYouTubeSoundOverlay({
+        videoId: nextYtId,
+        owner: RECORD_YOUTUBE_OWNER,
+        start: youtubeClipStart(nextSound.id),
+        muted: false,
+        volume: 100,
+      });
       return;
     }
     stopYouTubeSoundOverlay(RECORD_YOUTUBE_OWNER);
-    if (!recordedBlob) {
-      primedAudioRef.current = primeAudioElement();
-    }
+    primedAudioRef.current = primeAudioElement();
   }
 
   function handleToggleSoundMute() {
@@ -1053,7 +1112,7 @@ export function RecordDialog({
         >
           <DialogTitle className="sr-only">Record a video</DialogTitle>
           <DialogDescription className="sr-only">
-            Record a video from 30 seconds to 10 minutes ({formatRecordPresetLabel(maxSeconds)}{" "}
+            Record a video from 15 seconds to 10 minutes ({formatRecordPresetLabel(maxSeconds)}{" "}
             selected), take a photo, or compose a text post.
           </DialogDescription>
 
@@ -1069,39 +1128,7 @@ export function RecordDialog({
             {/* Main TikTok full-bleed camera / text / preview stage */}
             <div className="relative min-h-0 flex-1 overflow-hidden bg-black">
               {showCamera ? (
-                captureMode === "text" ? (
-                  <div
-                    className="absolute inset-0 flex flex-col items-center justify-center px-6 pb-48 pt-24"
-                    style={{ background: activeTextBackdrop.css }}
-                  >
-                    <textarea
-                      value={textBody}
-                      onChange={(e) => setTextBody(e.target.value)}
-                      maxLength={280}
-                      placeholder="Type something..."
-                      aria-label="Text post content"
-                      rows={4}
-                      className="w-full max-w-md resize-none bg-transparent text-center text-3xl font-extrabold leading-tight text-white placeholder:text-white/60 focus:outline-none"
-                    />
-                    <div className="mt-5 flex items-center gap-2">
-                      {TEXT_BACKDROPS.map((bg) => (
-                        <button
-                          key={bg.id}
-                          type="button"
-                          onClick={() => setTextBackdropId(bg.id)}
-                          aria-label={`${bg.label} background`}
-                          aria-pressed={textBackdropId === bg.id}
-                          className={`h-8 w-8 rounded-full border-2 transition ${
-                            textBackdropId === bg.id
-                              ? "scale-110 border-white"
-                              : "border-white/50 opacity-80"
-                          }`}
-                          style={{ background: bg.css }}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                ) : (
+                <>
                   <video
                     ref={videoRef}
                     autoPlay
@@ -1113,10 +1140,45 @@ export function RecordDialog({
                         facingMode === "user" ? "translateZ(0) scaleX(-1)" : "translateZ(0)",
                     }}
                     className={`absolute inset-0 block h-full w-full min-h-full min-w-full object-cover transition-opacity duration-150 ${
-                      cameraState === "ready" ? "opacity-100" : "opacity-0"
+                      cameraState === "ready" && captureMode !== "text"
+                        ? "opacity-100"
+                        : "pointer-events-none opacity-0"
                     }`}
                   />
-                )
+                  {captureMode === "text" && (
+                    <div
+                      className="absolute inset-0 z-10 flex flex-col items-center justify-center px-6 pb-48 pt-24"
+                      style={{ background: activeTextBackdrop.css }}
+                    >
+                      <textarea
+                        value={textBody}
+                        onChange={(e) => setTextBody(e.target.value)}
+                        maxLength={280}
+                        placeholder="Type something..."
+                        aria-label="Text post content"
+                        rows={4}
+                        className="w-full max-w-md resize-none bg-transparent text-center text-3xl font-extrabold leading-tight text-white placeholder:text-white/60 focus:outline-none"
+                      />
+                      <div className="mt-5 flex items-center gap-2">
+                        {TEXT_BACKDROPS.map((bg) => (
+                          <button
+                            key={bg.id}
+                            type="button"
+                            onClick={() => setTextBackdropId(bg.id)}
+                            aria-label={`${bg.label} background`}
+                            aria-pressed={textBackdropId === bg.id}
+                            className={`h-8 w-8 rounded-full border-2 transition ${
+                              textBackdropId === bg.id
+                                ? "scale-110 border-white"
+                                : "border-white/50 opacity-80"
+                            }`}
+                            style={{ background: bg.css }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
               ) : (
                 previewUrl &&
                 (capturedKind === "photo" ? (
@@ -1676,10 +1738,10 @@ export function RecordDialog({
                       </div>
                     )}
 
-                    {/* Custom 30s-10m slider drawer */}
+                    {/* Custom 15s-10m slider drawer */}
                     {!hideSetupChrome && captureMode === "video" && customDurationOpen && (
                       <div className="mx-auto mb-3 flex max-w-xs items-center gap-2 rounded-full bg-black/75 px-3 py-2 backdrop-blur-md">
-                        <span className="shrink-0 text-[11px] font-medium text-white/75">30s</span>
+                        <span className="shrink-0 text-[11px] font-medium text-white/75">15s</span>
                         <input
                           type="range"
                           min={MIN_RECORD_SECONDS}
@@ -1696,7 +1758,7 @@ export function RecordDialog({
                       </div>
                     )}
 
-                    {/* TikTok Duration & Mode Strip: 10m 5m 3m 60s 30s Custom PHOTO TEXT */}
+                    {/* TikTok Duration & Mode Strip: 10m 5m 3m 60s 30s 15s Custom PHOTO TEXT */}
                     {!hideSetupChrome && (
                       <div
                         className="no-scrollbar mb-4 flex items-center justify-center gap-1.5 overflow-x-auto px-2"
@@ -1902,17 +1964,46 @@ export function RecordDialog({
                         </span>
                         <span className="shrink-0 text-white/60">· Change</span>
                       </button>
+                      {shouldPlayReviewSound && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={handleToggleSoundMute}
+                            aria-label={soundMuted ? "Unmute sound" : "Mute sound"}
+                            aria-pressed={soundMuted}
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+                          >
+                            {soundMuted ? (
+                              <VolumeX className="h-4 w-4" />
+                            ) : (
+                              <Volume2 className="h-4 w-4" />
+                            )}
+                          </button>
+                          {needsSoundTap && (
+                            <button
+                              type="button"
+                              onClick={handleUnlockBlockedSound}
+                              className="rounded-full bg-[#fe2c55] px-3 py-1.5 text-xs font-bold text-white"
+                            >
+                              Tap to hear sound
+                            </button>
+                          )}
+                        </>
+                      )}
                       {recordedBlob && capturedKind === "video" && (
                         <button
                           type="button"
                           disabled={posting}
-                          onClick={() =>
+                          onClick={() => {
+                            const clipExt = (recordedBlob.type || "").includes("mp4")
+                              ? "mp4"
+                              : "webm";
                             setStudioFile(
-                              new File([recordedBlob], "recorded-clip.webm", {
+                              new File([recordedBlob], `recorded-clip.${clipExt}`, {
                                 type: recordedBlob.type || "video/webm",
                               }),
-                            )
-                          }
+                            );
+                          }}
                           className="flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/25 disabled:opacity-50"
                         >
                           <SlidersHorizontal className="h-3.5 w-3.5 text-[#fe2c55]" />

@@ -84,15 +84,16 @@ vi.mock("@/components/TikTokPostFields", () => ({ TikTokPostFields: () => null }
 const { RecordDialog } = await import("@/components/RecordDialog");
 
 describe("recordDuration helpers", () => {
-  it("spans 30 seconds to 10 minutes with expected presets", () => {
-    expect(MIN_RECORD_SECONDS).toBe(30);
+  it("spans 15 seconds to 10 minutes with expected presets", () => {
+    expect(MIN_RECORD_SECONDS).toBe(15);
     expect(MAX_RECORD_SECONDS).toBe(600);
     expect(DEFAULT_RECORD_SECONDS).toBe(60);
-    expect([...RECORD_DURATION_PRESETS]).toEqual([30, 60, 180, 300, 600]);
+    expect([...RECORD_DURATION_PRESETS]).toEqual([15, 30, 60, 180, 300, 600]);
   });
 
-  it("clamps durations between 30 seconds and 10 minutes", () => {
-    expect(clampRecordDuration(5)).toBe(30);
+  it("clamps durations between 15 seconds and 10 minutes", () => {
+    expect(clampRecordDuration(5)).toBe(15);
+    expect(clampRecordDuration(15)).toBe(15);
     expect(clampRecordDuration(30)).toBe(30);
     expect(clampRecordDuration(195)).toBe(195);
     expect(clampRecordDuration(900)).toBe(600);
@@ -100,20 +101,23 @@ describe("recordDuration helpers", () => {
   });
 
   it("formats preset labels and clocks cleanly", () => {
+    expect(formatRecordPresetLabel(15)).toBe("15s");
     expect(formatRecordPresetLabel(30)).toBe("30s");
     expect(formatRecordPresetLabel(60)).toBe("1m");
     expect(formatRecordPresetLabel(150)).toBe("2m 30s");
     expect(formatRecordPresetLabel(600)).toBe("10m");
+    expect(formatRecordClock(15)).toBe("0:15");
     expect(formatRecordClock(30)).toBe("0:30");
     expect(formatRecordClock(60)).toBe("1:00");
     expect(formatRecordClock(600)).toBe("10:00");
+    expect(isRecordDurationPreset(15)).toBe(true);
     expect(isRecordDurationPreset(30)).toBe(true);
     expect(isRecordDurationPreset(600)).toBe(true);
     expect(isRecordDurationPreset(150)).toBe(false);
   });
 });
 
-describe("RecordDialog duration selection (30s to 10m)", () => {
+describe("RecordDialog duration selection (15s to 10m)", () => {
   beforeEach(() => {
     mockRecorderInstances.length = 0;
     vi.stubGlobal("MediaRecorder", { isTypeSupported: () => true });
@@ -135,7 +139,7 @@ describe("RecordDialog duration selection (30s to 10m)", () => {
     cleanup();
   });
 
-  it("lets the user pick 30s, 1m, 3m, 5m, 10m, or a custom length between 30s and 10m", async () => {
+  it("lets the user pick 15s, 30s, 1m, 3m, 5m, 10m, or a custom length between 15s and 10m", async () => {
     render(<RecordDialog open onOpenChange={vi.fn()} username="tester" />);
     await act(async () => {
       await Promise.resolve();
@@ -143,6 +147,9 @@ describe("RecordDialog duration selection (30s to 10m)", () => {
     });
 
     expect(screen.getByText("0:00 / 1:00")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("radio", { name: "Record up to 15s" }));
+    expect(screen.getByText("0:00 / 0:15")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("radio", { name: "Record up to 30s" }));
     expect(screen.getByText("0:00 / 0:30")).toBeTruthy();
@@ -152,7 +159,7 @@ describe("RecordDialog duration selection (30s to 10m)", () => {
 
     fireEvent.click(screen.getByRole("radio", { name: "Custom recording duration" }));
     const slider = screen.getByLabelText("Custom recording duration slider") as HTMLInputElement;
-    expect(slider.min).toBe("30");
+    expect(slider.min).toBe("15");
     expect(slider.max).toBe("600");
 
     fireEvent.change(slider, { target: { value: "150" } });

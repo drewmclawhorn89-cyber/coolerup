@@ -31,11 +31,36 @@ export type RecordingMix = {
   release: () => void;
 };
 
+const SILENT_WAV_DATA_URI =
+  "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+
+/**
+ * Synchronously bless an `<audio>` element inside a click/tap handler so iOS
+ * Safari keeps allowing unmuted `.play()` after async URL resolution.
+ */
+export function primeAudioElement(): HTMLAudioElement | null {
+  if (typeof Audio === "undefined") return null;
+  try {
+    const el = new Audio();
+    el.loop = true;
+    el.preload = "auto";
+    el.setAttribute("playsinline", "");
+    el.volume = 1;
+    el.src = SILENT_WAV_DATA_URI;
+    void el.play().catch(() => {});
+    return el;
+  } catch {
+    return null;
+  }
+}
+
 export type SoundTrack = {
-  /** True when the sound could not be loaded (e.g. blocked by CORS). */
+  /** True when the sound could not be loaded even with fallback playback. */
   readonly failed: boolean;
-  /** Start the sound from the beginning (also used for live monitoring). */
-  play: () => Promise<void>;
+  /** True when Web Audio mixing into the recording stream is available. */
+  readonly canMix: boolean;
+  /** Start or resume playback (returns false if browser autoplay blocked it). */
+  play: () => Promise<boolean>;
   pause: () => void;
   seekToStart: () => void;
   setMuted: (muted: boolean) => void;
@@ -47,69 +72,133 @@ export type SoundTrack = {
 /**
  * Create a looping, mixable sound track for `url`.
  *
- * Returns null when Web Audio is unavailable. The returned track keeps the
- * sound audible through the speakers while the camera preview is open, and can
- * be folded into the recording with `createRecordingMix`.
+ * Keeps the sound audible through the speakers while the camera preview and
+ * recording are open (falling back to a plain `<audio>` monitor if CORS or Web
+ * Audio mixing isn't available), and folds it into the recording when supported.
  */
-export function createSoundTrack(url: string): SoundTrack | null {
-  const Ctor = getAudioContextCtor();
-  if (!Ctor || !url) return null;
+export function createSoundTrack(
+  url: string,
+  options?: { element?: HTMLAudioElement | null | undefined },
+): SoundTrack | null {
+  if (!url || typeof Audio === "undefined") return null;
 
-  const element = new Audio();
-  // Needed so the browser lets Web Audio read the (cross-origin) audio data.
-  element.crossOrigin = "anonymous";
+  const element = options?.element ?? new Audio();
   element.loop = true;
   element.preload = "auto";
   element.setAttribute("playsinline", "");
-  element.src = url;
+  element.volume = 1;
 
-  let context: AudioContext;
-  try {
-    context = new Ctor();
-  } catch {
-    return null;
+  const Ctor = getAudioContextCtor();
+  let context: AudioContext | null = null;
+  let source: MediaElementAudioSourceNode | null = null;
+  let monitor: GainNode | null = null;
+  let mixable = false;
+
+  if (Ctor) {
+    try {
+      // Needed so Web Audio can read cross-origin audio bytes for mixing.
+      element.crossOrigin = "anonymous";
+      element.src = url;
+      context = new Ctor();
+      source = context.createMediaElementSource(element);
+      // Monitoring path: user hears the sound; mic stays out to prevent feedback.
+      monitor = context.createGain();
+      monitor.gain.value = 1;
+      source.connect(monitor);
+      monitor.connect(context.destination);
+      mixable = true;
+    } catch {
+      mixable = false;
+      try {
+        source?.disconnect();
+        monitor?.disconnect();
+      } catch {
+        /* ignore */
+      }
+      if (context) void context.close().catch(() => {});
+      context = null;
+      source = null;
+      monitor = null;
+      try {
+        element.removeAttribute("crossorigin");
+      } catch {
+        /* ignore */
+      }
+      element.src = url;
+    }
+  } else {
+    element.src = url;
   }
 
-  let source: MediaElementAudioSourceNode;
-  try {
-    source = context.createMediaElementSource(element);
-  } catch {
-    void context.close().catch(() => {});
-    return null;
-  }
-
-  // Monitoring path: the user hears the sound while they record. The mic is
-  // deliberately not routed here, otherwise it would feed back through the
-  // speakers.
-  const monitor = context.createGain();
-  monitor.gain.value = 1;
-  source.connect(monitor);
-  monitor.connect(context.destination);
-
+  let fallbackElement: HTMLAudioElement | null = null;
   let failed = false;
   let disposed = false;
+  let mutedState = false;
+  let wantPlay = false;
+
+  const activeAudio = () => fallbackElement ?? element;
+
+  const switchToFallbackAudio = () => {
+    if (disposed || fallbackElement) {
+      failed = true;
+      return;
+    }
+    mixable = false;
+    try {
+      element.pause();
+    } catch {
+      /* ignore */
+    }
+    const direct = new Audio();
+    direct.loop = true;
+    direct.preload = "auto";
+    direct.setAttribute("playsinline", "");
+    direct.muted = mutedState;
+    direct.volume = 1;
+    direct.addEventListener("error", () => {
+      failed = true;
+    });
+    direct.src = url;
+    fallbackElement = direct;
+    if (wantPlay) {
+      void direct.play().catch(() => {});
+    }
+  };
 
   element.addEventListener("error", () => {
-    failed = true;
+    if (disposed || fallbackElement) return;
+    if (mixable) {
+      switchToFallbackAudio();
+    } else {
+      failed = true;
+    }
   });
 
   const resume = () => {
-    if (context.state === "suspended") void context.resume().catch(() => {});
+    if (context && context.state === "suspended") {
+      void context.resume().catch(() => {});
+    }
   };
 
-  const play = async () => {
-    if (disposed) return;
+  const play = async (): Promise<boolean> => {
+    if (disposed) return false;
+    wantPlay = true;
     resume();
+    const audio = activeAudio();
+    audio.muted = mutedState;
+    audio.volume = 1;
     try {
-      await element.play();
+      await audio.play();
+      return true;
     } catch {
-      // Autoplay can be blocked until the next tap; the caller retries.
+      return false;
     }
   };
 
   const pause = () => {
+    wantPlay = false;
     try {
-      element.pause();
+      activeAudio().pause();
     } catch {
       /* element already torn down */
     }
@@ -117,18 +206,23 @@ export function createSoundTrack(url: string): SoundTrack | null {
 
   const seekToStart = () => {
     try {
-      element.currentTime = 0;
+      activeAudio().currentTime = 0;
     } catch {
       /* metadata not loaded yet */
     }
   };
 
   const setMuted = (muted: boolean) => {
-    monitor.gain.value = muted ? 0 : 1;
+    mutedState = muted;
+    if (monitor) monitor.gain.value = muted ? 0 : 1;
     element.muted = muted;
+    if (fallbackElement) fallbackElement.muted = muted;
   };
 
   const createRecordingMix = (cameraStream: MediaStream): RecordingMix => {
+    if (!mixable || !context || !source) {
+      throw new Error("Audio mixing unavailable");
+    }
     resume();
     const destination = context.createMediaStreamDestination();
 
@@ -155,7 +249,7 @@ export function createSoundTrack(url: string): SoundTrack | null {
       if (released) return;
       released = true;
       try {
-        source.disconnect(destination);
+        source?.disconnect(destination);
       } catch {
         /* already disconnected */
       }
@@ -174,25 +268,32 @@ export function createSoundTrack(url: string): SoundTrack | null {
   const dispose = () => {
     if (disposed) return;
     disposed = true;
-    pause();
+    wantPlay = false;
+    for (const audio of [element, fallbackElement]) {
+      if (!audio) continue;
+      try {
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.load();
+      } catch {
+        /* ignore */
+      }
+    }
     try {
-      element.removeAttribute("src");
-      element.load();
+      source?.disconnect();
+      monitor?.disconnect();
     } catch {
       /* ignore */
     }
-    try {
-      source.disconnect();
-      monitor.disconnect();
-    } catch {
-      /* ignore */
-    }
-    void context.close().catch(() => {});
+    if (context) void context.close().catch(() => {});
   };
 
   return {
     get failed() {
       return failed;
+    },
+    get canMix() {
+      return mixable && !failed;
     },
     play,
     pause,

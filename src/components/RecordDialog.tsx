@@ -41,14 +41,22 @@ import {
 } from "@/lib/christmas-effects";
 import { useChristmasMode } from "@/lib/christmas";
 import { SoundPickerDialog } from "@/components/SoundPickerDialog";
-import { canMixSound, createSoundTrack, type SoundTrack } from "@/lib/sound-mixer";
-import { isYouTubeSound, soundAudioUrl, type Sound } from "@/lib/sounds";
 import {
-  YOUTUBE_CLIP_SECONDS,
-  youtubeClipStart,
-  youtubeEmbedUrl,
-  youtubeSongId,
-} from "@/lib/youtubeSongs";
+  canMixSound,
+  createSoundTrack,
+  primeAudioElement,
+  type SoundTrack,
+} from "@/lib/sound-mixer";
+import { isYouTubeSound, soundAudioUrl, type Sound } from "@/lib/sounds";
+import { YOUTUBE_CLIP_SECONDS, youtubeClipStart, youtubeSongId } from "@/lib/youtubeSongs";
+import {
+  playYouTubeSoundOverlay,
+  restartYouTubeSoundOverlay,
+  setYouTubeSoundOverlayMuted,
+  setYouTubeSoundOverlayVisible,
+  stopYouTubeSoundOverlay,
+  useYouTubeSoundOverlay,
+} from "@/lib/youtubeSoundOverlay";
 import {
   clampCaptureResolution,
   createMediaRecorderWithQuality,
@@ -155,35 +163,59 @@ export function RecordDialog({
   const [soundPickerOpen, setSoundPickerOpen] = useState(false);
   const autoOpenedSound = useRef(false);
   const soundTrackRef = useRef<SoundTrack | null>(null);
+  const primedAudioRef = useRef<HTMLAudioElement | null>(null);
   const releaseMixRef = useRef<(() => void) | null>(null);
   const bakedRef = useRef(false);
   const [soundMuted, setSoundMuted] = useState(false);
+  const soundMutedRef = useRef(soundMuted);
+  soundMutedRef.current = soundMuted;
+  const [soundPlayBlocked, setSoundPlayBlocked] = useState(false);
+
+  const RECORD_YOUTUBE_OWNER = "record-dialog";
+  const showCamera = !recordedBlob;
+  const youTubeId = isYouTubeSound(chosenSound) ? youtubeSongId(chosenSound) : null;
+  const ytOverlay = useYouTubeSoundOverlay();
+  const isYtMine =
+    Boolean(youTubeId) &&
+    ytOverlay.videoId === youTubeId &&
+    ytOverlay.owner === RECORD_YOUTUBE_OWNER;
+  const ytSoundBlocked = isYtMine && ytOverlay.status === "blocked";
 
   // A sound page can open the recorder with a sound already selected.
   useEffect(() => {
-    if (open) setChosenSound(sound ?? null);
+    if (open) {
+      setSoundMuted(false);
+      setSoundPlayBlocked(false);
+      setChosenSound(sound ?? null);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, sound?.id]);
 
-  // Load the chosen sound into a mixable, looping audio track. It plays through
-  // the speakers while the camera preview is open (like TikTok), and the same
-  // track is folded into the recording when the user hits record.
+  // Load the chosen Coolerup sound into a mixable, looping audio track. It plays
+  // through the speakers while previewing/recording (like TikTok), and is baked
+  // into the recorded file whenever Web Audio mixing is supported.
   useEffect(() => {
     if (!open || !chosenSound) return;
-    // YouTube songs can't be fetched as an audio file — they play through the
-    // YouTube embed rendered below, and the mic picks the clip up while recording.
     if (isYouTubeSound(chosenSound)) return;
     let disposed = false;
     let track: SoundTrack | null = null;
+    const primedElement = primedAudioRef.current;
+    primedAudioRef.current = null;
 
     void soundAudioUrl(chosenSound).then((url) => {
       if (disposed || !url) return;
-      track = createSoundTrack(url);
+      track = createSoundTrack(url, { element: primedElement });
       if (!track) return;
       soundTrackRef.current = track;
       track.setMuted(soundMuted);
-      if (recordedBlob) track.pause();
-      else void track.play();
+      if (recordedBlob) {
+        track.pause();
+        setSoundPlayBlocked(false);
+      } else {
+        void track.play().then((ok) => {
+          if (!disposed) setSoundPlayBlocked(!ok);
+        });
+      }
     });
 
     return () => {
@@ -194,13 +226,45 @@ export function RecordDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, chosenSound?.id]);
 
-  // Never loop the sound under the post-record preview: the recorded file
-  // already has it baked in.
+  // Drive YouTube Music sounds through the shared 200x200 YT.Player overlay so
+  // speakers play audibly during preview and stay synced (no iframe reload) on record.
+  useEffect(() => {
+    if (!open || !showCamera || !youTubeId) {
+      stopYouTubeSoundOverlay(RECORD_YOUTUBE_OWNER);
+      return;
+    }
+    void playYouTubeSoundOverlay({
+      videoId: youTubeId,
+      owner: RECORD_YOUTUBE_OWNER,
+      start: youtubeClipStart(chosenSound?.id ?? ""),
+      muted: soundMuted,
+      volume: 100,
+    });
+    return () => {
+      stopYouTubeSoundOverlay(RECORD_YOUTUBE_OWNER);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, showCamera, youTubeId, chosenSound?.id]);
+
+  // Once the user taps inside the temporary YouTube escape-hatch player to unmute
+  // on iOS, tuck it back off-screen so the full-screen camera stays clean.
+  useEffect(() => {
+    if (isYtMine && ytOverlay.visible && ytOverlay.status === "playing") {
+      setYouTubeSoundOverlayVisible(false);
+    }
+  }, [isYtMine, ytOverlay.visible, ytOverlay.status]);
+
+  // Pause Coolerup sound during post-record preview and restart it on retake.
   useEffect(() => {
     const track = soundTrackRef.current;
     if (!track) return;
-    if (recordedBlob) track.pause();
-    else void track.play();
+    if (recordedBlob) {
+      track.pause();
+      setSoundPlayBlocked(false);
+    } else {
+      track.seekToStart();
+      void track.play().then((ok) => setSoundPlayBlocked(!ok));
+    }
   }, [recordedBlob]);
 
   // After recording, ask "Add sound?" once (TikTok's post-record step) — but
@@ -235,6 +299,13 @@ export function RecordDialog({
           videoRef.current.play().catch(() => {});
         }
         setCameraState("ready");
+        // iOS Safari can suspend audio output while opening the camera/mic session;
+        // resume the chosen track as soon as the stream is ready.
+        if (soundTrackRef.current && !soundMutedRef.current) {
+          void soundTrackRef.current.play().then((ok) => {
+            if (!cancelled) setSoundPlayBlocked(!ok);
+          });
+        }
       })
       .catch((err: unknown) => {
         if (cancelled) return;
@@ -287,21 +358,27 @@ export function RecordDialog({
     // play a silent file instead, which is why posted Shorts had no sound. Leave
     // it un-baked so the sound is always attached and played back on top.
     const youTubeSound = isYouTubeSound(chosenSound);
-
     const soundTrack = soundTrackRef.current;
-    if (!youTubeSound && chosenSound && soundTrack && !soundTrack.failed && canMixSound()) {
-      try {
-        const mix = soundTrack.createRecordingMix(stream);
-        recordStream = mix.stream;
-        releaseMixRef.current = mix.release;
-        bakedRef.current = true;
-        soundTrack.seekToStart();
-        void soundTrack.play();
-      } catch {
-        releaseMixRef.current = null;
-        recordStream = stream;
-        bakedRef.current = false;
+
+    if (youTubeSound && chosenSound) {
+      restartYouTubeSoundOverlay(RECORD_YOUTUBE_OWNER, youtubeClipStart(chosenSound.id));
+    } else if (!youTubeSound && chosenSound && soundTrack && !soundTrack.failed) {
+      soundTrack.seekToStart();
+      if (soundTrack.canMix && canMixSound()) {
+        try {
+          const mix = soundTrack.createRecordingMix(stream);
+          recordStream = mix.stream;
+          releaseMixRef.current = mix.release;
+          bakedRef.current = true;
+        } catch {
+          releaseMixRef.current = null;
+          recordStream = stream;
+          bakedRef.current = false;
+        }
       }
+      // Always start/resume audible speaker playback synchronously inside the tap,
+      // even when Web Audio mixing falls back to attaching sound metadata.
+      void soundTrack.play().then((ok) => setSoundPlayBlocked(!ok));
     }
 
     const videoEl = videoRef.current;
@@ -373,11 +450,60 @@ export function RecordDialog({
     if (recorder && recorder.state !== "inactive") recorder.stop();
   }
 
+  function handleSelectSound(nextSound: Sound | null) {
+    setSoundMuted(false);
+    setSoundPlayBlocked(false);
+    setChosenSound(nextSound);
+    if (!nextSound) {
+      primedAudioRef.current = null;
+      stopYouTubeSoundOverlay(RECORD_YOUTUBE_OWNER);
+      return;
+    }
+    const nextYtId = isYouTubeSound(nextSound) ? youtubeSongId(nextSound) : null;
+    if (nextYtId) {
+      primedAudioRef.current = null;
+      if (!recordedBlob) {
+        void playYouTubeSoundOverlay({
+          videoId: nextYtId,
+          owner: RECORD_YOUTUBE_OWNER,
+          start: youtubeClipStart(nextSound.id),
+          muted: false,
+          volume: 100,
+        });
+      }
+      return;
+    }
+    stopYouTubeSoundOverlay(RECORD_YOUTUBE_OWNER);
+    if (!recordedBlob) {
+      primedAudioRef.current = primeAudioElement();
+    }
+  }
+
+  function handleToggleSoundMute() {
+    const next = !soundMuted;
+    setSoundMuted(next);
+    soundTrackRef.current?.setMuted(next);
+    if (youTubeId) setYouTubeSoundOverlayMuted(next, RECORD_YOUTUBE_OWNER);
+  }
+
+  function handleUnlockBlockedSound() {
+    setSoundMuted(false);
+    if (youTubeId) {
+      setYouTubeSoundOverlayMuted(false, RECORD_YOUTUBE_OWNER);
+      setYouTubeSoundOverlayVisible(true);
+      return;
+    }
+    soundTrackRef.current?.setMuted(false);
+    void soundTrackRef.current?.play().then((ok) => setSoundPlayBlocked(!ok));
+  }
+
   function reset() {
     discardRef.current = true;
     stopRecording();
     releaseMixRef.current?.();
     releaseMixRef.current = null;
+    stopYouTubeSoundOverlay(RECORD_YOUTUBE_OWNER);
+    primedAudioRef.current = null;
     bakedRef.current = false;
     setRecording(false);
     setMaxSeconds(DEFAULT_RECORD_SECONDS);
@@ -393,6 +519,8 @@ export function RecordDialog({
     setAnimalId("");
     setChristmasEffectId("");
     setChosenSound(sound ?? null);
+    setSoundMuted(false);
+    setSoundPlayBlocked(false);
     setSoundPickerOpen(false);
     autoOpenedSound.current = false;
   }
@@ -467,46 +595,35 @@ export function RecordDialog({
     }
   }
 
-  const showCamera = !recordedBlob;
   const progress = Math.min(100, (elapsed / maxSeconds) * 100);
-  /** YouTube sound selected for this Short (null for own sounds). */
-  const youTubeId = isYouTubeSound(chosenSound) ? youtubeSongId(chosenSound) : null;
+  const needsSoundTap = Boolean(chosenSound && !soundMuted && (soundPlayBlocked || ytSoundBlocked));
 
   return (
     <>
       <Dialog open={open} onOpenChange={handleOpenChange}>
-        <DialogContent className="block h-[100dvh] w-screen max-w-none gap-0 overflow-hidden border-0 bg-black p-0 text-white sm:aspect-[9/16] sm:h-[min(100dvh,56rem)] sm:w-auto sm:rounded-2xl [&>button:last-child]:hidden">
+        <DialogContent
+          overlayClassName="z-[75] bg-black"
+          hideClose
+          className="!fixed !inset-0 !left-0 !top-0 !right-0 !bottom-0 z-[75] block !h-[100dvh] !max-h-none !w-screen !max-w-none !translate-x-0 !translate-y-0 !rounded-none gap-0 overflow-hidden border-0 bg-black p-0 text-white shadow-none data-[state=open]:animate-none data-[state=closed]:animate-none"
+        >
           <DialogTitle className="sr-only">Record a video</DialogTitle>
           <DialogDescription className="sr-only">
             Record a video from 30 seconds to 10 minutes ({formatRecordPresetLabel(maxSeconds)}{" "}
             selected), then preview and post it to your feed.
           </DialogDescription>
 
-          <div className="relative h-full w-full bg-black">
-            {showCamera && (
-              <AnimalOverlay
-                animal={animal}
-                videoRef={videoRef}
-                faceRef={faceRef}
-                mirror={facingMode === "user"}
-              />
-            )}
-            {showCamera && (
-              <ChristmasOverlay
-                effect={christmasEffect}
-                videoRef={videoRef}
-                faceRef={faceRef}
-                mirror={facingMode === "user"}
-              />
-            )}
+          <div className="relative h-[100dvh] w-full overflow-hidden bg-black">
             {showCamera ? (
               <video
                 ref={videoRef}
                 autoPlay
                 muted
                 playsInline
-                style={{ filter: filter.css }}
-                className={`h-full w-full object-cover ${facingMode === "user" ? "-scale-x-100" : ""} ${
+                style={{
+                  ...(filterId !== "none" ? { filter: filter.css } : {}),
+                  transform: facingMode === "user" ? "translateZ(0) scaleX(-1)" : "translateZ(0)",
+                }}
+                className={`absolute inset-0 block h-full w-full min-h-full min-w-full object-cover transition-opacity duration-150 ${
                   cameraState === "ready" ? "opacity-100" : "opacity-0"
                 }`}
               />
@@ -519,39 +636,34 @@ export function RecordDialog({
                   autoPlay
                   loop
                   playsInline
-                  className="h-full w-full object-cover"
+                  className="absolute inset-0 block h-full w-full object-cover"
                 />
               )
+            )}
+
+            {showCamera && (
+              <div className="pointer-events-none absolute inset-0 z-10">
+                <AnimalOverlay
+                  animal={animal}
+                  videoRef={videoRef}
+                  faceRef={faceRef}
+                  mirror={facingMode === "user"}
+                />
+                <ChristmasOverlay
+                  effect={christmasEffect}
+                  videoRef={videoRef}
+                  faceRef={faceRef}
+                  mirror={facingMode === "user"}
+                />
+              </div>
             )}
 
             {showCamera && cameraState !== "ready" && (
               <CameraMessage state={cameraState} onRetry={() => setCameraAttempt((n) => n + 1)} />
             )}
 
-            {/*
-              YouTube sound for a Short: the embed plays the song's 15-second clip
-              while recording. It is deliberately tiny and muted-looking so the
-              camera preview stays the focus, but it must stay on-screen (not
-              display:none) or YouTube pauses playback.
-            */}
-            {showCamera && youTubeId && (
-              <div className="pointer-events-none absolute bottom-24 right-3 h-16 w-28 overflow-hidden rounded-lg border border-white/20 opacity-80">
-                <iframe
-                  key={`${chosenSound?.id}-${recording ? "rec" : "idle"}`}
-                  src={youtubeEmbedUrl(youTubeId, {
-                    autoplay: true,
-                    start: youtubeClipStart(chosenSound?.id ?? ""),
-                    origin: typeof window !== "undefined" ? window.location.origin : undefined,
-                  })}
-                  title={chosenSound?.title ?? "YouTube sound"}
-                  allow="autoplay; encrypted-media"
-                  className="h-full w-full"
-                />
-              </div>
-            )}
-
             {recording && (
-              <div className="absolute inset-x-0 top-0 h-1 bg-white/20">
+              <div className="pointer-events-none absolute inset-x-0 top-0 z-30 h-1 bg-white/20">
                 <div
                   className="h-full bg-red-500 transition-[width] duration-200"
                   style={{ width: `${progress}%` }}
@@ -559,16 +671,20 @@ export function RecordDialog({
               </div>
             )}
 
-            <div className="absolute inset-x-0 top-0 flex items-center justify-between bg-gradient-to-b from-black/60 to-transparent p-4 pt-[max(1rem,env(safe-area-inset-top))]">
-              <button
-                type="button"
-                onClick={() => handleOpenChange(false)}
-                aria-label="Close"
-                disabled={posting}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-black/40 disabled:opacity-50"
-              >
-                <X className="h-6 w-6" />
-              </button>
+            <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between bg-gradient-to-b from-black/60 to-transparent p-4 pt-[max(1rem,env(safe-area-inset-top))]">
+              {!recording ? (
+                <button
+                  type="button"
+                  onClick={() => handleOpenChange(false)}
+                  aria-label="Close"
+                  disabled={posting}
+                  className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-full bg-black/40 disabled:opacity-50"
+                >
+                  <X className="h-6 w-6" />
+                </button>
+              ) : (
+                <span className="h-10 w-10" />
+              )}
 
               {showCamera && (
                 <div
@@ -582,8 +698,8 @@ export function RecordDialog({
                 </div>
               )}
 
-              {showCamera ? (
-                <div className="flex items-center gap-2">
+              {showCamera && !recording ? (
+                <div className="pointer-events-auto flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -607,7 +723,7 @@ export function RecordDialog({
                       toast.message(`Camera quality: ${next.toUpperCase()}`);
                     }}
                     aria-label={`Camera resolution ${capturePreset.shortLabel}`}
-                    disabled={recording || cameraState === "loading"}
+                    disabled={cameraState === "loading"}
                     className="flex h-10 min-w-[44px] items-center justify-center rounded-full bg-black/50 px-2.5 text-xs font-extrabold tracking-wide text-white disabled:opacity-40"
                   >
                     {capturePreset.shortLabel}
@@ -618,7 +734,7 @@ export function RecordDialog({
                     aria-label={
                       facingMode === "user" ? "Switch to back camera" : "Switch to front camera"
                     }
-                    disabled={recording || cameraState === "loading"}
+                    disabled={cameraState === "loading"}
                     className="flex h-10 w-10 items-center justify-center rounded-full bg-black/40 disabled:opacity-40"
                   >
                     <RefreshCw className="h-5 w-5" />
@@ -629,11 +745,11 @@ export function RecordDialog({
               )}
             </div>
 
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-12">
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/80 to-transparent px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-12">
               {showCamera ? (
-                <>
+                <div className="pointer-events-auto">
                   {recording && chosenSound && (
-                    <div className="mb-2 flex justify-center">
+                    <div className="mb-3 flex flex-wrap items-center justify-center gap-2">
                       <div className="flex max-w-full items-center gap-2 rounded-full bg-black/55 px-3 py-1.5 backdrop-blur">
                         <Music className="h-3.5 w-3.5 shrink-0 text-white" aria-hidden />
                         {youTubeId && (
@@ -641,7 +757,7 @@ export function RecordDialog({
                             YouTube · {YOUTUBE_CLIP_SECONDS}s
                           </span>
                         )}
-                        <span className="relative block w-[min(58vw,220px)] overflow-hidden">
+                        <span className="relative block w-[min(54vw,220px)] overflow-hidden">
                           <span className="animate-marquee flex w-max text-[12px] font-semibold text-white">
                             <span className="whitespace-nowrap pr-8">{chosenSound.title}</span>
                             <span aria-hidden className="whitespace-nowrap pr-8">
@@ -650,35 +766,12 @@ export function RecordDialog({
                           </span>
                         </span>
                       </div>
-                    </div>
-                  )}
-                  <div className="mb-2 flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setSoundPickerOpen(true)}
-                      disabled={recording}
-                      aria-label={chosenSound ? `Sound: ${chosenSound.title}` : "Add a sound"}
-                      className="flex min-w-0 items-center gap-2 rounded-full bg-white/15 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/25 disabled:opacity-60"
-                    >
-                      <Music className="h-4 w-4 shrink-0" aria-hidden />
-                      <span className="min-w-0 max-w-[52vw] truncate">
-                        {chosenSound ? chosenSound.title : "Add sound"}
-                      </span>
-                      <span className="shrink-0 text-white/60">
-                        {chosenSound ? "\u00b7 Change" : "\u00b7 Browse"}
-                      </span>
-                    </button>
-                    {chosenSound && (
                       <button
                         type="button"
-                        onClick={() => {
-                          const next = !soundMuted;
-                          setSoundMuted(next);
-                          soundTrackRef.current?.setMuted(next);
-                        }}
+                        onClick={handleToggleSoundMute}
                         aria-label={soundMuted ? "Unmute sound" : "Mute sound"}
                         aria-pressed={soundMuted}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur transition hover:bg-black/75"
                       >
                         {soundMuted ? (
                           <VolumeX className="h-4 w-4" />
@@ -686,132 +779,187 @@ export function RecordDialog({
                           <Volume2 className="h-4 w-4" />
                         )}
                       </button>
-                    )}
-                  </div>
-                  {!canBakeFilters() && (filterId !== "none" || !!animal || !!christmasEffect) && (
-                    <p className="pb-2 text-center text-xs text-white/70">
-                      Filters can't be saved on this browser, so the video will post unfiltered.
-                    </p>
-                  )}
-                  {christmas && (
-                    <div
-                      className="no-scrollbar -mx-4 mb-1 flex items-center gap-2 overflow-x-auto px-4 pb-2"
-                      role="radiogroup"
-                      aria-label="Christmas filters"
-                    >
-                      <span className="shrink-0 text-base" aria-hidden>
-                        🎄
-                      </span>
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked={christmasEffectId === ""}
-                        disabled={recording}
-                        onClick={() => setChristmasEffectId("")}
-                        className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-bold transition disabled:opacity-50 ${
-                          christmasEffectId === ""
-                            ? "bg-[#2ecc55] text-white"
-                            : "bg-white/15 text-white"
-                        }`}
-                      >
-                        Off
-                      </button>
-                      {CHRISTMAS_EFFECTS.map((e) => (
+                      {needsSoundTap && (
                         <button
-                          key={e.id}
                           type="button"
-                          role="radio"
-                          aria-checked={christmasEffectId === e.id}
-                          aria-label={e.name}
-                          disabled={recording}
-                          onClick={() => setChristmasEffectId(e.id)}
-                          className={`flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold transition disabled:opacity-50 ${
-                            christmasEffectId === e.id
-                              ? "bg-[#2ecc55] text-white"
-                              : "bg-white/15 text-white"
-                          }`}
+                          onClick={handleUnlockBlockedSound}
+                          className="rounded-full bg-[#fe2c55] px-3 py-1.5 text-xs font-bold text-white"
                         >
-                          <span aria-hidden>{e.icon}</span>
-                          {e.name}
+                          Tap to hear sound
                         </button>
-                      ))}
+                      )}
                     </div>
                   )}
-                  <FilterBar
-                    value={filterId}
-                    onChange={setFilterId}
-                    disabled={recording}
-                    animal={animalId}
-                    onAnimalChange={setAnimalId}
-                  />
-                  <div className="mb-3 space-y-2">
-                    <div
-                      className="no-scrollbar flex items-center justify-center gap-1.5 overflow-x-auto"
-                      role="radiogroup"
-                      aria-label="Recording duration"
-                    >
-                      {RECORD_DURATION_PRESETS.map((secs) => {
-                        const selected = maxSeconds === secs && !customDurationOpen;
-                        const label = formatRecordPresetLabel(secs);
-                        return (
+
+                  {!recording && (
+                    <>
+                      <div className="mb-2 flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSoundPickerOpen(true)}
+                          aria-label={chosenSound ? `Sound: ${chosenSound.title}` : "Add a sound"}
+                          className="flex min-w-0 items-center gap-2 rounded-full bg-white/15 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/25"
+                        >
+                          <Music className="h-4 w-4 shrink-0" aria-hidden />
+                          <span className="min-w-0 max-w-[52vw] truncate">
+                            {chosenSound ? chosenSound.title : "Add sound"}
+                          </span>
+                          <span className="shrink-0 text-white/60">
+                            {chosenSound ? "\u00b7 Change" : "\u00b7 Browse"}
+                          </span>
+                        </button>
+                        {chosenSound && (
                           <button
-                            key={secs}
+                            type="button"
+                            onClick={handleToggleSoundMute}
+                            aria-label={soundMuted ? "Unmute sound" : "Mute sound"}
+                            aria-pressed={soundMuted}
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15 text-white transition hover:bg-white/25"
+                          >
+                            {soundMuted ? (
+                              <VolumeX className="h-4 w-4" />
+                            ) : (
+                              <Volume2 className="h-4 w-4" />
+                            )}
+                          </button>
+                        )}
+                        {needsSoundTap && (
+                          <button
+                            type="button"
+                            onClick={handleUnlockBlockedSound}
+                            className="rounded-full bg-[#fe2c55] px-3 py-2 text-xs font-bold text-white"
+                          >
+                            Tap to hear sound
+                          </button>
+                        )}
+                      </div>
+                      {!canBakeFilters() &&
+                        (filterId !== "none" || !!animal || !!christmasEffect) && (
+                          <p className="pb-2 text-center text-xs text-white/70">
+                            Filters can&apos;t be saved on this browser, so the video will post
+                            unfiltered.
+                          </p>
+                        )}
+                      {christmas && (
+                        <div
+                          className="no-scrollbar -mx-4 mb-1 flex items-center gap-2 overflow-x-auto px-4 pb-2"
+                          role="radiogroup"
+                          aria-label="Christmas filters"
+                        >
+                          <span className="shrink-0 text-base" aria-hidden>
+                            🎄
+                          </span>
+                          <button
                             type="button"
                             role="radio"
-                            aria-checked={selected}
-                            aria-label={`Record up to ${label}`}
-                            disabled={recording}
-                            onClick={() => {
-                              setMaxSeconds(secs);
-                              setCustomDurationOpen(false);
-                            }}
-                            className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold transition disabled:opacity-50 ${
-                              selected
+                            aria-checked={christmasEffectId === ""}
+                            onClick={() => setChristmasEffectId("")}
+                            className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-bold transition ${
+                              christmasEffectId === ""
+                                ? "bg-[#2ecc55] text-white"
+                                : "bg-white/15 text-white"
+                            }`}
+                          >
+                            Off
+                          </button>
+                          {CHRISTMAS_EFFECTS.map((e) => (
+                            <button
+                              key={e.id}
+                              type="button"
+                              role="radio"
+                              aria-checked={christmasEffectId === e.id}
+                              aria-label={e.name}
+                              onClick={() => setChristmasEffectId(e.id)}
+                              className={`flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold transition ${
+                                christmasEffectId === e.id
+                                  ? "bg-[#2ecc55] text-white"
+                                  : "bg-white/15 text-white"
+                              }`}
+                            >
+                              <span aria-hidden>{e.icon}</span>
+                              {e.name}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <FilterBar
+                        value={filterId}
+                        onChange={setFilterId}
+                        animal={animalId}
+                        onAnimalChange={setAnimalId}
+                      />
+                      <div className="mb-3 space-y-2">
+                        <div
+                          className="no-scrollbar flex items-center justify-center gap-1.5 overflow-x-auto"
+                          role="radiogroup"
+                          aria-label="Recording duration"
+                        >
+                          {RECORD_DURATION_PRESETS.map((secs) => {
+                            const selected = maxSeconds === secs && !customDurationOpen;
+                            const label = formatRecordPresetLabel(secs);
+                            return (
+                              <button
+                                key={secs}
+                                type="button"
+                                role="radio"
+                                aria-checked={selected}
+                                aria-label={`Record up to ${label}`}
+                                onClick={() => {
+                                  setMaxSeconds(secs);
+                                  setCustomDurationOpen(false);
+                                }}
+                                className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold transition ${
+                                  selected
+                                    ? "bg-white text-black"
+                                    : "bg-white/15 text-white/85 hover:bg-white/25"
+                                }`}
+                              >
+                                {label}
+                              </button>
+                            );
+                          })}
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={customDurationOpen || !isRecordDurationPreset(maxSeconds)}
+                            aria-label="Custom recording duration"
+                            onClick={() => setCustomDurationOpen((prev) => !prev)}
+                            className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold transition ${
+                              customDurationOpen || !isRecordDurationPreset(maxSeconds)
                                 ? "bg-white text-black"
                                 : "bg-white/15 text-white/85 hover:bg-white/25"
                             }`}
                           >
-                            {label}
+                            {!isRecordDurationPreset(maxSeconds)
+                              ? formatRecordPresetLabel(maxSeconds)
+                              : "Custom"}
                           </button>
-                        );
-                      })}
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked={customDurationOpen || !isRecordDurationPreset(maxSeconds)}
-                        aria-label="Custom recording duration"
-                        disabled={recording}
-                        onClick={() => setCustomDurationOpen((prev) => !prev)}
-                        className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold transition disabled:opacity-50 ${
-                          customDurationOpen || !isRecordDurationPreset(maxSeconds)
-                            ? "bg-white text-black"
-                            : "bg-white/15 text-white/85 hover:bg-white/25"
-                        }`}
-                      >
-                        {!isRecordDurationPreset(maxSeconds)
-                          ? formatRecordPresetLabel(maxSeconds)
-                          : "Custom"}
-                      </button>
-                    </div>
-                    {customDurationOpen && !recording && (
-                      <div className="mx-auto flex max-w-xs items-center gap-2 rounded-full bg-black/65 px-3 py-1.5 backdrop-blur">
-                        <span className="shrink-0 text-[11px] font-medium text-white/70">30s</span>
-                        <input
-                          type="range"
-                          min={MIN_RECORD_SECONDS}
-                          max={MAX_RECORD_SECONDS}
-                          step={15}
-                          value={maxSeconds}
-                          aria-label="Custom recording duration slider"
-                          onChange={(e) =>
-                            setMaxSeconds(clampRecordDuration(Number(e.target.value)))
-                          }
-                          className="h-1.5 w-full accent-white"
-                        />
-                        <span className="shrink-0 text-[11px] font-medium text-white/70">10m</span>
+                        </div>
+                        {customDurationOpen && (
+                          <div className="mx-auto flex max-w-xs items-center gap-2 rounded-full bg-black/65 px-3 py-1.5 backdrop-blur">
+                            <span className="shrink-0 text-[11px] font-medium text-white/70">
+                              30s
+                            </span>
+                            <input
+                              type="range"
+                              min={MIN_RECORD_SECONDS}
+                              max={MAX_RECORD_SECONDS}
+                              step={15}
+                              value={maxSeconds}
+                              aria-label="Custom recording duration slider"
+                              onChange={(e) =>
+                                setMaxSeconds(clampRecordDuration(Number(e.target.value)))
+                              }
+                              className="h-1.5 w-full accent-white"
+                            />
+                            <span className="shrink-0 text-[11px] font-medium text-white/70">
+                              10m
+                            </span>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
+                    </>
+                  )}
                   <div className="grid grid-cols-3 items-center">
                     <div className="flex justify-start">
                       {onUploadInstead && !recording && (
@@ -849,9 +997,9 @@ export function RecordDialog({
                     </div>
                     <div />
                   </div>
-                </>
+                </div>
               ) : (
-                <div className="flex flex-col gap-3">
+                <div className="pointer-events-auto flex flex-col gap-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
@@ -949,7 +1097,7 @@ export function RecordDialog({
         open={soundPickerOpen}
         onOpenChange={setSoundPickerOpen}
         selectedSound={chosenSound}
-        onSelect={setChosenSound}
+        onSelect={handleSelectSound}
         originalLabel={username ? `Original sound - @${username}` : "Your voice"}
         title={recordedBlob ? "Add sound?" : "Add a sound"}
         description={

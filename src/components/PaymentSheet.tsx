@@ -55,8 +55,9 @@ export function PaymentSheet({
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
       <DialogContent
+        overlayClassName="z-[120]"
         hideClose
-        className="max-h-[88dvh] overflow-y-auto border-white/20 bg-black text-white sm:max-w-md"
+        className="z-[120] max-h-[88dvh] overflow-y-auto border-white/20 bg-black text-white sm:max-w-md"
       >
         <div className="flex items-start justify-between gap-3">
           <DialogHeader className="text-left">

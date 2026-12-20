@@ -593,7 +593,10 @@ export function SoundPickerDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="left-0 right-0 top-auto bottom-0 box-border w-[100vw] max-w-[100vw] max-h-[88dvh] translate-x-0 translate-y-0 gap-3 overflow-x-hidden overflow-y-auto rounded-t-2xl rounded-b-none border-0 bg-black px-4 pb-6 pt-5 text-white [&>*]:box-border [&>*]:min-w-0 sm:left-1/2 sm:right-auto sm:top-1/2 sm:bottom-auto sm:w-full sm:max-w-md sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-xl sm:border sm:border-white/10">
+      <DialogContent
+        overlayClassName="z-[120]"
+        className="left-0 right-0 top-auto bottom-0 z-[120] box-border w-[100vw] max-w-[100vw] max-h-[88dvh] translate-x-0 translate-y-0 gap-3 overflow-x-hidden overflow-y-auto rounded-t-2xl rounded-b-none border-0 bg-black px-4 pb-6 pt-5 text-white [&>*]:box-border [&>*]:min-w-0 sm:left-1/2 sm:right-auto sm:top-1/2 sm:bottom-auto sm:w-full sm:max-w-md sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-xl sm:border sm:border-white/10"
+      >
         <DialogHeader className="w-full min-w-0 max-w-full box-border pr-11 text-left">
           <DialogTitle className="block max-w-full truncate text-base font-bold leading-tight">
             {title}

@@ -157,7 +157,7 @@ function visibleHostCss() {
     "border-radius:12px",
     "box-shadow:0 10px 30px rgba(0,0,0,0.55)",
     "background:#000",
-    "z-index:60",
+    "z-index:130",
   ].join(";");
 }
 
@@ -484,6 +484,26 @@ export function setYouTubeSoundOverlayMuted(muted: boolean, owner?: string) {
     } catch {
       /* ignore */
     }
+    startWatchdog();
+  }
+}
+
+/** Seek back to clip start and play without reloading the YouTube iframe. */
+export function restartYouTubeSoundOverlay(owner?: string, start?: number) {
+  if (owner && snapshot.owner && owner !== snapshot.owner) return;
+  wantPlaying = true;
+  if (typeof start === "number" && Number.isFinite(start)) {
+    wantStart = Math.max(0, Math.floor(start));
+  }
+  applyMute();
+  try {
+    player?.seekTo(wantStart, true);
+    player?.playVideo();
+  } catch {
+    /* ignore */
+  }
+  if (ready) {
+    emit({ status: "loading" });
     startWatchdog();
   }
 }

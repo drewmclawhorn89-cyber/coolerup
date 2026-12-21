@@ -152,10 +152,12 @@ export async function fetchProfileCounts(
       profileId && isOwnProfile
         ? headCountOr("videos", videoOwnerFilter(profileId, username), true)
         : Promise.resolve(0),
-      // Likes the profile GAVE (their Liked tab), not likes received.
-      headCount("likes", "user_id", profileId),
-      headCount("reposts", "user_id", profileId),
-      headCount("saved_videos", "user_id", profileId),
+      // The profile row can still be loading on the first render. An empty UUID
+      // is rejected by PostgREST, so these account-scoped totals start at zero
+      // and are fetched by the next effect once the real profile ID arrives.
+      profileId ? headCount("likes", "user_id", profileId) : Promise.resolve(0),
+      profileId ? headCount("reposts", "user_id", profileId) : Promise.resolve(0),
+      profileId ? headCount("saved_videos", "user_id", profileId) : Promise.resolve(0),
       headCount("follows", "following_username", username),
       headCount("follows", "follower_username", username),
       fetchLikesReceived(username),

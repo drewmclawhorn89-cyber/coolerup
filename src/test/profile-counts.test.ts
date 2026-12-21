@@ -161,6 +161,22 @@ describe("fetchProfileCounts", () => {
     });
   });
 
+  it("does not query account-scoped counts with an empty profile ID", async () => {
+    const counts = await fetchProfileCounts("", "drew");
+
+    expect(counts.likes).toBe(0);
+    expect(counts.reposts).toBe(0);
+    expect(counts.saved).toBe(0);
+    expect(
+      state.headFilters.filter(
+        ({ table, column, value }) =>
+          ["likes", "reposts", "saved_videos"].includes(table) &&
+          column === "user_id" &&
+          value === "",
+      ),
+    ).toEqual([]);
+  });
+
   it("sums likes received across every video page", async () => {
     state.paged = true;
     state.rows = Array.from({ length: 1000 }, () => ({ likes_count: 2 }));

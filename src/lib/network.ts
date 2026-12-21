@@ -253,8 +253,12 @@ function getServerSnapshot(): NetworkInfo {
   return DEFAULT_INFO;
 }
 
+// One shared object: React requires the server snapshot to be the same
+// reference on every call, or it warns and re-renders in a loop.
+const SERVER_SIGNAL_SNAPSHOT: SignalStatus = { online: true, rawOnline: true, reconnecting: false };
+
 function getServerSignalSnapshot(): SignalStatus {
-  return { online: true, rawOnline: true, reconnecting: false };
+  return SERVER_SIGNAL_SNAPSHOT;
 }
 
 /** Reset module-level signal grace state (intended for unit tests). */

@@ -184,6 +184,7 @@ describe("Coolerup Google OAuth Sign-In", () => {
     await waitFor(() => {
       expect(mockToastError).toHaveBeenCalledWith(
         "Google sign-in isn't enabled for this app yet. Use phone or email instead.",
+        { duration: 8000 },
       );
     });
   });

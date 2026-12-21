@@ -1702,6 +1702,49 @@ export function LiveStreamDialog({
                 <Lock className="ml-auto h-4 w-4 shrink-0 text-zinc-500" />
               ) : null}
             </button>
+            <button
+              type="button"
+              data-testid="stream-game-menu-button"
+              onClick={() => {
+                if (liveEligibility.loading) {
+                  toast("Checking your likes count…");
+                  return;
+                }
+                if (!liveEligibility.allowed) {
+                  toast.error(goLiveGateMessage(liveEligibility));
+                  return;
+                }
+                closeMenu();
+                void startHost(true);
+              }}
+              disabled={!userId}
+              className="box-border flex w-full min-w-0 items-center gap-3 overflow-hidden rounded-2xl border border-white/15 bg-white/5 px-4 py-[14px] text-left transition hover:bg-white/10 disabled:opacity-50"
+            >
+              <span
+                data-testid="create-sheet-row-icon"
+                className="flex h-[52px] w-[52px] min-w-[52px] shrink-0 items-center justify-center rounded-2xl bg-white/10 text-white"
+              >
+                {userId && !liveEligibility.loading && !liveEligibility.allowed ? (
+                  <Lock className="h-5 w-5" />
+                ) : (
+                  <Gamepad2 />
+                )}
+              </span>
+              <span className="min-w-0 flex-1 overflow-hidden">
+                <span className="block w-full truncate text-[17px] font-semibold leading-tight text-white">
+                  Stream a game
+                </span>
+                <span className="block w-full truncate text-[14px] leading-snug text-zinc-400">
+                  {!userId
+                    ? "Sign in to broadcast"
+                    : liveEligibility.loading
+                      ? "Checking likes…"
+                      : liveEligibility.allowed
+                        ? "Go live with your gameplay"
+                        : `Requires 500 likes (${liveEligibility.likesReceived.toLocaleString()} / 500)`}
+                </span>
+              </span>
+            </button>
             <div className="box-border w-full min-w-0 overflow-hidden rounded-2xl border border-white/10 px-4 py-3">
               <div className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-zinc-500">
                 <Signal className="h-3.5 w-3.5 shrink-0" /> Live now
@@ -2463,6 +2506,17 @@ export function LiveStreamDialog({
               ) : (
                 /* Setup sheet — the only place the topic input appears. */
                 <div className="space-y-2 rounded-3xl border border-white/10 bg-black/70 p-3 backdrop-blur-xl">
+                  {gaming && (
+                    <input
+                      value={game}
+                      onChange={(event) => setGame(event.target.value.slice(0, 40))}
+                      onBlur={() => setGame((current) => cleanGameName(current))}
+                      placeholder="Which game are you playing?"
+                      aria-label="Game name"
+                      data-testid="stream-game-name"
+                      className="w-full rounded-full bg-[#1A1A1A] px-4 py-3 text-base text-white outline-none placeholder:text-white/50"
+                    />
+                  )}
                   <input
                     value={title}
                     onChange={(event) => setTitle(event.target.value.slice(0, 80))}
@@ -2481,7 +2535,8 @@ export function LiveStreamDialog({
                         </>
                       ) : (
                         <>
-                          <MonitorUp className="h-4 w-4" /> Share screen
+                          {gaming ? <Gamepad2 className="h-4 w-4" /> : <MonitorUp className="h-4 w-4" />}
+                          {gaming ? "Share game" : "Share screen"}
                         </>
                       )}
                     </button>
@@ -2490,7 +2545,11 @@ export function LiveStreamDialog({
                       disabled={!cameraReady && !sharingScreen}
                       className="flex-1 rounded-full bg-[#FE2C55] py-3.5 font-extrabold text-white disabled:opacity-50"
                     >
-                      {cameraReady || sharingScreen ? "Start live stream" : "Camera required"}
+                      {cameraReady || sharingScreen
+                        ? "Start live stream"
+                        : gaming
+                          ? "Share your game first"
+                          : "Camera required"}
                     </button>
                   </div>
                 </div>

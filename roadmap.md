@@ -120,3 +120,4 @@
 - [x] For You feed favors what each person watches most and searches for.
 - [x] For You feed also pushes up videos that are blowing up right now.
 - [x] Turn off zooming in on every device.
+- [ ] Fix the profile page bugs (find what fails on /u/$username, fix and verify in the running app).

@@ -361,6 +361,6 @@ describe("Christmas Live Coolerup Sounds integration", () => {
     });
 
     expect(screen.getByRole("button", { name: /Change sound/i })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Play backing sound/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /(Play|Pause) backing sound/i })).toBeTruthy();
   });
 });

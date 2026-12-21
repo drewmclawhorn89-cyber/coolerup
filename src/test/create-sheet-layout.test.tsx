@@ -269,6 +269,7 @@ describe("+ Plus Button create sheet layout", () => {
 
     const rows = [
       screen.getByTestId("go-live-menu-button"),
+      screen.getByTestId("stream-game-menu-button"),
       screen.getByTestId("record-video-menu-button"),
       screen.getByTestId("take-photo-menu-button"),
       screen.getByTestId("upload-video-menu-button"),
@@ -286,7 +287,7 @@ describe("+ Plus Button create sheet layout", () => {
     }
 
     const icons = screen.getAllByTestId("create-sheet-row-icon");
-    expect(icons).toHaveLength(4);
+    expect(icons).toHaveLength(5);
     for (const icon of icons) {
       expect(icon.className).toContain("w-[52px]");
       expect(icon.className).toContain("h-[52px]");

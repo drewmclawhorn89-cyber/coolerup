@@ -17,7 +17,11 @@ import {
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { KidsPinModal } from "@/components/KidsPinModal";
-import { EditProfileDialog } from "@/components/EditProfileDialog";
+import {
+  EditProfileDialog,
+  mergeProfileLinks,
+  normalizeLink,
+} from "@/components/EditProfileDialog";
 import { refreshProfile, useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -246,15 +250,57 @@ function Settings() {
     setPhone(normalized ?? "");
     toast.success(normalized ? "Phone number saved to your account" : "Phone number cleared");
   };
-  const saveLinks = () => {
-    try {
-      localStorage.setItem("settings:tiktok", tiktokLink);
-      localStorage.setItem("settings:instagram", instagramLink);
-      localStorage.setItem("settings:youtube", youtubeLink);
-    } catch {
-      /* private mode / quota - the toast below still confirms the intent */
+  const [savingLinks, setSavingLinks] = useState(false);
+  const saveLinks = async () => {
+    const existingRawLinks = auth.profile?.links as Record<string, unknown> | null | undefined;
+    const merged = mergeProfileLinks(existingRawLinks, {
+      tiktok: tiktokLink,
+      instagram: instagramLink,
+      youtube: youtubeLink,
+      snapchat: snapchatLink,
+      facebook: facebookLink,
+    });
+    if ("error" in merged) {
+      toast.error(merged.error);
+      return;
     }
-    toast.success("Links saved to profile");
+    const nextTiktok = typeof merged.links.tiktok === "string" ? merged.links.tiktok : "";
+    const nextInstagram = typeof merged.links.instagram === "string" ? merged.links.instagram : "";
+    const nextYoutube = typeof merged.links.youtube === "string" ? merged.links.youtube : "";
+    const nextSnapchat = typeof merged.links.snapchat === "string" ? merged.links.snapchat : "";
+    const nextFacebook = typeof merged.links.facebook === "string" ? merged.links.facebook : "";
+
+    setSavingLinks(true);
+    try {
+      if (auth.user) {
+        const { error } = await supabase
+          .from("profiles")
+          .update({ links: merged.links as never })
+          .eq("id", auth.user.id);
+        if (error) {
+          toast.error("Couldn't save links to your profile");
+          return;
+        }
+        refreshProfile();
+      }
+      setTiktokLink(nextTiktok);
+      setInstagramLink(nextInstagram);
+      setYoutubeLink(nextYoutube);
+      setSnapchatLink(nextSnapchat);
+      setFacebookLink(nextFacebook);
+      try {
+        localStorage.setItem("settings:tiktok", nextTiktok);
+        localStorage.setItem("settings:instagram", nextInstagram);
+        localStorage.setItem("settings:youtube", nextYoutube);
+        localStorage.setItem("settings:snapchat", nextSnapchat);
+        localStorage.setItem("settings:facebook", nextFacebook);
+      } catch {
+        /* private mode / quota - profile save already succeeded */
+      }
+      toast.success("Links saved to profile");
+    } finally {
+      setSavingLinks(false);
+    }
   };
   // Username edit
   const [newHandle, setNewHandle] = useState("");
@@ -269,6 +315,8 @@ function Settings() {
   const [tiktokLink, setTiktokLink] = useState("");
   const [instagramLink, setInstagramLink] = useState("");
   const [youtubeLink, setYoutubeLink] = useState("");
+  const [snapchatLink, setSnapchatLink] = useState("");
+  const [facebookLink, setFacebookLink] = useState("");
   const [showOfflinePaywall, setShowOfflinePaywall] = useState(false);
   const [offlineUsage, setOfflineUsage] = useState<OfflineUsage | null>(null);
   const [clearingDownloads, setClearingDownloads] = useState(false);
@@ -351,13 +399,21 @@ function Settings() {
           typeof meta?.["contact_phone"] === "string" ? (meta["contact_phone"] as string) : "";
         setPhone(saved || auth.user?.phone || localStorage.getItem("settings:phone") || "");
       }
-      setTiktokLink(localStorage.getItem("settings:tiktok") || "");
-      setInstagramLink(localStorage.getItem("settings:instagram") || "");
-      setYoutubeLink(localStorage.getItem("settings:youtube") || "");
+      const profileLinks = auth.profile?.links as Record<string, unknown> | null | undefined;
+      const pickLink = (key: string, storageKey: string) => {
+        const fromProfile =
+          typeof profileLinks?.[key] === "string" ? (profileLinks[key] as string) : "";
+        return fromProfile || localStorage.getItem(storageKey) || "";
+      };
+      setTiktokLink(pickLink("tiktok", "settings:tiktok"));
+      setInstagramLink(pickLink("instagram", "settings:instagram"));
+      setYoutubeLink(pickLink("youtube", "settings:youtube"));
+      setSnapchatLink(pickLink("snapchat", "settings:snapchat"));
+      setFacebookLink(pickLink("facebook", "settings:facebook"));
     } catch {
       /* private mode / disabled storage - fall back to the defaults above */
     }
-  }, [auth.ready, auth.handle, auth.user?.phone]);
+  }, [auth.ready, auth.handle, auth.user?.phone, auth.profile?.links]);
 
   /** Refresh the storage meter whenever downloads change. */
   const refreshOfflineUsage = useCallback(async () => {
@@ -912,21 +968,69 @@ function Settings() {
                     className={inputClass}
                   />
                 </div>
+                <div className="flex gap-2">
+                  <span className="flex w-20 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.06] text-xs font-medium text-white/80">
+                    Snapchat
+                  </span>
+                  <input
+                    value={snapchatLink}
+                    onChange={(e) => setSnapchatLink(e.target.value)}
+                    placeholder="https://snapchat.com/add/yourname"
+                    inputMode="url"
+                    maxLength={200}
+                    className={inputClass}
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <span className="flex w-20 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.06] text-xs font-medium text-white/80">
+                    Facebook
+                  </span>
+                  <input
+                    value={facebookLink}
+                    onChange={(e) => setFacebookLink(e.target.value)}
+                    placeholder="https://facebook.com/yourname"
+                    inputMode="url"
+                    maxLength={200}
+                    className={inputClass}
+                  />
+                </div>
                 <div className="flex flex-wrap items-center gap-3 pt-1">
                   <button
-                    onClick={saveLinks}
-                    className="rounded-xl bg-white px-4 py-2 text-sm font-semibold text-black transition hover:bg-white/90"
+                    type="button"
+                    onClick={() => void saveLinks()}
+                    disabled={savingLinks}
+                    className="rounded-xl bg-white px-4 py-2 text-sm font-semibold text-black transition hover:bg-white/90 disabled:opacity-60"
                   >
-                    Save Links to Profile
+                    {savingLinks ? "Saving..." : "Save Links to Profile"}
                   </button>
-                  {tiktokLink && (
+                  {normalizeLink(tiktokLink) && (
                     <a
-                      href={tiktokLink}
+                      href={normalizeLink(tiktokLink)!}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer nofollow"
                       className="rounded-xl border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-white/10"
                     >
                       View TikTok
+                    </a>
+                  )}
+                  {normalizeLink(snapchatLink) && (
+                    <a
+                      href={normalizeLink(snapchatLink)!}
+                      target="_blank"
+                      rel="noopener noreferrer nofollow"
+                      className="rounded-xl border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-white/10"
+                    >
+                      View Snapchat
+                    </a>
+                  )}
+                  {normalizeLink(facebookLink) && (
+                    <a
+                      href={normalizeLink(facebookLink)!}
+                      target="_blank"
+                      rel="noopener noreferrer nofollow"
+                      className="rounded-xl border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-white/10"
+                    >
+                      View Facebook
                     </a>
                   )}
                 </div>

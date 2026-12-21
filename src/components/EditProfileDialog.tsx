@@ -20,21 +20,96 @@ export const LINK_FIELDS = [
   { key: "tiktok", label: "TikTok", placeholder: "https://tiktok.com/@you" },
   { key: "instagram", label: "Instagram", placeholder: "https://instagram.com/you" },
   { key: "youtube", label: "YouTube", placeholder: "https://youtube.com/@you" },
+  { key: "snapchat", label: "Snapchat", placeholder: "https://snapchat.com/add/you" },
+  { key: "facebook", label: "Facebook", placeholder: "https://facebook.com/you" },
   { key: "x", label: "X", placeholder: "https://x.com/you" },
   { key: "website", label: "Website", placeholder: "https://yoursite.com" },
 ] as const;
+
+export type LinkFieldKey = (typeof LINK_FIELDS)[number]["key"];
 
 /** Only allow http(s) links; add https:// when missing. */
 export function normalizeLink(v: string): string | null {
   const t = v.trim();
   if (!t) return null;
+  if (/^(javascript|data|vbscript|file|blob|about):/i.test(t)) return null;
   const u = /^https?:\/\//i.test(t) ? t : `https://${t}`;
   try {
     const p = new URL(u);
-    return p.protocol === "http:" || p.protocol === "https:" ? p.toString() : null;
+    if (p.protocol !== "http:" && p.protocol !== "https:") return null;
+    if (!p.hostname.includes(".")) return null;
+    return p.toString();
   } catch {
     return null;
   }
+}
+
+/** Expand @handles for supported social platforms before http(s) validation. */
+export function normalizeSocialLink(key: LinkFieldKey, v: string): string | null {
+  const t = v.trim();
+  if (!t) return null;
+  if (t.startsWith("@")) {
+    const handle = t.slice(1).trim();
+    if (!handle || /[\s/?#]/.test(handle)) return null;
+    if (key === "snapchat") {
+      return normalizeLink(`https://www.snapchat.com/add/${encodeURIComponent(handle)}`);
+    }
+    if (key === "facebook") {
+      return normalizeLink(`https://www.facebook.com/${encodeURIComponent(handle)}`);
+    }
+    if (key === "tiktok") {
+      return normalizeLink(`https://www.tiktok.com/@${encodeURIComponent(handle)}`);
+    }
+    if (key === "instagram") {
+      return normalizeLink(`https://www.instagram.com/${encodeURIComponent(handle)}`);
+    }
+    if (key === "youtube") {
+      return normalizeLink(`https://www.youtube.com/@${encodeURIComponent(handle)}`);
+    }
+    if (key === "x") {
+      return normalizeLink(`https://x.com/${encodeURIComponent(handle)}`);
+    }
+  }
+  return normalizeLink(t);
+}
+
+/** Validate link updates while preserving non-link profile metadata keys. */
+export function mergeProfileLinks(
+  existingRawLinks: Record<string, unknown> | null | undefined,
+  updates: Partial<Record<LinkFieldKey, string>>,
+): { links: Record<string, unknown> } | { error: string } {
+  const cleanLinks: Record<string, unknown> = {};
+  if (existingRawLinks && typeof existingRawLinks === "object") {
+    if (existingRawLinks["_customization"] !== undefined) {
+      cleanLinks["_customization"] = existingRawLinks["_customization"];
+    }
+    if (existingRawLinks["_backgrounds"] !== undefined) {
+      cleanLinks["_backgrounds"] = existingRawLinks["_backgrounds"];
+    }
+    if (existingRawLinks[FACEBOOK_PAGE_ADDONS_KEY] !== undefined) {
+      cleanLinks[FACEBOOK_PAGE_ADDONS_KEY] = existingRawLinks[FACEBOOK_PAGE_ADDONS_KEY];
+    }
+    if (existingRawLinks[VIDEO_TEMPLATES_KEY] !== undefined) {
+      cleanLinks[VIDEO_TEMPLATES_KEY] = existingRawLinks[VIDEO_TEMPLATES_KEY];
+    }
+  }
+  for (const f of LINK_FIELDS) {
+    const hasUpdate = Object.prototype.hasOwnProperty.call(updates, f.key);
+    const source = hasUpdate ? (updates[f.key] ?? "") : existingRawLinks?.[f.key];
+    const raw = typeof source === "string" ? source.trim() : "";
+    if (!raw) continue;
+    if (!hasUpdate) {
+      const existingValid = normalizeLink(raw);
+      if (existingValid) cleanLinks[f.key] = existingValid;
+      continue;
+    }
+    const n = normalizeSocialLink(f.key, raw);
+    if (!n) {
+      return { error: `Invalid ${f.label} link` };
+    }
+    cleanLinks[f.key] = n;
+  }
+  return { links: cleanLinks };
 }
 
 const AVATAR_PREFIX = "avatars:";
@@ -139,32 +214,18 @@ export function EditProfileDialog({
       toast.error(bioSafety.reason || "Bio contains blocked words");
       return;
     }
-    const cleanLinks: Record<string, unknown> = {};
-    const existingRawLinks = auth.profile?.links as Record<string, unknown> | null | undefined;
-    if (existingRawLinks && typeof existingRawLinks === "object") {
-      if (existingRawLinks["_customization"] !== undefined) {
-        cleanLinks["_customization"] = existingRawLinks["_customization"];
-      }
-      if (existingRawLinks["_backgrounds"] !== undefined) {
-        cleanLinks["_backgrounds"] = existingRawLinks["_backgrounds"];
-      }
-      if (existingRawLinks[FACEBOOK_PAGE_ADDONS_KEY] !== undefined) {
-        cleanLinks[FACEBOOK_PAGE_ADDONS_KEY] = existingRawLinks[FACEBOOK_PAGE_ADDONS_KEY];
-      }
-      if (existingRawLinks[VIDEO_TEMPLATES_KEY] !== undefined) {
-        cleanLinks[VIDEO_TEMPLATES_KEY] = existingRawLinks[VIDEO_TEMPLATES_KEY];
-      }
+    const linkUpdates = Object.fromEntries(
+      LINK_FIELDS.map((f) => [f.key, links[f.key] ?? ""]),
+    ) as Partial<Record<LinkFieldKey, string>>;
+    const merged = mergeProfileLinks(
+      auth.profile?.links as Record<string, unknown> | null | undefined,
+      linkUpdates,
+    );
+    if ("error" in merged) {
+      toast.error(merged.error);
+      return;
     }
-    for (const f of LINK_FIELDS) {
-      const raw = (links[f.key] ?? "").trim();
-      if (!raw) continue;
-      const n = normalizeLink(raw);
-      if (!n) {
-        toast.error(`Invalid ${f.label} link`);
-        return;
-      }
-      cleanLinks[f.key] = n;
-    }
+    const cleanLinks = merged.links;
     setSaving(true);
     try {
       let avatarUrl = auth.profile.avatar_url;

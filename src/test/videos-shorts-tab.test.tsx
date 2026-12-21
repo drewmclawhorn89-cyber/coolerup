@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   loadBannedHandles: vi.fn(),
   filterVideosForPrivacy: vi.fn(),
   dbRows: [] as Record<string, unknown>[],
+  adFree: true,
   authState: {
     ready: true,
     user: { id: "user-1" } as { id: string } | null,
@@ -71,7 +72,7 @@ vi.mock("@/lib/privateAccount", async (importOriginal) => ({
   filterVideosForPrivacy: (rows: unknown[]) => mocks.filterVideosForPrivacy(rows),
 }));
 vi.mock("@/lib/subscriptions", () => ({
-  hasAdFreeAccess: () => true,
+  hasAdFreeAccess: () => mocks.adFree,
   useOfflineUnlocked: () => false,
   usePlanEntitlementSync: () => {},
 }));
@@ -95,6 +96,7 @@ beforeEach(() => {
   mocks.loadBannedHandles.mockReset().mockResolvedValue(new Set(["banneduser"]));
   mocks.filterVideosForPrivacy.mockReset().mockImplementation(async (rows: unknown[]) => rows);
   mocks.dbRows = [];
+  mocks.adFree = true;
 });
 
 describe("isShortFormFullVideo & listFullVideosPage", () => {
@@ -331,5 +333,54 @@ describe("Videos page > Shorts sub-tab", () => {
     // Switch back to Full videos
     fireEvent.click(screen.getByRole("tab", { name: /^Full videos$/i }));
     await waitFor(() => expect(screen.getByTestId("full-card-long-1")).toBeInTheDocument());
+  });
+
+  it("never shows ads in the Shorts tab even for free viewers while keeping Full videos ads", async () => {
+    mocks.adFree = false;
+    const now = new Date().toISOString();
+    mocks.dbRows = [
+      ...[1, 2, 3, 4].map((n) => ({
+        id: `long-${n}`,
+        user_id: "u1",
+        username: "alex",
+        title: `Full Video ${n}`,
+        description: "",
+        video_url: `storage:u1/full/long-${n}.mp4`,
+        thumbnail_url: null,
+        duration: 300,
+        views: 10,
+        category: "Music",
+        tags: [],
+        status: "ready",
+        hidden: false,
+        created_at: now,
+      })),
+      ...[1, 2, 3, 4].map((n) => ({
+        id: `short-${n}`,
+        user_id: "u2",
+        username: "maya",
+        title: `Short Video ${n}`,
+        description: "",
+        video_url: `storage:u2/full/short-${n}.mp4`,
+        thumbnail_url: null,
+        duration: 20,
+        views: 10,
+        category: "Funny",
+        tags: [],
+        status: "ready",
+        hidden: false,
+        created_at: now,
+      })),
+    ];
+
+    const VideosPage = VideosRoute.options.component as () => ReactNode;
+    render(<VideosPage />);
+
+    expect(await screen.findByTestId("full-card-long-1")).toBeInTheDocument();
+    expect(screen.getByText("Advertisement")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /^Shorts$/i }));
+    expect(await screen.findByTestId("full-card-short-1")).toBeInTheDocument();
+    expect(screen.queryByText("Advertisement")).toBeNull();
   });
 });

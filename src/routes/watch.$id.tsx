@@ -54,6 +54,7 @@ import {
   getMyReaction,
   getReactionCounts,
   incrementFullVideoViews,
+  isShortFormFullVideo,
   listComments,
   listRelatedVideos,
   resolveFullVideoUrl,
@@ -674,7 +675,7 @@ function WatchPage() {
     : null;
   const preRollKind = videoPreRollKind(
     preRoll,
-    adFree,
+    adFree || isShortFormFullVideo(video),
     video.ad_video_url,
     isYouTubeFullVideo(video) || isFacebook,
   );

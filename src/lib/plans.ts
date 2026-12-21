@@ -85,7 +85,7 @@ export const PLANS: Plan[] = [
     perks: [
       "Pro badge on your profile",
       "200 Coolerup AI text messages per month · resets on the 1st at midnight UTC",
-      "Ad-free short-form feed and Videos-tab viewing",
+      "Ad-free full-length Videos-tab viewing",
       "4K Ultra HD (2160p) streaming, recording, live streams, and exports",
       "Stream your game live",
       "Save up to 50 videos offline on this device",
@@ -107,7 +107,7 @@ export const PLANS: Plan[] = [
     perks: [
       "VIP badge on your profile",
       "300 Coolerup AI text messages per month · resets on the 1st at midnight UTC",
-      "Ad-free short-form feed and Videos-tab viewing",
+      "Ad-free full-length Videos-tab viewing",
       "8K Ultra HD (4320p) streaming, recording, live streams, and exports",
       "Stream your game live",
       "Includes 4K Ultra HD (2160p)",

@@ -8,7 +8,12 @@ import { FullVideoGridSkeleton } from "@/components/Skeletons";
 import { FeedLoadingSpinner } from "@/components/FeedLoadingSpinner";
 import { useAuth } from "@/hooks/useAuth";
 import { hasAdFreeAccess, useOfflineUnlocked, usePlanEntitlementSync } from "@/lib/subscriptions";
-import { FULL_VIDEO_CATEGORIES, listFullVideosPage, type FullVideo } from "@/lib/fullVideos";
+import {
+  FULL_VIDEO_CATEGORIES,
+  isShortFormFullVideo,
+  listFullVideosPage,
+  type FullVideo,
+} from "@/lib/fullVideos";
 import { showMatureVideos } from "@/lib/matureVideos";
 import { type Video } from "@/lib/loop";
 import {
@@ -450,7 +455,8 @@ function VideosPage() {
       anchor.dataset["youtube"] === "1" ||
       anchor.dataset["facebook"] === "1" ||
       isYouTubeFullVideo(clickedVideo) ||
-      isFacebookFullVideo(clickedVideo)
+      isFacebookFullVideo(clickedVideo) ||
+      (clickedVideo && isShortFormFullVideo(clickedVideo))
     ) {
       return;
     }
@@ -791,17 +797,14 @@ function VideosPage() {
             <div
               aria-label="Short-form videos"
               className="mt-3 grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-4"
-              onClickCapture={(e) => handleCardWatchCapture(e, shortVideos)}
             >
-              {shortVideos.map((v, i) => (
-                <Fragment key={v.id}>
-                  <FullVideoCard
-                    video={v}
-                    showBadge={false}
-                    onEdit={auth.user && v.user_id === auth.user.id ? setEditing : undefined}
-                  />
-                  {!adFree && i === 2 && <AdTile />}
-                </Fragment>
+              {shortVideos.map((v) => (
+                <FullVideoCard
+                  key={v.id}
+                  video={v}
+                  showBadge={false}
+                  onEdit={auth.user && v.user_id === auth.user.id ? setEditing : undefined}
+                />
               ))}
             </div>
           )

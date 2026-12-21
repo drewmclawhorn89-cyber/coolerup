@@ -717,8 +717,7 @@ export function hasPlanAccess(handle: string | null | undefined, planId: string)
       return plans.some((actual) => actual === "all" || actual === "vip");
     }
     return plans.some(
-      (actual) => actual === "all" || actual === "vip" || actual === "pro" ||
-        actual === "4k",
+      (actual) => actual === "all" || actual === "vip" || actual === "pro" || actual === "4k",
     );
   }
 
@@ -771,7 +770,7 @@ export function hasExclusiveShopAccess(handle?: string | null): boolean {
   return hasPlanAccess(handle, "pro");
 }
 
-/** Pro and higher remove short-form feed and Videos-tab ads, including trials. */
+/** Pro and higher remove full-length Videos-tab ads, including trials. */
 export function hasAdFreeAccess(handle?: string | null): boolean {
   return hasPlanAccess(handle, "pro");
 }

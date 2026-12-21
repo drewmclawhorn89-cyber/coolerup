@@ -75,14 +75,12 @@ export function resetAdCounter(): void {
   writeCount(0);
 }
 
-/** Count a short-form feed video and report when the ten-video break is due. */
+/** Short-form feed videos no longer show ad breaks. */
 export function recordShortFeedVideoWatch(): boolean {
-  const next = readCount(SHORT_FEED_KEY) + 1;
-  writeCount(next, SHORT_FEED_KEY);
-  return next >= SHORT_FEED_AD_EVERY;
+  return false;
 }
 
-/** Reset the short-form feed counter after its ad has played. */
+/** Reset the short-form feed counter. */
 export function resetShortFeedAdCounter(): void {
   writeCount(0, SHORT_FEED_KEY);
 }

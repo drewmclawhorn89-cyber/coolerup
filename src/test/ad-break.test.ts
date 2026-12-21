@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -12,9 +14,11 @@ import {
   videosUntilAd,
 } from "@/lib/adBreaks";
 
+const read = (rel: string) => readFileSync(resolve(process.cwd(), rel), "utf8");
+
 /**
- * The rules the owner asked for: in the Videos tab you have to watch an ad
- * every 5 videos, and a video opened from that tab plays a short ad first.
+ * Full-length Videos tab keeps its 5-video ad breaks and pre-rolls for free
+ * viewers, while short-form videos play with no ads at all.
  */
 describe("Videos tab ad breaks", () => {
   beforeEach(() => {
@@ -44,15 +48,17 @@ describe("Videos tab ad breaks", () => {
     expect(videosUntilAd()).toBe(3);
   });
 
-  it("shows a separate ad break after ten short-form feed videos", () => {
-    for (let i = 1; i < SHORT_FEED_AD_EVERY; i++) {
+  it("never triggers ad breaks on short-form feed videos", () => {
+    for (let i = 0; i < SHORT_FEED_AD_EVERY * 2; i++) {
       expect(recordShortFeedVideoWatch()).toBe(false);
     }
-    expect(recordShortFeedVideoWatch()).toBe(true);
 
-    resetShortFeedAdCounter();
-    expect(recordShortFeedVideoWatch()).toBe(false);
-    expect(recordVideoWatch()).toBe(false);
+    const indexSrc = read("src/routes/index.tsx");
+    expect(indexSrc).not.toContain("VideoAdBreak");
+    expect(indexSrc).not.toContain("recordShortFeedVideoWatch");
+
+    const watchSrc = read("src/routes/watch.$id.tsx");
+    expect(watchSrc).toContain("isShortFormFullVideo(video)");
   });
 });
 

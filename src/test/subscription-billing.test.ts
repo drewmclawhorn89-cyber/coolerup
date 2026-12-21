@@ -14,9 +14,9 @@ describe("subscription billing periods", () => {
     expect(() => subscriptionBilling("weekly")).toThrow();
   });
   it.each([
-    ["plus", 200, 2400],
-    ["pro", 400, 4800],
-    ["vip", 600, 7200],
+    ["plus", 500, 6000],
+    ["pro", 1000, 12000],
+    ["vip", 1500, 18000],
   ] as const)("%s has the restored monthly and yearly prices in Venmo", (plan, month, year) => {
     expect(subscriptionPriceCents(plan, "monthly")).toBe(month);
     expect(subscriptionPriceCents(plan, "yearly")).toBe(year);

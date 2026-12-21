@@ -4,9 +4,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { PLANS } from "@/lib/plans";
 
 /**
- * One-year free trial, on every plan.
+ * 30-day free trial, on every plan.
  *
- * Each subscription plan (Plus, Pro and VIP) comes with its own free year, so
+ * Each subscription plan (Plus, Pro and VIP) comes with its own 30-day free trial, so
  * a viewer can try a tier before paying for it. The clock starts the moment they
  * ask for it and never restarts: once a plan's year is spent it is spent, even
  * if they sign out and back in. Trying a different plan starts that plan's own
@@ -16,8 +16,8 @@ import { PLANS } from "@/lib/plans";
  * a separate grant that answers "which plan's perks are live right now?".
  */
 
-/** Length of every trial: one year (365 days), in milliseconds. */
-export const TRIAL_MS = 365 * 24 * 60 * 60 * 1000;
+/** Length of every trial: 30 days, in milliseconds. */
+export const TRIAL_MS = 30 * 24 * 60 * 60 * 1000;
 
 /**
  * Plan that the very first version of the trial belonged to. That version only

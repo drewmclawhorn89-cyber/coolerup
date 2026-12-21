@@ -44,7 +44,7 @@ describe("Venmo universal payment links", () => {
         months: 3,
         recipientEmail: "fixture@example.test",
       }),
-    ).toMatchObject({ itemType: "subscription_gift", cents: 1200 });
+    ).toMatchObject({ itemType: "subscription_gift", cents: 3000 });
     expect(
       venmoPurchaseDetails({
         purpose: "subscription_gift",
@@ -106,13 +106,21 @@ describe("atomic manual Venmo approval", () => {
       venmoMigration,
     );
     await db.exec(venmoMigration);
+    const pricingMigration = readFileSync(
+      "drizzle/migrations/0066_update_app_subscription_prices.sql",
+      "utf8",
+    );
+    expect(
+      readFileSync("supabase/migrations/20261352000000_update_app_subscription_prices.sql", "utf8"),
+    ).toBe(pricingMigration);
+    await db.exec(pricingMigration);
   });
   afterAll(async () => {
     await db.close();
   });
   async function seed(
     type = "plus",
-    cents = 200,
+    cents = 500,
     metadata = '{"method":"venmo","submitted":true}',
   ) {
     await db.exec(
@@ -203,9 +211,9 @@ describe("atomic manual Venmo approval", () => {
     ).toBe("cancelled");
   });
   it.each([
-    ["plus", 2400],
-    ["pro", 4800],
-    ["vip", 7200],
+    ["plus", 6000],
+    ["pro", 12000],
+    ["vip", 18000],
   ] as const)("approving %s yearly grants 365 days for %i cents", async (plan, cents) => {
     await seed(plan, cents, '{"method":"venmo","submitted":true,"billing":"yearly"}');
     await db.query("UPDATE pending_purchases SET item_id=$1 WHERE id=$2", [
@@ -225,7 +233,7 @@ describe("atomic manual Venmo approval", () => {
     expect((await db.query("SELECT expires_at FROM user_subscriptions")).rows).toEqual(before);
   });
   it("refuses a monthly-priced order claiming a yearly grant", async () => {
-    await seed("plus", 200, '{"method":"venmo","submitted":true,"billing":"yearly"}');
+    await seed("plus", 500, '{"method":"venmo","submitted":true,"billing":"yearly"}');
     await db.query("UPDATE pending_purchases SET item_id='plus:yearly' WHERE id=$1", [order]);
     await expect(db.query("SELECT review_manual_venmo_purchase($1,true)", [order])).rejects.toThrow(
       "Order price mismatch",
@@ -252,7 +260,7 @@ describe("atomic manual Venmo approval", () => {
   it("creates a redeemable single-use gift code only after review, exactly once", async () => {
     await seed(
       "subscription_gift",
-      1200,
+      3000,
       JSON.stringify({
         method: "venmo",
         submitted: true,

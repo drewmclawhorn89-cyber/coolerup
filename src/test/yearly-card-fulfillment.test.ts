@@ -43,12 +43,12 @@ describe("paid subscription Stripe safeguards", () => {
   });
 
   it.each([
-    ["plus", "monthly", 200],
-    ["pro", "monthly", 400],
-    ["vip", "monthly", 600],
-    ["plus", "yearly", 2400],
-    ["pro", "yearly", 4800],
-    ["vip", "yearly", 7200],
+    ["plus", "monthly", 500],
+    ["pro", "monthly", 1000],
+    ["vip", "monthly", 1500],
+    ["plus", "yearly", 6000],
+    ["pro", "yearly", 12000],
+    ["vip", "yearly", 18000],
   ] as const)("charges and verifies %s %s at %i cents", async (planId, billing, amountCents) => {
     const res = await create({
       data: { purpose: "plan", planId, billing },

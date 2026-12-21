@@ -16,7 +16,7 @@ import {
   type Plan,
 } from "@/lib/subscriptions";
 import { codeSubscriptionSummary } from "@/lib/codes";
-import { isTrialActive, useTrial } from "@/lib/trial";
+import { hasUsedTrial, isTrialActive, useTrial } from "@/lib/trial";
 
 function StatusBadge({ label, tone }: { label: string; tone: "active" | "pending" | "expired" }) {
   const styles = {
@@ -42,16 +42,18 @@ export function SubscriptionsPanel({
   const trial = useTrial(handle);
   const codeSummary = codeSubscriptionSummary(sub);
   const [billing, setBilling] = useState<SubscriptionBilling>("monthly");
-  const [checkout, setCheckout] = useState<{ plan: Plan; billing: SubscriptionBilling } | null>(
-    null,
-  );
+  const [checkout, setCheckout] = useState<{
+    plan: Plan;
+    billing: SubscriptionBilling;
+    hasTrial: boolean;
+  } | null>(null);
 
-  const openCheckout = (plan: Plan, period: SubscriptionBilling) => {
+  const openCheckout = (plan: Plan, period: SubscriptionBilling, hasTrial = false) => {
     if (!handle) {
       onSignIn?.();
       return;
     }
-    setCheckout({ plan, billing: period });
+    setCheckout({ plan, billing: period, hasTrial });
   };
 
   const handleCancel = (planId: string) => {
@@ -187,20 +189,33 @@ export function SubscriptionsPanel({
                 </button>
               </div>
             ) : (
-              <button
-                type="button"
-                disabled={cents === null}
-                onClick={() => openCheckout(p, billing)}
-                className="mt-3 h-10 w-full rounded-xl border border-white bg-black text-sm font-bold text-white disabled:opacity-50"
-              >
-                {!handle
-                  ? `Sign in to subscribe: ${p.label} · ${price}`
-                  : pending
-                    ? `Finish payment: ${p.label} · ${price}`
-                    : sub?.status === "active"
-                      ? `Switch to ${p.label} · ${price}`
-                      : `Subscribe to ${p.label} · ${price}`}
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={cents === null}
+                  onClick={() => openCheckout(p, billing)}
+                  className="mt-3 h-10 w-full rounded-xl border border-white bg-black text-sm font-bold text-white disabled:opacity-50"
+                >
+                  {!handle
+                    ? `Sign in to subscribe: ${p.label} · ${price}`
+                    : pending
+                      ? `Finish payment: ${p.label} · ${price}`
+                      : sub?.status === "active"
+                        ? `Switch to ${p.label} · ${price}`
+                        : `Subscribe to ${p.label} · ${price}`}
+                </button>
+                {!trialing && !hasUsedTrial(handle, p.id) && (
+                  <button
+                    type="button"
+                    onClick={() => (handle ? openCheckout(p, "monthly", true) : onSignIn?.())}
+                    className="mt-2 h-10 w-full rounded-xl border border-emerald-400/50 bg-emerald-500/10 text-sm font-bold text-emerald-300"
+                  >
+                    {handle
+                      ? `Start 30-day free trial: ${p.label}`
+                      : `Sign in for 30-day free trial: ${p.label}`}
+                  </button>
+                )}
+              </>
             )}
           </div>
         );
@@ -214,6 +229,7 @@ export function SubscriptionsPanel({
         handle={handle}
         userId={userId}
         sub={sub}
+        hasTrial={checkout?.hasTrial ?? false}
         onClose={() => setCheckout(null)}
         onSignIn={onSignIn}
       />

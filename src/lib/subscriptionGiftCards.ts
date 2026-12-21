@@ -59,6 +59,7 @@ export const SUBSCRIPTION_GIFT_CARDS: readonly SubscriptionGiftCard[] = [
     perks: [
       "Plus badge & offline video and music downloads",
       "100 AI text messages/month",
+      "Stream your game live",
       "Works on any account — no auto-renew",
     ],
     face: "from-sky-500 via-blue-600 to-indigo-800",
@@ -76,6 +77,7 @@ export const SUBSCRIPTION_GIFT_CARDS: readonly SubscriptionGiftCard[] = [
     perks: [
       "Everything in Plus + all Shop tops & names",
       "HD uploads, offline downloads & 200 AI/month",
+      "Stream your game live",
       "Works on any account — no auto-renew",
     ],
     face: "from-fuchsia-500 via-purple-600 to-indigo-900",
@@ -94,6 +96,7 @@ export const SUBSCRIPTION_GIFT_CARDS: readonly SubscriptionGiftCard[] = [
     perks: [
       "Everything in Pro + AI voice & video calls",
       "VIP crown, early features & 300 AI/month",
+      "Stream your game live",
       "Works on any account — no auto-renew",
     ],
     face: "from-amber-400 via-orange-500 to-rose-700",

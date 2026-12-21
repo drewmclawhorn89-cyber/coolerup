@@ -76,6 +76,7 @@ import {
   resolveQualitySource,
   useVideoQuality,
 } from "@/lib/videoQuality";
+import { computeVideoMediaLayout } from "@/lib/videoFit";
 import { QualitySelector } from "@/components/QualitySelector";
 import { planById, useQualityEntitlement, type Plan } from "@/lib/subscriptions";
 import { createWatchDurationTracker, recordWatchHistory } from "@/lib/watchHistory";
@@ -284,6 +285,8 @@ function VideoCardImpl({
   const [rawAuthorAvatar, setRawAuthorAvatar] = useState<string | null>(null);
   const authorAvatar = useCompressedThumbnail(rawAuthorAvatar, { maxDim: 120 });
   const [fullImageLoaded, setFullImageLoaded] = useState(false);
+  const [mediaSize, setMediaSize] = useState<{ width: number; height: number } | null>(null);
+  const [cardBoxSize, setCardBoxSize] = useState<{ width: number; height: number } | null>(null);
   const progressRef = useRef<HTMLDivElement>(null);
   // Playback position, so switching quality doesn't jump back to the start.
   const resumeRef = useRef(0);
@@ -328,6 +331,7 @@ function VideoCardImpl({
     setPreviewEnded(false);
     setMatureUnlocked(false);
     setFullImageLoaded(false);
+    setMediaSize(null);
     setEdits({});
     setShowComments(Boolean(initialShowComments));
     setPosterSrc(videoPosterCache.get(video.id) ?? "");
@@ -807,6 +811,33 @@ function VideoCardImpl({
   const [loadState, setLoadState] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const loadStateRef = useRef(loadState);
   loadStateRef.current = loadState;
+
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el) return;
+    const measure = () => {
+      if (el.clientWidth > 0 && el.clientHeight > 0) {
+        setCardBoxSize((prev) =>
+          prev && prev.width === el.clientWidth && prev.height === el.clientHeight
+            ? prev
+            : { width: el.clientWidth, height: el.clientHeight },
+        );
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [video.id]);
+
+  const mediaLayout = computeVideoMediaLayout(
+    mediaSize?.width ?? 0,
+    mediaSize?.height ?? 0,
+    cardBoxSize?.width ?? 0,
+    cardBoxSize?.height ?? 0,
+  );
+  const mediaFitClass = mediaLayout.fit === "contain" ? "object-contain" : "object-cover";
 
   const [followRequested, setFollowRequested] = useState(false);
 
@@ -1777,7 +1808,11 @@ function VideoCardImpl({
               if (longPressRef.current) window.clearTimeout(longPressRef.current);
               longPressRef.current = null;
             }}
-            className="relative h-full w-full overflow-hidden bg-transparent md:aspect-[9/16] md:h-[calc(100dvh-11rem)] md:max-h-[760px] md:w-auto md:rounded-2xl md:bg-card"
+            className={`relative h-full w-full overflow-hidden bg-black md:rounded-2xl md:bg-card ${
+              mediaLayout.isLandscape
+                ? "md:aspect-video md:h-auto md:max-h-[calc(100dvh-11rem)] md:w-[min(78vw,820px)]"
+                : "md:aspect-[9/16] md:h-[calc(100dvh-11rem)] md:max-h-[760px] md:w-auto"
+            }`}
           >
             {isTikTok && (
               <div
@@ -1821,16 +1856,29 @@ function VideoCardImpl({
                   // A photo served from cache can finish decoding before React
                   // attaches `onLoad`, which would leave the spinner covering a
                   // perfectly good image. Trust the element's own state too.
-                  if (el?.complete && el.naturalWidth > 0) setLoadState("ready");
+                  if (el?.complete && el.naturalWidth > 0) {
+                    setLoadState("ready");
+                    setMediaSize((prev) =>
+                      prev && prev.width === el.naturalWidth && prev.height === el.naturalHeight
+                        ? prev
+                        : { width: el.naturalWidth, height: el.naturalHeight },
+                    );
+                  }
                 }}
                 onClick={() => {
                   // A locked 18+ photo must not swap to full resolution on tap.
                   if (!fullImageLoaded && !matureLocked) setFullImageLoaded(true);
                 }}
-                onLoad={() => setLoadState("ready")}
+                onLoad={(e) => {
+                  const img = e.currentTarget;
+                  setLoadState("ready");
+                  if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                    setMediaSize({ width: img.naturalWidth, height: img.naturalHeight });
+                  }
+                }}
                 onError={() => setLoadState("error")}
                 onDoubleClick={() => !liked && toggleLike()}
-                className={`absolute inset-0 h-full w-full cursor-pointer object-cover ${
+                className={`absolute inset-0 h-full w-full cursor-pointer ${mediaFitClass} ${
                   matureLocked ? "scale-110 blur-2xl" : ""
                 }`}
               />
@@ -1885,6 +1933,9 @@ function VideoCardImpl({
                   onDoubleClick={() => !liked && toggleLike()}
                   onLoadedMetadata={(e) => {
                     const v = e.currentTarget;
+                    if (v.videoWidth > 0 && v.videoHeight > 0) {
+                      setMediaSize({ width: v.videoWidth, height: v.videoHeight });
+                    }
                     if (v.readyState >= 2) {
                       setLoadState("ready");
                       setShowRetryPrompt(false);
@@ -1895,6 +1946,9 @@ function VideoCardImpl({
                   }}
                   onLoadedData={(e) => {
                     const v = e.currentTarget;
+                    if (v.videoWidth > 0 && v.videoHeight > 0) {
+                      setMediaSize({ width: v.videoWidth, height: v.videoHeight });
+                    }
                     setLoadState("ready");
                     setShowRetryPrompt(false);
                     if (!posterSrc) {
@@ -2029,7 +2083,7 @@ function VideoCardImpl({
                       if (Math.abs(a.currentTime - target) > 0.45) a.currentTime = target;
                     }
                   }}
-                  className={`absolute inset-0 h-full w-full cursor-pointer object-cover ${matureLocked ? "scale-110 blur-2xl" : ""}`}
+                  className={`absolute inset-0 h-full w-full cursor-pointer ${mediaFitClass} ${matureLocked ? "scale-110 blur-2xl" : ""}`}
                 />
               </div>
             )}
@@ -2235,7 +2289,7 @@ function VideoCardImpl({
                     src={posterSrc}
                     alt=""
                     aria-hidden
-                    className="absolute inset-0 h-full w-full object-cover"
+                    className={`absolute inset-0 h-full w-full ${mediaFitClass}`}
                   />
                 )}
                 {loadState === "error" || showRetryPrompt ? (

@@ -1369,7 +1369,7 @@ export function RecordDialog({
                       if (!shouldPlayReviewSound) return;
                       if (!youTubeId) soundTrackRef.current?.seekTo?.(e.currentTarget.currentTime);
                     }}
-                    className="absolute inset-0 block h-full w-full object-cover"
+                    className="absolute inset-0 block h-full w-full object-contain"
                   />
                 ))
               )}

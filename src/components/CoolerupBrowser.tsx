@@ -34,8 +34,8 @@ import {
 } from "@/lib/coolerupBrowser";
 import { isProxyable, proxyUrlFor, targetFromProxyUrl } from "@/lib/browserProxy";
 import { ensureBrowserProxySession } from "@/lib/browserProxySession";
-import { appendBrowserAddress, browserSearchQuery } from "@/lib/browserNavigation";
-import { BrowserSearchView } from "@/components/BrowserSearchView";
+import { appendBrowserAddress } from "@/lib/browserNavigation";
+import { chromeLaunchUrl } from "@/lib/openInChrome";
 import { Button } from "@/components/ui/button";
 import { isTrustedNetflixAddress } from "@/lib/netflix";
 import { NetflixBrowserLink } from "@/components/NetflixBrowserLink";
@@ -116,6 +116,11 @@ export function CoolerupBrowser() {
   const [address, setAddress] = useState(() => (initialUrl === GOOGLE_HOME ? "" : initialUrl));
   const [reloadKey, setReloadKey] = useState(0);
   const [bookmarks, setBookmarks] = useState<BrowserBookmarkRow[]>([]);
+  const [agent, setAgent] = useState("");
+
+  useEffect(() => {
+    setAgent(typeof navigator !== "undefined" ? navigator.userAgent : "");
+  }, []);
 
   const frameUrl = loadedUrl;
   const canBack = nav.index > 0;
@@ -273,11 +278,27 @@ export function CoolerupBrowser() {
 
   const embedSrc = embedUrlFor(frameUrl);
   const directFrame = isEmbeddable(frameUrl) && !embedSrc;
-  const searchQuery = browserSearchQuery(frameUrl);
+  const chromeHref = chromeLaunchUrl(liveUrl, agent);
+
+  const openExternalChrome = () => {
+    const href = chromeLaunchUrl(
+      liveUrl,
+      typeof navigator !== "undefined" ? navigator.userAgent : agent,
+    );
+    if (!href) {
+      toast.error("That website is blocked or its address is invalid.");
+      return;
+    }
+    if (href.startsWith("https:") || href.startsWith("http:")) {
+      window.open(href, "_blank", "noopener,noreferrer");
+    } else {
+      window.location.assign(href);
+    }
+  };
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-background text-foreground">
-      {/* Compact top bar */}
+      {/* Compact Google browser bar */}
       <header className="shrink-0 border-b border-border bg-background">
         <div className="flex items-center gap-1.5 px-2.5 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
           <button
@@ -289,18 +310,31 @@ export function CoolerupBrowser() {
             <ArrowLeft className="h-5 w-5" />
           </button>
 
-          <span className="flex items-center gap-1.5 text-sm font-black tracking-tight text-white">
+          <button
+            type="button"
+            onClick={goHome}
+            aria-label="Google"
+            className="flex shrink-0 items-center gap-1.5 text-sm font-black tracking-tight text-white"
+          >
             <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-white text-black">
               <Globe2 className="h-4 w-4" />
             </span>
-            <span className="hidden sm:inline">Coolerup Browser</span>
-          </span>
+            <span className="hidden sm:inline">Google</span>
+          </button>
 
           <form
             onSubmit={submit}
             className="mx-1 flex min-w-0 flex-1 items-center gap-2 rounded-full bg-white px-3 ring-1 ring-border"
           >
-            <Button type="submit" variant="ghost" size="icon" aria-label="Go to address or search" className="shrink-0 text-background"><Search /></Button>
+            <Button
+              type="submit"
+              variant="ghost"
+              size="icon"
+              aria-label="Search Google or go to website"
+              className="h-7 w-7 shrink-0 text-background"
+            >
+              <Search className="h-4 w-4" />
+            </Button>
             <input
               value={address}
               onChange={(event) => setAddress(event.target.value)}
@@ -323,7 +357,7 @@ export function CoolerupBrowser() {
             )}
           </form>
 
-          <div className="flex shrink-0 items-center gap-0.5">
+          <div className="hidden shrink-0 items-center gap-0.5 md:flex">
             <button
               type="button"
               onClick={goBack}
@@ -358,23 +392,11 @@ export function CoolerupBrowser() {
             >
               <Home className="h-4 w-4" />
             </button>
-            {isProxyable(liveUrl) && (
-              <a
-                href={liveUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Open in external browser"
-                title="Open in external browser"
-                className="flex h-8 w-8 items-center justify-center rounded-full text-white"
-              >
-                <ExternalLink className="h-4 w-4" />
-              </a>
-            )}
             <button
               type="button"
               onClick={() => void saveCurrent()}
               aria-label={saved ? "Saved" : "Save bookmark"}
-              className={`hidden h-8 w-8 items-center justify-center rounded-full sm:flex ${
+              className={`flex h-8 w-8 items-center justify-center rounded-full ${
                 saved ? "text-amber-300" : "text-white"
               }`}
             >
@@ -384,7 +406,7 @@ export function CoolerupBrowser() {
               type="button"
               onClick={() => void navigate({ to: "/browser/history" })}
               aria-label="History"
-              className="hidden h-8 w-8 items-center justify-center rounded-full text-white sm:flex"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-white"
             >
               <Clock className="h-4 w-4" />
             </button>
@@ -392,10 +414,127 @@ export function CoolerupBrowser() {
               type="button"
               onClick={() => void navigate({ to: "/browser/bookmarks" })}
               aria-label="Bookmarks"
-              className="hidden h-8 w-8 items-center justify-center rounded-full text-white sm:flex"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-white"
             >
               <Bookmark className="h-4 w-4" />
             </button>
+            {chromeHref && (
+              <button
+                type="button"
+                onClick={openExternalChrome}
+                aria-label="Open in Chrome"
+                title="Open in Chrome"
+                className="flex h-8 items-center gap-1 rounded-full px-2 text-xs font-semibold text-white hover:bg-white/10"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>Chrome</span>
+              </button>
+            )}
+            {isProxyable(liveUrl) && (
+              <a
+                href={liveUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Open in regular browser"
+                title="Open in regular browser"
+                className="flex h-8 items-center rounded-full px-2 text-xs font-medium text-white/80 hover:bg-white/10 hover:text-white"
+              >
+                Browser
+              </a>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-0.5 md:hidden">
+            <button
+              type="button"
+              onClick={() => setReloadKey((k) => k + 1)}
+              aria-label="Refresh"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-white"
+            >
+              <RotateCw className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={goHome}
+              aria-label="Google Home"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-white"
+            >
+              <Home className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile navigation & quick Chrome / browser controls */}
+        <div className="flex items-center justify-between border-t border-border/50 px-2.5 py-1 md:hidden">
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={goBack}
+              disabled={!canBack}
+              aria-label="Back"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-white disabled:opacity-35"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={goForward}
+              disabled={!canForward}
+              aria-label="Forward"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-white disabled:opacity-35"
+            >
+              <ArrowRight className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void saveCurrent()}
+              aria-label={saved ? "Saved" : "Save bookmark"}
+              className={`flex h-7 w-7 items-center justify-center rounded-full ${
+                saved ? "text-amber-300" : "text-white"
+              }`}
+            >
+              <Star className={`h-4 w-4 ${saved ? "fill-current" : ""}`} />
+            </button>
+            <button
+              type="button"
+              onClick={() => void navigate({ to: "/browser/history" })}
+              aria-label="History"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-white"
+            >
+              <Clock className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void navigate({ to: "/browser/bookmarks" })}
+              aria-label="Bookmarks"
+              className="flex h-7 w-7 items-center justify-center rounded-full text-white"
+            >
+              <Bookmark className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="flex items-center gap-2 text-xs">
+            {chromeHref && (
+              <button
+                type="button"
+                onClick={openExternalChrome}
+                aria-label="Open in Chrome"
+                className="flex items-center gap-1 rounded-full px-2 py-1 font-semibold text-white hover:bg-white/10"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>Open in Chrome</span>
+              </button>
+            )}
+            {isProxyable(liveUrl) && (
+              <a
+                href={liveUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label="Open in regular browser"
+                className="rounded-full px-2 py-1 text-white/80 hover:bg-white/10 hover:text-white"
+              >
+                Browser
+              </a>
+            )}
           </div>
         </div>
       </header>
@@ -404,15 +543,17 @@ export function CoolerupBrowser() {
       <div className="relative min-h-0 flex-1 bg-white">
         {isBlockedUrl(frameUrl) ? (
           <BlockedView url={frameUrl} />
-        ) : searchQuery !== null ? (
-          <BrowserSearchView query={searchQuery} reloadKey={reloadKey} onNavigate={navigateToUrl} />
         ) : isTrustedNetflixAddress(frameUrl) ? (
           <NetflixBrowserLink url={frameUrl} />
         ) : directFrame ? (
           <iframe
             key={`${frameUrl}-${reloadKey}`}
             src={frameUrl}
-            title={`${displayTitle(frameUrl)} — Coolerup Browser`}
+            title={
+              frameUrl === GOOGLE_HOME || frameUrl.startsWith("https://www.google.com/")
+                ? "Google — Coolerup Browser"
+                : `${displayTitle(frameUrl)} — Coolerup Browser`
+            }
             className="h-full w-full border-0 bg-white"
             referrerPolicy="no-referrer"
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation"

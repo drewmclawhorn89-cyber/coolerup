@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ChromeBrowser } from "@/components/ChromeBrowser";
+import { CoolerupBrowser } from "@/components/CoolerupBrowser";
 
 export const Route = createFileRoute("/browser/")({
   staticData: { sitemap: true },
@@ -11,20 +11,20 @@ export const Route = createFileRoute("/browser/")({
   },
   head: () => ({
     meta: [
-      { title: "Coolerup Browser — Search and Browse the Web" },
+      { title: "Google — Coolerup Browser" },
       {
         name: "description",
-        content: "Open searches and websites in Chrome or your regular browser from Coolerup.",
+        content: "Search with Google and browse the web directly inside Coolerup.",
       },
-      { property: "og:title", content: "Coolerup Browser — Search and Browse the Web" },
+      { property: "og:title", content: "Google — Coolerup Browser" },
       {
         property: "og:description",
-        content: "Open searches and websites in Chrome or your regular browser from Coolerup.",
+        content: "Search with Google and browse the web directly inside Coolerup.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
     links: [{ rel: "canonical", href: "https://coolerloop.app/browser" }],
   }),
-  component: ChromeBrowser,
+  component: CoolerupBrowser,
 });

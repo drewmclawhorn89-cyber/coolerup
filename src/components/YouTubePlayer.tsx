@@ -394,7 +394,9 @@ export function YouTubePlayer({
           preload="metadata"
           style={videoStyle}
           className={
-            isFullscreen ? "h-full w-full bg-black object-cover" : "aspect-video w-full bg-black"
+            isFullscreen
+              ? "h-full w-full bg-black object-contain"
+              : "aspect-video w-full bg-black object-contain"
           }
           onClick={() => {
             revealControls();

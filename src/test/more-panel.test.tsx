@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MorePanel } from "@/components/MorePanel";
 
@@ -7,6 +7,12 @@ import { MorePanel } from "@/components/MorePanel";
  * grid, the official embed players, and the "Open in App" fallback.
  */
 describe("MorePanel", () => {
+  it("offers Browser in the More destinations", () => {
+    const onOpenBrowser = vi.fn();
+    render(<MorePanel onOpenBrowser={onOpenBrowser} />);
+    fireEvent.click(screen.getByRole("button", { name: "Browser" }));
+    expect(onOpenBrowser).toHaveBeenCalledTimes(1);
+  });
   it("shows every social app in a grid", () => {
     render(<MorePanel />);
     for (const name of [

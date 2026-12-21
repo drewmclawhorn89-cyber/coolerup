@@ -8,7 +8,7 @@ import { filterPrivateVideos } from "@/lib/videoPrivacy";
  * A copyright-safe "original sound". `audio_url` always points at the audio
  * track of a real user video (the source video file), never a commercial song.
  */
-export type SoundSource = "own" | "youtube";
+export type SoundSource = "own" | "youtube" | "apple";
 
 export type Sound = {
   id: string;
@@ -24,6 +24,8 @@ export type Sound = {
   source?: SoundSource | null;
   /** Watch link for a YouTube song, e.g. https://www.youtube.com/watch?v=… */
   youtube_url?: string | null;
+  /** Apple Music share link for an externally streamed song. */
+  apple_music_url?: string | null;
   /** Cover art. YouTube songs use the video thumbnail. */
   cover_url?: string | null;
   /**
@@ -37,6 +39,13 @@ export type Sound = {
 /** True when this song plays from YouTube instead of a Coolerup audio file. */
 export function isYouTubeSound(sound: Pick<Sound, "source" | "youtube_url"> | null | undefined) {
   return sound?.source === "youtube" && Boolean(sound.youtube_url);
+}
+
+/** True when this song is linked from Apple Music. */
+export function isAppleMusicSound(
+  sound: Pick<Sound, "source" | "apple_music_url"> | null | undefined,
+) {
+  return sound?.source === "apple" && Boolean(sound.apple_music_url);
 }
 
 /** Cover image for a song, or null when it only has a generated gradient. */

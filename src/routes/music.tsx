@@ -70,6 +70,13 @@ import {
 } from "@/lib/sounds";
 import { addYouTubeSong, getYouTubeSongs, incrementSoundPlay } from "@/lib/youtubeSongs";
 import {
+  addAppleMusicSong,
+  appleMusicEmbedUrl,
+  getAppleMusicSongs,
+  isAppleMusicUrl,
+} from "@/lib/appleMusic";
+import { isAppleMusicSound } from "@/lib/sounds";
+import {
   AUDIO_ACCEPT,
   COVER_ACCEPT,
   MAX_SONG_UPLOAD_MB,
@@ -156,6 +163,7 @@ function MusicPage() {
   const [youtubeSongs, setYoutubeSongs] = useState<Sound[]>([]);
   const [youtubeHasMore, setYoutubeHasMore] = useState(false);
   const [youtubeLoadingMore, setYoutubeLoadingMore] = useState(false);
+  const [appleMusicSongs, setAppleMusicSongs] = useState<Sound[]>([]);
 
   const [top, setTop] = useState<Sound[]>([]);
   const [topHasMore, setTopHasMore] = useState(false);
@@ -185,6 +193,7 @@ function MusicPage() {
   const [probing, setProbing] = useState(false);
   const [durationVersion, setDurationVersion] = useState(0);
   const [addingYouTube, setAddingYouTube] = useState(false);
+  const [addingAppleMusic, setAddingAppleMusic] = useState(false);
   /** "Upload a song" dialog. */
   const [uploadingSong, setUploadingSong] = useState(false);
   /** Songs this user uploaded directly (not from a video, not YouTube). */
@@ -205,6 +214,11 @@ function MusicPage() {
   const listSentinelRef = useRef<HTMLDivElement | null>(null);
 
   usePlanEntitlementSync(auth.handle);
+  useEffect(() => {
+    void getAppleMusicSongs(20, 0)
+      .then(setAppleMusicSongs)
+      .catch(() => setAppleMusicSongs([]));
+  }, []);
   // Plus and higher plans and trials include music downloads, independently of videos.
   const offlineUnlocked = hasMusicOfflineAccess(auth.handle);
   const [musicLimit, setMusicLimit] = useState<number | null>(null);
@@ -653,6 +667,11 @@ function MusicPage() {
 
   const openSong = useCallback(
     async (sound: Sound, list: Sound[]) => {
+      if (isAppleMusicSound(sound)) {
+        const embed = appleMusicEmbedUrl(sound.apple_music_url ?? "");
+        if (embed) window.open(embed, "_blank", "noopener,noreferrer");
+        return;
+      }
       // YouTube songs stream from YouTube's embed player — unless the user
       // attached an audio file, in which case the local copy plays offline.
       if (isYouTubeSound(sound)) {
@@ -771,6 +790,21 @@ function MusicPage() {
               className="flex h-9 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-bold text-primary-foreground transition hover:brightness-110"
             >
               <Upload className="h-3.5 w-3.5" /> Add sound
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!auth.user) {
+                  void auth.signIn();
+                  return;
+                }
+                setAddingAppleMusic(true);
+              }}
+              aria-label="Add Apple Music song"
+              title="Add Apple Music song"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#FA2D48] text-white transition hover:bg-[#e02640]"
+            >
+              <Music2 className="h-4 w-4" />
             </button>
             <button
               type="button"
@@ -941,6 +975,16 @@ function MusicPage() {
               </div>
             )}
             {renderList(top, "No songs yet.")}
+            {appleMusicSongs.length > 0 && (
+              <div className="mt-6">
+                <div className="mb-2 flex items-center gap-1.5 px-1">
+                  <Music2 className="h-4 w-4 text-[#FA2D48]" />
+                  <h2 className="text-sm font-bold">Apple Music Songs</h2>
+                  <span className="text-[11px] text-muted-foreground">{appleMusicSongs.length}</span>
+                </div>
+                {renderList(appleMusicSongs, "No Apple Music songs yet.")}
+              </div>
+            )}
           </section>
         ) : tab === "trending" ? (
           <section>
@@ -1230,6 +1274,17 @@ function MusicPage() {
           }}
         />
       )}
+      {addingAppleMusic && (
+        <AddAppleMusicSongDialog
+          open={addingAppleMusic}
+          onClose={() => setAddingAppleMusic(false)}
+          onAdded={(song) => {
+            setAppleMusicSongs((prev) => [song, ...prev.filter((s) => s.id !== song.id)]);
+            setAll((prev) => prev.filter((s) => s.id !== song.id));
+            toast.success("Apple Music song added to Music.");
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -1388,6 +1443,88 @@ function DownloadedTab({
         </p>
       </div>
     </section>
+  );
+}
+
+function AddAppleMusicSongDialog({
+  open,
+  onClose,
+  onAdded,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onAdded: (song: Sound) => void;
+}) {
+  const [url, setUrl] = useState("");
+  const [customTitle, setCustomTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const add = useServerFn(addAppleMusicSong);
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && !busy && onClose()}>
+      <DialogContent className="w-[calc(100%-2rem)] rounded-lg" aria-describedby={undefined}>
+        <DialogHeader>
+          <DialogTitle>Add from Apple Music</DialogTitle>
+        </DialogHeader>
+        <form
+          className="space-y-4"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            if (busy) return;
+            if (!isAppleMusicUrl(url)) {
+              setError("Paste a valid Apple Music link.");
+              return;
+            }
+            setBusy(true);
+            setError("");
+            try {
+              const song = await add({
+                data: customTitle.trim() ? { url, title: customTitle } : { url },
+              });
+              onAdded(song);
+              setUrl("");
+              setCustomTitle("");
+              onClose();
+            } catch (err) {
+              setError(err instanceof Error ? err.message : "Could not add this song.");
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <Input
+            aria-label="Apple Music link"
+            placeholder="https://music.apple.com/..."
+            value={url}
+            onChange={(event) => {
+              setUrl(event.target.value);
+              setError("");
+            }}
+            disabled={busy}
+            className="text-base sm:text-sm"
+            autoFocus
+          />
+          <Input
+            aria-label="Custom Apple Music sound name (optional)"
+            placeholder="Custom sound name (optional)"
+            value={customTitle}
+            onChange={(event) => setCustomTitle(event.target.value)}
+            maxLength={140}
+            disabled={busy}
+            className="text-base sm:text-sm"
+          />
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          <Button type="submit" disabled={busy} className="w-full">
+            {busy ? "Adding…" : "Add Apple Music song"}
+          </Button>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 

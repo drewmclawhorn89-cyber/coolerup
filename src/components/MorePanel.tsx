@@ -84,6 +84,7 @@ export function MorePanel({
   if (app) return <SocialPlayer app={app} onBack={() => setOpenId(null)} />;
 
   const extras = [
+    { key: "browser", label: "Browser", icon: Globe, onClick: onOpenBrowser },
     { key: "marketplace", label: "Marketplace", icon: Store, onClick: onSelectMarketplace },
     { key: "groups", label: "Groups", icon: Users, onClick: onSelectGroups },
     { key: "live", label: "LIVE", icon: Radio, onClick: onSelectLive },

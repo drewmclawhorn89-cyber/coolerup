@@ -14,7 +14,7 @@ delete process.env["SUPABASE_URL"];
 delete process.env["SUPABASE_PUBLISHABLE_KEY"];
 
 beforeEach(() => {
-  localStorage.clear();
+  if (typeof localStorage !== "undefined") localStorage.clear();
   clearAccountSubscriptionCache();
 });
 

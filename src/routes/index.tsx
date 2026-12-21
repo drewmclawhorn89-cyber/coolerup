@@ -13,6 +13,7 @@ import {
   Ellipsis,
   Facebook,
   Gift,
+  Globe,
   Heart,
   Home,
   LogOut,
@@ -1536,6 +1537,13 @@ function Index() {
   // and steps left/right with the always-visible arrows so no tab is ever unreachable.
   // Browser, Shop, Facebook (UK-only), Marketplace, Groups, Dating, LIVE, Codes and Explore sit inside one "More" menu.
   const moreTabItems: TopTabItem[] = [
+    {
+      key: "browser",
+      label: "Browser",
+      icon: <Globe className="size-3.5" />,
+      onClick: () => void navigate({ to: "/browser" }),
+      active: false,
+    },
     {
       key: "shop",
       label: "Shop",

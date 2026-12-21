@@ -5,13 +5,21 @@ import type { Sound } from "@/lib/sounds";
 
 const soundMocks = vi.hoisted(() => ({
   playYouTubeSoundOverlay: vi.fn(async () => {}),
+  pauseYouTubeSoundOverlay: vi.fn(),
   restartYouTubeSoundOverlay: vi.fn(),
   setYouTubeSoundOverlayMuted: vi.fn(),
   setYouTubeSoundOverlayVisible: vi.fn(),
   stopYouTubeSoundOverlay: vi.fn(),
   createSoundTrack: vi.fn(),
   primeAudioElement: vi.fn(() => null),
+  primeAudioContext: vi.fn(() => null),
   canMixSound: vi.fn(() => true),
+  uploadRecording: vi.fn(async () => "vid-1"),
+  lastPickerProps: null as null | {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    onSelect: (sound: Sound | null) => void;
+  },
   audioPlays: [] as HTMLAudioElement[],
   mockTracks: [] as Array<{
     failed: boolean;
@@ -19,9 +27,18 @@ const soundMocks = vi.hoisted(() => ({
     play: ReturnType<typeof vi.fn>;
     pause: ReturnType<typeof vi.fn>;
     seekToStart: ReturnType<typeof vi.fn>;
+    seekTo: ReturnType<typeof vi.fn>;
+    resumeSync: ReturnType<typeof vi.fn>;
     setMuted: ReturnType<typeof vi.fn>;
     createRecordingMix: ReturnType<typeof vi.fn>;
     dispose: ReturnType<typeof vi.fn>;
+    options?:
+      | {
+          onFallback?: () => void;
+          onError?: () => void;
+          onPlayBlocked?: (blocked: boolean) => void;
+        }
+      | undefined;
   }>,
   mockRecorders: [] as Array<{
     state: "inactive" | "recording";
@@ -94,7 +111,24 @@ vi.mock("@/components/TikTokTemplateStudio", () => ({
 }));
 vi.mock("@/components/KidsVideoFields", () => ({ KidsVideoFields: () => null }));
 vi.mock("@/components/TikTokPostFields", () => ({ TikTokPostFields: () => null }));
-vi.mock("@/components/SoundPickerDialog", () => ({ SoundPickerDialog: () => null }));
+vi.mock("@/lib/loop", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/loop")>();
+  return {
+    ...actual,
+    uploadRecording: soundMocks.uploadRecording,
+  };
+});
+
+vi.mock("@/components/SoundPickerDialog", () => ({
+  SoundPickerDialog: (props: {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    onSelect: (sound: Sound | null) => void;
+  }) => {
+    soundMocks.lastPickerProps = props;
+    return null;
+  },
+}));
 
 vi.mock("@/lib/sounds", () => ({
   isYouTubeSound: (s: Sound | null | undefined) =>
@@ -104,6 +138,7 @@ vi.mock("@/lib/sounds", () => ({
 
 vi.mock("@/lib/youtubeSoundOverlay", () => ({
   playYouTubeSoundOverlay: soundMocks.playYouTubeSoundOverlay,
+  pauseYouTubeSoundOverlay: soundMocks.pauseYouTubeSoundOverlay,
   restartYouTubeSoundOverlay: soundMocks.restartYouTubeSoundOverlay,
   setYouTubeSoundOverlayMuted: soundMocks.setYouTubeSoundOverlayMuted,
   setYouTubeSoundOverlayVisible: soundMocks.setYouTubeSoundOverlayVisible,
@@ -123,6 +158,7 @@ vi.mock("@/lib/sound-mixer", async (importOriginal) => {
     ...actual,
     canMixSound: soundMocks.canMixSound,
     primeAudioElement: soundMocks.primeAudioElement,
+    primeAudioContext: soundMocks.primeAudioContext,
     createSoundTrack: soundMocks.createSoundTrack,
   };
 });
@@ -154,19 +190,29 @@ const YOUTUBE_SOUND: Sound = {
   youtube_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
 };
 
-function makeTrack(canMix = true) {
+function makeTrack(
+  canMix = true,
+  options?: {
+    onFallback?: () => void;
+    onError?: () => void;
+    onPlayBlocked?: (blocked: boolean) => void;
+  },
+) {
   const track = {
     failed: false,
     canMix,
     play: vi.fn(async () => true),
     pause: vi.fn(),
     seekToStart: vi.fn(),
+    seekTo: vi.fn(),
+    resumeSync: vi.fn(),
     setMuted: vi.fn(),
     createRecordingMix: vi.fn(() => ({
       stream: { getTracks: () => [], getVideoTracks: () => [], getAudioTracks: () => [] },
       release: vi.fn(),
     })),
     dispose: vi.fn(),
+    options,
   };
   soundMocks.mockTracks.push(track);
   return track;
@@ -177,12 +223,24 @@ describe("RecordDialog TikTok camera UI, full-screen layout & audible sound", ()
     soundMocks.mockTracks.length = 0;
     soundMocks.mockRecorders.length = 0;
     soundMocks.audioPlays.length = 0;
+    soundMocks.lastPickerProps = null;
     soundMocks.playYouTubeSoundOverlay.mockClear();
+    soundMocks.pauseYouTubeSoundOverlay.mockClear();
     soundMocks.restartYouTubeSoundOverlay.mockClear();
     soundMocks.setYouTubeSoundOverlayMuted.mockClear();
     soundMocks.stopYouTubeSoundOverlay.mockClear();
+    soundMocks.uploadRecording.mockClear();
     soundMocks.canMixSound.mockReturnValue(true);
-    soundMocks.createSoundTrack.mockImplementation(() => makeTrack(true));
+    soundMocks.createSoundTrack.mockImplementation(
+      (
+        _url: string,
+        opts?: {
+          onFallback?: () => void;
+          onError?: () => void;
+          onPlayBlocked?: (blocked: boolean) => void;
+        },
+      ) => makeTrack(true, opts),
+    );
 
     vi.stubGlobal("MediaRecorder", { isTypeSupported: () => true });
     Object.defineProperty(URL, "createObjectURL", {
@@ -479,5 +537,159 @@ describe("RecordDialog TikTok camera UI, full-screen layout & audible sound", ()
     expect(createdAudios[1]!.play).toHaveBeenCalledTimes(1);
 
     track.dispose();
+  });
+
+  it("resumes interrupted iOS AudioContext, starts audio.play() synchronously, and isolates speaker mute from recording mix", async () => {
+    const createdAudios: Array<{
+      muted: boolean;
+      play: ReturnType<typeof vi.fn>;
+      crossOrigin: string | null;
+    }> = [];
+    const createdGains: Array<{
+      gain: { value: number };
+      connect: ReturnType<typeof vi.fn>;
+      disconnect: ReturnType<typeof vi.fn>;
+    }> = [];
+
+    class FakeAudio {
+      src = "";
+      crossOrigin: string | null = null;
+      loop = false;
+      preload = "";
+      muted = false;
+      volume = 1;
+      currentTime = 0;
+      constructor() {
+        createdAudios.push(this);
+      }
+      setAttribute() {}
+      removeAttribute(attr: string) {
+        if (attr === "crossorigin") this.crossOrigin = null;
+      }
+      load() {}
+      pause() {}
+      play = vi.fn(async () => undefined);
+      addEventListener() {}
+    }
+
+    let resolveResume!: () => void;
+    let ctxState: "suspended" | "interrupted" | "running" = "interrupted";
+    class MockAudioContext {
+      get state() {
+        return ctxState;
+      }
+      destination = {};
+      resume = vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveResume = () => {
+              ctxState = "running";
+              resolve();
+            };
+          }),
+      );
+      close = vi.fn(async () => undefined);
+      createGain() {
+        const g = { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
+        createdGains.push(g);
+        return g;
+      }
+      createMediaElementSource() {
+        return { connect: vi.fn(), disconnect: vi.fn() };
+      }
+    }
+
+    vi.stubGlobal("Audio", FakeAudio);
+    vi.stubGlobal("AudioContext", MockAudioContext);
+
+    const track = realSoundMixer.createSoundTrack("https://cdn.example.com/beat.mp3")!;
+    // Calling play() must call audio.play() synchronously without waiting for context.resume()
+    const playPromise = track.play();
+    expect(createdAudios[0]!.play).toHaveBeenCalledTimes(1);
+
+    resolveResume();
+    await expect(playPromise).resolves.toBe(true);
+
+    // Muting speakers only zeros the monitor GainNode; the source <audio> stays unmuted so recording mix retains music!
+    track.setMuted(true);
+    expect(createdGains[0]!.gain.value).toBe(0);
+    expect(createdAudios[0]!.muted).toBe(false);
+
+    track.setMuted(false);
+    expect(createdGains[0]!.gain.value).toBe(1);
+    expect(createdAudios[0]!.muted).toBe(false);
+
+    track.dispose();
+  });
+
+  it("plays Coolerup sound picked after recording, pauses/resumes around picker, and drops baked flag if fallback happens mid-take", async () => {
+    render(<RecordDialog open onOpenChange={vi.fn()} username="tester" sound={COOLERUP_SOUND} />);
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const track1 = soundMocks.mockTracks[0]!;
+    expect(track1.play).toHaveBeenCalled();
+
+    // Opening SoundPickerDialog pauses the active sound; closing resumes it
+    fireEvent.click(screen.getByRole("button", { name: /Sound: Holiday Beat/i }));
+    expect(track1.pause).toHaveBeenCalled();
+    track1.play.mockClear();
+    act(() => {
+      soundMocks.lastPickerProps?.onOpenChange(false);
+    });
+    expect(track1.play).toHaveBeenCalled();
+
+    // Start recording (canMix = true), then simulate mid-take fallback before stopping
+    fireEvent.click(screen.getByRole("button", { name: "Start recording" }));
+    act(() => {
+      track1.canMix = false;
+      track1.options?.onFallback?.();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Stop recording" }));
+
+    // Video review is now open; because fallback fired, sound wasn't baked, so review <video> is muted and track1 keeps playing
+    const reviewVideo = screen
+      .getByRole("dialog")
+      .querySelector('video[src="blob:mock-preview"]') as HTMLVideoElement;
+    expect(reviewVideo).toBeTruthy();
+    expect(reviewVideo.muted).toBe(true);
+
+    // Selecting a NEW Coolerup sound during review must play it instead of keeping it paused!
+    act(() => {
+      soundMocks.lastPickerProps?.onOpenChange(true);
+      soundMocks.lastPickerProps?.onSelect({
+        ...COOLERUP_SOUND,
+        id: "sound-cool-2",
+        title: "New Beat",
+      });
+      soundMocks.lastPickerProps?.onOpenChange(false);
+    });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const track2 = soundMocks.mockTracks[1]!;
+    expect(track2.play).toHaveBeenCalled();
+
+    // Posting after fallback must NOT pass baked = true
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Post/i }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(soundMocks.uploadRecording).toHaveBeenCalledWith(
+      expect.any(Blob),
+      "tester",
+      "",
+      "sound-cool-2",
+      false,
+      null,
+      "New Beat",
+    );
   });
 });

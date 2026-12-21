@@ -272,6 +272,7 @@ export function SoundPickerDialog({
     const rec = recorderRef.current;
     if (rec && rec.state !== "inactive") {
       try {
+        if (typeof rec.requestData === "function") rec.requestData();
         rec.stop();
       } catch {
         /* ignore stop errors */
@@ -395,13 +396,22 @@ export function SoundPickerDialog({
       });
       return;
     }
+    const audio = new Audio();
+    audio.preload = "auto";
+    audio.setAttribute("playsinline", "");
+    audio.volume = 1;
+    audio.src =
+      "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
+    void audio.play().catch(() => {});
+    audioRef.current = audio;
     const url = await soundAudioUrl(sound);
+    if (audioRef.current !== audio) return;
     if (!url) {
+      stopPreview();
       toast.error("This sound can't be previewed");
       return;
     }
-    const audio = new Audio(url);
-    audioRef.current = audio;
+    audio.src = url;
     setPlayingId(sound.id);
     audio.onended = () => setPlayingId((id) => (id === sound.id ? null : id));
     void audio.play().catch(() => {

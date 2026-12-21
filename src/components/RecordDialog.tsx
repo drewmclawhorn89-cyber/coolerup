@@ -56,12 +56,14 @@ import { SoundPickerDialog } from "@/components/SoundPickerDialog";
 import {
   canMixSound,
   createSoundTrack,
+  primeAudioContext,
   primeAudioElement,
   type SoundTrack,
 } from "@/lib/sound-mixer";
 import { isYouTubeSound, soundAudioUrl, type Sound } from "@/lib/sounds";
 import { YOUTUBE_CLIP_SECONDS, youtubeClipStart, youtubeSongId } from "@/lib/youtubeSongs";
 import {
+  pauseYouTubeSoundOverlay,
   playYouTubeSoundOverlay,
   restartYouTubeSoundOverlay,
   setYouTubeSoundOverlayMuted,
@@ -334,9 +336,19 @@ export function RecordDialog({
   const [soundPickerOpen, setSoundPickerOpen] = useState(false);
   const autoOpenedSound = useRef(false);
   const soundTrackRef = useRef<SoundTrack | null>(null);
+  const soundLoadingPromiseRef = useRef<Promise<void> | null>(null);
   const primedAudioRef = useRef<HTMLAudioElement | null>(null);
+  const primedContextRef = useRef<AudioContext | null>(null);
   const releaseMixRef = useRef<(() => void) | null>(null);
   const bakedRef = useRef(false);
+  const recordedBlobRef = useRef<Blob | null>(null);
+  recordedBlobRef.current = recordedBlob;
+  const capturedKindRef = useRef<CapturedKind>(capturedKind);
+  capturedKindRef.current = capturedKind;
+  const recordingRef = useRef(recording);
+  recordingRef.current = recording;
+  const soundPickerOpenRef = useRef(soundPickerOpen);
+  soundPickerOpenRef.current = soundPickerOpen;
   const [soundMuted, setSoundMuted] = useState(false);
   const soundMutedRef = useRef(soundMuted);
   soundMutedRef.current = soundMuted;
@@ -345,6 +357,10 @@ export function RecordDialog({
   const RECORD_YOUTUBE_OWNER = "record-dialog";
   const showCamera = !recordedBlob;
   const youTubeId = isYouTubeSound(chosenSound) ? youtubeSongId(chosenSound) : null;
+  const youTubeIdRef = useRef<string | null>(youTubeId);
+  youTubeIdRef.current = youTubeId;
+  const chosenSoundIdRef = useRef<string | null>(chosenSound?.id ?? null);
+  chosenSoundIdRef.current = chosenSound?.id ?? null;
   const ytOverlay = useYouTubeSoundOverlay();
   const isYtMine =
     Boolean(youTubeId) &&
@@ -404,25 +420,69 @@ export function RecordDialog({
     let track: SoundTrack | null = null;
     const primedElement = primedAudioRef.current;
     primedAudioRef.current = null;
+    const primedContext = primedContextRef.current;
+    primedContextRef.current = null;
 
-    void soundAudioUrl(chosenSound).then((url) => {
-      if (disposed || !url) return;
-      track = createSoundTrack(url, { element: primedElement });
-      if (!track) return;
-      soundTrackRef.current = track;
-      track.setMuted(soundMuted);
-      if (recordedBlob) {
-        track.pause();
-        setSoundPlayBlocked(false);
-      } else {
-        void track.play().then((ok) => {
-          if (!disposed) setSoundPlayBlocked(!ok);
+    const loadPromise = soundAudioUrl(chosenSound)
+      .then((url) => {
+        if (disposed || !url) {
+          if (primedContext && primedContext.state !== "closed") {
+            void primedContext.close().catch(() => {});
+          }
+          return;
+        }
+        track = createSoundTrack(url, {
+          element: primedElement,
+          context: primedContext,
+          onFallback: () => {
+            if (!disposed) bakedRef.current = false;
+          },
+          onError: () => {
+            if (disposed) return;
+            bakedRef.current = false;
+            setSoundPlayBlocked(false);
+            toast.error("Couldn't load this sound — try another one.");
+          },
+          onPlayBlocked: (blocked) => {
+            if (!disposed) setSoundPlayBlocked(blocked);
+          },
         });
-      }
-    });
+        if (!track) {
+          if (primedContext && primedContext.state !== "closed") {
+            void primedContext.close().catch(() => {});
+          }
+          return;
+        }
+        soundTrackRef.current = track;
+        track.setMuted(soundMutedRef.current);
+        const pauseForBakedVideo = Boolean(
+          recordedBlobRef.current && bakedRef.current && capturedKindRef.current === "video",
+        );
+        if (pauseForBakedVideo || soundPickerOpenRef.current) {
+          track.pause();
+          setSoundPlayBlocked(false);
+        } else {
+          void track.play().then((ok) => {
+            if (!disposed) setSoundPlayBlocked(!ok);
+          });
+        }
+      })
+      .catch(() => {
+        if (!disposed) toast.error("Couldn't load this sound — try another one.");
+      })
+      .finally(() => {
+        if (soundLoadingPromiseRef.current === loadPromise) {
+          soundLoadingPromiseRef.current = null;
+        }
+      });
+
+    soundLoadingPromiseRef.current = loadPromise;
 
     return () => {
       disposed = true;
+      if (soundLoadingPromiseRef.current === loadPromise) {
+        soundLoadingPromiseRef.current = null;
+      }
       track?.dispose();
       if (soundTrackRef.current === track) soundTrackRef.current = null;
     };
@@ -441,6 +501,7 @@ export function RecordDialog({
       stopYouTubeSoundOverlay(RECORD_YOUTUBE_OWNER);
       return;
     }
+    if (soundPickerOpenRef.current) return;
     void playYouTubeSoundOverlay({
       videoId: youTubeId,
       owner: RECORD_YOUTUBE_OWNER,
@@ -462,25 +523,61 @@ export function RecordDialog({
     }
   }, [isYtMine, ytOverlay.visible, ytOverlay.status]);
 
+  // Pause active RecordDialog sound while SoundPickerDialog is open so picker
+  // previews don't play over the currently chosen sound, then resume on close.
+  useEffect(() => {
+    if (!open || !chosenSound) return;
+    const track = soundTrackRef.current;
+    if (soundPickerOpen) {
+      track?.pause();
+      if (youTubeId) pauseYouTubeSoundOverlay(RECORD_YOUTUBE_OWNER);
+      return;
+    }
+    const pauseForBakedVideo = Boolean(
+      recordedBlob && bakedRef.current && capturedKind === "video",
+    );
+    if (pauseForBakedVideo) return;
+    if (youTubeId && shouldPlayYouTube) {
+      void playYouTubeSoundOverlay({
+        videoId: youTubeId,
+        owner: RECORD_YOUTUBE_OWNER,
+        start: youtubeClipStart(chosenSound.id),
+        muted: soundMutedRef.current,
+        volume: 100,
+      });
+    } else if (track && !soundMutedRef.current) {
+      void track.play().then((ok) => setSoundPlayBlocked(!ok));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [soundPickerOpen]);
+
   // Pause Coolerup sound during baked video review, keep playing on unbaked/photo
-  // preview, and restart cleanly on retake.
+  // preview, and restart cleanly on retake (including restarting YouTube clip sync).
   useEffect(() => {
     const track = soundTrackRef.current;
-    if (!track) return;
-    if (recordedBlob) {
-      if (bakedRef.current && capturedKind === "video") {
-        track.pause();
-        setSoundPlayBlocked(false);
-      } else if (!soundMutedRef.current) {
+    if (track) {
+      if (recordedBlob) {
+        if (bakedRef.current && capturedKind === "video") {
+          track.pause();
+          setSoundPlayBlocked(false);
+        } else if (!soundMutedRef.current && !soundPickerOpenRef.current) {
+          track.seekToStart();
+          void track.play().then((ok) => setSoundPlayBlocked(!ok));
+        }
+      } else if (!soundPickerOpenRef.current) {
         track.seekToStart();
-        void track.play().then((ok) => setSoundPlayBlocked(!ok));
+        if (!soundMutedRef.current) {
+          void track.play().then((ok) => setSoundPlayBlocked(!ok));
+        }
       }
-    } else {
-      track.seekToStart();
-      if (!soundMutedRef.current) {
-        void track.play().then((ok) => setSoundPlayBlocked(!ok));
+    } else if (youTubeId && chosenSound && !soundPickerOpenRef.current) {
+      if (recordedBlob && shouldPlayReviewSound) {
+        restartYouTubeSoundOverlay(RECORD_YOUTUBE_OWNER, youtubeClipStart(chosenSound.id));
+      } else if (!recordedBlob && showCamera) {
+        restartYouTubeSoundOverlay(RECORD_YOUTUBE_OWNER, youtubeClipStart(chosenSound.id));
       }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recordedBlob, capturedKind]);
 
   // After recording a video, ask "Add sound?" once (TikTok's post-record step) — but
@@ -538,11 +635,24 @@ export function RecordDialog({
           videoRef.current.play().catch(() => {});
         }
         setCameraState("ready");
-        // iOS Safari can suspend audio output while opening the camera/mic session;
+        // iOS Safari can suspend audio output while opening/switching the camera/mic session;
         // resume the chosen track as soon as the stream is ready.
-        if (soundTrackRef.current && !soundMutedRef.current) {
+        if (soundTrackRef.current && !soundMutedRef.current && !soundPickerOpenRef.current) {
           void soundTrackRef.current.play().then((ok) => {
             if (!cancelled) setSoundPlayBlocked(!ok);
+          });
+        } else if (
+          youTubeIdRef.current &&
+          chosenSoundIdRef.current &&
+          !soundMutedRef.current &&
+          !soundPickerOpenRef.current
+        ) {
+          void playYouTubeSoundOverlay({
+            videoId: youTubeIdRef.current,
+            owner: RECORD_YOUTUBE_OWNER,
+            start: youtubeClipStart(chosenSoundIdRef.current),
+            muted: false,
+            volume: 100,
           });
         }
       })
@@ -581,10 +691,13 @@ export function RecordDialog({
   }, [recordedBlob]);
 
   useEffect(() => {
-    if (previewVideoRef.current && capturedKind === "video") {
-      previewVideoRef.current.playbackRate = captureSpeed;
-    }
-  }, [previewUrl, captureSpeed, capturedKind]);
+    const el = previewVideoRef.current;
+    if (!el || capturedKind !== "video") return;
+    el.playbackRate = captureSpeed;
+    // Mute the raw recorded video whenever a separate review sound overlay is playing
+    // (YouTube Music, unmixed fallback, or a sound chosen/changed after recording).
+    el.muted = shouldPlayReviewSound;
+  }, [previewUrl, captureSpeed, capturedKind, shouldPlayReviewSound]);
 
   useEffect(() => {
     if (!recording) return;
@@ -626,11 +739,17 @@ export function RecordDialog({
     bakedRef.current = false;
 
     const youTubeSound = isYouTubeSound(chosenSound);
+    if (!youTubeSound && chosenSound && !soundTrackRef.current && soundLoadingPromiseRef.current) {
+      await soundLoadingPromiseRef.current;
+      if (streamRef.current !== stream) return;
+    }
+
     const soundTrack = soundTrackRef.current;
 
     if (youTubeSound && chosenSound) {
       restartYouTubeSoundOverlay(RECORD_YOUTUBE_OWNER, youtubeClipStart(chosenSound.id));
     } else if (!youTubeSound && chosenSound && soundTrack && !soundTrack.failed) {
+      soundTrack.resumeSync?.();
       soundTrack.seekToStart();
       if (soundTrack.canMix && canMixSound()) {
         try {
@@ -704,6 +823,10 @@ export function RecordDialog({
       cancelAnimationFrame(drawRef.current);
       releaseMixRef.current?.();
       releaseMixRef.current = null;
+      // Never stamp [[baked]] if Web Audio mixing dropped to fallback or errored mid-take.
+      if (bakedRef.current && (!soundTrackRef.current?.canMix || soundTrackRef.current?.failed)) {
+        bakedRef.current = false;
+      }
       setRecording(false);
       if (discardRef.current) return;
       if (chunks.length === 0) {
@@ -818,6 +941,13 @@ export function RecordDialog({
     }
     if (cameraState !== "ready") return;
 
+    if (chosenSound && !isYouTubeSound(chosenSound)) {
+      soundTrackRef.current?.resumeSync?.();
+      if (primedContextRef.current && primedContextRef.current.state !== "running") {
+        void primedContextRef.current.resume().catch(() => {});
+      }
+    }
+
     const triggerCapture = () => {
       if (captureMode === "photo") snapPhoto();
       else void startRecording();
@@ -861,6 +991,10 @@ export function RecordDialog({
     setSoundPlayBlocked(false);
     if (recordedBlob) bakedRef.current = false;
     setChosenSound(nextSound);
+    if (primedContextRef.current && primedContextRef.current.state !== "closed") {
+      void primedContextRef.current.close().catch(() => {});
+    }
+    primedContextRef.current = null;
     if (!nextSound) {
       primedAudioRef.current = null;
       stopYouTubeSoundOverlay(RECORD_YOUTUBE_OWNER);
@@ -880,11 +1014,13 @@ export function RecordDialog({
     }
     stopYouTubeSoundOverlay(RECORD_YOUTUBE_OWNER);
     primedAudioRef.current = primeAudioElement();
+    primedContextRef.current = primeAudioContext();
   }
 
   function handleToggleSoundMute() {
     const next = !soundMuted;
     setSoundMuted(next);
+    soundTrackRef.current?.resumeSync?.();
     soundTrackRef.current?.setMuted(next);
     if (youTubeId) setYouTubeSoundOverlayMuted(next, RECORD_YOUTUBE_OWNER);
   }
@@ -896,6 +1032,7 @@ export function RecordDialog({
       setYouTubeSoundOverlayVisible(true);
       return;
     }
+    soundTrackRef.current?.resumeSync?.();
     soundTrackRef.current?.setMuted(false);
     void soundTrackRef.current?.play().then((ok) => setSoundPlayBlocked(!ok));
   }
@@ -909,6 +1046,11 @@ export function RecordDialog({
     stopYouTubeSoundOverlay(RECORD_YOUTUBE_OWNER);
     void syncTorch(false);
     primedAudioRef.current = null;
+    if (primedContextRef.current && primedContextRef.current.state !== "closed") {
+      void primedContextRef.current.close().catch(() => {});
+    }
+    primedContextRef.current = null;
+    soundLoadingPromiseRef.current = null;
     bakedRef.current = false;
     setRecording(false);
     setCaptureMode("video");
@@ -1196,6 +1338,37 @@ export function RecordDialog({
                     autoPlay
                     loop
                     playsInline
+                    muted={shouldPlayReviewSound}
+                    onPlay={(e) => {
+                      if (
+                        !shouldPlayReviewSound ||
+                        soundMutedRef.current ||
+                        soundPickerOpenRef.current
+                      )
+                        return;
+                      if (youTubeId && chosenSound) {
+                        void playYouTubeSoundOverlay({
+                          videoId: youTubeId,
+                          owner: RECORD_YOUTUBE_OWNER,
+                          start: youtubeClipStart(chosenSound.id),
+                          muted: false,
+                          volume: 100,
+                        });
+                      } else if (soundTrackRef.current) {
+                        soundTrackRef.current.resumeSync?.();
+                        soundTrackRef.current.seekTo?.(e.currentTarget.currentTime);
+                        void soundTrackRef.current.play().then((ok) => setSoundPlayBlocked(!ok));
+                      }
+                    }}
+                    onPause={(e) => {
+                      if (!shouldPlayReviewSound || e.currentTarget.ended) return;
+                      if (youTubeId) pauseYouTubeSoundOverlay(RECORD_YOUTUBE_OWNER);
+                      else soundTrackRef.current?.pause();
+                    }}
+                    onSeeked={(e) => {
+                      if (!shouldPlayReviewSound) return;
+                      if (!youTubeId) soundTrackRef.current?.seekTo?.(e.currentTarget.currentTime);
+                    }}
                     className="absolute inset-0 block h-full w-full object-cover"
                   />
                 ))

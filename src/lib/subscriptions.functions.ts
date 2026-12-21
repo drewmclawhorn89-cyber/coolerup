@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { persistServerAppSubscription } from "@/lib/appSubscription.server";
-import { applyOwnerFollowerFloor } from "@/lib/followerRequirement";
+import { normalizeFollowerCount } from "@/lib/followerRequirement";
 import { meetsPlanFollowerRequirement, planById } from "@/lib/plans";
 
 export type ClaimFreeSubscriptionResult =
@@ -73,8 +73,7 @@ export const claimFreeSubscription = createServerFn({ method: "POST" })
       ) => Promise<{ data: unknown; error: { message?: string } | null }>;
     };
 
-    const [{ data: profile }, { data: adminRole }, { data: rawCount }] = await Promise.all([
-      admin.from("profiles").select("handle").eq("id", context.userId).maybeSingle(),
+    const [{ data: adminRole }, { data: rawCount }] = await Promise.all([
       admin
         .from("user_roles")
         .select("role")
@@ -84,11 +83,10 @@ export const claimFreeSubscription = createServerFn({ method: "POST" })
       admin.rpc("follower_count", { _user_id: context.userId }),
     ]);
 
-    const handle = typeof profile?.["handle"] === "string" ? profile["handle"] : null;
     const isAdmin = Boolean(adminRole);
-    const followerCount = applyOwnerFollowerFloor(handle, Number(rawCount ?? 0));
+    const followerCount = normalizeFollowerCount(Number(rawCount ?? 0));
 
-    if (!meetsPlanFollowerRequirement(plan.id, followerCount, isAdmin, handle)) {
+    if (!meetsPlanFollowerRequirement(plan.id, followerCount, isAdmin)) {
       return {
         ok: false,
         insufficientFollowers: true,

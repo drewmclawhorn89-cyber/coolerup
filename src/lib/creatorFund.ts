@@ -19,7 +19,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { notifyWalletChanged } from "@/lib/payouts";
-import { applyOwnerFollowerFloor } from "@/lib/followerRequirement";
+import { normalizeFollowerCount } from "@/lib/followerRequirement";
 
 export const QUALIFY_FOLLOWERS = 10;
 export const QUALIFY_VIEWS_30D = 10000;
@@ -140,12 +140,12 @@ export async function myCreatorFund(handle?: string | null): Promise<CreatorFund
   try {
     const data = obj(await rpc<unknown>("my_creator_fund"));
     if (data["ok"] === false) {
-      const followers = applyOwnerFollowerFloor(handle, 0);
+      const followers = normalizeFollowerCount(0);
       return followers > 0 ? { ...EMPTY, followers } : EMPTY;
     }
     const totalViews = num(data["totalViews"]);
     const views30d = num(data["views30d"]);
-    const followers = applyOwnerFollowerFloor(handle, num(data["followers"]));
+    const followers = normalizeFollowerCount(num(data["followers"]));
     return {
       qualified: data["qualified"] === true || isQualified(followers, views30d),
       followers,
@@ -173,7 +173,7 @@ export async function myCreatorFund(handle?: string | null): Promise<CreatorFund
       })),
     };
   } catch {
-    const followers = applyOwnerFollowerFloor(handle, 0);
+    const followers = normalizeFollowerCount(0);
     return followers > 0 ? { ...EMPTY, followers } : EMPTY;
   }
 }

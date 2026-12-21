@@ -1,7 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Video } from "@/lib/loop";
 import { currentViewerId } from "@/lib/videoPrivacy";
-import { applyOwnerFollowerFloor } from "@/lib/followerRequirement";
+import { normalizeFollowerCount } from "@/lib/followerRequirement";
 
 /**
  * Profile data layer.
@@ -162,7 +162,7 @@ export async function fetchProfileCounts(
       headCount("follows", "follower_username", username),
       fetchLikesReceived(username),
     ]);
-  const followers = applyOwnerFollowerFloor(username, rawFollowers);
+  const followers = normalizeFollowerCount(rawFollowers);
   return { videos, privateVideos, likes, reposts, saved, followers, following, likesReceived };
 }
 

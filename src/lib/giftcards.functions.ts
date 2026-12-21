@@ -10,7 +10,7 @@ import {
   type CreatorGiftCardStats,
   type GiftCardOrder,
 } from "@/lib/giftcards";
-import { applyOwnerFollowerFloor } from "@/lib/followerRequirement";
+import { normalizeFollowerCount } from "@/lib/followerRequirement";
 import { chargeGooglePayToken } from "@/lib/googlepay.server";
 import { stripeServerConfigured } from "@/lib/stripe.server";
 
@@ -179,7 +179,7 @@ export const claimFreeMilestoneGiftCardServer = createServerFn({ method: "POST" 
         .eq("following_username", handle);
       rawFollowers = Number(count) || 0;
     }
-    const followers = applyOwnerFollowerFloor(handle, rawFollowers);
+    const followers = normalizeFollowerCount(rawFollowers);
 
     const { data: vRows } = await supabaseAdmin
       .from("videos")

@@ -16,6 +16,9 @@
 /** How many videos you watch before the must-watch ad is due. */
 export const AD_EVERY = 5;
 
+/** How many short-form feed videos play before the next ad break. */
+export const SHORT_FEED_AD_EVERY = 10;
+
 /** How long the must-watch ad runs, in seconds. It cannot be closed early. */
 export const AD_SECONDS = 10;
 
@@ -26,12 +29,13 @@ export const PREROLL_SKIP_SECONDS = 5;
 export const PREROLL_MAX_SECONDS = 15;
 
 const KEY = "coolerup:ad-break";
+const SHORT_FEED_KEY = "coolerup:short-feed-ad-break";
 const PREROLL_PREFIX = "coolerup:preroll:";
 
-function readCount(): number {
+function readCount(key = KEY): number {
   if (typeof window === "undefined") return 0;
   try {
-    const raw = window.localStorage.getItem(KEY);
+    const raw = window.localStorage.getItem(key);
     const n = raw ? Number.parseInt(raw, 10) : 0;
     return Number.isFinite(n) && n > 0 ? n : 0;
   } catch {
@@ -39,10 +43,10 @@ function readCount(): number {
   }
 }
 
-function writeCount(n: number): void {
+function writeCount(n: number, key = KEY): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(KEY, String(n));
+    window.localStorage.setItem(key, String(n));
   } catch {
     /* storage full or blocked — the count simply starts over */
   }
@@ -69,6 +73,18 @@ export function recordVideoWatch(): boolean {
 /** Start the count over after an ad has been watched. */
 export function resetAdCounter(): void {
   writeCount(0);
+}
+
+/** Count a short-form feed video and report when the ten-video break is due. */
+export function recordShortFeedVideoWatch(): boolean {
+  const next = readCount(SHORT_FEED_KEY) + 1;
+  writeCount(next, SHORT_FEED_KEY);
+  return next >= SHORT_FEED_AD_EVERY;
+}
+
+/** Reset the short-form feed counter after its ad has played. */
+export function resetShortFeedAdCounter(): void {
+  writeCount(0, SHORT_FEED_KEY);
 }
 
 /* -------------------------------------------------------------------------- */

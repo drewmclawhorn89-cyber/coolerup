@@ -13,7 +13,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { tiktokCanonicalUrl, tiktokCreatorUrl } from "@/lib/tiktok";
 import { resolveVideoSoundName } from "@/lib/sounds";
 import { withTikTokSchema } from "@/lib/tiktokDatabase";
-import { applyOwnerFollowerFloor } from "@/lib/followerRequirement";
+import { normalizeFollowerCount } from "@/lib/followerRequirement";
 
 const tiktokDatabase = withTikTokSchema(supabase);
 
@@ -363,8 +363,8 @@ export async function coolerupFollowerCount(username: string): Promise<number> {
     .from("follows")
     .select("id", { count: "exact", head: true })
     .eq("following_username", username);
-  if (error) return applyOwnerFollowerFloor(username, 0);
-  return applyOwnerFollowerFloor(username, count ?? 0);
+  if (error) return 0;
+  return normalizeFollowerCount(count ?? 0);
 }
 
 export function coolerupProfileUrl(username: string): string {

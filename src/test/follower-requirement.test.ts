@@ -3,14 +3,14 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   CREATOR_SUBSCRIPTION_REQUIRED_FOLLOWERS,
-  OWNER_SEEDED_FOLLOWERS,
+  MARKETPLACE_REQUIRED_FOLLOWERS,
   REQUIRED_FOLLOWERS,
-  applyOwnerFollowerFloor,
   creatorSubscriptionFollowerRequirementText,
   followerRequirementText,
-  isOwnerHandle,
+  marketplaceFollowerRequirementText,
   meetsCreatorSubscriptionFollowerRequirement,
   meetsFollowerRequirement,
+  normalizeFollowerCount,
 } from "@/lib/followerRequirement";
 
 describe("10,000 follower requirement (account verification)", () => {
@@ -49,30 +49,58 @@ describe("500 follower requirement (Creator subscriptions)", () => {
   });
 });
 
-describe("@drewmclawhorn3 >10k follower baseline", () => {
-  it("identifies @drewmclawhorn3 case-insensitively and ignores other handles", () => {
-    expect(isOwnerHandle("drewmclawhorn3")).toBe(true);
-    expect(isOwnerHandle("@DrewMcLawhorn3")).toBe(true);
-    expect(isOwnerHandle("someone_else")).toBe(false);
+describe("100 follower requirement (Marketplace)", () => {
+  it("requires 100 followers for Marketplace access", () => {
+    expect(MARKETPLACE_REQUIRED_FOLLOWERS).toBe(100);
+    expect(meetsFollowerRequirement(99, false, MARKETPLACE_REQUIRED_FOLLOWERS)).toBe(false);
+    expect(meetsFollowerRequirement(100, false, MARKETPLACE_REQUIRED_FOLLOWERS)).toBe(true);
+    expect(marketplaceFollowerRequirementText(99)).toBe(
+      "You need 100 followers for this. You have 99.",
+    );
   });
 
-  it("ensures @drewmclawhorn3 starts over 10,000 followers without double counting higher totals", () => {
-    expect(OWNER_SEEDED_FOLLOWERS).toBeGreaterThan(10_000);
-    expect(applyOwnerFollowerFloor("drewmclawhorn3", 0)).toBe(OWNER_SEEDED_FOLLOWERS);
-    expect(applyOwnerFollowerFloor("@drewmclawhorn3", 42)).toBe(OWNER_SEEDED_FOLLOWERS);
-    expect(applyOwnerFollowerFloor("drewmclawhorn3", 12_345)).toBe(12_345);
-    expect(applyOwnerFollowerFloor("otheruser", 42)).toBe(42);
+  it("keeps the Supabase and Drizzle Marketplace policies aligned", () => {
+    const drizzle = fs.readFileSync(
+      path.resolve(process.cwd(), "drizzle/migrations/0067_marketplace_100_followers.sql"),
+      "utf8",
+    );
+    const supabase = fs.readFileSync(
+      path.resolve(
+        process.cwd(),
+        "supabase/migrations/20261353000000_marketplace_100_followers.sql",
+      ),
+      "utf8",
+    );
+    expect(supabase).toBe(drizzle);
+    expect(drizzle).toContain("follower_count((SELECT auth.uid()))) >= 100");
+    expect(drizzle).toContain("FOR SELECT");
+    expect(drizzle).toContain("FOR INSERT");
+  });
+});
+
+describe("real follower counts", () => {
+  it("uses the actual count without adding an owner-specific baseline", () => {
+    expect(normalizeFollowerCount(42)).toBe(42);
+    expect(normalizeFollowerCount(0)).toBe(0);
+    expect(normalizeFollowerCount(12_345)).toBe(12_345);
+    expect(normalizeFollowerCount(-5)).toBe(0);
   });
 
-  it("ships idempotent Supabase and Drizzle migrations seeding >=10,250 followers for drewmclawhorn3", () => {
-    for (const rel of [
-      "supabase/migrations/20261347000000_owner_10k_followers.sql",
-      "drizzle/migrations/0061_owner_10k_followers.sql",
-    ]) {
-      const sql = fs.readFileSync(path.resolve(process.cwd(), rel), "utf8");
-      expect(sql).toContain("drewmclawhorn3");
-      expect(sql).toContain("10250");
-      expect(sql).toContain("public.follows");
-    }
+  it("removes only the seeded owner followers and keeps migration copies aligned", () => {
+    const drizzle = fs.readFileSync(
+      path.resolve(process.cwd(), "drizzle/migrations/0068_restore_owner_real_follower_count.sql"),
+      "utf8",
+    );
+    const supabase = fs.readFileSync(
+      path.resolve(
+        process.cwd(),
+        "supabase/migrations/20261354000000_restore_owner_real_follower_count.sql",
+      ),
+      "utf8",
+    );
+    expect(supabase).toBe(drizzle);
+    expect(drizzle).toContain("follower_id IS NULL");
+    expect(drizzle).toContain("coolerup_fan_[0-9]{5}");
+    expect(drizzle).toContain("2026-10-01 00:00:00+00");
   });
 });

@@ -435,6 +435,20 @@
       "when": 1797838269768,
       "tag": "0066_update_app_subscription_prices",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1797838755032,
+      "tag": "0067_marketplace_100_followers",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1797838874000,
+      "tag": "0068_restore_owner_real_follower_count",
+      "breakpoints": true
     }
   ]
 }

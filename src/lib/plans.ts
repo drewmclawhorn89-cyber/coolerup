@@ -55,9 +55,6 @@ export const PLAN_FOLLOWER_REQUIREMENTS = {
   all: 0,
 } as const;
 
-const OWNER_HANDLE = "drewmclawhorn3";
-const OWNER_SEEDED_FOLLOWERS = 10_250;
-
 export const PLANS: Plan[] = [
   {
     id: "plus",
@@ -86,7 +83,7 @@ export const PLANS: Plan[] = [
     perks: [
       "Pro badge on your profile",
       "200 Coolerup AI text messages per month · resets on the 1st at midnight UTC",
-      "Ad-free feed and Videos-tab viewing",
+      "Ad-free short-form feed and Videos-tab viewing",
       "4K Ultra HD (2160p) streaming, recording, live streams, and exports",
       "Stream your game live",
       "Save up to 50 videos offline on this device",
@@ -108,7 +105,7 @@ export const PLANS: Plan[] = [
     perks: [
       "VIP badge on your profile",
       "300 Coolerup AI text messages per month · resets on the 1st at midnight UTC",
-      "Ad-free feed and Videos-tab viewing",
+      "Ad-free short-form feed and Videos-tab viewing",
       "8K Ultra HD (4320p) streaming, recording, live streams, and exports",
       "Stream your game live",
       "Includes 4K Ultra HD (2160p)",
@@ -182,20 +179,17 @@ export function requiredFollowersForPlan(id?: string | null): number {
   return planById(id)?.requiredFollowers ?? 0;
 }
 
-/** Whether a user with `followerCount` (plus owner/admin status) can claim `planId`. */
+/** Whether a user with `followerCount` (plus admin status) can claim `planId`. */
 export function meetsPlanFollowerRequirement(
   planId: string | null | undefined,
   followerCount: number,
   isAdmin = false,
-  handle?: string | null,
 ): boolean {
   const plan = planById(planId);
   if (!plan || plan.price > 0) return false;
   if (isAdmin) return true;
-  const cleanHandle = (handle ?? "").trim().replace(/^@+/, "").toLowerCase();
   const safe = Number.isFinite(followerCount) ? Math.max(0, Math.trunc(followerCount)) : 0;
-  const effective = cleanHandle === OWNER_HANDLE ? Math.max(OWNER_SEEDED_FOLLOWERS, safe) : safe;
-  return effective >= plan.requiredFollowers;
+  return safe >= plan.requiredFollowers;
 }
 
 /** Format plan price cleanly — returns "Free" when the plan costs $0. */

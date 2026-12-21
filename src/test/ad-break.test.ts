@@ -3,8 +3,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   AD_EVERY,
   markPreRoll,
+  recordShortFeedVideoWatch,
   recordVideoWatch,
   resetAdCounter,
+  resetShortFeedAdCounter,
+  SHORT_FEED_AD_EVERY,
   takePreRoll,
   videosUntilAd,
 } from "@/lib/adBreaks";
@@ -16,6 +19,7 @@ import {
 describe("Videos tab ad breaks", () => {
   beforeEach(() => {
     resetAdCounter();
+    resetShortFeedAdCounter();
   });
 
   it("an ad is due every 5 videos, not before", () => {
@@ -38,6 +42,17 @@ describe("Videos tab ad breaks", () => {
     recordVideoWatch();
     recordVideoWatch();
     expect(videosUntilAd()).toBe(3);
+  });
+
+  it("shows a separate ad break after ten short-form feed videos", () => {
+    for (let i = 1; i < SHORT_FEED_AD_EVERY; i++) {
+      expect(recordShortFeedVideoWatch()).toBe(false);
+    }
+    expect(recordShortFeedVideoWatch()).toBe(true);
+
+    resetShortFeedAdCounter();
+    expect(recordShortFeedVideoWatch()).toBe(false);
+    expect(recordVideoWatch()).toBe(false);
   });
 });
 

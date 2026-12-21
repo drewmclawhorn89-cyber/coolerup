@@ -1,8 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ImagePlus, MapPin, Plus, Search } from "lucide-react";
+import { ArrowLeft, ImagePlus, Lock, MapPin, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import {
+  MARKETPLACE_REQUIRED_FOLLOWERS,
+  marketplaceFollowerRequirementText,
+  useFollowerRequirement,
+} from "@/lib/followerRequirement";
 import { untypedDb } from "@/lib/untypedDb";
 
 export type MarketItem = {
@@ -194,6 +199,8 @@ function SellForm({
 
 export function Marketplace() {
   const auth = useAuth();
+  const followers = useFollowerRequirement(MARKETPLACE_REQUIRED_FOLLOWERS);
+  const canAccessMarketplace = followers.met;
   const [items, setItems] = useState<MarketItem[]>([]);
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("All");
@@ -211,6 +218,10 @@ export function Marketplace() {
   );
 
   useEffect(() => {
+    if (!canAccessMarketplace) {
+      setItems([]);
+      return;
+    }
     let live = true;
     void untypedDb
       .from("marketplace_items")
@@ -242,9 +253,13 @@ export function Marketplace() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [canAccessMarketplace]);
 
   const post = async (f: FormState, file: File | null) => {
+    if (!canAccessMarketplace) {
+      toast.error(marketplaceFollowerRequirementText(followers.count));
+      return false;
+    }
     if (!auth.user || !auth.handle) {
       toast.error("Sign in to sell.");
       return false;
@@ -313,6 +328,48 @@ export function Marketplace() {
     toast.success("Listing posted!");
     return true;
   };
+
+  if (!auth.ready || (auth.user && followers.loading)) {
+    return (
+      <div
+        role="status"
+        className="flex min-h-0 flex-1 items-center justify-center bg-white text-sm text-gray-600"
+      >
+        Checking Marketplace access…
+      </div>
+    );
+  }
+
+  if (!auth.user) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 bg-white px-6 text-center text-black">
+        <Lock className="h-8 w-8 text-gray-500" aria-hidden="true" />
+        <h2 className="text-lg font-bold">Marketplace unlocks at 100 followers</h2>
+        <p className="max-w-sm text-sm text-gray-600">
+          Sign in to check whether your account meets the follower requirement.
+        </p>
+        <button
+          type="button"
+          onClick={() => void auth.signIn()}
+          className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-bold text-white"
+        >
+          Sign in
+        </button>
+      </div>
+    );
+  }
+
+  if (!canAccessMarketplace) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 bg-white px-6 text-center text-black">
+        <Lock className="h-8 w-8 text-gray-500" aria-hidden="true" />
+        <h2 className="text-lg font-bold">Marketplace unlocks at 100 followers</h2>
+        <p className="max-w-sm text-sm text-gray-600">
+          {marketplaceFollowerRequirementText(followers.count)}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-white text-black">

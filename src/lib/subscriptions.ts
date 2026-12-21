@@ -542,7 +542,7 @@ export function activateFreeSubscription(
       message: `${plan.label} costs $${plan.price.toFixed(2)}/mo and cannot be unlocked for free.`,
     };
   }
-  if (!meetsPlanFollowerRequirement(plan.id, opts.followerCount, Boolean(opts.isAdmin), handle)) {
+  if (!meetsPlanFollowerRequirement(plan.id, opts.followerCount, Boolean(opts.isAdmin))) {
     const safeCount = Math.max(0, Math.trunc(Number(opts.followerCount) || 0));
     return {
       ok: false,
@@ -758,7 +758,7 @@ export function hasExclusiveShopAccess(handle?: string | null): boolean {
   return hasPlanAccess(handle, "pro");
 }
 
-/** Pro and higher remove Videos-tab ads, including their running trials. */
+/** Pro and higher remove short-form feed and Videos-tab ads, including trials. */
 export function hasAdFreeAccess(handle?: string | null): boolean {
   return hasPlanAccess(handle, "pro");
 }

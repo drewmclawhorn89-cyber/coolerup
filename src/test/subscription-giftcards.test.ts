@@ -36,9 +36,9 @@ describe("Coolerup Subscription Gift Cards catalog", () => {
   });
 
   it.each([
-    ["plus", 200, 600, 2400],
-    ["pro", 400, 1200, 4800],
-    ["vip", 600, 1800, 7200],
+    ["plus", 500, 1500, 6000],
+    ["pro", 1000, 3000, 12000],
+    ["vip", 1500, 4500, 18000],
   ] as const)(
     "computes exact %s prices in cents for 1, 3, and 12 months",
     (plan, one, three, twelve) => {

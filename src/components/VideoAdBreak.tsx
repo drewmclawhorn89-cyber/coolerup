@@ -4,13 +4,7 @@ import { Sparkles } from "lucide-react";
 import { AD_SECONDS } from "@/lib/adBreaks";
 import { pickAd } from "@/lib/adCreatives";
 
-/**
- * The ad you have to watch every 5 videos in the Videos tab.
- *
- * It runs for `AD_SECONDS` seconds and cannot be closed early — the Continue
- * button only appears once the ad has played out, which is what "have to watch
- * an ad" means here.
- */
+/** A mandatory video-feed ad that cannot be closed before it has played. */
 export function VideoAdBreak({ onDone }: { onDone: () => void }) {
   const [left, setLeft] = useState(AD_SECONDS);
   const ad = pickAd();

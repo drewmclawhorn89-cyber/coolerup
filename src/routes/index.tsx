@@ -41,6 +41,7 @@ import {
 import { ProfileBannerBackdrop } from "@/components/ProfileCover";
 import { UserAvatar } from "@/components/UserAvatar";
 import { VideoCard } from "@/components/VideoCard";
+import { VideoAdBreak } from "@/components/VideoAdBreak";
 import { SantaHat } from "@/components/SantaHat";
 import { ChristmasLights } from "@/components/ChristmasLights";
 import { ChristmasCountdown } from "@/components/ChristmasCountdown";
@@ -144,6 +145,8 @@ import {
   type FollowRequestRow,
 } from "@/lib/privateAccount";
 import { useCommentsSheetOpen } from "@/lib/commentsOverlay";
+import { recordShortFeedVideoWatch, resetShortFeedAdCounter } from "@/lib/adBreaks";
+import { hasAdFreeAccess, usePlanEntitlementSync } from "@/lib/subscriptions";
 
 export const Route = createFileRoute("/")({
   staticData: { sitemap: true },
@@ -521,6 +524,8 @@ function Index() {
     [homeSiteStats],
   );
   const auth = useAuth();
+  usePlanEntitlementSync(auth.handle);
+  const adFree = hasAdFreeAccess(auth.handle);
   const navigate = useNavigate();
   const me = auth.handle;
   const net = useNetwork();
@@ -785,17 +790,27 @@ function Index() {
   const scrollSettleTimerRef = useRef<number | null>(null);
   const wheelLockUntilRef = useRef(0);
   const [activeVideoIndex, setActiveVideoIndex] = useState(0);
+  const [shortFeedAdOpen, setShortFeedAdOpen] = useState(false);
+  const lastShortFeedVideoIdRef = useRef<string | null>(null);
+  const shortFeedAdDueRef = useRef(false);
   activeVideoIndexRef.current = activeVideoIndex;
   videosCountRef.current = videos?.length ?? 0;
 
-  const commitFeedScrollIndex = useCallback((el: HTMLDivElement | null) => {
-    if (!el || el.clientHeight <= 0) return;
-    const count = shownRef.current.length;
-    if (count === 0) return;
-    const idx = Math.max(0, Math.min(count - 1, Math.round(el.scrollTop / el.clientHeight)));
-    activeVideoIndexRef.current = idx;
-    setActiveVideoIndex((prev) => (prev === idx ? prev : idx));
-  }, []);
+  const commitFeedScrollIndex = useCallback(
+    (el: HTMLDivElement | null) => {
+      if (!el || el.clientHeight <= 0) return;
+      const count = shownRef.current.length;
+      if (count === 0) return;
+      const idx = Math.max(0, Math.min(count - 1, Math.round(el.scrollTop / el.clientHeight)));
+      if (shortFeedAdDueRef.current && (shortFeedAdOpen || idx !== activeVideoIndexRef.current)) {
+        setShortFeedAdOpen(true);
+        return;
+      }
+      activeVideoIndexRef.current = idx;
+      setActiveVideoIndex((prev) => (prev === idx ? prev : idx));
+    },
+    [shortFeedAdOpen],
+  );
 
   useEffect(() => {
     activeVideoIndexRef.current = 0;
@@ -1667,6 +1682,23 @@ function Index() {
     activeTab !== "shop" &&
     activeTab !== "inbox";
 
+  const activeFeedVideoId = shown[activeVideoIndex]?.id;
+  useEffect(() => {
+    if (
+      !activeFeedVideoId ||
+      !isFeedView ||
+      offlineMode ||
+      activeTab === "saved" ||
+      adFree ||
+      activeFeedVideoId === lastShortFeedVideoIdRef.current
+    ) {
+      return;
+    }
+
+    lastShortFeedVideoIdRef.current = activeFeedVideoId;
+    if (recordShortFeedVideoWatch()) shortFeedAdDueRef.current = true;
+  }, [activeFeedVideoId, activeTab, adFree, isFeedView, offlineMode]);
+
   const [title, sub] = query
     ? [`Results for "${query}"`, `${shown.length} videos`]
     : HEADERS[activeTab];
@@ -2442,7 +2474,11 @@ function Index() {
                         onSavedChange={handleSavedChange}
                         repostedBy={repostBy.get(v.id) ?? v.reposted_by ?? null}
                         posterUsername={v.poster_username ?? v.username}
-                        preloadMode={preloadModeFor(idx, activeVideoIndex, { lite, lowData })}
+                        preloadMode={
+                          shortFeedAdOpen
+                            ? "next"
+                            : preloadModeFor(idx, activeVideoIndex, { lite, lowData })
+                        }
                         onBrokenVideo={handleBrokenVideo}
                         overlayBottomNav
                         nestedSnap
@@ -2589,6 +2625,17 @@ function Index() {
           </div>
         </div>
       </aside>
+
+      {shortFeedAdOpen && (
+        <VideoAdBreak
+          onDone={() => {
+            resetShortFeedAdCounter();
+            shortFeedAdDueRef.current = false;
+            setShortFeedAdOpen(false);
+            commitFeedScrollIndex(feedScrollRef.current);
+          }}
+        />
+      )}
 
       {createMenuMounted && (
         <Suspense fallback={null}>

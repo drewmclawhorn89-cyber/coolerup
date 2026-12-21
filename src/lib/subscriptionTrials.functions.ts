@@ -16,7 +16,7 @@ export const startSubscriptionTrial = createServerFn({ method: "POST" })
   .validator((input: { planId: string }) => input)
   .handler(async ({ data, context }): Promise<TrialResult> => {
     const plan = planById(data.planId);
-    if (!plan || !PLANS.some((p) => p.id === data.planId) || !["plus", "pro", "vip"].includes(plan.id)) {
+    if (!plan || !PLANS.some((p) => p.id === data.planId) || plan.price <= 0) {
       return { ok: false, error: "Choose a valid subscription plan." };
     }
 

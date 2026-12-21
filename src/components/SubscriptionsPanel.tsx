@@ -17,6 +17,8 @@ import {
 } from "@/lib/subscriptions";
 import { codeSubscriptionSummary } from "@/lib/codes";
 import { hasUsedTrial, isTrialActive, useTrial } from "@/lib/trial";
+import { startSubscriptionTrial } from "@/lib/subscriptionTrials.functions";
+import { startTrial } from "@/lib/trial";
 
 function StatusBadge({ label, tone }: { label: string; tone: "active" | "pending" | "expired" }) {
   const styles = {
@@ -56,6 +58,24 @@ export function SubscriptionsPanel({
     setCheckout({ plan, billing: period, hasTrial });
   };
 
+  const startFreeTrial = async (plan: Plan) => {
+    if (!handle) {
+      onSignIn?.();
+      return;
+    }
+    try {
+      const result = await startSubscriptionTrial({ data: { planId: plan.id } });
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      startTrial(handle, plan.id);
+      toast.success(`${plan.label} free trial is active for 30 days`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Couldn't start the free trial");
+    }
+  };
+
   const handleCancel = (planId: string) => {
     if (!handle) return;
     cancelSubscription(handle, planId);
@@ -66,7 +86,7 @@ export function SubscriptionsPanel({
     <div className="mx-auto w-full max-w-2xl space-y-3 bg-black p-4 pb-24 text-white">
       <h2 className="text-xl font-bold text-white">Subscriptions</h2>
       <p className="text-sm text-white/70">
-        Coolerup is free to use. Plus, Pro, and VIP are optional subscriptions.
+        Coolerup is free to use. Plus, Pro, VIP, 4K, and 8K are optional subscriptions.
       </p>
       <p className="text-sm text-muted-foreground">
         Video and music download limits are separate and apply to this device. YouTube streams
@@ -207,7 +227,7 @@ export function SubscriptionsPanel({
                 {!trialing && !hasUsedTrial(handle, p.id) && (
                   <button
                     type="button"
-                    onClick={() => (handle ? openCheckout(p, "monthly", true) : onSignIn?.())}
+                      onClick={() => void startFreeTrial(p)}
                     className="mt-2 h-10 w-full rounded-xl border border-emerald-400/50 bg-emerald-500/10 text-sm font-bold text-emerald-300"
                   >
                     {handle

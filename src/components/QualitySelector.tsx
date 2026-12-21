@@ -92,7 +92,7 @@ export function QualitySelector({
             const locked = locked4k || locked8k;
             const active = quality === option.id && !locked;
             const requiredPlan =
-              option.id === "8k" ? "VIP" : option.id === "4k" ? "Pro" : null;
+              option.id === "8k" ? "8K" : option.id === "4k" ? "4K" : null;
             const hint =
               option.id === "auto"
                 ? `Auto \u00b7 playing ${autoPicks}`
@@ -157,8 +157,8 @@ export function QualitySelector({
           {has8k
             ? "Auto adjusts up to 4K & 8K based on your connection."
             : has4k
-              ? "Auto adjusts up to 4K. 8K Ultra HD requires VIP."
-              : "1080p is free. 4K requires Pro and 8K requires VIP."}
+              ? "Auto adjusts up to 4K. 8K Ultra HD requires a standalone 8K subscription."
+              : "1080p is free. 4K and 8K are available as standalone subscriptions."}
         </p>
       </div>
     </div>

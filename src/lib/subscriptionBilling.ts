@@ -10,7 +10,11 @@ export function subscriptionBilling(value: unknown): SubscriptionBilling {
 }
 
 // Only base plans have yearly billing, at twelve times the monthly rate.
-const YEARLY_PLAN_IDS = new Set(PLANS.map((plan) => plan.id));
+const YEARLY_PLAN_IDS = new Set(
+  PLANS.filter((plan) => plan.id === "plus" || plan.id === "pro" || plan.id === "vip").map(
+    (plan) => plan.id,
+  ),
+);
 
 export function subscriptionPriceCents(
   planId: string,

@@ -378,9 +378,7 @@ export function getSubscription(handle?: string | null): Subscription | null {
 }
 
 /**
- * Historical quality add-on record for this handle (or lifetime All Access).
- * Kept readable so settled purchases remain intact; these rows no longer grant
- * 4K or 8K. Quality access comes from Pro, VIP, or All Access.
+ * Standalone 4K/8K quality subscription for this handle (or lifetime All Access).
  */
 export function getQualitySubscription(handle?: string | null): Subscription | null {
   if (!handle || typeof window === "undefined") return null;
@@ -705,8 +703,23 @@ export function hasPlanAccess(handle: string | null | undefined, planId: string)
   if (sub && isActive(sub)) plans.push(sub.planId);
 
   if (planId === "4k" || planId === "8k") {
-    const requiredQualityPlan = PLAN_RANK[qualityPlanId(planId)] ?? Number.MAX_SAFE_INTEGER;
-    return plans.some((actual) => (PLAN_RANK[actual] ?? 0) >= requiredQualityPlan);
+    const quality = getQualitySubscription(handle);
+    if (
+      quality &&
+      isActive(quality) &&
+      (quality.planId === "all" ||
+        quality.planId === "8k" ||
+        (quality.planId === "4k" && planId === "4k"))
+    ) {
+      return true;
+    }
+    if (planId === "8k") {
+      return plans.some((actual) => actual === "all" || actual === "vip");
+    }
+    return plans.some(
+      (actual) => actual === "all" || actual === "vip" || actual === "pro" ||
+        actual === "4k",
+    );
   }
 
   const required = PLAN_RANK[planId];

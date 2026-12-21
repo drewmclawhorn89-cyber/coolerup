@@ -52,6 +52,8 @@ export const PLAN_FOLLOWER_REQUIREMENTS = {
   plus: 100,
   pro: 200,
   vip: 300,
+  "4k": 0,
+  "8k": 0,
   all: 0,
 } as const;
 
@@ -122,6 +124,39 @@ export const PLANS: Plan[] = [
     aiCall: true,
     maxQuality: "8k",
   },
+  {
+    id: "4k",
+    label: "4K",
+    emoji: "\ud83c\udfae",
+    price: 1.99,
+    requiredFollowers: PLAN_FOLLOWER_REQUIREMENTS["4k"],
+    perks: [
+      "4K Ultra HD (2160p) streaming, recording, live streams, and exports",
+      "No Plus, Pro, or VIP bundle required",
+    ],
+    offline: false,
+    musicOffline: false,
+    backgroundPlay: false,
+    aiCall: false,
+    maxQuality: "4k",
+  },
+  {
+    id: "8k",
+    label: "8K",
+    emoji: "\ud83d\udc8e",
+    price: 2.99,
+    requiredFollowers: PLAN_FOLLOWER_REQUIREMENTS["8k"],
+    perks: [
+      "8K Ultra HD (4320p) streaming, recording, live streams, and exports",
+      "Includes 4K Ultra HD (2160p)",
+      "No Plus, Pro, or VIP bundle required",
+    ],
+    offline: false,
+    musicOffline: false,
+    backgroundPlay: false,
+    aiCall: false,
+    maxQuality: "8k",
+  },
 ];
 
 export const ALL_PLANS: Plan[] = PLANS;
@@ -134,8 +169,8 @@ export function isQualityPlanId(id?: string | null): id is QualityPlanId {
 }
 
 /** The subscription required when someone chooses a locked Ultra HD option. */
-export function qualityPlanId(quality: QualityPlanId): "pro" | "vip" {
-  return quality === "8k" ? "vip" : "pro";
+export function qualityPlanId(quality: QualityPlanId): QualityPlanId {
+  return quality;
 }
 
 /**

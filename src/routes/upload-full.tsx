@@ -553,7 +553,7 @@ function UploadFullPage() {
                       disabled={busy}
                       onClick={() => {
                         if (locked) {
-                          const target = planById(opt.id === "8k" ? "vip" : "pro");
+                          const target = planById(opt.id === "8k" ? "8k" : "4k");
                           if (target) setUpgradePlan(target);
                           else
                             toast.info(

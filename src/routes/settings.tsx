@@ -1591,7 +1591,7 @@ function Settings() {
                       type="button"
                       onClick={() => {
                         if (locked) {
-                          const target = planById(option.id === "8k" ? "vip" : "pro");
+                          const target = planById(option.id === "8k" ? "8k" : "4k");
                           if (target) setUpgradeQualityPlan(target);
                           else setShowSubscriptions(true);
                           return;
@@ -1651,7 +1651,7 @@ function Settings() {
                       type="button"
                       onClick={() => {
                         if (locked) {
-                          const target = planById(option.id === "8k" ? "vip" : "pro");
+                          const target = planById(option.id === "8k" ? "8k" : "4k");
                           if (target) setUpgradeQualityPlan(target);
                           else setShowSubscriptions(true);
                           return;

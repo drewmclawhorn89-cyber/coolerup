@@ -39,12 +39,12 @@ describe("Ultra HD plan entitlements", () => {
     window.localStorage.clear();
   });
 
-  it("includes 4K with Pro and 8K with VIP instead of selling separate add-ons", () => {
+  it("includes 4K with Pro and 8K with VIP and also provides standalone add-ons", () => {
     expect(planById("plus")?.maxQuality).toBeUndefined();
     expect(planById("pro")?.maxQuality).toBe("4k");
     expect(planById("vip")?.maxQuality).toBe("8k");
-    expect(planById("4k")).toBeUndefined();
-    expect(planById("8k")).toBeUndefined();
+    expect(planById("4k")?.price).toBe(1.99);
+    expect(planById("8k")?.price).toBe(2.99);
   });
 
   it("keeps Plus at 1080p, gives Pro 4K only, and gives VIP both 4K and 8K", () => {
@@ -64,14 +64,14 @@ describe("Ultra HD plan entitlements", () => {
     expect(maxAllowedQuality("vip-user")).toBe("8k");
   });
 
-  it("does not let a historical quality add-on row grant Ultra HD by itself", () => {
+  it("lets standalone 4K and 8K subscriptions grant Ultra HD", () => {
     activatePlan("legacy-user", "4k");
-    expect(has4kAccess("legacy-user")).toBe(false);
+    expect(has4kAccess("legacy-user")).toBe(true);
     expect(has8kAccess("legacy-user")).toBe(false);
-    expect(maxAllowedQuality("legacy-user")).toBe("1080p");
+    expect(maxAllowedQuality("legacy-user")).toBe("4k");
   });
 
-  it("labels locked qualities with Pro or VIP and requests the correct upgrade", () => {
+  it("labels locked qualities with their standalone subscription and requests the correct upgrade", () => {
     const onSelect = vi.fn();
     const onUpgradeRequired = vi.fn();
     render(
@@ -86,8 +86,8 @@ describe("Ultra HD plan entitlements", () => {
       />,
     );
 
-    expect(screen.getAllByText("Pro").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("VIP").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("4K").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("8K").length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole("button", { name: /4K/ }));
     expect(onUpgradeRequired).toHaveBeenCalledWith("4k");

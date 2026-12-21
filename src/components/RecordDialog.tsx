@@ -1183,7 +1183,7 @@ export function RecordDialog({
       (next === "8k" && !qualityEntitlement.has8k)
     ) {
       const wrapped = clampCaptureResolution(next, qualityEntitlement.maxQuality);
-      const p = planById(next === "8k" ? "vip" : "pro");
+      const p = planById(next === "8k" ? "8k" : "4k");
       if (p) setUpgradeQualityPlan(p);
       if (wrapped !== captureRes) setCaptureRes(wrapped);
       toast.info(

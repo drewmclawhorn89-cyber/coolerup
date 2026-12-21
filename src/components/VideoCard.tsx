@@ -2624,7 +2624,7 @@ function VideoCardImpl({
         has8k={qualityEntitlement.has8k}
         onUpgradeRequired={(planId) => {
           setShowQuality(false);
-          const p = planById(planId === "8k" ? "vip" : "pro");
+          const p = planById(planId === "8k" ? "8k" : "4k");
           if (p) setUpgradeQualityPlan(p);
         }}
         onSelect={(next) => {

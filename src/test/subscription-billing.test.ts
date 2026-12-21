@@ -33,13 +33,21 @@ describe("subscription billing periods", () => {
       billing: "yearly",
     });
   });
-  it("does not sell standalone Ultra HD add-ons or All Access", () => {
-    expect(subscriptionPriceCents("4k", "monthly")).toBeNull();
-    expect(subscriptionPriceCents("8k", "monthly")).toBeNull();
+  it("sells standalone Ultra HD add-ons monthly and never offers them yearly", () => {
+    expect(subscriptionPriceCents("4k", "monthly")).toBe(199);
+    expect(subscriptionPriceCents("8k", "monthly")).toBe(299);
     expect(subscriptionPriceCents("4k", "yearly")).toBeNull();
     expect(subscriptionPriceCents("8k", "yearly")).toBeNull();
-    expect(venmoPurchaseDetails({ purpose: "plan", planId: "4k" })).toBeNull();
-    expect(venmoPurchaseDetails({ purpose: "plan", planId: "8k" })).toBeNull();
+    expect(venmoPurchaseDetails({ purpose: "plan", planId: "4k" })).toMatchObject({
+      cents: 199,
+      itemId: "4k",
+      billing: "monthly",
+    });
+    expect(venmoPurchaseDetails({ purpose: "plan", planId: "8k" })).toMatchObject({
+      cents: 299,
+      itemId: "8k",
+      billing: "monthly",
+    });
     expect(venmoPurchaseDetails({ purpose: "plan", planId: "all" })).toBeNull();
   });
   it("does not offer an unknown yearly purchase", () => {

@@ -49,13 +49,27 @@ export function planIncludesPlan(actual: string | null, required: string): boole
 }
 
 /**
- * Highest video resolution tier unlocked on the account. Pro includes 4K;
- * VIP and lifetime All Access include 8K and 4K. Historical 4K/8K add-on rows
- * do not grant quality access.
+ * Highest video resolution tier unlocked on the account. Standalone 4K/8K
+ * subscriptions, Pro/VIP bundles, and lifetime All Access all count.
  */
 export async function callerQualityTier(userId: string): Promise<"8k" | "4k" | "1080p"> {
   const plan = await callerPlanId(userId);
   if (plan === "vip" || plan === "all") return "8k";
   if (plan === "pro") return "4k";
+
+  try {
+    const nowIso = new Date().toISOString();
+    const qualityResult = await supabaseAdmin
+      .from("user_subscriptions")
+      .select("plan_id")
+      .eq("user_id", userId)
+      .in("status", ["active", "trialing"])
+      .or(`expires_at.is.null,expires_at.gt.${nowIso}`);
+    const rows = qualityResult.data ?? [];
+    if (rows.some((row) => row.plan_id === "8k")) return "8k";
+    if (rows.some((row) => row.plan_id === "4k")) return "4k";
+  } catch {
+    return "1080p";
+  }
   return "1080p";
 }

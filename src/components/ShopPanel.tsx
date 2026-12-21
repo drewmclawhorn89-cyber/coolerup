@@ -341,6 +341,18 @@ export function ShopPanel({
           Unlock free gift cards with followers, likes, posts &amp; views, buy Coolerup subscription
           gift cards, or equip profile unlocks from your {posts} video{posts === 1 ? "" : "s"}.
         </p>
+        <a
+          href="/?feed=marketplace"
+          className="mt-3 flex items-center justify-between rounded-xl border border-white/20 bg-white/5 px-4 py-3"
+        >
+          <span>
+            <span className="block font-semibold text-white">Sell your own items</span>
+            <span className="block text-xs text-white/60">
+              Create a listing with photos, price, category, and location
+            </span>
+          </span>
+          <span aria-hidden="true" className="text-xl text-white">&rarr;</span>
+        </a>
       </div>
 
       {/* Free Milestone Gift Cards */}

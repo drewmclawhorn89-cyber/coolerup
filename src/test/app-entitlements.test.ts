@@ -72,7 +72,7 @@ describe("server plan entitlements", () => {
     await expect(callerQualityTier("user-123")).resolves.toBe("8k");
   });
 
-  it("gives Pro 4K and VIP 8K without honoring historical quality add-ons", async () => {
+  it("gives Pro 4K and VIP 8K and honors standalone quality add-ons", async () => {
     state.paid = [{ plan_id: "plus" }];
     await expect(callerQualityTier("user-123")).resolves.toBe("1080p");
 
@@ -82,8 +82,10 @@ describe("server plan entitlements", () => {
     state.paid = [{ plan_id: "vip" }];
     await expect(callerQualityTier("user-123")).resolves.toBe("8k");
 
-    state.paid = [{ plan_id: "4k" }, { plan_id: "8k" }];
-    await expect(callerPlanId("user-123")).resolves.toBeNull();
-    await expect(callerQualityTier("user-123")).resolves.toBe("1080p");
+    state.paid = [{ plan_id: "4k" }];
+    await expect(callerQualityTier("user-123")).resolves.toBe("4k");
+
+    state.paid = [{ plan_id: "8k" }];
+    await expect(callerQualityTier("user-123")).resolves.toBe("8k");
   });
 });

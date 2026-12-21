@@ -16,13 +16,35 @@ const YEARLY_PLAN_IDS = new Set(
   ),
 );
 
-export function subscriptionPriceCents(
+export const WEEKEND_DISCOUNT_PERCENT = 70;
+
+/** True on Saturday and Sunday (UTC) when all subscriptions are 70% off. */
+export function isWeekendSubscriptionSale(now: Date = new Date()): boolean {
+  const day = now.getUTCDay();
+  return day === 0 || day === 6;
+}
+
+export function regularSubscriptionPriceCents(
   planId: string,
   billing: SubscriptionBilling,
 ): number | null {
   const monthly = planPriceCents(planId);
   if (billing === "monthly") return monthly;
   return monthly !== null && YEARLY_PLAN_IDS.has(planId) ? monthly * 12 : null;
+}
+
+export function applyWeekendSubscriptionDiscount(cents: number): number {
+  return Math.round((cents * (100 - WEEKEND_DISCOUNT_PERCENT)) / 100);
+}
+
+export function subscriptionPriceCents(
+  planId: string,
+  billing: SubscriptionBilling,
+  now: Date = new Date(),
+): number | null {
+  const regular = regularSubscriptionPriceCents(planId, billing);
+  if (regular === null) return null;
+  return isWeekendSubscriptionSale(now) ? applyWeekendSubscriptionDiscount(regular) : regular;
 }
 
 export function subscriptionExpiresAt(billing: SubscriptionBilling, now = new Date()): string {

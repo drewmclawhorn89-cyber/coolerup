@@ -1,10 +1,16 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { RedeemCodeBox } from "@/components/RedeemCodeBox";
 import { LifetimeBanner } from "@/components/LifetimeBadge";
 import { PaymentSheet } from "@/components/PaymentSheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { subscriptionPriceCents, type SubscriptionBilling } from "@/lib/subscriptionBilling";
+import {
+  WEEKEND_DISCOUNT_PERCENT,
+  isWeekendSubscriptionSale,
+  regularSubscriptionPriceCents,
+  subscriptionPriceCents,
+  type SubscriptionBilling,
+} from "@/lib/subscriptionBilling";
 import {
   PLANS,
   cancelSubscription,
@@ -44,11 +50,26 @@ export function SubscriptionsPanel({
   const trial = useTrial(handle);
   const codeSummary = codeSubscriptionSummary(sub);
   const [billing, setBilling] = useState<SubscriptionBilling>("monthly");
+  const [weekendSale, setWeekendSale] = useState(() => isWeekendSubscriptionSale());
   const [checkout, setCheckout] = useState<{
     plan: Plan;
     billing: SubscriptionBilling;
     hasTrial: boolean;
   } | null>(null);
+
+  useEffect(() => {
+    const syncSale = () => setWeekendSale(isWeekendSubscriptionSale());
+    syncSale();
+    const timer = window.setInterval(syncSale, 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") syncSale();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, []);
 
   const openCheckout = (plan: Plan, period: SubscriptionBilling, hasTrial = false) => {
     if (!handle) {
@@ -95,6 +116,23 @@ export function SubscriptionsPanel({
         Ultra HD. AI FaceTime shows a talking AI face; the AI does not see your camera.
       </p>
 
+      {weekendSale ? (
+        <div className="rounded-xl border border-[#ff2d55]/50 bg-[#ff2d55]/10 p-3 text-sm text-white">
+          <p className="font-bold text-[#ff5c7c]">
+            Weekend Sale: {WEEKEND_DISCOUNT_PERCENT}% off all subscriptions
+          </p>
+          <p className="mt-0.5 text-xs text-white/80">
+            Every Saturday and Sunday (UTC), all monthly and yearly plans are{" "}
+            {WEEKEND_DISCOUNT_PERCENT}% off.
+          </p>
+        </div>
+      ) : (
+        <p className="text-xs text-white/60">
+          Weekend deal: all subscriptions automatically drop {WEEKEND_DISCOUNT_PERCENT}% off every
+          Saturday and Sunday (UTC).
+        </p>
+      )}
+
       <ToggleGroup
         type="single"
         value={billing}
@@ -140,11 +178,15 @@ export function SubscriptionsPanel({
       )}
 
       {PLANS.map((p) => {
+        const regularCents = regularSubscriptionPriceCents(p.id, billing);
         const cents = subscriptionPriceCents(p.id, billing);
+        const periodSuffix = billing === "yearly" ? "/year" : "/mo";
         const price =
-          cents === null
-            ? "Price unavailable"
-            : `${formatPlanPrice(cents / 100)}${billing === "yearly" ? "/year" : "/mo"}`;
+          cents === null ? "Price unavailable" : `${formatPlanPrice(cents / 100)}${periodSuffix}`;
+        const regularPrice =
+          regularCents === null ? null : `${formatPlanPrice(regularCents / 100)}${periodSuffix}`;
+        const showWeekendDiscount =
+          weekendSale && cents !== null && regularCents !== null && cents < regularCents;
         const current = sub?.planId === p.id;
         const currentBilling = sub?.billing ?? "monthly";
         const trialing = isTrialActive(handle, p.id);
@@ -172,6 +214,11 @@ export function SubscriptionsPanel({
               <div className="flex flex-wrap items-center gap-2 text-lg font-semibold text-white">
                 <span>{p.emoji}</span>
                 <span>{p.label}</span>
+                {showWeekendDiscount && (
+                  <span className="rounded-full border border-[#ff2d55]/50 bg-[#ff2d55]/15 px-2 py-0.5 text-xs font-semibold text-[#ff5c7c]">
+                    {WEEKEND_DISCOUNT_PERCENT}% OFF
+                  </span>
+                )}
                 {pending && <StatusBadge label="Payment pending" tone="pending" />}
                 {active && <StatusBadge label="Active" tone="active" />}
                 {trialing && !active && <StatusBadge label="Unlocked" tone="active" />}
@@ -179,6 +226,11 @@ export function SubscriptionsPanel({
                 {coveredByLifetime && <StatusBadge label="Lifetime" tone="active" />}
               </div>
               <div className="text-right text-white">
+                {showWeekendDiscount && regularPrice && (
+                  <div className="text-xs text-white/45 line-through tabular-nums">
+                    {regularPrice}
+                  </div>
+                )}
                 <div className="font-bold tabular-nums">{price}</div>
               </div>
             </div>
@@ -227,7 +279,7 @@ export function SubscriptionsPanel({
                 {!trialing && !hasUsedTrial(handle, p.id) && (
                   <button
                     type="button"
-                      onClick={() => void startFreeTrial(p)}
+                    onClick={() => void startFreeTrial(p)}
                     className="mt-2 h-10 w-full rounded-xl border border-emerald-400/50 bg-emerald-500/10 text-sm font-bold text-emerald-300"
                   >
                     {handle

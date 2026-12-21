@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { planById } from "@/lib/plans";
 import {
+  isWeekendSubscriptionSale,
   subscriptionBilling,
   subscriptionPriceCents,
   type SubscriptionBilling,
@@ -59,7 +60,9 @@ export const createStripeIntent = createServerFn({ method: "POST" })
     if (data.purpose === "plan") {
       const plan = planById(data.planId);
       const billing = subscriptionBilling(data.billing);
-      const amountCents = subscriptionPriceCents(data.planId, billing);
+      const now = new Date();
+      const weekendSale = isWeekendSubscriptionSale(now);
+      const amountCents = subscriptionPriceCents(data.planId, billing, now);
       if (!plan || amountCents == null)
         return fail("That subscription option is not available yet.");
       if (amountCents <= 0) {
@@ -70,8 +73,12 @@ export const createStripeIntent = createServerFn({ method: "POST" })
         description: `Coolerup ${plan.label} ${billing} subscription`,
         purpose: "plan",
         userId,
-        metadata: { planId: plan.id, billing },
-        idempotencyKey: `plan:${userId}:${plan.id}:${billing}:${Math.floor(Date.now() / 60000)}`,
+        metadata: {
+          planId: plan.id,
+          billing,
+          ...(weekendSale ? { weekendSale: "true" } : {}),
+        },
+        idempotencyKey: `plan:${userId}:${plan.id}:${billing}:${weekendSale ? "wknd" : "reg"}:${Math.floor(Date.now() / 60000)}`,
       });
     }
 

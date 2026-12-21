@@ -8,7 +8,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { stripeConfigured } from "@/lib/stripeConfig";
-import { subscriptionPriceCents, type SubscriptionBilling } from "@/lib/subscriptionBilling";
+import {
+  WEEKEND_DISCOUNT_PERCENT,
+  isWeekendSubscriptionSale,
+  regularSubscriptionPriceCents,
+  subscriptionPriceCents,
+  type SubscriptionBilling,
+} from "@/lib/subscriptionBilling";
 import {
   cancelSubscription,
   maskCard,
@@ -45,8 +51,11 @@ export function PaymentSheet({
 }: Props) {
   const [error, setError] = useState<string | null>(null);
   if (!plan) return null;
+  const regularCents = regularSubscriptionPriceCents(plan.id, billing);
   const cents = subscriptionPriceCents(plan.id, billing);
   if (cents == null) return null;
+  const weekendDiscountApplied =
+    isWeekendSubscriptionSale() && regularCents !== null && cents < regularCents;
   const manage =
     sub?.planId === plan.id &&
     sub.status === "active" &&
@@ -67,6 +76,9 @@ export function PaymentSheet({
             <DialogDescription className="text-white/70">
               {plan.emoji} {plan.label} · ${(cents / 100).toFixed(2)}
               {billing === "yearly" ? "/year" : "/mo"}
+              {weekendDiscountApplied && regularCents !== null
+                ? ` (${WEEKEND_DISCOUNT_PERCENT}% off weekend sale · reg. $${(regularCents / 100).toFixed(2)})`
+                : ""}
             </DialogDescription>
           </DialogHeader>
           <button

@@ -20,7 +20,7 @@ export const startManualVenmo = createServerFn({ method: "POST" })
       cents: number;
       coins: number;
       billing?: string;
-      metadata?: Record<string, string | number>;
+      metadata?: Record<string, string | number | boolean>;
     } | null = venmoPurchaseDetails(data);
     if (data.purpose === "video") {
       if (data.kind !== "short" && data.kind !== "full") return { error: "Unknown video kind." };

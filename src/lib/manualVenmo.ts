@@ -7,13 +7,18 @@ import {
   subscriptionGiftPriceCents,
   isSubscriptionGiftMonths,
 } from "@/lib/subscriptionGiftCards";
-import { subscriptionBilling, subscriptionPriceCents } from "@/lib/subscriptionBilling";
+import {
+  isWeekendSubscriptionSale,
+  subscriptionBilling,
+  subscriptionPriceCents,
+} from "@/lib/subscriptionBilling";
 
-export function venmoPurchaseDetails(request: StripeIntentRequest) {
+export function venmoPurchaseDetails(request: StripeIntentRequest, now: Date = new Date()) {
   if (request.purpose === "plan") {
     const plan = planById(request.planId);
     const billing = subscriptionBilling(request.billing);
-    const cents = subscriptionPriceCents(request.planId, billing);
+    const weekendSale = isWeekendSubscriptionSale(now);
+    const cents = subscriptionPriceCents(request.planId, billing, now);
     if (!plan || cents == null || cents <= 0) return null;
     return {
       itemType: plan.id,
@@ -22,6 +27,7 @@ export function venmoPurchaseDetails(request: StripeIntentRequest) {
       cents,
       coins: 0,
       billing,
+      ...(weekendSale ? { metadata: { weekendSale: true } } : {}),
     };
   }
   if (request.purpose === "coins") {

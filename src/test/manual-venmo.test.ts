@@ -114,6 +114,14 @@ describe("atomic manual Venmo approval", () => {
       readFileSync("supabase/migrations/20261352000000_update_app_subscription_prices.sql", "utf8"),
     ).toBe(pricingMigration);
     await db.exec(pricingMigration);
+    const weekendMigration = readFileSync(
+      "drizzle/migrations/0069_weekend_subscription_sale.sql",
+      "utf8",
+    );
+    expect(
+      readFileSync("supabase/migrations/20261355000000_weekend_subscription_sale.sql", "utf8"),
+    ).toBe(weekendMigration);
+    await db.exec(weekendMigration);
   });
   afterAll(async () => {
     await db.close();
@@ -235,6 +243,37 @@ describe("atomic manual Venmo approval", () => {
   it("refuses a monthly-priced order claiming a yearly grant", async () => {
     await seed("plus", 500, '{"method":"venmo","submitted":true,"billing":"yearly"}');
     await db.query("UPDATE pending_purchases SET item_id='plus:yearly' WHERE id=$1", [order]);
+    await expect(db.query("SELECT review_manual_venmo_purchase($1,true)", [order])).rejects.toThrow(
+      "Order price mismatch",
+    );
+  });
+  it("approves 70% off weekend-sale subscription orders and rejects forged discounts", async () => {
+    await seed("plus", 150, '{"method":"venmo","submitted":true,"weekendSale":true}');
+    await db.query("SELECT review_manual_venmo_purchase($1,true)", [order]);
+    expect(
+      (
+        await db.query<{ status: string }>(
+          "SELECT status FROM user_subscriptions WHERE plan_id='plus'",
+        )
+      ).rows,
+    ).toEqual([{ status: "active" }]);
+
+    await seed(
+      "vip",
+      5400,
+      '{"method":"venmo","submitted":true,"billing":"yearly","weekendSale":true}',
+    );
+    await db.query("UPDATE pending_purchases SET item_id='vip:yearly' WHERE id=$1", [order]);
+    await db.query("SELECT review_manual_venmo_purchase($1,true)", [order]);
+    expect(
+      (
+        await db.query<{ status: string }>(
+          "SELECT status FROM user_subscriptions WHERE plan_id='vip'",
+        )
+      ).rows,
+    ).toEqual([{ status: "active" }]);
+
+    await seed("plus", 150, '{"method":"venmo","submitted":true}');
     await expect(db.query("SELECT review_manual_venmo_purchase($1,true)", [order])).rejects.toThrow(
       "Order price mismatch",
     );

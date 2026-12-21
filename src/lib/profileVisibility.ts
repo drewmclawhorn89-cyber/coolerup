@@ -18,6 +18,10 @@ export function readProfileVisibility(value: unknown): ProfileVisibility {
   return visibility;
 }
 
-export function canSeeProfileSection(value: unknown, section: ProfileSection, isOwn: boolean): boolean {
+export function canSeeProfileSection(
+  value: unknown,
+  section: ProfileSection,
+  isOwn: boolean,
+): boolean {
   return isOwn || readProfileVisibility(value)[section] !== "private";
 }

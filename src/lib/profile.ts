@@ -181,22 +181,26 @@ export async function fetchProfileVideosPage(
    * `"private"` is the owner-only Private tab: only private posts come back.
    */
   visibility: "public" | "private" = "public",
-): Promise<{ rows: Video[]; hasMore: boolean }> {
+): Promise<{ rows: Video[]; hasMore: boolean; rawCount?: number }> {
   const build = (withPrivacy: boolean) => {
     let query = supabase.from("videos").select("*");
     query = profileId
       ? query.or(videoOwnerFilter(profileId, username))
       : query.eq("username", username);
     query = query.eq("hidden", false).is("hidden_at", null);
-    if (withPrivacy && visibility === "private") query = query.eq("is_private", true);
+    if (withPrivacy) {
+      query = query.eq("is_private", visibility === "private");
+    }
     return query.order("created_at", { ascending: false }).order("id", { ascending: true });
   };
   const page = (query: ReturnType<typeof build>) => query.range(offset, offset + limit - 1);
 
-  // Only the Private tab filters on the new column, so only it can fail on an
-  // un-migrated database — and there "no column" simply means "nothing private".
-  const { data, error } = await page(build(visibility === "private"));
-  if (error && visibility === "private") return { rows: [], hasMore: false };
+  let { data, error } = await page(build(true));
+  if (error) {
+    // Fallback if the remote DB hasn't migrated `is_private` yet.
+    if (visibility === "private") return { rows: [], hasMore: false, rawCount: 0 };
+    ({ data, error } = await page(build(false)));
+  }
   if (error) throw error;
   const rows = (data ?? []) as unknown as Video[];
   // The two tabs are disjoint: the Videos tab is public posts only (even for
@@ -206,7 +210,7 @@ export async function fetchProfileVideosPage(
     visibility === "private"
       ? rows.filter((row) => row.is_private === true)
       : rows.filter((row) => row.is_private !== true);
-  return { rows: visible, hasMore: rows.length === limit };
+  return { rows: visible, hasMore: rows.length === limit, rawCount: rows.length };
 }
 
 /** One page of videos a user liked, newest like first. */
@@ -214,7 +218,7 @@ export async function fetchLikedVideosPage(
   userId: string,
   offset: number,
   limit = PROFILE_PAGE_SIZE,
-): Promise<{ rows: Video[]; hasMore: boolean }> {
+): Promise<{ rows: Video[]; hasMore: boolean; rawCount?: number }> {
   const { data, error } = await supabase
     .from("likes")
     .select("created_at, videos(*)")
@@ -222,11 +226,12 @@ export async function fetchLikedVideosPage(
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
   if (error) throw error;
+  const rawLen = (data ?? []).length;
   const rows = ((data ?? []) as unknown as { videos: Video | null }[])
     .map((row) => row.videos)
     .filter((v): v is Video => !!v)
     .map((v) => ({ ...v, reposts: v.reposts_count ?? 0 }));
-  return { rows, hasMore: (data ?? []).length === limit };
+  return { rows, hasMore: rawLen === limit, rawCount: rawLen };
 }
 
 /** One page of videos a user saved, newest save first. */
@@ -234,7 +239,7 @@ export async function fetchSavedVideosPage(
   userId: string,
   offset: number,
   limit = PROFILE_PAGE_SIZE,
-): Promise<{ rows: Video[]; hasMore: boolean }> {
+): Promise<{ rows: Video[]; hasMore: boolean; rawCount?: number }> {
   const { data, error } = await supabase
     .from("saved_videos")
     .select("created_at, videos(*)")
@@ -242,10 +247,11 @@ export async function fetchSavedVideosPage(
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
   if (error) throw error;
+  const rawLen = (data ?? []).length;
   const rows = ((data ?? []) as unknown as { videos: Video | null }[])
     .map((row) => row.videos)
     .filter((v): v is Video => !!v);
-  return { rows, hasMore: (data ?? []).length === limit };
+  return { rows, hasMore: rawLen === limit, rawCount: rawLen };
 }
 
 /** One page of videos a user reposted, newest repost first. */
@@ -253,7 +259,7 @@ export async function fetchRepostedVideosPage(
   userId: string,
   offset: number,
   limit = PROFILE_PAGE_SIZE,
-): Promise<{ rows: Video[]; hasMore: boolean }> {
+): Promise<{ rows: Video[]; hasMore: boolean; rawCount?: number }> {
   const { data, error } = await supabase
     .from("reposts")
     .select("created_at, videos(*)")
@@ -261,11 +267,12 @@ export async function fetchRepostedVideosPage(
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
   if (error) throw error;
+  const rawLen = (data ?? []).length;
   const rows = ((data ?? []) as unknown as { videos: Video | null }[])
     .map((row) => row.videos)
     .filter((v): v is Video => !!v)
     .map((v) => ({ ...v, reposts: v.reposts_count ?? 0 }));
-  return { rows, hasMore: (data ?? []).length === limit };
+  return { rows, hasMore: rawLen === limit, rawCount: rawLen };
 }
 
 /**

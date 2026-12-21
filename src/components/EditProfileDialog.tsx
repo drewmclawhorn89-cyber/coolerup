@@ -1,3 +1,4 @@
+/* eslint-disable react-refresh/only-export-components */
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
@@ -58,6 +59,7 @@ export function EditProfileDialog({
   const auth = useAuth();
   const navigate = useNavigate();
   const fileRef = useRef<HTMLInputElement>(null);
+  const previewObjectUrlRef = useRef<string | null>(null);
   const [displayName, setDisplayName] = useState("");
   const [bio, setBio] = useState("");
   const [links, setLinks] = useState<Record<string, string>>({});
@@ -66,19 +68,43 @@ export function EditProfileDialog({
   const [photo, setPhoto] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [fbAddonsOpen, setFbAddonsOpen] = useState(false);
+
+  const revokePreviewObjectUrl = () => {
+    if (previewObjectUrlRef.current) {
+      URL.revokeObjectURL(previewObjectUrlRef.current);
+      previewObjectUrlRef.current = null;
+    }
+  };
+
+  const profileSnapshotRef = useRef({ profile: auth.profile, name: auth.name });
+  profileSnapshotRef.current = { profile: auth.profile, name: auth.name };
+  const profileId = auth.profile?.id ?? null;
+
   useEffect(() => {
-    if (!open) return;
-    setDisplayName(auth.profile?.display_name || auth.name || "");
-    setBio(auth.profile?.bio || "");
-    setLinks({ ...(auth.profile?.links ?? {}) });
-    setShowLiked(auth.profile?.show_liked !== false);
+    if (!open) {
+      revokePreviewObjectUrl();
+      return;
+    }
+    let alive = true;
+    const { profile: p, name } = profileSnapshotRef.current;
+    revokePreviewObjectUrl();
+    setDisplayName(p?.display_name || name || "");
+    setBio(p?.bio || "");
+    setLinks({ ...(p?.links ?? {}) });
+    setShowLiked(p?.show_liked !== false);
     setPhoto(null);
-    const revoked: string | null = null;
-    resolveAvatarUrl(auth.profile?.avatar_url).then((u) => setPreview(u));
+    resolveAvatarUrl(p?.avatar_url)
+      .then((u) => {
+        if (alive) setPreview(u);
+      })
+      .catch(() => {
+        if (alive) setPreview(null);
+      });
     return () => {
-      if (revoked) URL.revokeObjectURL(revoked);
+      alive = false;
+      revokePreviewObjectUrl();
     };
-  }, [open, auth.profile?.id]);
+  }, [open, profileId]);
 
   const pickPhoto = (file: File | null) => {
     if (!file) return;
@@ -90,8 +116,11 @@ export function EditProfileDialog({
       toast.error("Photos must be under 5 MB");
       return;
     }
+    revokePreviewObjectUrl();
+    const objectUrl = URL.createObjectURL(file);
+    previewObjectUrlRef.current = objectUrl;
     setPhoto(file);
-    setPreview(URL.createObjectURL(file));
+    setPreview(objectUrl);
   };
 
   const save = async () => {

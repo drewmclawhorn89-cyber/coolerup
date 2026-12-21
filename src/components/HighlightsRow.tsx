@@ -16,28 +16,40 @@ import { resolveStoryUrl, type SharedPostStoryMeta } from "@/lib/stories";
 
 function HighlightBubbleThumb({ highlight }: { highlight: StoryHighlight }) {
   const [src, setSrc] = useState("");
+  const [failed, setFailed] = useState(false);
   const mediaType = highlight.items[0]?.media_type ?? "image";
   const rawCoverUrl = highlight.cover_url || highlight.items[0]?.media_url || "";
 
   useEffect(() => {
     let alive = true;
+    setFailed(false);
     if (!rawCoverUrl) {
       setSrc("");
       return;
     }
     resolveStoryUrl(rawCoverUrl)
       .then((u) => {
-        if (alive) setSrc(u);
+        if (!alive) return;
+        if (!u) {
+          setSrc("");
+          setFailed(true);
+        } else {
+          setSrc(u);
+          setFailed(false);
+        }
       })
       .catch(() => {
-        if (alive) setSrc("");
+        if (alive) {
+          setSrc("");
+          setFailed(true);
+        }
       });
     return () => {
       alive = false;
     };
   }, [rawCoverUrl]);
 
-  if (!src) {
+  if (!src || failed) {
     return (
       <span className="flex h-full w-full items-center justify-center bg-zinc-900 text-white/60">
         <Sparkles className="h-5 w-5" />
@@ -46,17 +58,27 @@ function HighlightBubbleThumb({ highlight }: { highlight: StoryHighlight }) {
   }
 
   if (mediaType === "video") {
+    const videoSrc = src.includes("#") ? src : `${src}#t=0.5`;
     return (
       <video
-        src={`${src}#t=0.5`}
+        src={videoSrc}
         muted
         playsInline
         preload="metadata"
+        onError={() => setFailed(true)}
         className="h-full w-full object-cover"
       />
     );
   }
-  return <img src={src} alt={highlight.title} className="h-full w-full object-cover" />;
+  return (
+    <img
+      src={src}
+      alt={highlight.title}
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+      className="h-full w-full object-cover"
+    />
+  );
 }
 
 export function HighlightsRow({
@@ -64,6 +86,7 @@ export function HighlightsRow({
   isOwn,
   isLockedPrivate,
   authorAvatar,
+  textColor,
   onOpenPost,
   onOpenProfile,
   onViewerOpenChange,
@@ -72,6 +95,7 @@ export function HighlightsRow({
   isOwn: boolean;
   isLockedPrivate?: boolean;
   authorAvatar?: string | null;
+  textColor?: string | undefined;
   onOpenPost?: (meta: SharedPostStoryMeta) => void;
   onOpenProfile?: (handle: string) => void;
   onViewerOpenChange?: (open: boolean) => void;
@@ -136,10 +160,16 @@ export function HighlightsRow({
               aria-label="New highlight"
               className="flex w-[66px] shrink-0 flex-col items-center gap-1.5 transition active:scale-95"
             >
-              <span className="flex h-16 w-16 items-center justify-center rounded-full border border-dashed border-white/35 bg-white/5 text-white/85">
+              <span
+                className="flex h-16 w-16 items-center justify-center rounded-full border border-dashed border-white/35 bg-white/5 text-white/85"
+                style={textColor ? { borderColor: textColor, color: textColor } : undefined}
+              >
                 <Plus className="h-6 w-6" />
               </span>
-              <span className="w-full truncate text-center text-[11px] font-medium text-white/80">
+              <span
+                className="w-full truncate text-center text-[11px] font-medium text-white/80"
+                style={textColor ? { color: textColor, opacity: 0.85 } : undefined}
+              >
                 New
               </span>
             </button>
@@ -158,7 +188,10 @@ export function HighlightsRow({
                   <HighlightBubbleThumb highlight={hl} />
                 </span>
               </span>
-              <span className="w-full truncate text-center text-[11px] font-medium text-white/90">
+              <span
+                className="w-full truncate text-center text-[11px] font-medium text-white/90"
+                style={textColor ? { color: textColor } : undefined}
+              >
                 {hl.title}
               </span>
             </button>

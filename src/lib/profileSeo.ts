@@ -5,10 +5,13 @@ export type PublicProfileSummary = {
 };
 
 /** Use the sitemap's public visibility requirements for search previews too. */
-export function publicProfileQuery<T extends {
-  eq: (column: string, value: string | boolean) => T;
-}>(query: T, handle: string): T {
-  return query.eq("handle", handle)
+export function publicProfileQuery<
+  T extends {
+    eq: (column: string, value: string | boolean) => T;
+  },
+>(query: T, handle: string): T {
+  return query
+    .eq("handle", handle)
     .eq("onboarding_complete", true)
     .eq("is_private", false)
     .eq("hidden", false)

@@ -129,7 +129,7 @@ import { preloadModeFor } from "@/lib/feedPaging";
 import { planById, useSubscription } from "@/lib/subscriptions";
 import { useTrial } from "@/lib/trial";
 import { FeedLoadingSpinner } from "@/components/FeedLoadingSpinner";
-import { ListRowSkeleton, VideoGridSkeleton } from "@/components/Skeletons";
+import { FullVideoGridSkeleton, ListRowSkeleton, VideoGridSkeleton } from "@/components/Skeletons";
 import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { getPublicProfileSummary } from "@/lib/publicProfile.functions";
 import { profileSearchHead } from "@/lib/profileSeo";
@@ -194,10 +194,13 @@ export const Route = createFileRoute("/u/$username")({
 
 function Thumb({ url, caption, mature }: { url: string; caption: string; mature?: boolean }) {
   const [src, setSrc] = useState("");
+  const [failed, setFailed] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
   const isImage = isImageUrl(url);
-  const compressed = useCompressedThumbnail(isImage && src ? src : null, { maxDim: 240 });
+  const compressed = useCompressedThumbnail(isImage && src && !failed ? src : null, {
+    maxDim: 240,
+  });
 
   useEffect(() => {
     const el = boxRef.current;
@@ -219,46 +222,91 @@ function Thumb({ url, caption, mature }: { url: string; caption: string; mature?
     return () => obs.disconnect();
   }, []);
   useEffect(() => {
+    setSrc("");
+    setFailed(false);
+  }, [url]);
+  useEffect(() => {
     if (!near) return;
     let alive = true;
-    resolveVideoUrl(url).then((u) => {
-      if (alive) setSrc(u);
-    });
+    resolveVideoUrl(url)
+      .then((u) => {
+        if (!alive) return;
+        if (!u) {
+          setFailed(true);
+        } else {
+          setSrc(u);
+          setFailed(false);
+        }
+      })
+      .catch(() => {
+        if (alive) setFailed(true);
+      });
     return () => {
       alive = false;
     };
   }, [url, near]);
+  if (failed) {
+    return (
+      <div
+        ref={boxRef}
+        className="flex h-full w-full items-center justify-center bg-zinc-900 text-white/40"
+      >
+        <Film className="h-5 w-5" aria-hidden />
+      </div>
+    );
+  }
   if (!src) return <div ref={boxRef} className="h-full w-full bg-zinc-900" />;
   // A grid tile is just a preview, so an 18+ post is blurred here and the lock
   // badge is drawn over it. Nothing full-size is ever shown from the grid.
   const blurClass = mature ? "scale-110 blur-xl" : "";
+  const videoSrc = src.includes("#") ? src : `${src}#t=0.5`;
   return isImage ? (
     <img
       src={compressed ?? src}
       alt={caption}
       loading="lazy"
       decoding="async"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
       className={`h-full w-full object-cover ${blurClass}`}
     />
   ) : (
     <video
-      src={`${src}#t=0.5`}
+      src={videoSrc}
       muted
       playsInline
       preload="metadata"
+      onError={() => setFailed(true)}
       className={`h-full w-full object-cover ${blurClass}`}
     />
   );
 }
 
-function FollowAvatarImg({ avatar, alt }: { avatar: string; alt: string }) {
-  const compressed = useCompressedThumbnail(avatar, { maxDim: 120 });
+function FollowAvatarImg({
+  avatar,
+  alt,
+  fallback,
+}: {
+  avatar: string;
+  alt: string;
+  fallback: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  const compressed = useCompressedThumbnail(!failed ? avatar : null, { maxDim: 120 });
+  useEffect(() => {
+    setFailed(false);
+  }, [avatar]);
+  if (failed) {
+    return <span aria-hidden>{fallback}</span>;
+  }
   return (
     <img
       src={compressed ?? avatar}
       alt={alt}
       loading="lazy"
       decoding="async"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
       className="h-full w-full object-cover"
     />
   );
@@ -309,30 +357,66 @@ type ShelfItem = {
 function PaidShelfCard({ item, onOpen }: { item: ShelfItem; onOpen: (item: ShelfItem) => void }) {
   const owned = useVideoOwnership(item.id, item.kind, true);
   const [src, setSrc] = useState("");
+  const [thumbSrc, setThumbSrc] = useState("");
+  const [failed, setFailed] = useState(false);
+  const videoIsImage = isImageUrl(item.videoUrl);
+
   useEffect(() => {
     let alive = true;
+    setFailed(false);
+    setThumbSrc("");
+    setSrc("");
+    if (item.thumbnailUrl) {
+      resolveVideoUrl(item.thumbnailUrl)
+        .then((u) => {
+          if (alive && u) setThumbSrc(u);
+        })
+        .catch(() => {});
+    }
     resolveVideoUrl(item.videoUrl)
       .then((u) => {
-        if (alive) setSrc(u);
+        if (!alive) return;
+        if (u) setSrc(u);
+        else if (!item.thumbnailUrl) setFailed(true);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (alive && !item.thumbnailUrl) setFailed(true);
+      });
     return () => {
       alive = false;
     };
-  }, [item.videoUrl]);
+  }, [item.videoUrl, item.thumbnailUrl]);
+
+  const imgUrl = thumbSrc || (videoIsImage ? src : "");
+  const videoSrc = src ? (src.includes("#") ? src : `${src}#t=0.5`) : "";
 
   const inner = (
     <>
-      <div className="absolute inset-0 bg-secondary">
-        {src ? (
+      <div className="absolute inset-0 bg-zinc-900">
+        {imgUrl && !failed ? (
+          <img
+            src={imgUrl}
+            alt={item.title || "Paid video"}
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onError={() => setFailed(true)}
+            className="h-full w-full object-cover"
+          />
+        ) : videoSrc && !failed ? (
           <video
-            src={src}
+            src={videoSrc}
             muted
             playsInline
             preload="metadata"
+            onError={() => setFailed(true)}
             className="h-full w-full object-cover"
           />
-        ) : null}
+        ) : (
+          <div className="flex h-full w-full items-center justify-center text-white/30">
+            <Film className="h-6 w-6" aria-hidden />
+          </div>
+        )}
       </div>
       <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent px-1.5 pb-1.5 pt-6">
         <p className="line-clamp-2 text-[11px] font-semibold leading-tight text-white">
@@ -424,6 +508,10 @@ function PaidShelf({
 
 function Profile() {
   const { username } = Route.useParams();
+  return <ProfileView key={username.toLowerCase()} username={username} />;
+}
+
+function ProfileView({ username }: { username: string }) {
   const { video: requestedVideoId } = Route.useSearch();
   const { data: publicSummary } = useSuspenseQuery(publicProfileOptions(username));
   const navigate = useNavigate();
@@ -441,14 +529,17 @@ function Profile() {
   const [open, setOpen] = useState<number | null>(null);
   const [viewerActiveIndex, setViewerActiveIndex] = useState(0);
   const [profile, setProfile] = useState<ProfileRow | null>(null);
+  const [profileLoading, setProfileLoading] = useState(true);
+  const [profileError, setProfileError] = useState(false);
   const [avatar, setAvatar] = useState<string | null>(null);
+  const [avatarBroken, setAvatarBroken] = useState(false);
   const [editing, setEditing] = useState(false);
   const [fbAddonsOpen, setFbAddonsOpen] = useState(false);
   const [likedIds, setLikedIds] = useState<Set<string>>(new Set());
   const [muted, setMuted] = useState(false);
   const [tab, setTab] = useState<TabKey>("videos");
-  const [saved, setSaved] = useState<Video[]>([]);
-  const [reposts, setReposts] = useState<Video[]>([]);
+  const [saved, setSaved] = useState<Video[] | null>(null);
+  const [reposts, setReposts] = useState<Video[] | null>(null);
   const [likedVideos, setLikedVideos] = useState<Video[] | null>(null);
   const [likedLoading, setLikedLoading] = useState(false);
   /** Whether another page exists per tab (drives infinite scroll). */
@@ -462,9 +553,21 @@ function Profile() {
     liked: true,
     saved: true,
   });
+  const nextOffsetRef = useRef<Record<TabKey, number>>({
+    videos: 0,
+    private: 0,
+    full_videos: 0,
+    gifs: 0,
+    members: 0,
+    reposts: 0,
+    liked: 0,
+    saved: 0,
+  });
   const [loadingMore, setLoadingMore] = useState(false);
-  /** Bumped after the viewer closes so a tab can refresh its first page. */
-  const [reloadKey, setReloadKey] = useState(0);
+  const loadingMoreRef = useRef(false);
+  /** Separate count refresh (focus/viewer) from grid refresh (viewer close only). */
+  const [countsReloadKey, setCountsReloadKey] = useState(0);
+  const [tabReloadKey, setTabReloadKey] = useState(0);
   const viewer = useRef<HTMLDivElement>(null);
   const [stories, setStories] = useState<Story[]>([]);
   const [storyOpen, setStoryOpen] = useState(false);
@@ -474,7 +577,6 @@ function Profile() {
   const [followStatus, setFollowStatus] = useState<FollowRelationStatus>("none");
   const [followsViewer, setFollowsViewer] = useState(false);
   const friends = areProfileFriends(followStatus, followsViewer);
-  const following = followStatus === "following";
   const [followBusy, setFollowBusy] = useState(false);
   const [lockedFollowerCount, setLockedFollowerCount] = useState<number | null>(null);
   const [removingFollower, setRemovingFollower] = useState<string | null>(null);
@@ -482,6 +584,7 @@ function Profile() {
   const [followingUsers, setFollowingUsers] = useState<FollowingUser[] | null>(null);
   const [followingHasMore, setFollowingHasMore] = useState(false);
   const [followingLoadingMore, setFollowingLoadingMore] = useState(false);
+  const followingHasMoreRef = useRef(false);
   const followingOffsetRef = useRef(0);
   const followingLoadingRef = useRef(false);
   const followingScrollRef = useRef<HTMLDivElement | null>(null);
@@ -490,21 +593,23 @@ function Profile() {
   const [followersUsers, setFollowersUsers] = useState<FollowingUser[] | null>(null);
   const [followersHasMore, setFollowersHasMore] = useState(false);
   const [followersLoadingMore, setFollowersLoadingMore] = useState(false);
+  const followersHasMoreRef = useRef(false);
   const followersOffsetRef = useRef(0);
   const followersLoadingRef = useRef(false);
   const followersScrollRef = useRef<HTMLDivElement | null>(null);
   const followersSentinelRef = useRef<HTMLDivElement | null>(null);
-
-  const [followersSentinelRefCurrent] = useState(null);
-  void followersSentinelRefCurrent;
   const [customization, setCustomization] = useState<ProfileCustomization>(() =>
     createDefaultCustomization(""),
   );
   const [topFriendProfiles, setTopFriendProfiles] = useState<TopFriendProfile[]>([]);
   const [profileSongPlaying, setProfileSongPlaying] = useState(false);
 
-  const equipped = useEquipped(username);
-  const isOwn = !!auth.handle && auth.handle === username;
+  const targetHandle = profile?.handle ?? username.replace(/^@+/, "");
+  const equipped = useEquipped(targetHandle);
+  const isOwn = Boolean(
+    (auth.user?.id && profile?.id && auth.user.id === profile.id) ||
+    (auth.handle && targetHandle && auth.handle.toLowerCase() === targetHandle.toLowerCase()),
+  );
   const activeCustomization = useMemo(
     () =>
       !isOwn && customization.is_public === false
@@ -554,7 +659,7 @@ function Profile() {
     !isLockedPrivate && canSeeProfileSection(profile?.profile_visibility, "full_videos", isOwn),
     !isLockedPrivate && canSeeProfileSection(profile?.profile_visibility, "gifs", isOwn),
   );
-  const profilePresence = useOnlineStatus(username);
+  const profilePresence = useOnlineStatus(targetHandle);
   const dialogHandles = useMemo(
     () => [
       ...(followingUsers ?? []).map((u) => u.handle),
@@ -563,20 +668,21 @@ function Profile() {
     [followingUsers, followersUsers],
   );
   const dialogPresence = useOnlineStatuses(dialogHandles);
+  const viewerUserId = auth.user?.id ?? null;
+  const viewerHandle = auth.handle ?? null;
+  const profileId = profile?.id ?? null;
 
   useEffect(() => {
-    if (!username || !auth.user || isOwn) {
+    if (!targetHandle || !viewerUserId || isOwn) {
       setFollowStatus("none");
       setFollowsViewer(false);
       return;
     }
     let active = true;
-    setFollowStatus("none");
-    setFollowsViewer(false);
     const refreshRelation = () => {
       void Promise.all([
-        getFollowRelation(auth.user?.id, username),
-        profileFollowsViewer(profile?.id ?? null, auth.handle ?? null),
+        getFollowRelation(viewerUserId, targetHandle),
+        profileFollowsViewer(profileId, viewerHandle),
       ])
         .then(([status, reverse]) => {
           if (!active) return;
@@ -597,10 +703,10 @@ function Profile() {
       window.removeEventListener(PRIVATE_ACCOUNT_CHANGED_EVENT, refreshRelation);
       window.removeEventListener("focus", refreshRelation);
     };
-  }, [username, auth.user?.id, auth.handle, profile?.id, isOwn]);
+  }, [targetHandle, viewerUserId, viewerHandle, profileId, isOwn]);
 
   async function toggleProfileFollow() {
-    if (followBusy || isOwn || !username) return;
+    if (followBusy || isOwn || !targetHandle) return;
     if (!auth.user) {
       await auth.signIn();
       return;
@@ -613,14 +719,17 @@ function Profile() {
     setFollowBusy(true);
     if (prev === "following") {
       setFollowStatus("none");
-      const result = await unfollowUser({ followerId: auth.user.id, followingUsername: username });
+      const result = await unfollowUser({
+        followerId: auth.user.id,
+        followingUsername: targetHandle,
+      });
       if (!result.ok) {
         setFollowStatus(prev);
         toast.error(result.error || "Couldn't update follow");
       }
     } else if (prev === "requested") {
       setFollowStatus("none");
-      const result = await cancelFollowRequest(auth.user.id, username);
+      const result = await cancelFollowRequest(auth.user.id, targetHandle);
       if (!result.ok) {
         setFollowStatus(prev);
         toast.error(result.error || "Couldn't cancel follow request");
@@ -633,7 +742,7 @@ function Profile() {
       const result = await followUser({
         followerId: auth.user.id,
         followerUsername: auth.handle,
-        followingUsername: username,
+        followingUsername: targetHandle,
       });
       if (!result.ok) {
         setFollowStatus(prev);
@@ -643,7 +752,7 @@ function Profile() {
           result.status === "requested" ? "requested" : "following";
         setFollowStatus(nextStatus);
         if (nextStatus === "requested") {
-          toast.success(`Requested to follow @${username}`);
+          toast.success(`Requested to follow @${targetHandle}`);
         } else if (profile?.id) {
           void notifyUser({
             targetUserId: profile.id,
@@ -681,26 +790,30 @@ function Profile() {
 
   const loadFollowingPage = useCallback(
     async (append: boolean) => {
-      if (!username || followingLoadingRef.current) return;
+      if (!targetHandle || followingLoadingRef.current) return;
       if (isLockedPrivate) {
         setFollowingUsers([]);
+        followingHasMoreRef.current = false;
         setFollowingHasMore(false);
         return;
       }
-      if (append && !followingHasMore) return;
+      if (append && !followingHasMoreRef.current) return;
       followingLoadingRef.current = true;
       if (append) setFollowingLoadingMore(true);
       try {
         const offset = append ? followingOffsetRef.current : 0;
-        const { data: rows } = await supabase
+        const { data: rows, error } = await supabase
           .from("follows")
           .select("following_username")
-          .eq("follower_username", username)
+          .eq("follower_username", targetHandle)
           .order("created_at", { ascending: false })
           .range(offset, offset + FOLLOW_PAGE_SIZE - 1);
+        if (error) throw error;
         const rawHandles = (rows ?? []).map((r) => r.following_username).filter(Boolean);
         followingOffsetRef.current = offset + rawHandles.length;
-        setFollowingHasMore(rawHandles.length === FOLLOW_PAGE_SIZE);
+        const more = rawHandles.length === FOLLOW_PAGE_SIZE;
+        followingHasMoreRef.current = more;
+        setFollowingHasMore(more);
         const list = await hydrateFollowProfiles(rawHandles);
         setFollowingUsers((prev) => {
           if (!append) return list;
@@ -708,21 +821,26 @@ function Profile() {
           const seen = new Set(cur.map((u) => u.handle));
           return [...cur, ...list.filter((u) => !seen.has(u.handle))];
         });
+      } catch {
+        if (!append) setFollowingUsers([]);
+        followingHasMoreRef.current = false;
+        setFollowingHasMore(false);
       } finally {
         followingLoadingRef.current = false;
         setFollowingLoadingMore(false);
       }
     },
-    [username, followingHasMore, hydrateFollowProfiles, isLockedPrivate],
+    [targetHandle, hydrateFollowProfiles, isLockedPrivate],
   );
 
   useEffect(() => {
-    if (!followingOpen || !username) return;
+    if (!followingOpen || !targetHandle) return;
     followingOffsetRef.current = 0;
+    followingHasMoreRef.current = false;
     setFollowingHasMore(false);
     setFollowingUsers(null);
     void loadFollowingPage(false);
-  }, [followingOpen, username, isLockedPrivate]);
+  }, [followingOpen, targetHandle, loadFollowingPage]);
 
   useEffect(() => {
     const root = followingScrollRef.current;
@@ -748,26 +866,30 @@ function Profile() {
 
   const loadFollowersPage = useCallback(
     async (append: boolean) => {
-      if (!username || followersLoadingRef.current) return;
+      if (!targetHandle || followersLoadingRef.current) return;
       if (isLockedPrivate) {
         setFollowersUsers([]);
+        followersHasMoreRef.current = false;
         setFollowersHasMore(false);
         return;
       }
-      if (append && !followersHasMore) return;
+      if (append && !followersHasMoreRef.current) return;
       followersLoadingRef.current = true;
       if (append) setFollowersLoadingMore(true);
       try {
         const offset = append ? followersOffsetRef.current : 0;
-        const { data: rows } = await supabase
+        const { data: rows, error } = await supabase
           .from("follows")
           .select("follower_username")
-          .eq("following_username", username)
+          .eq("following_username", targetHandle)
           .order("created_at", { ascending: false })
           .range(offset, offset + FOLLOW_PAGE_SIZE - 1);
+        if (error) throw error;
         const rawHandles = (rows ?? []).map((r) => r.follower_username).filter(Boolean);
         followersOffsetRef.current = offset + rawHandles.length;
-        setFollowersHasMore(rawHandles.length === FOLLOW_PAGE_SIZE);
+        const more = rawHandles.length === FOLLOW_PAGE_SIZE;
+        followersHasMoreRef.current = more;
+        setFollowersHasMore(more);
         const list = await hydrateFollowProfiles(rawHandles);
         setFollowersUsers((prev) => {
           if (!append) return list;
@@ -775,21 +897,26 @@ function Profile() {
           const seen = new Set(cur.map((u) => u.handle));
           return [...cur, ...list.filter((u) => !seen.has(u.handle))];
         });
+      } catch {
+        if (!append) setFollowersUsers([]);
+        followersHasMoreRef.current = false;
+        setFollowersHasMore(false);
       } finally {
         followersLoadingRef.current = false;
         setFollowersLoadingMore(false);
       }
     },
-    [username, followersHasMore, hydrateFollowProfiles, isLockedPrivate],
+    [targetHandle, hydrateFollowProfiles, isLockedPrivate],
   );
 
   useEffect(() => {
-    if (!followersOpen || !username) return;
+    if (!followersOpen || !targetHandle) return;
     followersOffsetRef.current = 0;
+    followersHasMoreRef.current = false;
     setFollowersHasMore(false);
     setFollowersUsers(null);
     void loadFollowersPage(false);
-  }, [followersOpen, username, isLockedPrivate]);
+  }, [followersOpen, targetHandle, loadFollowersPage]);
 
   useEffect(() => {
     const root = followersScrollRef.current;
@@ -813,10 +940,16 @@ function Profile() {
     return () => obs.disconnect();
   }, [followersOpen, followersHasMore, followersUsers?.length, loadFollowersPage]);
 
+  const initialProfileLoadedRef = useRef(false);
+  const authLinksKey = auth.profile?.links ? JSON.stringify(auth.profile.links) : "";
+  const authVisibilityKey = auth.profile?.profile_visibility
+    ? JSON.stringify(auth.profile.profile_visibility)
+    : "";
   useEffect(() => {
     if (!username) return;
     let alive = true;
-    const loadProfile = async () => {
+    const loadProfile = async (markLoading: boolean) => {
+      if (markLoading) setProfileLoading(true);
       try {
         const cols =
           "id, handle, username, display_name, bio, avatar_url, cover_url, cover_hidden, cover_deleted_at, links, created_at, onboarding_complete, show_liked, profile_visibility, is_admin, is_private, allow_messages_from_everyone";
@@ -826,6 +959,7 @@ function Profile() {
           .eq("handle", username)
           .maybeSingle();
         let data = initial.data;
+        let queryError = initial.error;
         if (!initial.error && !data) {
           const ci = await supabase
             .from("profiles")
@@ -833,6 +967,7 @@ function Profile() {
             .ilike("handle", username)
             .maybeSingle();
           data = ci.data;
+          queryError = ci.error;
         }
         if (initial.error) {
           // Graceful fallback if the remote DB hasn't applied the latest columns yet.
@@ -844,8 +979,10 @@ function Profile() {
             .eq("handle", username)
             .maybeSingle();
           data = legacy.data as typeof data;
+          queryError = legacy.error;
         }
         if (!alive) return;
+        setProfileError(Boolean(queryError));
         const row = (data as ProfileRow | null) ?? null;
         setProfile(row);
         try {
@@ -856,12 +993,18 @@ function Profile() {
         }
       } catch {
         if (!alive) return;
+        setProfileError(true);
         setProfile(null);
         setAvatar(null);
+      } finally {
+        if (alive) {
+          initialProfileLoadedRef.current = true;
+          setProfileLoading(false);
+        }
       }
     };
-    void loadProfile();
-    const onPrivChange = () => void loadProfile();
+    void loadProfile(!initialProfileLoadedRef.current);
+    const onPrivChange = () => void loadProfile(false);
     const onFbAddonsChange = (ev: Event) => {
       const detail = (ev as CustomEvent<{ userId?: string; data?: FacebookPageAddons }>).detail;
       if (detail?.data) {
@@ -880,7 +1023,7 @@ function Profile() {
           };
         });
       }
-      void loadProfile();
+      void loadProfile(false);
     };
     window.addEventListener(PRIVATE_ACCOUNT_CHANGED_EVENT, onPrivChange);
     window.addEventListener(FACEBOOK_PAGE_ADDONS_CHANGED_EVENT, onFbAddonsChange);
@@ -897,12 +1040,13 @@ function Profile() {
     auth.profile?.display_name,
     auth.profile?.bio,
     auth.profile?.is_private,
-    auth.profile?.links,
+    authLinksKey,
+    auth.profile?.show_liked,
+    authVisibilityKey,
   ]);
 
   // Keep cover banner & profile header synced immediately for visitors when owner updates it.
   useEffect(() => {
-    const profileId = profile?.id;
     if (!profileId || typeof supabase.channel !== "function") return;
     const ch = supabase
       .channel(`profile-banner:${profileId}`)
@@ -929,24 +1073,25 @@ function Profile() {
     return () => {
       void supabase.removeChannel(ch);
     };
-  }, [profile?.id]);
+  }, [profileId]);
 
   useEffect(() => {
-    const pid = profile?.id;
-    if (!pid) {
+    if (!profileId) {
       setCustomization(createDefaultCustomization(""));
       return;
     }
     let alive = true;
     const loadCustomization = () => {
-      void fetchProfileCustomization(pid).then((next) => {
-        if (alive) setCustomization(next);
-      });
+      void fetchProfileCustomization(profileId)
+        .then((next) => {
+          if (alive) setCustomization(next);
+        })
+        .catch(() => {});
     };
     loadCustomization();
     const onCustomChange = (ev: Event) => {
       const detail = (ev as CustomEvent<{ userId?: string; data?: ProfileCustomization }>).detail;
-      if (detail?.userId === pid && detail.data) {
+      if (detail?.userId === profileId && detail.data) {
         setCustomization(detail.data);
       } else {
         loadCustomization();
@@ -956,14 +1101,14 @@ function Profile() {
     const ch =
       typeof supabase.channel === "function"
         ? supabase
-            .channel(`profile-customization:${pid}`)
+            .channel(`profile-customization:${profileId}`)
             .on(
               "postgres_changes",
               {
                 event: "*",
                 schema: "public",
                 table: "profile_customization",
-                filter: `user_id=eq.${pid}`,
+                filter: `user_id=eq.${profileId}`,
               },
               () => {
                 loadCustomization();
@@ -976,7 +1121,7 @@ function Profile() {
       window.removeEventListener(PROFILE_CUSTOMIZATION_CHANGED_EVENT, onCustomChange);
       if (ch) void supabase.removeChannel(ch);
     };
-  }, [profile?.id]);
+  }, [profileId]);
 
   useEffect(() => {
     if (
@@ -988,9 +1133,13 @@ function Profile() {
       return;
     }
     let alive = true;
-    void fetchTopFriendProfiles(activeCustomization.top_friends).then((rows) => {
-      if (alive) setTopFriendProfiles(rows);
-    });
+    void fetchTopFriendProfiles(activeCustomization.top_friends)
+      .then((rows) => {
+        if (alive) setTopFriendProfiles(rows);
+      })
+      .catch(() => {
+        if (alive) setTopFriendProfiles([]);
+      });
     return () => {
       alive = false;
     };
@@ -999,42 +1148,42 @@ function Profile() {
   // Exact totals for every profile number. `count: "exact"` ignores the 1000
   // row response cap that used to freeze counts at "1000".
   useEffect(() => {
-    if (!username) return;
+    if (!targetHandle || profileLoading) return;
     let alive = true;
-    setCounts(null);
-    fetchProfileCounts(profile?.id ?? "", username)
+    if (countsReloadKey === 0) setCounts(null);
+    fetchProfileCounts(profileId ?? "", targetHandle)
       .then((next) => {
         if (!alive) return;
         setCounts(next);
       })
       .catch(() => {
-        if (alive) setCounts(EMPTY_PROFILE_COUNTS);
+        if (alive) setCounts((prev) => prev ?? EMPTY_PROFILE_COUNTS);
       });
     return () => {
       alive = false;
     };
-  }, [username, profile?.id, reloadKey, followStatus]);
+  }, [targetHandle, profileId, profileLoading, countsReloadKey, followStatus]);
 
   useEffect(() => {
-    if (!username || !isLockedPrivate) {
+    if (!targetHandle || !isLockedPrivate || profileLoading) {
       setLockedFollowerCount(null);
       return;
     }
     let alive = true;
-    void fetchLockedPrivateFollowerCount(username).then((count) => {
-      if (alive) setLockedFollowerCount(count);
-    });
+    void fetchLockedPrivateFollowerCount(targetHandle)
+      .then((count) => {
+        if (alive) setLockedFollowerCount(count);
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };
-  }, [username, isLockedPrivate, reloadKey]);
+  }, [targetHandle, isLockedPrivate, profileLoading, countsReloadKey]);
 
-  // Re-read the exact counts when the tab regains focus, so a device that was
-  // showing a stale cached number (the old "1000" cap) snaps to the same total
-  // every other device sees.
+  // Re-read the exact counts when the tab regains focus without resetting grid scroll.
   useEffect(() => {
     const refresh = () => {
-      if (document.visibilityState === "visible") setReloadKey((k) => k + 1);
+      if (document.visibilityState === "visible") setCountsReloadKey((k) => k + 1);
     };
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
@@ -1045,22 +1194,22 @@ function Profile() {
   }, []);
 
   useEffect(() => {
-    if (!username) return;
+    if (!targetHandle) return;
     const load = () => {
-      fetchStories(username)
+      fetchStories(targetHandle)
         .then(setStories)
         .catch(() => setStories([]));
     };
     load();
     const onStoriesChanged = (event: Event) => {
       const target = (event as CustomEvent<{ username?: string | null }>).detail?.username;
-      if (!target || target.toLowerCase() === username.toLowerCase()) {
+      if (!target || target.toLowerCase() === targetHandle.toLowerCase()) {
         load();
       }
     };
     window.addEventListener(STORIES_CHANGED_EVENT, onStoriesChanged);
     return () => window.removeEventListener(STORIES_CHANGED_EVENT, onStoriesChanged);
-  }, [username]);
+  }, [targetHandle]);
 
   useEffect(() => {
     const syncSeen = () => setSeenStoryIds(getSeenStoryIds());
@@ -1069,34 +1218,81 @@ function Profile() {
   }, []);
 
   // --- Paged grids ---------------------------------------------------------
-  // Every tab loads 30 cards at a time via `.range()`, so a creator with 1,500
-  // videos keeps scrolling past the old 1000-row ceiling instead of stopping.
+  // Every tab loads 10 cards at a time via `.range()`, advancing cursors by
+  // raw DB rows fetched so filtered batches never stall infinite scroll.
 
   const loadPage = useCallback(
-    async (key: TabKey, offset: number): Promise<{ rows: Video[]; hasMore: boolean }> => {
-      if (!username || isLockedPrivate) return { rows: [], hasMore: false };
+    async (
+      key: TabKey,
+      offset: number,
+    ): Promise<{ rows: Video[]; hasMore: boolean; rawCount?: number }> => {
+      if (!targetHandle || isLockedPrivate) return { rows: [], hasMore: false, rawCount: 0 };
       if ((key === "videos" && !canSeeShortVideos) || (key === "reposts" && !canSeeReposts))
-        return { rows: [], hasMore: false };
+        return { rows: [], hasMore: false, rawCount: 0 };
       if (key === "videos")
-        return fetchProfileVideosPage(username, offset, PROFILE_PAGE_SIZE, profile?.id, "public");
+        return fetchProfileVideosPage(
+          targetHandle,
+          offset,
+          PROFILE_PAGE_SIZE,
+          profileId ?? undefined,
+          "public",
+        );
       // The Private tab is the owner's own shelf — nobody else can ever load it.
       if (key === "private") {
-        if (!isOwn) return { rows: [], hasMore: false };
-        return fetchProfileVideosPage(username, offset, PROFILE_PAGE_SIZE, profile?.id, "private");
+        if (!isOwn) return { rows: [], hasMore: false, rawCount: 0 };
+        return fetchProfileVideosPage(
+          targetHandle,
+          offset,
+          PROFILE_PAGE_SIZE,
+          profileId ?? undefined,
+          "private",
+        );
       }
-      if (!profile?.id) return { rows: [], hasMore: false };
+      if (!profileId) return { rows: [], hasMore: false, rawCount: 0 };
       if (key === "liked") {
-        if (!canSeeLiked) return { rows: [], hasMore: false };
-        return fetchLikedVideosPage(profile.id, offset, PROFILE_PAGE_SIZE);
+        if (!canSeeLiked) return { rows: [], hasMore: false, rawCount: 0 };
+        return fetchLikedVideosPage(profileId, offset, PROFILE_PAGE_SIZE);
       }
       // Vault/Saved is private: only the owner ever reads it.
       if (key === "saved") {
-        if (!isOwn) return { rows: [], hasMore: false };
-        return fetchSavedVideosPage(profile.id, offset, PROFILE_PAGE_SIZE);
+        if (!isOwn) return { rows: [], hasMore: false, rawCount: 0 };
+        return fetchSavedVideosPage(profileId, offset, PROFILE_PAGE_SIZE);
       }
-      return fetchRepostedVideosPage(profile.id, offset, PROFILE_PAGE_SIZE);
+      return fetchRepostedVideosPage(profileId, offset, PROFILE_PAGE_SIZE);
     },
-    [username, profile?.id, canSeeLiked, isOwn, isLockedPrivate, canSeeShortVideos, canSeeReposts],
+    [
+      targetHandle,
+      profileId,
+      canSeeLiked,
+      isOwn,
+      isLockedPrivate,
+      canSeeShortVideos,
+      canSeeReposts,
+    ],
+  );
+
+  const loadNonEmptyBatch = useCallback(
+    async (
+      key: TabKey,
+      startOffset: number,
+    ): Promise<{ rows: Video[]; hasMore: boolean; nextOffset: number }> => {
+      let cursor = startOffset;
+      let more = false;
+      const collected: Video[] = [];
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const res = await loadPage(key, cursor);
+        const step = res.rawCount ?? res.rows.length;
+        cursor += step;
+        more = res.hasMore && step > 0;
+        if (res.rows.length > 0) {
+          collected.push(...res.rows);
+          break;
+        }
+        if (!more) break;
+      }
+      return { rows: collected, hasMore: more, nextOffset: cursor };
+    },
+    [loadPage],
   );
 
   const applyRows = useCallback((key: TabKey, rows: Video[], replace: boolean) => {
@@ -1115,19 +1311,23 @@ function Profile() {
   // First page for the active tab (and after the viewer closes, so un-likes and
   // deletes are reflected).
   useEffect(() => {
-    if (!username) return;
+    if (!targetHandle || profileLoading) return;
     if (tab === "full_videos" || tab === "gifs" || tab === "members") {
       setOpen(null);
+      loadingMoreRef.current = false;
       setLoadingMore(false);
       return;
     }
     let alive = true;
     setOpen(null);
+    nextOffsetRef.current[tab] = 0;
+    loadingMoreRef.current = true;
     setLoadingMore(true);
     if (tab === "liked") setLikedLoading(true);
-    loadPage(tab, 0)
-      .then(({ rows, hasMore: more }) => {
+    loadNonEmptyBatch(tab, 0)
+      .then(({ rows, hasMore: more, nextOffset }) => {
         if (!alive) return;
+        nextOffsetRef.current[tab] = nextOffset;
         applyRows(tab, rows, true);
         setHasMore((prev) => ({ ...prev, [tab]: more }));
       })
@@ -1138,56 +1338,44 @@ function Profile() {
       })
       .finally(() => {
         if (!alive) return;
+        loadingMoreRef.current = false;
         setLoadingMore(false);
         setLikedLoading(false);
       });
     return () => {
       alive = false;
     };
-  }, [tab, username, profile?.id, reloadKey, loadPage, applyRows]);
+  }, [tab, targetHandle, profileId, profileLoading, tabReloadKey, loadNonEmptyBatch, applyRows]);
 
   const loadMore = useCallback(async () => {
-    if (loadingMore || !hasMore[tab]) return;
-    const current =
-      tab === "videos"
-        ? videos
-        : tab === "private"
-          ? privateVideos
-          : tab === "liked"
-            ? likedVideos
-            : tab === "saved"
-              ? saved
-              : reposts;
-    const offset = current?.length ?? 0;
+    if (loadingMoreRef.current || !hasMore[tab]) return;
     const key = tab;
+    const offset = nextOffsetRef.current[key] ?? 0;
+    loadingMoreRef.current = true;
     setLoadingMore(true);
     try {
-      const { rows, hasMore: more } = await loadPage(key, offset);
+      const { rows, hasMore: more, nextOffset } = await loadNonEmptyBatch(key, offset);
+      nextOffsetRef.current[key] = nextOffset;
       applyRows(key, rows, false);
       setHasMore((prev) => ({ ...prev, [key]: more }));
     } catch {
       setHasMore((prev) => ({ ...prev, [key]: false }));
     } finally {
+      loadingMoreRef.current = false;
       setLoadingMore(false);
     }
-  }, [
-    loadingMore,
-    hasMore,
-    tab,
-    videos,
-    privateVideos,
-    likedVideos,
-    saved,
-    reposts,
-    loadPage,
-    applyRows,
-  ]);
+  }, [hasMore, tab, loadNonEmptyBatch, applyRows]);
 
+  const isViewerOpen = open !== null;
   useEffect(() => {
+    if (!viewerUserId) {
+      setLikedIds(new Set());
+      return;
+    }
     fetchMyLikes()
       .then(setLikedIds)
       .catch(() => {});
-  }, [open !== null]);
+  }, [isViewerOpen, viewerUserId]);
   // Switching tabs always starts the grid from the top.
   useEffect(() => {
     setOpen(null);
@@ -1196,19 +1384,32 @@ function Profile() {
   useEffect(() => {
     if ((tab === "saved" || tab === "private") && !isOwn) setTab("videos");
   }, [tab, isOwn]);
+  const openVideoAt = useCallback((index: number) => {
+    setViewerActiveIndex(index);
+    setOpen(index);
+  }, []);
+  const closeViewer = useCallback(() => {
+    setOpen(null);
+    setCountsReloadKey((k) => k + 1);
+    setTabReloadKey((k) => k + 1);
+  }, []);
   const viewerScrollTimerRef = useRef<number | null>(null);
   useEffect(() => {
     if (open === null) return;
-    setViewerActiveIndex(open);
     const el = viewer.current;
     if (el) el.scrollTop = open * el.clientHeight;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeViewer();
+    };
+    window.addEventListener("keydown", onKeyDown);
     return () => {
+      window.removeEventListener("keydown", onKeyDown);
       if (viewerScrollTimerRef.current !== null) {
         window.clearTimeout(viewerScrollTimerRef.current);
         viewerScrollTimerRef.current = null;
       }
     };
-  }, [open]);
+  }, [open, closeViewer]);
 
   useEffect(() => {
     if (!requestedVideoId || !videos || tab !== "videos") return;
@@ -1216,9 +1417,9 @@ function Profile() {
     const idx = videos.findIndex((v) => v.id === requestedVideoId);
     if (idx !== -1) {
       openedVideoParamRef.current = requestedVideoId;
-      setOpen(idx);
+      openVideoAt(idx);
     }
-  }, [requestedVideoId, videos, tab]);
+  }, [requestedVideoId, videos, tab, openVideoAt]);
 
   // Single source of truth. The header stats and the tab labels both read these
   // exact count-query values — never `array.length`, which is only one page and
@@ -1265,13 +1466,25 @@ function Profile() {
           ? reposts
           : tab === "liked"
             ? canSeeLiked
-              ? (likedVideos ?? [])
+              ? likedVideos
               : []
             : videos;
-  const displayName = profile?.display_name || publicSummary?.display_name || username;
+  const displayName = profile?.display_name || publicSummary?.display_name || targetHandle;
   const shownBio = profile ? profile.bio : publicSummary?.bio;
   const rawAvatar = avatar;
   const shownAvatar = useCompressedThumbnail(rawAvatar, { maxDim: 200 }) ?? rawAvatar;
+  useEffect(() => {
+    setAvatarBroken(false);
+  }, [shownAvatar]);
+  const visibleLinks = useMemo(() => {
+    const rawLinks = profile?.links;
+    if (!rawLinks) return [];
+    return LINK_FIELDS.flatMap((f) => {
+      const raw = rawLinks[f.key];
+      const href = typeof raw === "string" ? normalizeLink(raw) : null;
+      return href ? [{ key: f.key, label: f.label, href }] : [];
+    });
+  }, [profile?.links]);
   const total = shownVideos?.length ?? 0;
   const sentinel = useRef<HTMLDivElement>(null);
 
@@ -1288,6 +1501,33 @@ function Profile() {
     return () => obs.disconnect();
   }, [hasMore, tab, loadingMore, loadMore, total]);
 
+  if (
+    !profileLoading &&
+    !profile &&
+    !isOwn &&
+    !publicSummary &&
+    !profileError &&
+    counts !== null &&
+    counts.videos === 0 &&
+    counts.followers === 0
+  ) {
+    return (
+      <div className="min-h-dvh w-full bg-background pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-white">
+        <div className="mx-auto max-w-4xl px-4 pt-4">
+          <Link to="/" className="inline-flex items-center gap-2 text-sm text-white">
+            <ArrowLeft className="h-4 w-4" /> Home
+          </Link>
+          <div className="flex flex-col items-center gap-3 py-24 text-center">
+            <h1 className="text-xl font-semibold text-white">Profile not found</h1>
+            <p className="max-w-sm text-sm text-white/75">
+              @{targetHandle} doesn&apos;t exist on Coolerup.
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (banned && !isOwn) {
     return (
       <div className="min-h-dvh w-full bg-background pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-white">
@@ -1299,7 +1539,7 @@ function Profile() {
             <Lock className="h-10 w-10 text-white/75" />
             <h1 className="text-xl font-semibold text-white">{BANNED_TEXT}</h1>
             <p className="max-w-sm text-sm text-white/75">
-              @{username} can&apos;t be shown on Coolerup right now.
+              @{targetHandle} can&apos;t be shown on Coolerup right now.
             </p>
           </div>
         </div>
@@ -1366,7 +1606,7 @@ function Profile() {
       <div className="relative z-10">
         <ProfileCover
           userId={profile?.id ?? (isOwn ? auth.user?.id : null)}
-          username={username}
+          username={targetHandle}
           displayName={displayName}
           coverUrl={effectiveCoverUrl}
           coverHidden={effectiveCoverHidden}
@@ -1441,15 +1681,17 @@ function Profile() {
                   <div
                     className={`flex h-[100px] w-[100px] items-center justify-center overflow-hidden rounded-full bg-primary ${findItem(equipped.top)?.className ?? ""} text-4xl uppercase text-primary-foreground`}
                   >
-                    {shownAvatar ? (
+                    {shownAvatar && !avatarBroken ? (
                       <img
                         src={shownAvatar}
                         alt={displayName}
                         decoding="async"
+                        referrerPolicy="no-referrer"
+                        onError={() => setAvatarBroken(true)}
                         className="h-full w-full object-cover"
                       />
                     ) : (
-                      username?.[0]
+                      targetHandle?.[0]
                     )}
                   </div>
                 </button>
@@ -1482,8 +1724,8 @@ function Profile() {
                   }`}
                   style={readableTextColor ? { color: readableTextColor } : undefined}
                 >
-                  <span>@{username}</span>
-                  <VerifiedBadge username={username} />
+                  <span>@{targetHandle}</span>
+                  <VerifiedBadge username={targetHandle} />
                 </p>
                 {activeCustomization.profile_song_name && (
                   <p
@@ -1510,7 +1752,7 @@ function Profile() {
                 {isOwn &&
                   (mySubscription?.status === "active" || (myTrial.active && myTrial.planId)) && (
                     <p className="mt-1 flex justify-start">
-                      <span className="rounded-full border border-border bg-secondary/60 px-2 py-0.5 text-xs font-medium">
+                      <span className="rounded-full border border-border bg-secondary/80 px-2 py-0.5 text-xs font-medium text-foreground">
                         {mySubscription?.status === "active"
                           ? `${
                               mySubscription.isLifetime
@@ -1523,7 +1765,7 @@ function Profile() {
                   )}
                 {profilePresence.visible && !profilePresence.isOnline && (
                   <div className="mt-0.5 flex justify-start">
-                    <OnlineStatusSubtitle status={profilePresence} />
+                    <OnlineStatusSubtitle status={profilePresence} textColor={readableTextColor} />
                   </div>
                 )}
               </div>
@@ -1537,14 +1779,12 @@ function Profile() {
                   {shownBio}
                 </p>
               )}
-              {profile?.links && Object.keys(profile.links).length > 0 && (
+              {visibleLinks.length > 0 && (
                 <div className="flex flex-wrap justify-start gap-2">
-                  {LINK_FIELDS.filter(
-                    (f) => profile.links?.[f.key] && normalizeLink(profile.links[f.key] as string),
-                  ).map((f) => (
+                  {visibleLinks.map((link) => (
                     <a
-                      key={f.key}
-                      href={normalizeLink(profile.links![f.key] as string)!}
+                      key={link.key}
+                      href={link.href}
                       target="_blank"
                       rel="noopener noreferrer nofollow"
                       className="rounded-full border border-border px-3 py-1 text-xs font-semibold text-white"
@@ -1557,7 +1797,7 @@ function Profile() {
                           : undefined
                       }
                     >
-                      {f.label}
+                      {link.label}
                     </a>
                   ))}
                 </div>
@@ -1595,7 +1835,7 @@ function Profile() {
                     type="button"
                     variant="outline"
                     onClick={() =>
-                      void navigate({ to: "/messages", search: { user: username } as never })
+                      void navigate({ to: "/messages", search: { user: targetHandle } as never })
                     }
                     className="rounded-full border-white/25 bg-black/20 font-bold text-white"
                     style={
@@ -1610,11 +1850,11 @@ function Profile() {
                     <MessageCircle className="mr-2 h-4 w-4" /> Message
                   </Button>
                   <ReportButton
-                    username={username}
+                    username={targetHandle}
                     target="profile"
                     targetUrl={typeof window !== "undefined" ? window.location.href : null}
                     targetText={
-                      profile?.bio?.trim() || profile?.display_name?.trim() || `@${username}`
+                      profile?.bio?.trim() || profile?.display_name?.trim() || `@${targetHandle}`
                     }
                     thumbnailUrl={avatar}
                     className="rounded-full border border-border p-2 text-white/80"
@@ -1650,17 +1890,18 @@ function Profile() {
               )}
               <ProfileStats
                 counts={statCounts}
-                username={username}
+                username={targetHandle}
                 align="start"
                 textColor={readableTextColor}
                 onOpenFollowers={() => setFollowersOpen(true)}
                 onOpenFollowing={() => setFollowingOpen(true)}
               />
               <HighlightsRow
-                username={username}
+                username={targetHandle}
                 isOwn={isOwn}
                 isLockedPrivate={isLockedPrivate}
                 authorAvatar={shownAvatar}
+                textColor={readableTextColor}
                 onViewerOpenChange={setHighlightOpen}
                 onOpenPost={(meta) => {
                   if (meta.kind === "full") {
@@ -1687,9 +1928,13 @@ function Profile() {
                 hasMediaBackground={hasMediaBackground}
                 onEdit={() => setFbAddonsOpen(true)}
               />
-              {isOwn && <TikTokProfileCard username={username} />}
+              {isOwn && <TikTokProfileCard username={targetHandle} />}
               {profile?.id && (
-                <CreatorSubscribeButton creatorId={profile.id} username={username} isOwn={isOwn} />
+                <CreatorSubscribeButton
+                  creatorId={profile.id}
+                  username={targetHandle}
+                  isOwn={isOwn}
+                />
               )}
             </div>
 
@@ -1734,7 +1979,7 @@ function Profile() {
                         aria-selected={active}
                         role="tab"
                         title={t.label}
-                        className={`h-14 w-full min-w-0 flex-col gap-0.5 rounded-none border-b-2 px-0.5 py-1 text-foreground ${
+                        className={`h-14 w-full min-w-0 flex-col gap-0.5 rounded-none border-b-2 px-0 py-1 text-foreground ${
                           active ? "border-foreground font-bold" : "border-transparent"
                         }`}
                         style={{
@@ -1749,7 +1994,7 @@ function Profile() {
                             active && t.key === "liked" ? "fill-current" : ""
                           }`}
                         />
-                        <span className="max-w-full truncate text-[10px] font-bold leading-tight tracking-tight tabular-nums sm:text-xs sm:tracking-normal">
+                        <span className="max-w-full truncate text-[10px] font-semibold leading-tight tracking-[-0.04em] tabular-nums sm:text-xs sm:font-bold sm:tracking-normal">
                           {t.key === "members"
                             ? "Members"
                             : t.key === "private"
@@ -1771,8 +2016,20 @@ function Profile() {
                   <span className="flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
                     <Lock className="h-7 w-7 text-muted-foreground" />
                   </span>
-                  <p className="text-base font-bold text-white">This account is private</p>
-                  <p className="max-w-xs text-sm text-white/70">Follow to see their videos</p>
+                  <p
+                    className="text-base font-bold text-white"
+                    style={readableTextColor ? { color: readableTextColor } : undefined}
+                  >
+                    This account is private
+                  </p>
+                  <p
+                    className="max-w-xs text-sm text-white/70"
+                    style={
+                      readableTextColor ? { color: readableTextColor, opacity: 0.75 } : undefined
+                    }
+                  >
+                    Follow to see their videos
+                  </p>
                 </div>
               ) : (tab === "videos" && !canSeeShortVideos) ||
                 (tab === "reposts" && !canSeeReposts) ||
@@ -1780,73 +2037,168 @@ function Profile() {
                   !canSeeProfileSection(profile?.profile_visibility, "full_videos", isOwn)) ||
                 (tab === "gifs" &&
                   !canSeeProfileSection(profile?.profile_visibility, "gifs", isOwn)) ? (
-                <div className="flex flex-col items-center gap-2 px-6 py-12 text-center text-muted-foreground">
+                <div
+                  className="flex flex-col items-center gap-2 px-6 py-12 text-center text-muted-foreground"
+                  style={readableTextColor ? { color: readableTextColor, opacity: 0.8 } : undefined}
+                >
                   <Lock className="size-7" />
                   <p>These posts are private on this profile.</p>
                 </div>
               ) : tab === "members" ? (
-                profile?.id && <MemberPosts creatorId={profile.id} isOwn={isOwn} />
+                profileLoading ? (
+                  <div className="py-4">
+                    <ListRowSkeleton count={3} />
+                  </div>
+                ) : profile?.id ? (
+                  <MemberPosts creatorId={profile.id} isOwn={isOwn} />
+                ) : (
+                  <p
+                    className="py-10 text-center text-sm text-muted-foreground"
+                    style={
+                      readableTextColor ? { color: readableTextColor, opacity: 0.75 } : undefined
+                    }
+                  >
+                    No members-only posts yet.
+                  </p>
+                )
               ) : tab === "full_videos" ? (
-                profile?.id && (
+                profileLoading ? (
+                  <div className="py-4">
+                    <FullVideoGridSkeleton count={4} />
+                  </div>
+                ) : profile?.id ? (
                   <ProfileFullVideos
                     key={profile.id}
                     authorId={profile.id}
                     viewerId={auth.user?.id ?? null}
                   />
+                ) : (
+                  <p
+                    className="py-10 text-center text-sm text-muted-foreground"
+                    style={
+                      readableTextColor ? { color: readableTextColor, opacity: 0.75 } : undefined
+                    }
+                  >
+                    No full videos yet.
+                  </p>
                 )
               ) : tab === "gifs" ? (
-                profile?.id && <ProfileGifs key={`gifs-${profile.id}`} authorId={profile.id} />
+                profileLoading ? (
+                  <div className="py-4">
+                    <VideoGridSkeleton count={6} />
+                  </div>
+                ) : profile?.id ? (
+                  <ProfileGifs key={`gifs-${profile.id}`} authorId={profile.id} />
+                ) : (
+                  <p
+                    className="py-10 text-center text-sm text-muted-foreground"
+                    style={
+                      readableTextColor ? { color: readableTextColor, opacity: 0.75 } : undefined
+                    }
+                  >
+                    No GIFs or stickers yet.
+                  </p>
+                )
               ) : tab === "liked" && !canSeeLiked ? (
                 <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
                   <span className="flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
                     <Lock className="h-7 w-7 text-muted-foreground" />
                   </span>
-                  <p className="text-base font-bold">This user's liked videos are private</p>
-                  <p className="max-w-xs text-sm text-muted-foreground">
-                    Videos liked by @{username} are hidden by their privacy settings.
+                  <p
+                    className="text-base font-bold"
+                    style={readableTextColor ? { color: readableTextColor } : undefined}
+                  >
+                    This user&apos;s liked videos are private
+                  </p>
+                  <p
+                    className="max-w-xs text-sm text-muted-foreground"
+                    style={
+                      readableTextColor ? { color: readableTextColor, opacity: 0.75 } : undefined
+                    }
+                  >
+                    Videos liked by @{targetHandle} are hidden by their privacy settings.
                   </p>
                 </div>
-              ) : tab === "liked" && likedLoading && likedVideos === null ? (
+              ) : profileLoading ||
+                shownVideos === null ||
+                (tab === "liked" && likedLoading && (likedVideos?.length ?? 0) === 0) ? (
                 <VideoGridSkeleton count={6} />
-              ) : tab === "liked" && likesGivenCount === 0 ? (
+              ) : tab === "liked" && shownVideos.length === 0 ? (
                 <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
                   <span className="flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
                     <Heart className="h-7 w-7 text-muted-foreground" />
                   </span>
-                  <p className="text-base font-bold">
+                  <p
+                    className="text-base font-bold"
+                    style={readableTextColor ? { color: readableTextColor } : undefined}
+                  >
                     {isOwn ? "No liked videos yet" : "This user has no liked videos"}
                   </p>
-                  <p className="max-w-xs text-sm text-muted-foreground">
+                  <p
+                    className="max-w-xs text-sm text-muted-foreground"
+                    style={
+                      readableTextColor ? { color: readableTextColor, opacity: 0.75 } : undefined
+                    }
+                  >
                     {isOwn
                       ? "Videos you like will appear here."
-                      : `Videos @${username} likes will appear here.`}
+                      : `Videos @${targetHandle} likes will appear here.`}
                   </p>
                 </div>
-              ) : tab === "private" && counts !== null && privateVideoCount === 0 ? (
+              ) : tab === "private" && shownVideos.length === 0 ? (
                 <div className="flex flex-col items-center gap-2 px-6 py-16 text-center">
                   <span className="flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
                     <EyeOff className="h-7 w-7 text-muted-foreground" />
                   </span>
-                  <p className="text-base font-bold">No private videos</p>
-                  <p className="max-w-xs text-sm text-muted-foreground">
+                  <p
+                    className="text-base font-bold"
+                    style={readableTextColor ? { color: readableTextColor } : undefined}
+                  >
+                    No private videos
+                  </p>
+                  <p
+                    className="max-w-xs text-sm text-muted-foreground"
+                    style={
+                      readableTextColor ? { color: readableTextColor, opacity: 0.75 } : undefined
+                    }
+                  >
                     Posts you mark Private live here. Only you can see them.
                   </p>
                 </div>
-              ) : tab === "saved" && savedCount === 0 ? (
-                <p className="py-10 text-center text-sm text-muted-foreground">
+              ) : tab === "saved" && shownVideos.length === 0 ? (
+                <p
+                  className="py-10 text-center text-sm text-muted-foreground"
+                  style={
+                    readableTextColor ? { color: readableTextColor, opacity: 0.75 } : undefined
+                  }
+                >
                   No saved videos yet.
                 </p>
-              ) : tab === "reposts" && repostsCount === 0 ? (
-                <p className="py-10 text-center text-sm text-muted-foreground">No reposts yet.</p>
-              ) : shownVideos === null ? (
-                <VideoGridSkeleton count={6} />
+              ) : tab === "reposts" && shownVideos.length === 0 ? (
+                <p
+                  className="py-10 text-center text-sm text-muted-foreground"
+                  style={
+                    readableTextColor ? { color: readableTextColor, opacity: 0.75 } : undefined
+                  }
+                >
+                  No reposts yet.
+                </p>
+              ) : shownVideos.length === 0 ? (
+                <p
+                  className="py-10 text-center text-sm text-muted-foreground"
+                  style={
+                    readableTextColor ? { color: readableTextColor, opacity: 0.75 } : undefined
+                  }
+                >
+                  {isOwn ? "You haven't posted any videos yet." : "No videos yet."}
+                </p>
               ) : (
                 <div className="grid grid-cols-3 gap-1">
                   {shownVideos.map((v, i) => (
                     <button
                       key={v.id}
                       type="button"
-                      onClick={() => setOpen(i)}
+                      onClick={() => openVideoAt(i)}
                       className="group relative aspect-[3/4] overflow-hidden bg-secondary"
                       aria-label={`Open video by @${v.username}`}
                     >
@@ -1869,12 +2221,17 @@ function Profile() {
               )}
 
               {tab === "liked" && isOwn && !showLiked && (
-                <p className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
+                <p
+                  className="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground"
+                  style={
+                    readableTextColor ? { color: readableTextColor, opacity: 0.75 } : undefined
+                  }
+                >
                   <EyeOff className="h-3.5 w-3.5" /> Only you can see your liked videos
                 </p>
               )}
-              {hasMore[tab] && <div ref={sentinel} className="h-10" />}
-              {loadingMore && shownVideos !== null && <FeedLoadingSpinner />}
+              {hasMore[tab] && <div ref={sentinel} className="h-2" />}
+              {loadingMore && shownVideos !== null && <FeedLoadingSpinner className="py-3" />}
 
               {isOwn && (
                 <div className="mt-5 space-y-3 px-1">
@@ -1947,10 +2304,8 @@ function Profile() {
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => {
-              setOpen(null);
-              setReloadKey((k) => k + 1);
-            }}
+            aria-label="Close video"
+            onClick={closeViewer}
             className="absolute left-3 top-[calc(env(safe-area-inset-top)+0.75rem)] z-50 flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-white"
           >
             <X />
@@ -2058,10 +2413,10 @@ function Profile() {
       {isOwn && (
         <StoryCreatorDialog
           open={storyCreatorOpen}
-          username={username}
+          username={targetHandle}
           onClose={() => setStoryCreatorOpen(false)}
           onPosted={() => {
-            void fetchStories(username)
+            void fetchStories(targetHandle)
               .then(setStories)
               .catch(() => {});
           }}
@@ -2124,7 +2479,7 @@ function Profile() {
               <ListRowSkeleton count={5} />
             ) : followingUsers.length === 0 ? (
               <p className="py-10 text-center text-sm text-muted-foreground">
-                @{username} isn't following anyone yet.
+                @{targetHandle} isn&apos;t following anyone yet.
               </p>
             ) : (
               <>
@@ -2149,6 +2504,7 @@ function Profile() {
                                 <FollowAvatarImg
                                   avatar={u.avatar}
                                   alt={u.display_name || u.handle}
+                                  fallback={(u.handle[0] || "?").toUpperCase()}
                                 />
                               ) : (
                                 u.handle[0]
@@ -2214,8 +2570,8 @@ function Profile() {
             ) : followersUsers.length === 0 ? (
               <p className="py-10 text-center text-sm text-muted-foreground">
                 {followerDisplayCount > 0
-                  ? `@${username} has ${followerDisplayCount.toLocaleString()} followers.`
-                  : `@${username} doesn't have any followers yet.`}
+                  ? `@${targetHandle} has ${followerDisplayCount.toLocaleString()} followers.`
+                  : `@${targetHandle} doesn't have any followers yet.`}
               </p>
             ) : (
               <>
@@ -2240,6 +2596,7 @@ function Profile() {
                                 <FollowAvatarImg
                                   avatar={u.avatar}
                                   alt={u.display_name || u.handle}
+                                  fallback={(u.handle[0] || "?").toUpperCase()}
                                 />
                               ) : (
                                 u.handle[0]
@@ -2270,7 +2627,7 @@ function Profile() {
                             onClick={async () => {
                               setRemovingFollower(u.handle);
                               const res = await removeFollower({
-                                ownerHandle: username,
+                                ownerHandle: targetHandle,
                                 followerUsername: u.handle,
                               });
                               setRemovingFollower(null);

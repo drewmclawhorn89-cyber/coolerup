@@ -24,16 +24,21 @@ export function OnlineDot({
 export function OnlineStatusSubtitle({
   status,
   className = "",
+  textColor,
 }: {
   status: VisiblePresence;
   className?: string;
+  textColor?: string | undefined;
 }) {
   if (!status.visible) return null;
   if (status.isOnline) {
     return (
       <span
         data-testid="online-status-label"
-        className={`inline-flex items-center gap-1.5 text-xs font-medium text-white/80 ${className}`}
+        className={`inline-flex items-center gap-1.5 text-xs font-medium ${
+          textColor ? "" : "text-white/80"
+        } ${className}`}
+        style={textColor ? { color: textColor } : undefined}
       >
         <span className="h-2 w-2 rounded-full bg-[#25D366]" aria-hidden="true" />
         Active now
@@ -42,7 +47,11 @@ export function OnlineStatusSubtitle({
   }
   if (!status.statusText) return null;
   return (
-    <span data-testid="last-active-text" className={`text-xs text-white/60 ${className}`}>
+    <span
+      data-testid="last-active-text"
+      className={`text-xs ${textColor ? "opacity-75" : "text-white/60"} ${className}`}
+      style={textColor ? { color: textColor } : undefined}
+    >
       {status.statusText}
     </span>
   );

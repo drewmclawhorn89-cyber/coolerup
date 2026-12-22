@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import { Camera, Check, Copy, LayoutGrid, Loader2, Sparkles } from "lucide-react";
+import { Camera, Check, Copy, LayoutGrid, Loader2, Plus, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { errorText } from "@/lib/uploadErrors";
 import { checkCustomizationTextSafety } from "@/lib/profileCustomization";
@@ -75,10 +75,52 @@ export function normalizeSocialLink(key: LinkFieldKey, v: string): string | null
   return normalizeLink(t);
 }
 
+export type ProfileWebsiteInput = { url: string; label: string };
+
+/** Derive a clean display label from a website URL when no custom label is provided. */
+export function fallbackWebsiteLabel(url: string): string {
+  try {
+    const host = new URL(url).hostname.replace(/^www\./i, "");
+    return host || "Website";
+  } catch {
+    return "Website";
+  }
+}
+
+/** Read primary `website` + any extra entries in `websites` from stored profile links. */
+export function extractProfileWebsites(
+  rawLinks: Record<string, unknown> | null | undefined,
+): ProfileWebsiteInput[] {
+  if (!rawLinks || typeof rawLinks !== "object") return [];
+  const items: ProfileWebsiteInput[] = [];
+  const primaryUrl = typeof rawLinks.website === "string" ? rawLinks.website.trim() : "";
+  const primaryLabel =
+    typeof rawLinks.website_label === "string" ? rawLinks.website_label.trim() : "";
+  if (primaryUrl) {
+    items.push({ url: primaryUrl, label: primaryLabel });
+  }
+  const extra = rawLinks.websites;
+  if (Array.isArray(extra)) {
+    for (const entry of extra) {
+      if (typeof entry === "string") {
+        const u = entry.trim();
+        if (u) items.push({ url: u, label: "" });
+      } else if (entry && typeof entry === "object") {
+        const obj = entry as Record<string, unknown>;
+        const u = typeof obj.url === "string" ? obj.url.trim() : "";
+        const l = typeof obj.label === "string" ? obj.label.trim() : "";
+        if (u) items.push({ url: u, label: l });
+      }
+    }
+  }
+  return items;
+}
+
 /** Validate link updates while preserving non-link profile metadata keys. */
 export function mergeProfileLinks(
   existingRawLinks: Record<string, unknown> | null | undefined,
   updates: Partial<Record<LinkFieldKey, string>>,
+  websiteEntries?: Array<{ url: string; label?: string }>,
 ): { links: Record<string, unknown> } | { error: string } {
   const cleanLinks: Record<string, unknown> = {};
   if (existingRawLinks && typeof existingRawLinks === "object") {
@@ -95,7 +137,9 @@ export function mergeProfileLinks(
       cleanLinks[VIDEO_TEMPLATES_KEY] = existingRawLinks[VIDEO_TEMPLATES_KEY];
     }
   }
+  const manageWebsitesList = Array.isArray(websiteEntries);
   for (const f of LINK_FIELDS) {
+    if (manageWebsitesList && f.key === "website") continue;
     const hasUpdate = Object.prototype.hasOwnProperty.call(updates, f.key);
     const source = hasUpdate ? (updates[f.key] ?? "") : existingRawLinks?.[f.key];
     const raw = typeof source === "string" ? source.trim() : "";
@@ -110,6 +154,76 @@ export function mergeProfileLinks(
       return { error: `Invalid ${f.label} link` };
     }
     cleanLinks[f.key] = n;
+  }
+
+  if (manageWebsitesList) {
+    const cleanedWebsites: ProfileWebsiteInput[] = [];
+    for (let i = 0; i < websiteEntries.length; i += 1) {
+      const rawUrl = (websiteEntries[i]?.url ?? "").trim();
+      const rawLabel = (websiteEntries[i]?.label ?? "").trim().slice(0, 40);
+      if (!rawUrl && !rawLabel) continue;
+      if (!rawUrl) {
+        return { error: `Enter a URL for Website ${i + 1}` };
+      }
+      const normalized = normalizeLink(rawUrl);
+      if (!normalized) {
+        return { error: i === 0 ? "Invalid Website link" : `Invalid Website ${i + 1} link` };
+      }
+      if (rawLabel) {
+        const labelSafety = checkCustomizationTextSafety(rawLabel, "website label");
+        if (!labelSafety.safe) {
+          return { error: labelSafety.reason || "Website label contains blocked words" };
+        }
+      }
+      cleanedWebsites.push({ url: normalized, label: rawLabel });
+    }
+    const first = cleanedWebsites[0];
+    if (first) {
+      cleanLinks.website = first.url;
+      if (first.label) {
+        cleanLinks.website_label = first.label;
+      }
+      if (cleanedWebsites.length > 1) {
+        cleanLinks.websites = cleanedWebsites
+          .slice(1)
+          .map((w) => (w.label ? { url: w.url, label: w.label } : { url: w.url }));
+      }
+    }
+  } else {
+    const preserveLabel =
+      typeof existingRawLinks?.website_label === "string"
+        ? existingRawLinks.website_label.trim().slice(0, 40)
+        : "";
+    if (
+      typeof cleanLinks.website === "string" &&
+      preserveLabel &&
+      checkCustomizationTextSafety(preserveLabel, "website label").safe
+    ) {
+      cleanLinks.website_label = preserveLabel;
+    }
+    if (Array.isArray(existingRawLinks?.websites)) {
+      const preservedExtras: Array<{ url: string; label?: string }> = [];
+      for (const entry of existingRawLinks.websites) {
+        if (typeof entry === "string") {
+          const valid = normalizeLink(entry);
+          if (valid) preservedExtras.push({ url: valid });
+        } else if (entry && typeof entry === "object") {
+          const obj = entry as Record<string, unknown>;
+          const valid = typeof obj.url === "string" ? normalizeLink(obj.url) : null;
+          const lbl = typeof obj.label === "string" ? obj.label.trim().slice(0, 40) : "";
+          if (valid) {
+            preservedExtras.push(
+              lbl && checkCustomizationTextSafety(lbl, "website label").safe
+                ? { url: valid, label: lbl }
+                : { url: valid },
+            );
+          }
+        }
+      }
+      if (preservedExtras.length > 0) {
+        cleanLinks.websites = preservedExtras;
+      }
+    }
   }
   return { links: cleanLinks };
 }
@@ -140,6 +254,9 @@ export function EditProfileDialog({
   const [displayName, setDisplayName] = useState("");
   const [bio, setBio] = useState("");
   const [links, setLinks] = useState<Record<string, string>>({});
+  const [websiteEntries, setWebsiteEntries] = useState<ProfileWebsiteInput[]>([
+    { url: "", label: "" },
+  ]);
   const [preview, setPreview] = useState<string | null>(null);
   const [showLiked, setShowLiked] = useState(true);
   const [photo, setPhoto] = useState<File | null>(null);
@@ -177,6 +294,10 @@ export function EditProfileDialog({
     setDisplayName(p?.display_name || name || "");
     setBio(p?.bio || "");
     setLinks({ ...(p?.links ?? {}) });
+    const existingWebsites = extractProfileWebsites(
+      p?.links as Record<string, unknown> | null | undefined,
+    );
+    setWebsiteEntries(existingWebsites.length > 0 ? existingWebsites : [{ url: "", label: "" }]);
     setShowLiked(p?.show_liked !== false);
     setPhoto(null);
     resolveAvatarUrl(p?.avatar_url)
@@ -226,11 +347,12 @@ export function EditProfileDialog({
       return;
     }
     const linkUpdates = Object.fromEntries(
-      LINK_FIELDS.map((f) => [f.key, links[f.key] ?? ""]),
+      LINK_FIELDS.filter((f) => f.key !== "website").map((f) => [f.key, links[f.key] ?? ""]),
     ) as Partial<Record<LinkFieldKey, string>>;
     const merged = mergeProfileLinks(
       auth.profile?.links as Record<string, unknown> | null | undefined,
       linkUpdates,
+      websiteEntries,
     );
     if ("error" in merged) {
       toast.error(merged.error);
@@ -376,7 +498,7 @@ export function EditProfileDialog({
                     </p>
                   </div>
                 )}
-                {LINK_FIELDS.map((f) => (
+                {LINK_FIELDS.filter((f) => f.key !== "website").map((f) => (
                   <div key={f.key}>
                     <label className="mb-1 block text-xs text-muted-foreground">{f.label}</label>
                     <Input
@@ -388,6 +510,77 @@ export function EditProfileDialog({
                     />
                   </div>
                 ))}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs text-muted-foreground">Websites</label>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setWebsiteEntries((prev) => [...prev, { url: "", label: "" }])}
+                      className="h-7 gap-1 border-white/25 px-2.5 text-xs"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add a website
+                    </Button>
+                  </div>
+                  <div className="space-y-2">
+                    {websiteEntries.map((entry, idx) => (
+                      <div
+                        key={idx}
+                        className="space-y-1.5 rounded-lg border border-white/10 bg-white/[0.02] p-2.5"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Input
+                            value={entry.url}
+                            onChange={(e) =>
+                              setWebsiteEntries((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, url: e.target.value } : item,
+                                ),
+                              )
+                            }
+                            maxLength={200}
+                            inputMode="url"
+                            aria-label={idx === 0 ? "Website URL" : `Website ${idx + 1} URL`}
+                            placeholder="https://yoursite.com"
+                          />
+                          {(websiteEntries.length > 1 || entry.url || entry.label) && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              onClick={() =>
+                                setWebsiteEntries((prev) =>
+                                  prev.length <= 1
+                                    ? [{ url: "", label: "" }]
+                                    : prev.filter((_, i) => i !== idx),
+                                )
+                              }
+                              aria-label={`Remove website ${idx + 1}`}
+                              className="h-9 w-9 shrink-0 text-white/60 hover:text-white"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          )}
+                        </div>
+                        <Input
+                          value={entry.label}
+                          onChange={(e) =>
+                            setWebsiteEntries((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, label: e.target.value.slice(0, 40) } : item,
+                              ),
+                            )
+                          }
+                          maxLength={40}
+                          aria-label={idx === 0 ? "Website label" : `Website ${idx + 1} label`}
+                          placeholder="Label (optional, e.g. My Shop)"
+                          className="h-8 text-xs"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
                 <div className="flex items-start justify-between gap-3 rounded-lg border border-border p-3">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold">Show liked videos</p>

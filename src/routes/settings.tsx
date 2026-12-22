@@ -11,9 +11,11 @@ import {
   LogOut,
   Music,
   Pencil,
+  Plus,
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Trash2,
   UserRound,
 } from "lucide-react";
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
@@ -21,8 +23,11 @@ import { Button } from "@/components/ui/button";
 import { KidsPinModal } from "@/components/KidsPinModal";
 import {
   EditProfileDialog,
+  extractProfileWebsites,
+  fallbackWebsiteLabel,
   mergeProfileLinks,
   normalizeLink,
+  type ProfileWebsiteInput,
 } from "@/components/EditProfileDialog";
 import { refreshProfile, useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
@@ -280,13 +285,17 @@ function Settings() {
   const [savingLinks, setSavingLinks] = useState(false);
   const saveLinks = async () => {
     const existingRawLinks = auth.profile?.links as Record<string, unknown> | null | undefined;
-    const merged = mergeProfileLinks(existingRawLinks, {
-      tiktok: tiktokLink,
-      instagram: instagramLink,
-      youtube: youtubeLink,
-      snapchat: snapchatLink,
-      facebook: facebookLink,
-    });
+    const merged = mergeProfileLinks(
+      existingRawLinks,
+      {
+        tiktok: tiktokLink,
+        instagram: instagramLink,
+        youtube: youtubeLink,
+        snapchat: snapchatLink,
+        facebook: facebookLink,
+      },
+      websiteEntries,
+    );
     if ("error" in merged) {
       toast.error(merged.error);
       return;
@@ -296,6 +305,7 @@ function Settings() {
     const nextYoutube = typeof merged.links.youtube === "string" ? merged.links.youtube : "";
     const nextSnapchat = typeof merged.links.snapchat === "string" ? merged.links.snapchat : "";
     const nextFacebook = typeof merged.links.facebook === "string" ? merged.links.facebook : "";
+    const nextWebsites = extractProfileWebsites(merged.links);
 
     setSavingLinks(true);
     try {
@@ -315,12 +325,14 @@ function Settings() {
       setYoutubeLink(nextYoutube);
       setSnapchatLink(nextSnapchat);
       setFacebookLink(nextFacebook);
+      setWebsiteEntries(nextWebsites.length > 0 ? nextWebsites : [{ url: "", label: "" }]);
       try {
         localStorage.setItem("settings:tiktok", nextTiktok);
         localStorage.setItem("settings:instagram", nextInstagram);
         localStorage.setItem("settings:youtube", nextYoutube);
         localStorage.setItem("settings:snapchat", nextSnapchat);
         localStorage.setItem("settings:facebook", nextFacebook);
+        localStorage.setItem("settings:websites", JSON.stringify(nextWebsites));
       } catch {
         /* private mode / quota - profile save already succeeded */
       }
@@ -344,6 +356,9 @@ function Settings() {
   const [youtubeLink, setYoutubeLink] = useState("");
   const [snapchatLink, setSnapchatLink] = useState("");
   const [facebookLink, setFacebookLink] = useState("");
+  const [websiteEntries, setWebsiteEntries] = useState<ProfileWebsiteInput[]>([
+    { url: "", label: "" },
+  ]);
   const [showOfflinePaywall, setShowOfflinePaywall] = useState(false);
   const [offlineUsage, setOfflineUsage] = useState<OfflineUsage | null>(null);
   const [clearingDownloads, setClearingDownloads] = useState(false);
@@ -437,6 +452,33 @@ function Settings() {
       setYoutubeLink(pickLink("youtube", "settings:youtube"));
       setSnapchatLink(pickLink("snapchat", "settings:snapchat"));
       setFacebookLink(pickLink("facebook", "settings:facebook"));
+      let nextSites = extractProfileWebsites(profileLinks);
+      if (nextSites.length === 0) {
+        const storedSitesRaw = localStorage.getItem("settings:websites");
+        if (storedSitesRaw) {
+          try {
+            const parsed = JSON.parse(storedSitesRaw) as unknown;
+            if (Array.isArray(parsed)) {
+              nextSites = parsed
+                .filter((x): x is { url: string; label?: string } =>
+                  Boolean(
+                    x &&
+                    typeof x === "object" &&
+                    typeof (x as Record<string, unknown>).url === "string",
+                  ),
+                )
+                .map((x) => ({
+                  url: x.url.trim(),
+                  label: typeof x.label === "string" ? x.label.trim() : "",
+                }))
+                .filter((x) => x.url.length > 0);
+            }
+          } catch {
+            /* ignore malformed local cache */
+          }
+        }
+      }
+      setWebsiteEntries(nextSites.length > 0 ? nextSites : [{ url: "", label: "" }]);
     } catch {
       /* private mode / disabled storage - fall back to the defaults above */
     }
@@ -1075,6 +1117,75 @@ function Settings() {
                     className={inputClass}
                   />
                 </div>
+                <div className="space-y-2 pt-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-white/75">Websites</span>
+                    <button
+                      type="button"
+                      onClick={() => setWebsiteEntries((prev) => [...prev, { url: "", label: "" }])}
+                      className="inline-flex items-center gap-1 rounded-xl border border-white/15 bg-white/[0.06] px-2.5 py-1 text-xs font-medium text-white transition hover:bg-white/10"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add a website
+                    </button>
+                  </div>
+                  {websiteEntries.map((entry, idx) => (
+                    <div
+                      key={idx}
+                      className="space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-2.5"
+                    >
+                      <div className="flex gap-2">
+                        <span className="flex w-20 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.06] text-xs font-medium text-white/80">
+                          {idx === 0 ? "Website" : `Site ${idx + 1}`}
+                        </span>
+                        <input
+                          value={entry.url}
+                          onChange={(e) =>
+                            setWebsiteEntries((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, url: e.target.value } : item,
+                              ),
+                            )
+                          }
+                          placeholder="https://yoursite.com"
+                          inputMode="url"
+                          maxLength={200}
+                          aria-label={idx === 0 ? "Website URL" : `Website ${idx + 1} URL`}
+                          className={inputClass}
+                        />
+                        {(websiteEntries.length > 1 || entry.url || entry.label) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setWebsiteEntries((prev) =>
+                                prev.length <= 1
+                                  ? [{ url: "", label: "" }]
+                                  : prev.filter((_, i) => i !== idx),
+                              )
+                            }
+                            aria-label={`Remove website ${idx + 1}`}
+                            className="flex shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] px-2.5 text-white/60 transition hover:bg-white/10 hover:text-white"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        value={entry.label}
+                        onChange={(e) =>
+                          setWebsiteEntries((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, label: e.target.value.slice(0, 40) } : item,
+                            ),
+                          )
+                        }
+                        placeholder="Label (optional, e.g. My Shop)"
+                        maxLength={40}
+                        aria-label={idx === 0 ? "Website label" : `Website ${idx + 1} label`}
+                        className={inputClass}
+                      />
+                    </div>
+                  ))}
+                </div>
                 <div className="flex flex-wrap items-center gap-3 pt-1">
                   <button
                     type="button"
@@ -1114,6 +1225,23 @@ function Settings() {
                       View Facebook
                     </a>
                   )}
+                  {websiteEntries.map((entry, idx) => {
+                    const href = normalizeLink(entry.url);
+                    if (!href) return null;
+                    const label =
+                      entry.label.trim() || (idx === 0 ? "Website" : fallbackWebsiteLabel(href));
+                    return (
+                      <a
+                        key={`${href}-${idx}`}
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer nofollow"
+                        className="rounded-xl border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-white/10"
+                      >
+                        View {label}
+                      </a>
+                    );
+                  })}
                 </div>
               </div>
             </div>

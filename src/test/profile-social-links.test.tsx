@@ -5,6 +5,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   EditProfileDialog,
+  extractProfileWebsites,
+  fallbackWebsiteLabel,
   LINK_FIELDS,
   mergeProfileLinks,
   normalizeLink,
@@ -211,18 +213,81 @@ describe("Snapchat and Facebook profile links", () => {
     expect(screen.getByRole("button", { name: /Copied/i })).toBeTruthy();
   });
 
-  it("renders Snapchat and Facebook fields plus copyable Coolerup link in Settings and profile page", () => {
+  it("lets users add unlimited websites with optional labels and remove entries in EditProfileDialog", async () => {
+    const onOpenChange = vi.fn();
+    render(<EditProfileDialog open onOpenChange={onOpenChange} />);
+
+    const addBtn = screen.getByRole("button", { name: /Add a website/i });
+    fireEvent.click(addBtn);
+    fireEvent.click(addBtn);
+    fireEvent.click(addBtn);
+
+    fireEvent.change(screen.getByLabelText("Website label"), { target: { value: "Main Site" } });
+    fireEvent.change(screen.getByLabelText("Website 2 URL"), {
+      target: { value: "shop.alice.dev" },
+    });
+    fireEvent.change(screen.getByLabelText("Website 2 label"), { target: { value: "Merch" } });
+    fireEvent.change(screen.getByLabelText("Website 3 URL"), {
+      target: { value: "https://blog.alice.dev" },
+    });
+    fireEvent.change(screen.getByLabelText("Website 4 URL"), {
+      target: { value: "https://remove.me" },
+    });
+    fireEvent.click(screen.getByLabelText("Remove website 4"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(mockState.savedPayload).not.toBeNull();
+    });
+
+    expect(mockState.savedPayload?.website).toBe("https://example.com/");
+    expect(mockState.savedPayload?.website_label).toBe("Main Site");
+    expect(mockState.savedPayload?.websites).toEqual([
+      { url: "https://shop.alice.dev/", label: "Merch" },
+      { url: "https://blog.alice.dev/" },
+    ]);
+    expect(extractProfileWebsites(mockState.savedPayload)).toEqual([
+      { url: "https://example.com/", label: "Main Site" },
+      { url: "https://shop.alice.dev/", label: "Merch" },
+      { url: "https://blog.alice.dev/", label: "" },
+    ]);
+    expect(fallbackWebsiteLabel("https://www.etsy.com/shop/alice")).toBe("etsy.com");
+  });
+
+  it("rejects invalid extra websites and labels without URLs", async () => {
+    render(<EditProfileDialog open onOpenChange={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Add a website/i }));
+    fireEvent.change(screen.getByLabelText("Website 2 URL"), {
+      target: { value: "javascript:alert(1)" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(toastMocks.error).toHaveBeenCalledWith("Invalid Website 2 link");
+    });
+    expect(mockState.savedPayload).toBeNull();
+
+    const missingUrlRes = mergeProfileLinks({}, {}, [{ url: "", label: "Orphan Label" }]);
+    expect(missingUrlRes).toEqual({ error: "Enter a URL for Website 1" });
+  });
+
+  it("renders Snapchat and Facebook fields plus copyable Coolerup link and unlimited websites in Settings and profile page", () => {
     const settingsTsx = read("src/routes/settings.tsx");
     expect(settingsTsx).toContain("https://snapchat.com/add/yourname");
     expect(settingsTsx).toContain("https://facebook.com/yourname");
     expect(settingsTsx).toContain("mergeProfileLinks");
     expect(settingsTsx).toContain("settings:snapchat");
     expect(settingsTsx).toContain("settings:facebook");
+    expect(settingsTsx).toContain("settings:websites");
+    expect(settingsTsx).toContain("Add a website");
     expect(settingsTsx).toContain("profileShareUrl(auth.handle)");
     expect(settingsTsx).toContain("safeCopyText(coolerupProfileUrl)");
 
     const profileTsx = read("src/routes/u.$username.tsx");
     expect(profileTsx).toContain("LINK_FIELDS.flatMap");
+    expect(profileTsx).toContain("extractProfileWebsites");
     expect(profileTsx).toContain("normalizeLink");
     expect(profileTsx).toContain("profileShareUrl(targetHandle)");
     expect(profileTsx).toContain("copyProfileLink");

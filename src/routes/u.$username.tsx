@@ -29,6 +29,8 @@ import { useAuth } from "@/hooks/useAuth";
 import { BANNED_TEXT, useIsBanned } from "@/lib/safety";
 import {
   EditProfileDialog,
+  extractProfileWebsites,
+  fallbackWebsiteLabel,
   LINK_FIELDS,
   normalizeLink,
   resolveAvatarUrl,
@@ -1481,13 +1483,21 @@ function ProfileView({ username }: { username: string }) {
     setAvatarBroken(false);
   }, [shownAvatar]);
   const visibleLinks = useMemo(() => {
-    const rawLinks = profile?.links;
+    const rawLinks = profile?.links as Record<string, unknown> | null | undefined;
     if (!rawLinks) return [];
-    return LINK_FIELDS.flatMap((f) => {
+    const socialItems = LINK_FIELDS.flatMap((f) => {
+      if (f.key === "website") return [];
       const raw = rawLinks[f.key];
       const href = typeof raw === "string" ? normalizeLink(raw) : null;
       return href ? [{ key: f.key, label: f.label, href }] : [];
     });
+    const websiteItems = extractProfileWebsites(rawLinks).flatMap((site, idx) => {
+      const href = normalizeLink(site.url);
+      if (!href) return [];
+      const fallback = idx === 0 ? "Website" : fallbackWebsiteLabel(href);
+      return [{ key: `website-${idx}`, label: site.label || fallback, href }];
+    });
+    return [...socialItems, ...websiteItems];
   }, [profile?.links]);
   const total = shownVideos?.length ?? 0;
   const sentinel = useRef<HTMLDivElement>(null);

@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import {
   ArrowLeft,
   Bookmark,
+  Check,
   Clock,
   Eye,
   EyeOff,
@@ -14,6 +15,7 @@ import {
   Film,
   Sticker,
   Heart,
+  Link2,
   Lock,
   MessageCircle,
   Pencil,
@@ -133,6 +135,8 @@ import { FullVideoGridSkeleton, ListRowSkeleton, VideoGridSkeleton } from "@/com
 import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { getPublicProfileSummary } from "@/lib/publicProfile.functions";
 import { profileSearchHead } from "@/lib/profileSeo";
+import { safeCopyText } from "@/lib/browserSafe";
+import { profileShareUrl } from "@/lib/siteIdentity";
 
 const publicProfileOptions = (handle: string) =>
   queryOptions({
@@ -1487,6 +1491,27 @@ function ProfileView({ username }: { username: string }) {
   }, [profile?.links]);
   const total = shownVideos?.length ?? 0;
   const sentinel = useRef<HTMLDivElement>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const copyLinkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyLinkTimerRef.current) clearTimeout(copyLinkTimerRef.current);
+    };
+  }, []);
+
+  const shareableProfileUrl = profileShareUrl(targetHandle);
+  const copyProfileLink = useCallback(async () => {
+    const ok = await safeCopyText(shareableProfileUrl);
+    if (!ok) {
+      toast.error("Couldn't copy your profile link");
+      return;
+    }
+    setCopiedLink(true);
+    if (copyLinkTimerRef.current) clearTimeout(copyLinkTimerRef.current);
+    copyLinkTimerRef.current = setTimeout(() => setCopiedLink(false), 2000);
+    toast.success("Coolerup link copied! Paste it on Facebook or anywhere.");
+  }, [shareableProfileUrl]);
 
   useEffect(() => {
     const el = sentinel.current;
@@ -1849,6 +1874,30 @@ function ProfileView({ username }: { username: string }) {
                   >
                     <MessageCircle className="mr-2 h-4 w-4" /> Message
                   </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void copyProfileLink()}
+                    className="rounded-full border-white/25 bg-black/20 font-bold text-white"
+                    style={
+                      hasCustomAccent || readableTextColor
+                        ? {
+                            borderColor: hasCustomAccent ? `${accentColor}99` : undefined,
+                            color: readableTextColor ?? "#ffffff",
+                          }
+                        : undefined
+                    }
+                  >
+                    {copiedLink ? (
+                      <>
+                        <Check className="mr-2 h-4 w-4 text-emerald-400" /> Copied
+                      </>
+                    ) : (
+                      <>
+                        <Link2 className="mr-2 h-4 w-4" /> Copy link
+                      </>
+                    )}
+                  </Button>
                   <ReportButton
                     username={targetHandle}
                     target="profile"
@@ -1879,6 +1928,31 @@ function ProfileView({ username }: { username: string }) {
                     }
                   >
                     <Pencil className="mr-2 h-3.5 w-3.5" /> Edit profile
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void copyProfileLink()}
+                    className="border-white/25 bg-transparent text-white"
+                    style={
+                      hasCustomAccent || readableTextColor
+                        ? {
+                            borderColor: hasCustomAccent ? accentColor : undefined,
+                            color: readableTextColor ?? "#ffffff",
+                          }
+                        : undefined
+                    }
+                  >
+                    {copiedLink ? (
+                      <>
+                        <Check className="mr-2 h-3.5 w-3.5 text-emerald-400" /> Copied link
+                      </>
+                    ) : (
+                      <>
+                        <Link2 className="mr-2 h-3.5 w-3.5" /> Copy link
+                      </>
+                    )}
                   </Button>
                   <Link
                     to="/settings"

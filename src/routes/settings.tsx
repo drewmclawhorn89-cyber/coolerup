@@ -2,7 +2,9 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import {
   ArrowLeft,
   Banknote,
+  Check,
   ChevronRight,
+  Copy,
   CreditCard,
   Gem,
   Lock,
@@ -14,7 +16,7 @@ import {
   Sparkles,
   UserRound,
 } from "lucide-react";
-import { Suspense, lazy, useCallback, useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { KidsPinModal } from "@/components/KidsPinModal";
 import {
@@ -25,6 +27,8 @@ import {
 import { refreshProfile, useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { safeCopyText } from "@/lib/browserSafe";
+import { profileShareUrl } from "@/lib/siteIdentity";
 import { readBool, readPref } from "@/lib/prefs";
 import { THEME_CHANGED_EVENT, saveAccountTheme } from "@/lib/themeAccount";
 import { SHOW_MATURE_PREF, setShowMatureVideos } from "@/lib/matureVideos";
@@ -250,6 +254,29 @@ function Settings() {
     setPhone(normalized ?? "");
     toast.success(normalized ? "Phone number saved to your account" : "Phone number cleared");
   };
+  const [copiedProfileLink, setCopiedProfileLink] = useState(false);
+  const copyProfileLinkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const coolerupProfileUrl = auth.handle ? profileShareUrl(auth.handle) : "";
+
+  useEffect(() => {
+    return () => {
+      if (copyProfileLinkTimerRef.current) clearTimeout(copyProfileLinkTimerRef.current);
+    };
+  }, []);
+
+  const copyCoolerupProfileLink = async () => {
+    if (!coolerupProfileUrl) return;
+    const ok = await safeCopyText(coolerupProfileUrl);
+    if (!ok) {
+      toast.error("Couldn't copy your profile link");
+      return;
+    }
+    setCopiedProfileLink(true);
+    if (copyProfileLinkTimerRef.current) clearTimeout(copyProfileLinkTimerRef.current);
+    copyProfileLinkTimerRef.current = setTimeout(() => setCopiedProfileLink(false), 2000);
+    toast.success("Coolerup link copied! Paste it on Facebook or anywhere.");
+  };
+
   const [savingLinks, setSavingLinks] = useState(false);
   const saveLinks = async () => {
     const existingRawLinks = auth.profile?.links as Record<string, unknown> | null | undefined;
@@ -876,6 +903,29 @@ function Settings() {
                   Sign out
                 </Button>
               </div>
+              {coolerupProfileUrl && (
+                <div className="mt-3 rounded-xl border border-white/10 bg-white/[0.04] p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-white/75">Your Coolerup link</span>
+                    <button
+                      type="button"
+                      onClick={() => void copyCoolerupProfileLink()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1 text-xs font-semibold text-black transition hover:bg-white/90"
+                    >
+                      {copiedProfileLink ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 text-emerald-600" /> Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5" /> Copy link
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <p className="mt-1.5 truncate text-xs text-white/60">{coolerupProfileUrl}</p>
+                </div>
+              )}
             </div>
 
             <SwitchAccount />
@@ -934,6 +984,37 @@ function Settings() {
             <div className={cardClass}>
               <h3 className="text-base font-semibold text-white">Social Links</h3>
               <p className="mt-1 text-sm text-white/60">Add links to display on your profile.</p>
+              {coolerupProfileUrl && (
+                <div className="mt-3 rounded-xl border border-white/10 bg-white/[0.04] p-3">
+                  <label className="mb-1.5 block text-xs font-medium text-white/80">
+                    Share your Coolerup profile (for Facebook, Instagram, Snapchat & more)
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      readOnly
+                      value={coolerupProfileUrl}
+                      onClick={(e) => e.currentTarget.select()}
+                      aria-label="Your Coolerup profile URL"
+                      className={inputClass}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void copyCoolerupProfileLink()}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-white px-4 py-2 text-sm font-semibold text-black transition hover:bg-white/90"
+                    >
+                      {copiedProfileLink ? (
+                        <>
+                          <Check className="h-4 w-4 text-emerald-600" /> Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-4 w-4" /> Copy
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
               <div className="mt-3 space-y-2.5">
                 <div className="flex gap-2">
                   <span className="flex w-20 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.06] text-xs font-medium text-white/80">

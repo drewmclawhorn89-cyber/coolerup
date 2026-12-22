@@ -8,13 +8,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import { Camera, LayoutGrid, Loader2, Sparkles } from "lucide-react";
+import { Camera, Check, Copy, LayoutGrid, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { errorText } from "@/lib/uploadErrors";
 import { checkCustomizationTextSafety } from "@/lib/profileCustomization";
 import { FacebookProfileAddonsDialog } from "@/components/FacebookProfileAddonsDialog";
 import { extractFacebookPageAddons, FACEBOOK_PAGE_ADDONS_KEY } from "@/lib/facebookProfileAddons";
 import { VIDEO_TEMPLATES_KEY } from "@/lib/videoTemplates";
+import { safeCopyText } from "@/lib/browserSafe";
+import { profileShareUrl } from "@/lib/siteIdentity";
 
 export const LINK_FIELDS = [
   { key: "tiktok", label: "TikTok", placeholder: "https://tiktok.com/@you" },
@@ -143,6 +145,8 @@ export function EditProfileDialog({
   const [photo, setPhoto] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [fbAddonsOpen, setFbAddonsOpen] = useState(false);
+  const [copiedProfileLink, setCopiedProfileLink] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const revokePreviewObjectUrl = () => {
     if (previewObjectUrlRef.current) {
@@ -156,8 +160,15 @@ export function EditProfileDialog({
   const profileId = auth.profile?.id ?? null;
 
   useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!open) {
       revokePreviewObjectUrl();
+      setCopiedProfileLink(false);
       return;
     }
     let alive = true;
@@ -259,6 +270,21 @@ export function EditProfileDialog({
     }
   };
 
+  const coolerupProfileUrl = auth.handle ? profileShareUrl(auth.handle) : "";
+
+  const copyCoolerupLink = async () => {
+    if (!coolerupProfileUrl) return;
+    const ok = await safeCopyText(coolerupProfileUrl);
+    if (!ok) {
+      toast.error("Couldn't copy your profile link");
+      return;
+    }
+    setCopiedProfileLink(true);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedProfileLink(false), 2000);
+    toast.success("Coolerup link copied! Paste it on Facebook or anywhere.");
+  };
+
   const initial = (displayName || auth.handle || "?").charAt(0).toUpperCase() || "?";
 
   return (
@@ -314,6 +340,42 @@ export function EditProfileDialog({
                     placeholder="Tell people a little about you"
                   />
                 </div>
+                {coolerupProfileUrl && (
+                  <div className="rounded-lg border border-white/15 bg-white/[0.03] p-3">
+                    <label className="mb-1 block text-xs font-medium text-white/80">
+                      Your Coolerup link
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <Input
+                        readOnly
+                        value={coolerupProfileUrl}
+                        onClick={(e) => e.currentTarget.select()}
+                        aria-label="Your Coolerup profile link"
+                        className="h-9 text-xs text-white/90"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void copyCoolerupLink()}
+                        className="shrink-0 border-white/25"
+                      >
+                        {copiedProfileLink ? (
+                          <>
+                            <Check className="mr-1.5 h-3.5 w-3.5 text-emerald-400" /> Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="mr-1.5 h-3.5 w-3.5" /> Copy
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                    <p className="mt-1.5 text-[11px] text-muted-foreground">
+                      Paste this link on Facebook, Instagram, Snapchat, or anywhere else.
+                    </p>
+                  </div>
+                )}
                 {LINK_FIELDS.map((f) => (
                   <div key={f.key}>
                     <label className="mb-1 block text-xs text-muted-foreground">{f.label}</label>

@@ -13,6 +13,7 @@ import {
 
 const navigateMock = vi.fn();
 const refreshProfileMock = vi.fn();
+const safeCopyTextMock = vi.hoisted(() => vi.fn(async () => true));
 const toastMocks = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
@@ -37,6 +38,14 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("sonner", () => ({
   toast: toastMocks,
 }));
+
+vi.mock("@/lib/browserSafe", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/browserSafe")>();
+  return {
+    ...actual,
+    safeCopyText: (text: string) => safeCopyTextMock(text),
+  };
+});
 
 vi.mock("@/hooks/useAuth", () => ({
   refreshProfile: () => refreshProfileMock(),
@@ -82,6 +91,8 @@ describe("Snapchat and Facebook profile links", () => {
   beforeEach(() => {
     mockState.savedPayload = null;
     mockState.updateEqUserId = null;
+    safeCopyTextMock.mockReset();
+    safeCopyTextMock.mockResolvedValue(true);
     toastMocks.success.mockReset();
     toastMocks.error.mockReset();
     refreshProfileMock.mockReset();
@@ -183,16 +194,38 @@ describe("Snapchat and Facebook profile links", () => {
     expect(merged.links._video_templates).toEqual([{ id: "t1" }]);
   });
 
-  it("renders Snapchat and Facebook fields in Settings and profile rendering reads LINK_FIELDS dynamically", () => {
+  it("shows and copies the user's Coolerup profile link in EditProfileDialog", async () => {
+    render(<EditProfileDialog open onOpenChange={vi.fn()} />);
+
+    const profileUrlInput = screen.getByLabelText("Your Coolerup profile link") as HTMLInputElement;
+    expect(profileUrlInput.value).toBe("https://coolerloop.app/u/alice");
+
+    fireEvent.click(screen.getByRole("button", { name: /^Copy$/i }));
+
+    await waitFor(() => {
+      expect(safeCopyTextMock).toHaveBeenCalledWith("https://coolerloop.app/u/alice");
+    });
+    expect(toastMocks.success).toHaveBeenCalledWith(
+      "Coolerup link copied! Paste it on Facebook or anywhere.",
+    );
+    expect(screen.getByRole("button", { name: /Copied/i })).toBeTruthy();
+  });
+
+  it("renders Snapchat and Facebook fields plus copyable Coolerup link in Settings and profile page", () => {
     const settingsTsx = read("src/routes/settings.tsx");
     expect(settingsTsx).toContain("https://snapchat.com/add/yourname");
     expect(settingsTsx).toContain("https://facebook.com/yourname");
     expect(settingsTsx).toContain("mergeProfileLinks");
     expect(settingsTsx).toContain("settings:snapchat");
     expect(settingsTsx).toContain("settings:facebook");
+    expect(settingsTsx).toContain("profileShareUrl(auth.handle)");
+    expect(settingsTsx).toContain("safeCopyText(coolerupProfileUrl)");
 
     const profileTsx = read("src/routes/u.$username.tsx");
     expect(profileTsx).toContain("LINK_FIELDS.flatMap");
     expect(profileTsx).toContain("normalizeLink");
+    expect(profileTsx).toContain("profileShareUrl(targetHandle)");
+    expect(profileTsx).toContain("copyProfileLink");
+    expect(profileTsx).toContain("Copy link");
   });
 });

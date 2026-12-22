@@ -19,6 +19,13 @@ export function publicUrl(path: string): string {
   return new URL(path, SITE_URL).href;
 }
 
+/** Canonical public Coolerup profile URL for sharing on Facebook, bios, and other apps. */
+export function profileShareUrl(handle: string): string {
+  const clean = handle.trim().replace(/^@+/, "");
+  if (!clean) return publicUrl("/");
+  return publicUrl(`/u/${encodeURIComponent(clean)}`);
+}
+
 export function buildInteractionStats(stats?: PublicSiteStats | null) {
   return [
     {

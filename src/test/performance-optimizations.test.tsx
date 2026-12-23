@@ -39,7 +39,6 @@ import { checkIfBanned, clearBanCacheForTest } from "@/lib/moderation";
 import { clearAgeVerificationCache, fetchAgeVerification } from "@/lib/ageVerification";
 import { useMatureGate } from "@/lib/matureVideos";
 import { invalidateResolvedVideoUrl, prewarmVideoUrls, resolveVideoUrl } from "@/lib/loop";
-import { getFirebaseApp, getFirebaseAuth, onFirebasePhoneUserChange } from "@/lib/firebase";
 
 describe("runtime performance optimizations", () => {
   beforeEach(() => {
@@ -164,15 +163,5 @@ describe("runtime performance optimizations", () => {
     expect(url1).toBe("https://cdn.example.com/signed-1.mp4");
     expect(url2).toBe("https://cdn.example.com/signed-2.mp4");
     expect(createSignedUrlMock).not.toHaveBeenCalled();
-  });
-
-  it("skips loading Firebase SDK on boot when no Firebase phone session is active", () => {
-    const callback = vi.fn();
-    const unsub = onFirebasePhoneUserChange(callback);
-
-    expect(callback).toHaveBeenCalledWith(null);
-    expect(getFirebaseApp()).toBeNull();
-    expect(getFirebaseAuth()).toBeNull();
-    unsub();
   });
 });

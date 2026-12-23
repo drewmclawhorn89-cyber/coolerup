@@ -58,12 +58,6 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }));
 
-vi.mock("@/lib/firebase", () => ({
-  clearFirebaseRecaptcha: vi.fn(),
-  confirmFirebasePhoneCode: vi.fn(),
-  sendFirebasePhoneCode: vi.fn(),
-}));
-
 vi.mock("@/components/KidsPinModal", () => ({
   KidsPinModal: () => null,
 }));

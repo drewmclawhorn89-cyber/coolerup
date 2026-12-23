@@ -3,7 +3,6 @@ import { createClient } from "@supabase/supabase-js";
 import type { Database } from "./types";
 import { brokeredPreviewStorage } from "./previewAuthStorage";
 import { createMockSupabaseClient } from "./mock";
-import { createFirestoreClient } from "./firestoreClient";
 import { resolveSupabaseUrl } from "./project";
 
 function isNewSupabaseApiKey(value: string): boolean {
@@ -72,10 +71,7 @@ function createSupabaseClient() {
     : undefined;
 
   if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
-    if (import.meta.env.MODE === "test") {
-      return createMockSupabaseClient();
-    }
-    return createFirestoreClient();
+    return createMockSupabaseClient();
   }
 
   return createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {

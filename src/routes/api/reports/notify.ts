@@ -1,6 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
-import firebaseConfig from "../../../../firebase-applet-config.json";
 import { resolveSupabaseUrl } from "@/integrations/supabase/project";
 import type { ReportTargetKind } from "@/lib/reportEmail.server";
 
@@ -47,28 +46,7 @@ async function verifyCaller(authHeader: string | null): Promise<{ userId: string
         return { userId: data.user.id };
       }
     } catch {
-      // Fall through to Firebase ID token verification (for Firebase Phone Auth sessions).
-    }
-  }
-
-  const firebaseApiKey = process.env["VITE_FIREBASE_API_KEY"]?.trim() || firebaseConfig.apiKey;
-  if (firebaseApiKey) {
-    try {
-      const res = await fetch(
-        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseApiKey)}`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ idToken: token }),
-        },
-      );
-      if (res.ok) {
-        const data = (await res.json()) as { users?: Array<{ localId?: string }> };
-        const uid = data.users?.[0]?.localId;
-        if (uid) return { userId: uid };
-      }
-    } catch {
-      // invalid Firebase token
+      return null;
     }
   }
 

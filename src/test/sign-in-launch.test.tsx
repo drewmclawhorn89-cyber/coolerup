@@ -3,13 +3,15 @@ import { fireEvent, render, screen } from "@testing-library/react";
 
 const state = vi.hoisted(() => ({ ready: false, user: null as { id: string } | null }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => state, OPEN_AUTH_EVENT: "loop-open-auth" }));
-vi.mock("@/lib/firebase", () => ({ clearFirebaseRecaptcha: vi.fn(), confirmFirebasePhoneCode: vi.fn(), sendFirebasePhoneCode: vi.fn() }));
 vi.mock("@/components/EmailAuthForm", () => ({ EmailAuthForm: () => null }));
 vi.mock("@/components/KidsPinModal", () => ({ KidsPinModal: () => null }));
 import { PhoneAuthDialog } from "@/components/PhoneAuthDialog";
 
 describe("sign-in on app launch", () => {
-  beforeEach(() => { state.ready = false; state.user = null; });
+  beforeEach(() => {
+    state.ready = false;
+    state.user = null;
+  });
   it("waits until the saved session has loaded", () => {
     render(<PhoneAuthDialog />);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

@@ -42,7 +42,6 @@ import { ThemeSync } from "../components/ThemeSync";
 import { MiniPlayer } from "../components/MiniPlayer";
 import { CountryTestBanner } from "../components/CountryTestBanner";
 import { hydrateParentControls, useKidsModeState } from "../lib/kidsMode";
-import { ensureFirebaseAuth, ensureFirebaseDb } from "../lib/firebase";
 import { USE_SOUND_EVENT, type PlayerTrack } from "../lib/songPlayer";
 import type { Sound } from "../lib/sounds";
 
@@ -136,11 +135,6 @@ function NotFoundComponent() {
   );
 }
 
-function isFirestoreErrorMessage(error: unknown): boolean {
-  const msg = error instanceof Error ? error.message : String(error ?? "");
-  return msg.includes('"operationType"') && msg.includes('"authInfo"');
-}
-
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
@@ -148,18 +142,14 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
   }, [error]);
 
-  const firestoreDenied = isFirestoreErrorMessage(error);
-
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-xl font-semibold tracking-tight text-foreground">
-          {firestoreDenied ? "Access check needed" : "This page didn't load"}
+          This page didn't load
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          {firestoreDenied
-            ? "We couldn't complete this database action with your current session. Try signing in again or refreshing."
-            : "Something went wrong on our end. You can try refreshing or head back home."}
+          Something went wrong on our end. You can try refreshing or head back home.
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
@@ -195,9 +185,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       explicitSupabaseUrl || explicitSupabaseKey
         ? new URL(resolveSupabaseUrl(explicitSupabaseUrl)).origin
         : null;
-    const preconnectHosts = supabaseOrigin
-      ? [supabaseOrigin]
-      : ["https://firestore.googleapis.com", "https://identitytoolkit.googleapis.com"];
+    const preconnectHosts = supabaseOrigin ? [supabaseOrigin] : [];
     return {
       meta: [
         { charSet: "utf-8" },
@@ -410,10 +398,6 @@ function RootComponent() {
   useEffect(() => {
     initPWAInstallListener();
     applyPrefs();
-    if (import.meta.env.MODE !== "test") {
-      void ensureFirebaseAuth();
-      void ensureFirebaseDb();
-    }
     const mq = window.matchMedia?.("(prefers-color-scheme: light)");
     mq?.addEventListener?.("change", applyPrefs);
     return () => mq?.removeEventListener?.("change", applyPrefs);

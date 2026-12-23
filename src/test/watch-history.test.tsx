@@ -1,7 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import fs from "node:fs";
-import path from "node:path";
 import {
   clearWatchHistory,
   createWatchDurationTracker,
@@ -157,7 +155,7 @@ describe("watchHistory library & rules", () => {
     expect(await listWatchHistory("user-a")).toEqual([]);
   });
 
-  it("formats timestamps cleanly and produces valid Firestore doc IDs", () => {
+  it("formats timestamps cleanly and produces valid encoded doc IDs", () => {
     const now = 1_760_000_000_000;
     expect(formatWatchedWhen(now - 20_000, now)).toBe("Just now");
     expect(formatWatchedWhen(now - 5 * 60_000, now)).toBe("5m ago");
@@ -166,13 +164,6 @@ describe("watchHistory library & rules", () => {
     const docId = encodeWatchHistoryId("user-alpha", "youtube", "yt:dQw4w9WgXcQ");
     expect(docId.length).toBeLessThanOrEqual(128);
     expect(docId).toMatch(/^[a-zA-Z0-9_-]+$/);
-  });
-
-  it("enforces owner-only firestore.rules on watch_history and watch_history_settings", () => {
-    const rules = fs.readFileSync(path.resolve("firestore.rules"), "utf8");
-    expect(rules).toContain("match /watch_history/{historyDocId}");
-    expect(rules).toContain("match /watch_history_settings/{userId}");
-    expect(rules).toContain("resource.data.uid == request.auth.uid");
   });
 });
 

@@ -39,7 +39,6 @@ import { THEME_CHANGED_EVENT, saveAccountTheme } from "@/lib/themeAccount";
 import { SHOW_MATURE_PREF, setShowMatureVideos } from "@/lib/matureVideos";
 import { AgeVerificationDialog } from "@/components/AgeVerificationDialog";
 import { useAgeVerification } from "@/lib/ageVerification";
-import { getFirebaseConfigSummary } from "@/lib/firebase";
 import { normalizePhone } from "@/lib/phone";
 import { useShowOnlineSetting } from "@/lib/onlineStatus";
 import { PanelSkeleton } from "@/components/Skeletons";
@@ -1016,12 +1015,8 @@ function Settings() {
               </div>
               {phone && <p className="mt-2 text-xs text-white/60">Saved: {phone}</p>}
               <p className="mt-2.5 text-xs text-white/50">
-                {(() => {
-                  const fb = getFirebaseConfigSummary();
-                  return fb.configured
-                    ? `SMS sign-in connected via Firebase (${fb.projectId}) — free 10 texts/day.`
-                    : "SMS sign-in uses free Firebase Phone Auth (10 texts/day). Set VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, and VITE_FIREBASE_PROJECT_ID in environment variables.";
-                })()}
+                Save your mobile number with country code (e.g. +1 555 000 0000) for SMS
+                verification.
               </p>
             </div>
 

@@ -3,8 +3,6 @@ import { createMiddleware } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "./types";
-import firebaseConfig from "../../../firebase-applet-config.json";
-import { createFirestoreRestClient } from "./firestoreRest";
 
 function isNewSupabaseApiKey(value: string): boolean {
   return value.startsWith("sb_publishable_") || value.startsWith("sb_secret_");
@@ -32,36 +30,6 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
     return fetch(input, { ...init, headers });
   };
 }
-
-async function verifyFirebaseIdToken(
-  token: string,
-): Promise<{ uid: string; email?: string } | null> {
-  const firebaseApiKey = process.env["VITE_FIREBASE_API_KEY"]?.trim() || firebaseConfig.apiKey;
-  if (!firebaseApiKey) return null;
-  try {
-    const res = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseApiKey)}`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ idToken: token }),
-      },
-    );
-    if (!res.ok) return null;
-    const data = (await res.json()) as {
-      users?: Array<{ localId?: string; email?: string }>;
-    };
-    const user = data.users?.[0];
-    if (!user?.localId) return null;
-    return { uid: user.localId, ...(user.email ? { email: user.email } : {}) };
-  } catch {
-    return null;
-  }
-}
-
-type AuthContextClaims = NonNullable<
-  Awaited<ReturnType<SupabaseClient<Database>["auth"]["getClaims"]>>["data"]
->["claims"];
 
 export const requireSupabaseAuth = createMiddleware({ type: "function" }).server(
   async ({ next }) => {
@@ -93,32 +61,14 @@ export const requireSupabaseAuth = createMiddleware({ type: "function" }).server
     const SUPABASE_URL = process.env["SUPABASE_URL"];
     const SUPABASE_PUBLISHABLE_KEY = process.env["SUPABASE_PUBLISHABLE_KEY"];
 
-    let supabaseClient: SupabaseClient<Database>;
-    let userId: string;
-    let claims: AuthContextClaims;
-
     if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
-      const fbUser = await verifyFirebaseIdToken(token);
-      if (!fbUser) {
-        throw new Error("Unauthorized: Invalid Firebase session token");
-      }
-      supabaseClient = createFirestoreRestClient(token, fbUser.uid);
-      userId = fbUser.uid;
-      claims = {
-        iss: "firebase",
-        sub: fbUser.uid,
-        aud: "authenticated",
-        exp: Math.floor(Date.now() / 1000) + 3600,
-        iat: Math.floor(Date.now() / 1000),
-        role: "authenticated",
-        session_id: fbUser.uid,
-        aal: "aal1",
-        amr: [{ method: "oauth", timestamp: Math.floor(Date.now() / 1000) }],
-        is_anonymous: false,
-        ...(fbUser.email ? { email: fbUser.email } : {}),
-      } as AuthContextClaims;
-    } else {
-      const sb = createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+      throw new Error("Unauthorized: Server Supabase configuration missing");
+    }
+
+    const supabaseClient: SupabaseClient<Database> = createClient<Database>(
+      SUPABASE_URL,
+      SUPABASE_PUBLISHABLE_KEY,
+      {
         global: {
           fetch: createSupabaseFetch(SUPABASE_PUBLISHABLE_KEY),
           headers: {
@@ -130,27 +80,23 @@ export const requireSupabaseAuth = createMiddleware({ type: "function" }).server
           persistSession: false,
           autoRefreshToken: false,
         },
-      });
+      },
+    );
 
-      const { data, error } = await sb.auth.getClaims(token);
-      if (error || !data?.claims) {
-        throw new Error("Unauthorized: Invalid token");
-      }
+    const { data, error } = await supabaseClient.auth.getClaims(token);
+    if (error || !data?.claims) {
+      throw new Error("Unauthorized: Invalid token");
+    }
 
-      if (!data.claims.sub) {
-        throw new Error("Unauthorized: No user ID found in token");
-      }
-
-      supabaseClient = sb;
-      userId = data.claims.sub;
-      claims = data.claims;
+    if (!data.claims.sub) {
+      throw new Error("Unauthorized: No user ID found in token");
     }
 
     return next({
       context: {
         supabase: supabaseClient,
-        userId,
-        claims,
+        userId: data.claims.sub,
+        claims: data.claims,
       },
     });
   },

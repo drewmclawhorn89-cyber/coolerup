@@ -1,21 +1,12 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-const sendFirebasePhoneCodeMock = vi.fn();
-const confirmFirebasePhoneCodeMock = vi.fn();
-const clearFirebaseRecaptchaMock = vi.fn();
+const sendPhoneCodeMock = vi.fn();
+const confirmPhoneCodeMock = vi.fn();
 
 vi.mock("@/lib/phoneAuth", () => ({
-  sendPhoneCode: (...args: unknown[]) => sendFirebasePhoneCodeMock(...args),
-  confirmPhoneCode: (...args: unknown[]) => confirmFirebasePhoneCodeMock(...args),
-  clearFirebaseRecaptcha: (...args: unknown[]) => clearFirebaseRecaptchaMock(...args),
-  onFirebasePhoneUserChange: () => () => {},
-  signOutFirebasePhone: vi.fn(),
-  getFirebaseConfigSummary: () => ({
-    configured: true,
-    projectId: "coolerup",
-    authDomain: "coolerup.firebaseapp.com",
-  }),
+  sendPhoneCode: (...args: unknown[]) => sendPhoneCodeMock(...args),
+  confirmPhoneCode: (...args: unknown[]) => confirmPhoneCodeMock(...args),
 }));
 
 vi.mock("sonner", () => ({
@@ -33,9 +24,9 @@ describe("PhoneAuthForm", () => {
     if (!document.elementFromPoint) {
       document.elementFromPoint = () => null;
     }
-    sendFirebasePhoneCodeMock.mockResolvedValue({ confirmation: fakeConfirmation });
-    confirmFirebasePhoneCodeMock.mockResolvedValue({
-      user: { uid: "fb-user-1", phoneNumber: "+15551234567" },
+    sendPhoneCodeMock.mockResolvedValue({ confirmation: fakeConfirmation });
+    confirmPhoneCodeMock.mockResolvedValue({
+      user: { id: "user-1", phone: "+15551234567" },
     });
   });
 
@@ -52,9 +43,7 @@ describe("PhoneAuthForm", () => {
     fireEvent.click(screen.getByRole("button", { name: /Send Code/i }));
 
     await waitFor(() => {
-      expect(sendFirebasePhoneCodeMock).toHaveBeenCalledWith(
-        "+15551234567",
-      );
+      expect(sendPhoneCodeMock).toHaveBeenCalledWith("+15551234567");
     });
 
     const otpInput = await screen.findByLabelText(/Verification code/i);
@@ -64,12 +53,12 @@ describe("PhoneAuthForm", () => {
       expect(onSuccess).toHaveBeenCalledTimes(1);
     });
 
-    expect(confirmFirebasePhoneCodeMock).toHaveBeenCalledTimes(1);
-    expect(confirmFirebasePhoneCodeMock).toHaveBeenCalledWith(fakeConfirmation, "123456");
+    expect(confirmPhoneCodeMock).toHaveBeenCalledTimes(1);
+    expect(confirmPhoneCodeMock).toHaveBeenCalledWith(fakeConfirmation, "123456");
   });
 
-  it("shows the exact daily SMS quota message without crashing when Firebase hits the free limit", async () => {
-    sendFirebasePhoneCodeMock.mockResolvedValue({
+  it("shows the exact daily SMS quota message without crashing when SMS hits the free limit", async () => {
+    sendPhoneCodeMock.mockResolvedValue({
       error: { code: "auth/quota-exceeded", message: "SMS quota exceeded" },
     });
 
@@ -92,7 +81,7 @@ describe("PhoneAuthForm", () => {
   });
 
   it("shows an inline alert without looping when verification fails", async () => {
-    confirmFirebasePhoneCodeMock.mockResolvedValue({
+    confirmPhoneCodeMock.mockResolvedValue({
       error: { code: "auth/invalid-verification-code", message: "Invalid verification code" },
     });
 
@@ -111,7 +100,7 @@ describe("PhoneAuthForm", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Wrong code");
-    expect(confirmFirebasePhoneCodeMock).toHaveBeenCalledTimes(1);
+    expect(confirmPhoneCodeMock).toHaveBeenCalledTimes(1);
     expect(onSuccess).not.toHaveBeenCalled();
   });
 });

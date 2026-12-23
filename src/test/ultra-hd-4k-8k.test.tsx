@@ -280,6 +280,5 @@ describe("4K & 8K Ultra HD capture, upload, and studio export", () => {
     expect(read("src/routes/upload-full.tsx")).toContain("UPLOAD_QUALITY_OPTIONS");
     expect(read("src/routes/settings.tsx")).toContain("Camera, Live &amp; Studio Resolution");
     expect(read("src/routes/watch.$id.tsx")).toContain("video_8k_url");
-    expect(read("src/integrations/supabase/firestoreClient.ts")).toContain("video_8k_url");
   });
 });

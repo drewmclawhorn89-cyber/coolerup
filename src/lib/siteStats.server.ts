@@ -1,10 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { resolveSupabaseUrl } from "@/integrations/supabase/project";
-import {
-  firestoreRestGetPublicDoc,
-  firestoreRestRunPublicQuery,
-} from "@/integrations/supabase/firestoreRest";
 
 export const ACTIVE_VISITOR_WINDOW_MS = 5 * 60 * 1000;
 const MAX_TRACKED_VISITORS = 50_000;
@@ -165,66 +161,16 @@ async function fetchSupabaseStatsCounts(nowMs: number): Promise<{
   }
 }
 
-async function fetchFirestoreStatsCounts(nowMs: number): Promise<{
-  profilesCount: number;
-  persistedTotalVisits: number;
-  recentActiveUsers: number;
-}> {
-  try {
-    const [globalDoc, publicProfiles] = await Promise.all([
-      firestoreRestGetPublicDoc("site_stats", "global", 2200),
-      firestoreRestRunPublicQuery("profiles", [{ field: "is_public", value: true }], 1000),
-    ]);
-
-    const persistedTotalVisits =
-      typeof globalDoc?.["total_visits"] === "number" &&
-      Number.isFinite(globalDoc["total_visits"]) &&
-      globalDoc["total_visits"] >= 0
-        ? Math.floor(globalDoc["total_visits"])
-        : 0;
-
-    let recentActiveUsers = 0;
-    const updatedAtRaw = globalDoc?.["updated_at"];
-    const lastActiveRaw = globalDoc?.["last_active_users"];
-    if (typeof updatedAtRaw === "string" && typeof lastActiveRaw === "number") {
-      const updatedMs = Date.parse(updatedAtRaw);
-      if (Number.isFinite(updatedMs) && nowMs - updatedMs <= ACTIVE_VISITOR_WINDOW_MS) {
-        recentActiveUsers = Math.max(0, Math.floor(lastActiveRaw));
-      }
-    }
-
-    return {
-      profilesCount: publicProfiles.length,
-      persistedTotalVisits,
-      recentActiveUsers,
-    };
-  } catch {
-    return {
-      profilesCount: 0,
-      persistedTotalVisits: 0,
-      recentActiveUsers: 0,
-    };
-  }
-}
-
 export async function getPublicSiteStats(): Promise<PublicSiteStats> {
   const now = Date.now();
   pruneExpiredVisitors(now);
 
-  const [sbStats, fsStats] = await Promise.all([
-    fetchSupabaseStatsCounts(now),
-    fetchFirestoreStatsCounts(now),
-  ]);
+  const sbStats = await fetchSupabaseStatsCounts(now);
 
-  const registeredAccounts = Math.max(sbStats?.profilesCount ?? 0, fsStats.profilesCount);
-  const activeUsersNow = Math.max(
-    tracker.activeVisitors.size,
-    sbStats?.onlinePresenceCount ?? 0,
-    fsStats.recentActiveUsers,
-  );
+  const registeredAccounts = sbStats?.profilesCount ?? 0;
+  const activeUsersNow = Math.max(tracker.activeVisitors.size, sbStats?.onlinePresenceCount ?? 0);
   const totalPeopleVisited = Math.max(
     totalMemoryVisitorsCount(),
-    fsStats.persistedTotalVisits,
     registeredAccounts,
     activeUsersNow,
   );

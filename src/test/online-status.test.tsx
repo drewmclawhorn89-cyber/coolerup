@@ -1,7 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import fs from "node:fs";
-import path from "node:path";
 import { OnlineDot, OnlineStatusSubtitle } from "@/components/OnlineStatusBadge";
 import { AuthProvider } from "@/hooks/useAuth";
 import {
@@ -100,7 +98,7 @@ describe("online status formatting & privacy", () => {
     });
   });
 
-  it("builds valid Firestore document IDs matching ^[a-zA-Z0-9_-]+$ even for dotted handles", () => {
+  it("builds valid normalized presence document IDs matching ^[a-zA-Z0-9_-]+$ even for dotted handles", () => {
     const id = presenceDocId("Cool.User_1");
     expect(id).toBe("h_cool_d_user__1");
     expect(id).toMatch(/^[a-zA-Z0-9_-]+$/);
@@ -196,18 +194,5 @@ describe("5-minute inactivity timer & live status component", () => {
 
     expect(screen.queryByTestId("online-dot")).not.toBeInTheDocument();
     expect(screen.queryByTestId("last-active-text")).not.toBeInTheDocument();
-  });
-});
-
-describe("hardened firestore.rules invariants", () => {
-  it("enforces Master Gate deny, strict schema keys, server request.time, and showOnline read privacy", () => {
-    const rules = fs.readFileSync(path.resolve(process.cwd(), "firestore.rules"), "utf8");
-    expect(rules).toContain("rules_version = '2';");
-    expect(rules).toContain("allow read, write: if false;");
-    expect(rules).toContain("isValidUserPresence(incoming())");
-    expect(rules).toContain("existing().showOnline == true");
-    expect(rules).toContain("incoming().lastActive == request.time");
-    expect(rules).toContain("incoming().createdAt == existing().createdAt");
-    expect(rules).toContain("affectedKeys().hasOnly(['isOnline', 'lastActive', 'showOnline'])");
   });
 });

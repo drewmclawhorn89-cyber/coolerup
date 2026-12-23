@@ -1,16 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
-import type { Unsubscribe } from "firebase/firestore";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
-import {
-  buildFirestoreErrorInfo,
-  ensureFirebaseDb,
-  getFirebaseAuth,
-  getFirebasePhoneConfig,
-  getFirestoreDatabaseId,
-  OperationType,
-} from "@/lib/firebase";
 
 export const INACTIVITY_TIMEOUT_MS = 5 * 60 * 1000;
 export const HEARTBEAT_INTERVAL_MS = 2 * 60 * 1000;
@@ -47,7 +38,7 @@ export function isValidPresenceHandle(handle: string): boolean {
 }
 
 /**
- * Deterministic Firestore document ID matching ^[a-zA-Z0-9_-]+$ with 1-to-1 encoding
+ * Deterministic normalized ID matching ^[a-zA-Z0-9_-]+$ with 1-to-1 encoding
  * for handles that may contain dots or underscores.
  */
 export function presenceDocId(handle: string): string {
@@ -181,11 +172,9 @@ export function useShowOnlineSetting(): [boolean, (next: boolean) => void] {
 
 const presenceStore = new Map<string, UserPresenceRecord>();
 const handleListeners = new Map<string, Set<() => void>>();
-const firestoreCreatedDocs = new Set<string>();
 let cacheHydrated = false;
 let supabaseTableUnavailable = false;
 let broadcastTabChannel: BroadcastChannel | null = null;
-let cachedFirebaseToken: string | null = null;
 
 function hydrateStoreFromStorage(): void {
   if (cacheHydrated || typeof window === "undefined") return;
@@ -451,7 +440,7 @@ function releasePresenceChannel(shared: SharedPresenceChannel | null): void {
   }, 1500);
 }
 
-// --- Firebase Firestore Persistence & Live Listener --------------------------
+// --- Timestamp Parsing -------------------------------------------------------
 
 function parseTimestampMs(raw: unknown): number | null {
   if (typeof raw === "number" && Number.isFinite(raw)) return raw;
@@ -459,102 +448,7 @@ function parseTimestampMs(raw: unknown): number | null {
     const parsed = Date.parse(raw);
     return Number.isFinite(parsed) ? parsed : null;
   }
-  if (raw && typeof raw === "object" && "toMillis" in raw && typeof raw.toMillis === "function") {
-    const ms = raw.toMillis() as unknown;
-    return typeof ms === "number" && Number.isFinite(ms) ? ms : null;
-  }
   return null;
-}
-
-async function writePresenceToFirestore(
-  handle: string,
-  isOnline: boolean,
-  showOnline: boolean,
-): Promise<void> {
-  const fbAuth = getFirebaseAuth();
-  const fbUser = fbAuth?.currentUser;
-  if (!fbUser) return;
-  const db = await ensureFirebaseDb();
-  if (!db) return;
-
-  const normalized = normalizePresenceHandle(handle);
-  if (!isValidPresenceHandle(normalized)) return;
-  const docId = presenceDocId(normalized);
-  if (!docId || fbUser.uid.length > 128 || !/^[a-zA-Z0-9_-]+$/.test(fbUser.uid)) return;
-
-  try {
-    cachedFirebaseToken = await fbUser.getIdToken();
-  } catch {
-    // Ignore token refresh failures.
-  }
-
-  const safeOnline = showOnline ? Boolean(isOnline) : false;
-  const path = `user_presence/${docId}`;
-
-  try {
-    const { doc, getDoc, serverTimestamp, setDoc, updateDoc } = await import("firebase/firestore");
-    const ref = doc(db, "user_presence", docId);
-    if (!firestoreCreatedDocs.has(docId)) {
-      const snap = await getDoc(ref);
-      if (!snap.exists()) {
-        await setDoc(ref, {
-          uid: fbUser.uid,
-          handle: normalized,
-          isOnline: safeOnline,
-          showOnline,
-          lastActive: serverTimestamp(),
-          createdAt: serverTimestamp(),
-        });
-        firestoreCreatedDocs.add(docId);
-        return;
-      }
-      firestoreCreatedDocs.add(docId);
-    }
-
-    await updateDoc(ref, {
-      isOnline: safeOnline,
-      showOnline,
-      lastActive: serverTimestamp(),
-    });
-  } catch (err) {
-    const info = buildFirestoreErrorInfo(err, OperationType.WRITE, path);
-    console.warn("Firestore presence write skipped:", JSON.stringify(info));
-  }
-}
-
-function flushOfflineToFirestoreKeepalive(
-  handle: string,
-  showOnline: boolean,
-  lastActiveMs: number,
-): void {
-  if (typeof fetch !== "function" || !cachedFirebaseToken) return;
-  const cfg = getFirebasePhoneConfig();
-  if (!cfg?.projectId) return;
-  const normalized = normalizePresenceHandle(handle);
-  const docId = presenceDocId(normalized);
-  if (!docId) return;
-
-  const dbId = encodeURIComponent(getFirestoreDatabaseId());
-  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}/databases/${dbId}/documents/user_presence/${encodeURIComponent(docId)}?updateMask.fieldPaths=isOnline&updateMask.fieldPaths=showOnline&updateMask.fieldPaths=lastActive`;
-  try {
-    void fetch(url, {
-      method: "PATCH",
-      keepalive: true,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${cachedFirebaseToken}`,
-      },
-      body: JSON.stringify({
-        fields: {
-          isOnline: { booleanValue: false },
-          showOnline: { booleanValue: Boolean(showOnline) },
-          lastActive: { timestampValue: new Date(lastActiveMs).toISOString() },
-        },
-      }),
-    });
-  } catch {
-    // Best-effort keepalive on page close.
-  }
 }
 
 // --- Supabase Table Persistence (Optional, Migration-Backed) -----------------
@@ -694,13 +588,6 @@ export function publishPresenceState(input: PublishPresenceInput): void {
       event: "status",
       payload,
     });
-  }
-
-  // Firestore persistence.
-  if (input.keepalive && !effectiveOnline) {
-    flushOfflineToFirestoreKeepalive(handle, input.showOnline, input.lastActive);
-  } else {
-    void writePresenceToFirestore(handle, effectiveOnline, input.showOnline);
   }
 
   // Supabase table persistence.
@@ -971,84 +858,15 @@ export function useOnlineStatuses(handles: string[]): Record<string, VisiblePres
       }),
     );
 
-    // Fetch & subscribe to Firestore when Firebase Auth user is active.
-    const fbUser = getFirebaseAuth()?.currentUser;
-    const firestoreUnsubs: Unsubscribe[] = [];
-    const myHandle = normalizePresenceHandle(auth.handle);
-    let cancelled = false;
-
-    if (fbUser) {
-      void (async () => {
-        const db = await ensureFirebaseDb();
-        if (cancelled || !db) return;
-        const { collection, doc, onSnapshot, query, where } = await import("firebase/firestore");
-        if (cancelled) return;
-        for (const h of effectHandles) {
-          if (!isValidPresenceHandle(h)) continue;
-          if (h === myHandle) {
-            const docId = presenceDocId(h);
-            const path = `user_presence/${docId}`;
-            firestoreUnsubs.push(
-              onSnapshot(
-                doc(db, "user_presence", docId),
-                (snap) => {
-                  if (!snap.exists()) return;
-                  const d = snap.data();
-                  upsertPresenceRecord({
-                    handle: normalizePresenceHandle((d["handle"] as string | undefined) ?? h),
-                    isOnline: Boolean(d["isOnline"]),
-                    lastActive: parseTimestampMs(d["lastActive"]),
-                    showOnline: d["showOnline"] !== false,
-                  });
-                },
-                (err) => {
-                  const info = buildFirestoreErrorInfo(err, OperationType.GET, path);
-                  console.warn("Firestore self-presence listener warning:", JSON.stringify(info));
-                },
-              ),
-            );
-          } else {
-            const q = query(
-              collection(db, "user_presence"),
-              where("handle", "==", h),
-              where("showOnline", "==", true),
-            );
-            firestoreUnsubs.push(
-              onSnapshot(
-                q,
-                (snap) => {
-                  if (snap.empty) return;
-                  const d = snap.docs[0]?.data();
-                  if (!d) return;
-                  upsertPresenceRecord({
-                    handle: normalizePresenceHandle((d["handle"] as string | undefined) ?? h),
-                    isOnline: Boolean(d["isOnline"]),
-                    lastActive: parseTimestampMs(d["lastActive"]),
-                    showOnline: d["showOnline"] !== false,
-                  });
-                },
-                (err) => {
-                  const info = buildFirestoreErrorInfo(err, OperationType.LIST, "user_presence");
-                  console.warn("Firestore peer-presence listener warning:", JSON.stringify(info));
-                },
-              ),
-            );
-          }
-        }
-      })();
-    }
-
-    // Also pull persisted rows from Supabase user_presence when available.
+    // Pull persisted rows from Supabase user_presence when available.
     void fetchHandlesFromSupabaseTable(effectHandles);
 
     // Refresh relative timestamps ("Active 5m ago" -> "Active 6m ago") every 30s.
     const interval = window.setInterval(() => setNowMs(Date.now()), 30_000);
 
     return () => {
-      cancelled = true;
       window.clearInterval(interval);
       for (const unsub of storeUnsubs) unsub();
-      for (const unsub of firestoreUnsubs) unsub();
       releasePresenceChannel(shared);
     };
   }, [viewerShowOnline, handlesKey, auth.handle]);
@@ -1073,7 +891,6 @@ export function useOnlineStatus(handle: string | null | undefined): VisiblePrese
 /** Testing helper to clear module presence cache between unit tests. */
 export function resetPresenceCacheForTest(): void {
   presenceStore.clear();
-  firestoreCreatedDocs.clear();
   cacheHydrated = false;
   if (typeof window !== "undefined") {
     try {

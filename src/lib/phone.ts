@@ -1,7 +1,7 @@
 /**
- * Phone-number helpers for Firebase SMS sign-up.
+ * Phone-number helpers for SMS sign-up.
  *
- * Firebase's `signInWithPhoneNumber` only accepts strict E.164 ("+15551234567"),
+ * SMS auth expects strict E.164 ("+15551234567"),
  * so anything the user types has to be normalised first — otherwise the request is
  * rejected before an SMS is ever sent.
  */
@@ -73,20 +73,19 @@ export function explainAuthError(message: string, fallback: string, code?: strin
   }
 
   if (
-    c === "firebase/not-configured" ||
-    (m.includes("firebase") && m.includes("not configured")) ||
+    c === "phone/not-configured" ||
     m.includes("not configured in this preview environment") ||
     m.includes("isn't connected to supabase")
   ) {
-    return "Phone verification needs your Firebase project keys (VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID) in your environment. You can use Google or Email right now.";
+    return "Phone verification isn't configured in this environment yet. You can use Google or Email right now.";
   }
 
   if (m.includes("region") && (m.includes("sms") || m.includes("operation-not-allowed"))) {
-    return "SMS isn't enabled for this country/region in Firebase yet. Allow your region (e.g. United States +1) in Firebase Authentication → Settings → SMS region policy, or use Google or Email.";
+    return "SMS isn't enabled for this country or region yet. Please use Google or Email right now.";
   }
 
   if (c === "auth/billing-not-enabled" || m.includes("billing-not-enabled")) {
-    return "Firebase requires a Blaze plan to send Phone SMS (first 10 SMS/day are free). Enable Blaze in Firebase Console or use Google or Email.";
+    return "SMS verification requires an active messaging plan. Please use Google or Email right now.";
   }
 
   if (
@@ -96,15 +95,12 @@ export function explainAuthError(message: string, fallback: string, code?: strin
       (m.includes("disabled") || m.includes("not enabled") || m.includes("unsupported"))) ||
     (m.includes("phone") && m.includes("disabled"))
   ) {
-    return "Phone sign-in isn't enabled in Firebase yet. Enable Phone in Firebase Authentication → Sign-in method (and check Authentication → Settings → SMS region policy), or use Google or Email.";
+    return "Phone sign-in isn't enabled right now. Please use Google or Email.";
   }
 
   if (c === "auth/unauthorized-domain" || m.includes("unauthorized-domain")) {
-    // Firebase blocks popup/redirect sign-in (and reCAPTCHA) on any host that is
-    // not in its authorized-domain list, so this hits Google/Apple/Microsoft and
-    // Phone alike. Name the actual host so the fix is unambiguous.
     const host = typeof window !== "undefined" ? window.location.hostname : "this domain";
-    return `${host} isn't in Firebase's authorized domains yet, so Google, Apple, Microsoft and Phone sign-in are blocked. Add it in Firebase Console → Authentication → Settings → Authorized domains. Email sign-in works right now.`;
+    return `${host} isn't authorized for popup sign-in yet. Email sign-in works right now.`;
   }
 
   if (c === "auth/captcha-check-failed" || m.includes("captcha")) {

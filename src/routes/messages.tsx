@@ -605,11 +605,20 @@ function Messages() {
     <div className="flex h-dvh w-full flex-col bg-background text-white pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
       <div className="mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col">
         <div className="border-b border-white/15 p-4">
-          <div className="flex items-center gap-3">
-            <Link to="/" aria-label="Back to Coolerup" className="text-white">
-              <ArrowLeft className="h-5 w-5" />
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <Link to="/" aria-label="Back to Coolerup" className="text-white">
+                <ArrowLeft className="h-5 w-5" />
+              </Link>
+              <h1 className="font-display text-xl text-white">Messages</h1>
+            </div>
+            <Link
+              to="/meet"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/15"
+            >
+              <VideoIcon className="h-3.5 w-3.5 text-primary" />
+              Meet
             </Link>
-            <h1 className="font-display text-xl text-white">Messages</h1>
           </div>
           <input
             value={toUser}

@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Store,
   Users,
+  Video,
 } from "lucide-react";
 import {
   SOCIAL_APPS,
@@ -60,6 +61,7 @@ function openInApp(app: SocialApp) {
 type MorePanelProps = {
   codesSeason?: boolean;
   onOpenBrowser?: () => void;
+  onOpenMeet?: () => void;
   onSelectMarketplace?: () => void;
   onSelectGroups?: () => void;
   onSelectLive?: () => void;
@@ -71,6 +73,7 @@ type MorePanelProps = {
 export function MorePanel({
   codesSeason = false,
   onOpenBrowser,
+  onOpenMeet,
   onSelectMarketplace,
   onSelectGroups,
   onSelectLive,
@@ -85,6 +88,7 @@ export function MorePanel({
 
   const extras = [
     { key: "browser", label: "Browser", icon: Globe, onClick: onOpenBrowser },
+    { key: "meet", label: "Google Meet", icon: Video, onClick: onOpenMeet },
     { key: "marketplace", label: "Marketplace", icon: Store, onClick: onSelectMarketplace },
     { key: "groups", label: "Groups", icon: Users, onClick: onSelectGroups },
     { key: "live", label: "LIVE", icon: Radio, onClick: onSelectLive },

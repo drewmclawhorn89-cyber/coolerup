@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { getRouterInstance } from "@tanstack/react-start";
 import { resolveSupabaseUrl } from "@/integrations/supabase/project";
-import { firestoreRestRunPublicQuery } from "@/integrations/supabase/firestoreRest";
 import {
   isSitemapRouteIncluded,
   sitemapPathForLocation,
@@ -136,80 +135,6 @@ export const Route = createFileRoute("/sitemap.xml")({
             }
           } catch {
             // Fall back to static sitemap entries if the database is unreachable.
-          }
-        } else {
-          try {
-            const profileRoute = "/u/$username";
-            if (isSitemapRouteIncluded(router.routesById[profileRoute])) {
-              const profiles = await firestoreRestRunPublicQuery(
-                "profiles",
-                [
-                  { field: "is_public", value: true },
-                  { field: "is_private", value: false },
-                  { field: "onboarding_complete", value: true },
-                ],
-                500,
-              );
-              for (const row of profiles) {
-                const handle = typeof row["handle"] === "string" ? row["handle"] : "";
-                if (!handle) continue;
-                const avatarUrl = typeof row["avatar_url"] === "string" ? row["avatar_url"] : "";
-                const location = router.buildLocation({
-                  to: "/u/$username",
-                  params: { username: handle },
-                  search: () => ({}),
-                  hash: "",
-                });
-                const path = sitemapPathForLocation(router, location, profileRoute);
-                if (path) entries.push({ path, ...(avatarUrl ? { images: [avatarUrl] } : {}) });
-              }
-            }
-
-            const watchRoute = "/watch/$id";
-            if (isSitemapRouteIncluded(router.routesById[watchRoute])) {
-              const fullVideos = await firestoreRestRunPublicQuery(
-                "full_videos",
-                [
-                  { field: "is_private", value: false },
-                  { field: "hidden", value: false },
-                  { field: "is_paid", value: false },
-                  { field: "is_mature", value: false },
-                ],
-                500,
-              );
-              for (const row of fullVideos) {
-                const vid = typeof row["id"] === "string" ? row["id"] : "";
-                if (!vid) continue;
-                const location = router.buildLocation({
-                  to: "/watch/$id",
-                  params: { id: vid },
-                  search: () => ({}),
-                  hash: "",
-                });
-                const path = sitemapPathForLocation(router, location, watchRoute);
-                if (!path) continue;
-                const thumb = typeof row["thumbnail_url"] === "string" ? row["thumbnail_url"] : "";
-                const duration = Number(row["duration_seconds"] ?? 0);
-                const createdAt = typeof row["created_at"] === "string" ? row["created_at"] : "";
-                entries.push({
-                  path,
-                  ...(thumb
-                    ? {
-                        video: {
-                          title: String(row["title"] ?? "Coolerup video"),
-                          description: String(row["description"] ?? ""),
-                          thumbnailUrl: thumb,
-                          playerUrl: new URL(path, BASE_URL).href,
-                          ...(duration > 0 ? { durationSeconds: duration } : {}),
-                          ...(createdAt ? { publishedAt: createdAt } : {}),
-                        },
-                      }
-                    : {}),
-                });
-              }
-            }
-          } catch {
-            // Fall back to static sitemap entries if Firestore is unreachable.
           }
         }
 

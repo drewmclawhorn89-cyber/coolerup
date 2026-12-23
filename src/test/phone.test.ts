@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { FREE_SMS_LIMIT_MESSAGE, explainAuthError, normalizePhone } from "@/lib/phone";
 
 /**
- * Firebase rejects anything that isn't strict E.164 before it ever sends an SMS,
+ * SMS auth rejects anything that isn't strict E.164 before it ever sends an SMS,
  * so normalisation is the difference between "code sent" and a dead sign-up.
  */
 describe("normalizePhone", () => {
@@ -51,11 +51,7 @@ describe("normalizePhone", () => {
 
 describe("explainAuthError", () => {
   it("shows the exact free daily SMS limit message on quota errors and never mentions Twilio", () => {
-    const quotaMsg = explainAuthError(
-      "Firebase: Error (auth/quota-exceeded).",
-      "x",
-      "auth/quota-exceeded",
-    );
+    const quotaMsg = explainAuthError("SMS quota exceeded", "x", "auth/quota-exceeded");
     expect(quotaMsg).toBe(FREE_SMS_LIMIT_MESSAGE);
     expect(quotaMsg).toBe(
       "Free daily text limit reached — please use Google or Email for now, phone texts reset tomorrow",
@@ -66,9 +62,10 @@ describe("explainAuthError", () => {
     expect(quotaMsg.toLowerCase()).not.toContain("twilio");
   });
 
-  it("turns a disabled provider into a Firebase-specific actionable message", () => {
+  it("turns a disabled provider into an actionable message", () => {
     const msg = explainAuthError("Operation not allowed", "fallback", "auth/operation-not-allowed");
-    expect(msg).toContain("Firebase");
+    expect(msg).toContain("isn't enabled right now");
+    expect(msg).toContain("Google or Email");
     expect(msg.toLowerCase()).not.toContain("twilio");
   });
 
@@ -78,27 +75,27 @@ describe("explainAuthError", () => {
       "fallback",
       "auth/operation-not-allowed",
     );
-    expect(msg).toContain("SMS region policy");
+    expect(msg).toContain("country or region");
     expect(msg.toLowerCase()).not.toContain("twilio");
   });
 
-  it("explains Firebase billing-not-enabled errors without crashing", () => {
+  it("explains messaging-plan billing errors without crashing", () => {
     const msg = explainAuthError(
-      "Firebase: Error (auth/billing-not-enabled).",
+      "Error (auth/billing-not-enabled).",
       "fallback",
       "auth/billing-not-enabled",
     );
-    expect(msg).toContain("Blaze");
+    expect(msg).toContain("messaging plan");
     expect(msg).toContain("Google or Email");
   });
 
-  it("explains missing Firebase env configuration clearly", () => {
+  it("explains missing phone configuration clearly", () => {
     const msg = explainAuthError(
-      "Firebase Phone Auth is not configured in environment variables.",
+      "Phone verification isn't configured in this environment yet.",
       "fallback",
-      "firebase/not-configured",
+      "phone/not-configured",
     );
-    expect(msg).toContain("VITE_FIREBASE_API_KEY");
+    expect(msg).toContain("isn't configured");
     expect(msg).toContain("Google or Email");
     expect(msg.toLowerCase()).not.toContain("twilio");
   });

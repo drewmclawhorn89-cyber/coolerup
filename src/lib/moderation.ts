@@ -130,17 +130,6 @@ export async function checkIfBanned(username: string): Promise<boolean> {
   return req;
 }
 
-async function getFirebaseTokenIfPresent(): Promise<string | null> {
-  try {
-    const { getFirebaseAuth } = await import("@/lib/firebase");
-    const user = getFirebaseAuth()?.currentUser;
-    if (!user) return null;
-    return await user.getIdToken();
-  } catch {
-    return null;
-  }
-}
-
 async function dispatchInstantReportEmail(params: {
   reportedUsername: string;
   videoId: string | null;
@@ -174,25 +163,6 @@ async function dispatchInstantReportEmail(params: {
       const res = await submitReportEmail({ data: payload });
       return { ok: Boolean(res?.ok), emailSent: Boolean(res?.emailSent) };
     }
-
-    const firebaseToken = await getFirebaseTokenIfPresent();
-    if (firebaseToken) {
-      const res = await fetch("/api/reports/notify", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          Authorization: `Bearer ${firebaseToken}`,
-        },
-        body: JSON.stringify({
-          ...payload,
-          reporterHandle: params.context?.reporterHandle ?? null,
-        }),
-      });
-      if (res.ok) {
-        const body = (await res.json()) as { ok?: boolean; emailSent?: boolean };
-        return { ok: Boolean(body.ok), emailSent: Boolean(body.emailSent) };
-      }
-    }
   } catch (err) {
     console.warn("[moderation] report email dispatch failed:", err);
   }
@@ -219,17 +189,6 @@ export async function reportContent(
   try {
     const { data: sessionData } = await supabase.auth.getSession();
     if (!sessionData.session?.access_token) {
-      const fallback = await dispatchInstantReportEmail({
-        reportedUsername: cleanUser,
-        videoId,
-        reason,
-        details: cleanDetails ?? undefined,
-        context,
-        skipInsertIfMissing: false,
-      });
-      if (fallback.ok) {
-        return { ok: true, emailSent: fallback.emailSent };
-      }
       return { ok: false, error: "Sign in to submit a report" };
     }
 

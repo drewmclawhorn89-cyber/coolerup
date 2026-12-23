@@ -1,12 +1,12 @@
 {
-  "projectId": "coolerup-95946",
-  "appId": "1:52316688457:web:300831d4b76c1175d26f98",
-  "apiKey": "AIzaSyCFhH-JLAmkx0mCtUO7Bj2PXCr_XaWuOOI",
-  "authDomain": "coolerup-95946.firebaseapp.com",
+  "projectId": "gen-lang-client-0939001673",
+  "appId": "1:1072602495480:web:38df3b7eee22eef2073e0d",
+  "apiKey": "AIzaSyAn7sWFHPSXuXc1oi99BhW1ctwMA9ptAl0",
+  "authDomain": "gen-lang-client-0939001673.firebaseapp.com",
   "firestoreDatabaseId": "ai-studio-coolerup-cb23dc12-2877-4aed-b1e4-2c238632ccae",
-  "storageBucket": "coolerup-95946.firebasestorage.app",
-  "messagingSenderId": "52316688457",
+  "storageBucket": "gen-lang-client-0939001673.firebasestorage.app",
+  "messagingSenderId": "1072602495480",
   "measurementId": "",
-  "oAuthClientId": "52316688457-lfgpcs1oasufotuttoo4cpfftdu1ngdi.apps.googleusercontent.com",
+  "oAuthClientId": "1072602495480-kd01417oihp31qus4t4ou59ss2dm5thh.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }

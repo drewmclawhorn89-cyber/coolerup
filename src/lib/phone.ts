@@ -100,7 +100,24 @@ export function explainAuthError(message: string, fallback: string, code?: strin
 
   if (c === "auth/unauthorized-domain" || m.includes("unauthorized-domain")) {
     const host = typeof window !== "undefined" ? window.location.hostname : "this domain";
-    return `${host} isn't authorized for popup sign-in yet. Email sign-in works right now.`;
+    return `${host} isn't authorized for popup sign-in yet. Authorize this domain in Firebase Auth settings or try another method.`;
+  }
+
+  if (c === "auth/popup-blocked" || m.includes("popup-blocked")) {
+    return "Your browser blocked the Google sign-in pop-up. Allow pop-ups for this site and try again.";
+  }
+
+  if (
+    c === "auth/popup-closed-by-user" ||
+    c === "auth/cancelled-popup-request" ||
+    m.includes("popup-closed-by-user") ||
+    m.includes("cancelled-popup-request")
+  ) {
+    return "Google sign-in was closed before finishing. Click Continue with Google to try again.";
+  }
+
+  if (c === "auth/network-request-failed" || m.includes("network-request-failed")) {
+    return "Couldn't reach Firebase sign-in servers. Check your connection and try again.";
   }
 
   if (c === "auth/captcha-check-failed" || m.includes("captcha")) {

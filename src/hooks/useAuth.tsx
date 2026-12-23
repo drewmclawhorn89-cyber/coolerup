@@ -9,6 +9,8 @@ import { refreshLifetime } from "@/lib/subscription";
 import { syncTrialsFromAccount } from "@/lib/trial";
 import { clearAgeVerificationCache, fetchAgeVerification } from "@/lib/ageVerification";
 import { clearCountryTestModeCache } from "@/lib/countryTestMode";
+import { useOptionalFirebase } from "@/lib/firebaseProvider";
+import { fetchFirebaseUserProfile } from "@/lib/firebaseData";
 import { toast } from "sonner";
 
 export type Profile = {
@@ -71,8 +73,9 @@ export type AuthValue = {
 };
 
 function useAuthState(): AuthValue {
-  const [user, setUser] = useState<User | null>(null);
-  const [ready, setReady] = useState(false);
+  const firebase = useOptionalFirebase();
+  const [supabaseUser, setSupabaseUser] = useState<User | null>(null);
+  const [supabaseReady, setSupabaseReady] = useState(false);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [resolvedAvatar, setResolvedAvatar] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -81,18 +84,18 @@ function useAuthState(): AuthValue {
 
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange((_e, session) => {
-      setUser(session?.user ?? null);
-      setReady(true);
+      setSupabaseUser(session?.user ?? null);
+      setSupabaseReady(true);
     });
     supabase.auth
       .getSession()
       .then(({ data }) => {
-        setUser(data.session?.user ?? null);
-        setReady(true);
+        setSupabaseUser(data.session?.user ?? null);
+        setSupabaseReady(true);
       })
       .catch(() => {
-        setUser(null);
-        setReady(true);
+        setSupabaseUser(null);
+        setSupabaseReady(true);
       });
     const bump = () => setVersion((v) => v + 1);
     window.addEventListener(PROFILE_EVENT, bump);
@@ -101,6 +104,56 @@ function useAuthState(): AuthValue {
       window.removeEventListener(PROFILE_EVENT, bump);
     };
   }, []);
+
+  const fbUser = firebase?.firebaseUser ?? null;
+  const fbUid = fbUser?.uid ?? null;
+  const fbEmail = fbUser?.email ?? null;
+  const fbDisplayName = fbUser?.displayName ?? null;
+  const fbPhotoUrl = fbUser?.photoURL ?? null;
+  const fbPhone = fbUser?.phoneNumber ?? null;
+  const fbCreatedAt = fbUser?.metadata?.creationTime ?? null;
+  const fbLastSignInAt = fbUser?.metadata?.lastSignInTime ?? null;
+
+  const bridgedFirebaseUser = useMemo<User | null>(() => {
+    if (supabaseUser || !fbUid) return null;
+    const nowIso = new Date().toISOString();
+    return {
+      id: fbUid,
+      app_metadata: { provider: "google", providers: ["google"] },
+      user_metadata: {
+        full_name: fbDisplayName ?? undefined,
+        name: fbDisplayName ?? undefined,
+        avatar_url: fbPhotoUrl ?? undefined,
+      },
+      aud: "authenticated",
+      created_at: fbCreatedAt ?? nowIso,
+      email: fbEmail ?? undefined,
+      phone: fbPhone ?? undefined,
+      identities: [
+        {
+          id: fbUid,
+          user_id: fbUid,
+          identity_data: { email: fbEmail, name: fbDisplayName },
+          provider: "google",
+          created_at: fbCreatedAt ?? nowIso,
+          last_sign_in_at: fbLastSignInAt ?? nowIso,
+          updated_at: nowIso,
+        },
+      ],
+    } as unknown as User;
+  }, [
+    supabaseUser,
+    fbUid,
+    fbEmail,
+    fbDisplayName,
+    fbPhotoUrl,
+    fbPhone,
+    fbCreatedAt,
+    fbLastSignInAt,
+  ]);
+
+  const user = supabaseUser ?? bridgedFirebaseUser;
+  const ready = supabaseReady && (firebase ? firebase.authReady : true);
 
   const googleName: string | null =
     user?.user_metadata?.["full_name"] ||
@@ -127,6 +180,48 @@ function useAuthState(): AuthValue {
       setProfileLoaded(false);
       return;
     }
+
+    if (!supabaseUser && fbUser) {
+      let alive = true;
+      setProfileLoaded(false);
+      (async () => {
+        const fbProfile = await fetchFirebaseUserProfile(fbUser.uid).catch(() => null);
+        if (!alive) return;
+        const handleForFirebase = derivedHandle || "user";
+        const displayName =
+          fbProfile?.displayName || googleName || fbUser.email?.split("@")[0] || "User";
+        const photoUrl = fbProfile?.photoUrl || fbUser.photoURL || null;
+        const admin = Boolean(
+          (fbUser.emailVerified && fbUser.email === "drewmclawhorn89@gmail.com") ||
+          fbProfile?.role === "admin",
+        );
+        setProfile({
+          id: fbUser.uid,
+          handle: handleForFirebase,
+          display_name: displayName,
+          bio: null,
+          avatar_url: photoUrl,
+          username: handleForFirebase,
+          birthday: null,
+          onboarding_complete: true,
+        });
+        setResolvedAvatar(photoUrl);
+        setIsAdmin(admin);
+      })()
+        .catch(() => {
+          if (!alive) return;
+          setProfile(null);
+          setResolvedAvatar(null);
+          setIsAdmin(false);
+        })
+        .finally(() => {
+          if (alive) setProfileLoaded(true);
+        });
+      return () => {
+        alive = false;
+      };
+    }
+
     void fetchAgeVerification();
     let alive = true;
     setProfileLoaded(false);
@@ -220,7 +315,7 @@ function useAuthState(): AuthValue {
     return () => {
       alive = false;
     };
-  }, [user?.id, derivedHandle, googleName, version]);
+  }, [user, supabaseUser, fbUser, derivedHandle, googleName, version]);
 
   const handle = profile?.handle ?? null;
   const name: string | null = profile?.display_name || googleName;
@@ -228,9 +323,11 @@ function useAuthState(): AuthValue {
 
   // Onboarding is derived from the profile row so it updates the moment the
   // user finishes /onboarding (refreshProfile bumps `version`).
+  const isFirebaseOnlySession = Boolean(!supabaseUser && fbUser);
   const onboarding = useMemo<OnboardingStatus>(() => {
-    const complete =
-      !!profile?.username && !!profile?.birthday && profile.onboarding_complete === true;
+    const complete = isFirebaseOnlySession
+      ? !!profile?.username && profile.onboarding_complete === true
+      : !!profile?.username && !!profile?.birthday && profile.onboarding_complete === true;
     const createdMs = user?.created_at ? new Date(user.created_at).getTime() : 0;
     const isNewUser = !!user && createdMs > 0 && Date.now() - createdMs < NEW_USER_WINDOW_MS;
     return {
@@ -241,7 +338,7 @@ function useAuthState(): AuthValue {
       username: profile?.username ?? null,
       birthday: profile?.birthday ?? null,
     };
-  }, [user, profile, profileLoaded]);
+  }, [user, profile, profileLoaded, isFirebaseOnlySession]);
 
   const signIn = async () => {
     openAuthDialog();
@@ -252,7 +349,10 @@ function useAuthState(): AuthValue {
     clearAccountSubscriptionCache();
     clearAgeVerificationCache();
     clearCountryTestModeCache();
-    await supabase.auth.signOut();
+    await Promise.all([
+      supabase.auth.signOut().catch(() => undefined),
+      firebase?.firebaseUser ? firebase.signOut().catch(() => undefined) : Promise.resolve(),
+    ]);
   };
 
   return useMemo(

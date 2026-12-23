@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { youtubeIdFromBrowserUrl, tiktokVideoId } from "@/lib/coolerupBrowser";
+import {
+  clearFirestoreWatchHistory,
+  deleteFirestoreWatchHistoryItem,
+  fetchFirestoreWatchHistorySetting,
+  listFirestoreWatchHistory,
+  saveFirestoreWatchHistorySetting,
+  upsertFirestoreWatchHistory,
+} from "@/lib/firebaseData";
 
 export const WATCH_DURATION_THRESHOLD_MS = 3000;
 export const WATCH_HISTORY_RED = "#FE2C55";
@@ -507,6 +515,16 @@ export async function fetchSaveWatchHistorySetting(userId: string): Promise<bool
     }
   }
 
+  try {
+    const firestoreSetting = await fetchFirestoreWatchHistorySetting();
+    if (typeof firestoreSetting === "boolean") {
+      cacheSaveWatchHistoryLocal(userId, firestoreSetting);
+      return firestoreSetting;
+    }
+  } catch {
+    // Fallback to cached setting if Firestore is unavailable or signed out.
+  }
+
   return readSaveWatchHistory(userId);
 }
 
@@ -551,6 +569,8 @@ export async function writeSaveWatchHistory(
       // Best-effort sync.
     }
   }
+
+  void saveFirestoreWatchHistorySetting(next).catch(() => {});
 }
 
 export function useSaveWatchHistorySetting(
@@ -675,6 +695,19 @@ export async function recordWatchHistory(
     }
   }
 
+  void upsertFirestoreWatchHistory({
+    docId,
+    videoId: clean.videoId,
+    source: clean.source,
+    title: clean.title,
+    creator: clean.creator,
+    thumbnailUrl: clean.thumbnailUrl,
+    videoUrl: clean.videoUrl,
+    sourceUrl: clean.sourceUrl,
+    watchRouteId: clean.watchRouteId,
+    youtubeId: clean.youtubeId,
+  }).catch(() => {});
+
   return entry;
 }
 
@@ -763,6 +796,34 @@ export async function listWatchHistory(
     }
   }
 
+  try {
+    const firestoreItems = await listFirestoreWatchHistory(200);
+    for (const raw of firestoreItems) {
+      if (!VALID_SOURCES.has(raw.source) || !raw.docId) continue;
+      const nextItem: WatchHistoryItem = {
+        id: raw.docId,
+        uid: raw.uid,
+        videoId: raw.videoId,
+        source: raw.source,
+        title: raw.title,
+        creator: raw.creator,
+        thumbnailUrl: raw.thumbnailUrl,
+        videoUrl: raw.videoUrl,
+        sourceUrl: raw.sourceUrl,
+        watchRouteId: raw.watchRouteId,
+        youtubeId: raw.youtubeId,
+        watchedAt: raw.watchedAt,
+        createdAt: raw.createdAt,
+      };
+      const existing = merged.get(raw.docId);
+      if (!existing || nextItem.watchedAt >= existing.watchedAt) {
+        merged.set(raw.docId, nextItem);
+      }
+    }
+  } catch {
+    // Keep local/Supabase items if Firestore read fails.
+  }
+
   if (getMutationEpoch(userId) !== startEpoch) {
     return readCachedHistory(userId);
   }
@@ -817,6 +878,8 @@ export async function removeWatchHistoryItem(
       // Best-effort sync.
     }
   }
+
+  void deleteFirestoreWatchHistoryItem(historyId).catch(() => {});
 }
 
 export async function clearWatchHistory(userId: string | null | undefined): Promise<void> {
@@ -854,6 +917,8 @@ export async function clearWatchHistory(userId: string | null | undefined): Prom
       // Best-effort sync.
     }
   }
+
+  void clearFirestoreWatchHistory().catch(() => {});
 }
 
 export function useWatchHistory(userId: string | null | undefined) {

@@ -33,6 +33,7 @@ import { IdGate } from "../components/IdGate";
 import { UpdateGate } from "../components/UpdateGate";
 import { applyPrefs } from "../lib/prefs";
 import { AuthProvider, useAuth } from "../hooks/useAuth";
+import { FirebaseProvider } from "../lib/firebaseProvider";
 import { resolveSupabaseUrl } from "../integrations/supabase/project";
 import { SnowEffect } from "../components/SnowEffect";
 import { LovableBadgeGuard } from "../components/LovableBadgeGuard";
@@ -232,6 +233,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         { rel: "apple-touch-icon", href: "/icons/icon-192.png" },
         { rel: "preconnect", href: "https://fonts.googleapis.com" },
         { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
+        { rel: "preconnect", href: "https://firestore.googleapis.com" },
+        { rel: "preconnect", href: "https://identitytoolkit.googleapis.com" },
         ...preconnectHosts.flatMap((origin) => [
           {
             rel: "preconnect" as const,
@@ -425,9 +428,11 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <AppShellWithKidsLock />
-      </AuthProvider>
+      <FirebaseProvider>
+        <AuthProvider>
+          <AppShellWithKidsLock />
+        </AuthProvider>
+      </FirebaseProvider>
     </QueryClientProvider>
   );
 }

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
+import { fetchFirestorePresenceHandles, upsertFirestorePresence } from "@/lib/firebaseData";
 
 export const INACTIVITY_TIMEOUT_MS = 5 * 60 * 1000;
 export const HEARTBEAT_INTERVAL_MS = 2 * 60 * 1000;
@@ -598,6 +599,16 @@ export function publishPresenceState(input: PublishPresenceInput): void {
     input.lastActive,
     input.showOnline,
   );
+
+  // Firestore persistence when signed into Firebase Auth.
+  const docId = presenceDocId(handle);
+  if (docId) {
+    void upsertFirestorePresence(docId, {
+      handle,
+      isOnline: effectiveOnline,
+      showOnline: input.showOnline,
+    }).catch(() => {});
+  }
 }
 
 // --- Testable Activity & Inactivity Tracker ----------------------------------
@@ -858,8 +869,22 @@ export function useOnlineStatuses(handles: string[]): Record<string, VisiblePres
       }),
     );
 
-    // Pull persisted rows from Supabase user_presence when available.
+    // Pull persisted rows from Supabase user_presence and Firestore when available.
     void fetchHandlesFromSupabaseTable(effectHandles);
+    void fetchFirestorePresenceHandles(effectHandles, presenceDocId)
+      .then((docs) => {
+        for (const row of docs) {
+          const h = normalizePresenceHandle(row.handle);
+          if (!h) continue;
+          upsertPresenceRecord({
+            handle: h,
+            isOnline: row.isOnline,
+            lastActive: row.lastActive,
+            showOnline: row.showOnline,
+          });
+        }
+      })
+      .catch(() => {});
 
     // Refresh relative timestamps ("Active 5m ago" -> "Active 6m ago") every 30s.
     const interval = window.setInterval(() => setNowMs(Date.now()), 30_000);

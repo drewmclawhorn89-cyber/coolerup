@@ -1,39 +1,62 @@
-# Security Specification — Coolerup Cloud Firestore Database
+# Coolerup Firestore Security Specification (Phase 0 TDD)
 
-## Phase 0: Data Invariants
+## 1. Data Invariants
 
-### Online Status (`user_presence`)
-1. **Identity Ownership**: Every `user_presence` document MUST have `uid == request.auth.uid`, and `uid` is immutable after creation.
-2. **Temporal Integrity**: Both `createdAt` and `lastActive` MUST equal `request.time`.
-3. **Privacy Consistency**: When `showOnline == false`, `isOnline` MUST be `false`, and non-owners cannot read (`get` or `list`) the document.
-4. **No PII & No Location**: Only `uid`, `handle`, `isOnline`, `lastActive`, `showOnline`, and `createdAt` are permitted.
+1. **Default-Deny Baseline**: Any path outside explicit collection rules (`/admins`, `/users`, `/user_presence`, `/watch_history`, `/watch_history_settings`) is unconditionally denied.
+2. **Verified Identity for Writes**: All client writes require an authenticated user (`request.auth != null`) with a verified email (`request.auth.token.email_verified == true`), and every single-document operation validates the document ID against `^[a-zA-Z0-9_-]+$` (`<= 128` chars).
+3. **Zero Self-Assigned Privilege Escalation**: Users creating `/users/{userId}` MUST pass `role == "user"` and cannot modify `role` on update unless they are already a verified admin (`drewmclawhorn89@gmail.com` with `email_verified == true` or a trusted doc in `/admins/{uid}`). Client writes to `/admins/{adminId}` are unconditionally denied.
+4. **PII Isolation**: `/users/{userId}` stores `email`, `displayName`, and `photoUrl`; only the owning user (`request.auth.uid == userId`) or a verified admin can read it, and only a verified admin can list `/users`.
+5. **Handle & Presence Integrity**: `/user_presence/{presenceId}` requires `uid == request.auth.uid` on create, keeps `uid`, `handle`, and `createdAt` immutable on update, forces `isOnline == false` whenever `showOnline == false`, and only exposes reads (`get` and `list`) when `showOnline == true`, `uid == request.auth.uid`, or the caller is an admin.
+6. **Watch History Ownership**: `/watch_history/{historyId}` and `/watch_history_settings/{userId}` are strictly private to the owner (`uid == request.auth.uid`) across `get`, `list`, `create`, `update`, and `delete`, with immutable `uid`, `videoId`, `source`, and `createdAt`.
+7. **Temporal & Volumetric Bounds**: All `createdAt`, `updatedAt`, `lastActive`, and `watchedAt` fields MUST equal `request.time`; every string is bounded by exact blueprint `maxLength` constants; exact `hasAll` + `hasOnly` + `affectedKeys().hasOnly(...)` guards prevent shadow fields.
 
-### Watch History (`watch_history`, `watch_history_settings`)
-1. **Strict Owner-Only Access**: Watch History belongs strictly to the authenticated user (`uid == request.auth.uid`). No peer may `get`, `list`, `create`, `update`, or `delete` another user's watch history or settings.
-2. **Temporal Integrity**: `watchedAt` and `createdAt` (and `updatedAt` on settings) MUST equal `request.time`; `createdAt` and `uid` remain immutable on update.
-3. **Bounded Payloads**: `source` is strictly allowlisted (`foryou`, `videos`, `youtube`, `tiktok`, `instagram`); strings have explicit `size()` caps matching `firebase-blueprint.json`.
+## 2. The "Dirty Dozen" Adversarial Payloads (Expected: `PERMISSION_DENIED`)
 
-### Profiles & Private Accounts (`profiles`, `private_accounts`)
-1. **PII Separation**: Public profiles (`/profiles/{userId}`) NEVER store `email`, `phone`, `birthday`, `settings_json`, or `venmo_handle`. Those live strictly in `/private_accounts/{userId}` with `request.auth.uid == userId`.
-2. **Owner-Only Mutations**: Only authenticated, verified/phone users matching `userId == request.auth.uid` may create, update, or delete their own `profiles` document.
-
-### Content & Social Collections (`videos`, `full_videos`, `likes`, `comments`, `reposts`, `follows`, `follow_requests`, `notifications`, `direct_messages`, `saved_items`, `sounds`, `gifs`, `stories`, `groups`, `group_members`, `group_posts`, `blocked_users`, `reports`, `push_subscriptions`, `app_records`)
-1. **Closed Default**: Top-level `match /{document=**} { allow read, write: if false; }` rejects any unlisted path.
-2. **ID & Schema Enforcement**: Every single-document rule checks `isValidId(docId)` (`^[a-zA-Z0-9_\-]+$`, 1–128 chars) and enforces `keys().hasAll(...) && keys().hasOnly(...)` with explicit type checks and `.size()` caps on every string field.
-3. **Privacy & Visibility Queries**: Every `allow list` inspects `resource.data`: public feeds require `is_private == false && hidden == false` or `is_public == true`; private collections (`saved_items`, `blocked_users`, `reports`, `push_subscriptions`, `private_accounts`) allow listing strictly when `resource.data.uid == request.auth.uid`; peer-shared collections (`direct_messages`, `notifications`, `follow_requests`, `follows`) allow listing only when the caller is sender/actor or recipient/target.
-4. **Immutable Ownership & Timestamps**: All updates preserve `uid`, `id`, and `created_at` and use `affectedKeys().hasOnly([...])` to restrict mutable fields.
-
-## The "Dirty Dozen" Attack Payloads
-
-1. **Unauthenticated Write**: `request.auth == null` attempting `create` or `update` on `/user_presence/alice`, `/profiles/u1`, or `/videos/v1`. Expected: `PERMISSION_DENIED`.
-2. **Identity Spoofing on Create**: User `attacker_uid` creates doc in `/videos/v2` with `uid: "victim_uid"`. Expected: `PERMISSION_DENIED`.
-3. **Hostile Takeover on Update**: User `attacker_uid` updates `/videos/v1`, `/profiles/alice`, or `/watch_history/alice_item` owned by `alice_uid`. Expected: `PERMISSION_DENIED`.
-4. **UID Mutation**: Owner tries to change `uid`, `id`, or `table_name` during update. Expected: `PERMISSION_DENIED`.
-5. **Shadow Key / PII Injection**: Owner sends extra field `isAdmin: true`, `location: "123 Main St"`, or `email` inside `/profiles/{uid}`. Expected: `PERMISSION_DENIED`.
-6. **Spoofed Past/Future Timestamp**: Owner sets `lastActive` or `watchedAt` to a forged client timestamp instead of `request.time`. Expected: `PERMISSION_DENIED`.
-7. **CreatedAt Tampering**: Owner tries to modify `createdAt` or `created_at` on update. Expected: `PERMISSION_DENIED`.
-8. **Privacy Paradox / Private Video Leak**: Non-owner queries `videos` where `is_private == true` or `hidden == true`. Expected: `PERMISSION_DENIED`.
-9. **ID Poisoning**: Attacker targets `/videos/../../admin` or `/profiles/invalid.dot`. Expected: `PERMISSION_DENIED`.
-10. **Invalid Enum / Payload Overflow**: Video write with `kid_age_group: "arbitrary"` or `caption` > 2000 chars or `payload_json` > 32KB. Expected: `PERMISSION_DENIED`.
-11. **Peer Private Read (`get` / `list`)**: Authenticated peer tries to read another user's `/private_accounts/{victimUid}`, `/saved_items/{id}`, or `/direct_messages/{id}`. Expected: `PERMISSION_DENIED`.
-12. **Report Status Forgery**: Reporter attempts to create `/reports/{id}` with `status: "reviewed"` or update an existing report. Expected: `PERMISSION_DENIED`.
+1. **Unverified Admin Email Spoof (`users` / `admins`)**:
+   - Token: `{ uid: "attacker1", token: { email: "drewmclawhorn89@gmail.com", email_verified: false } }`
+   - Action: `get` `/users/victim1`
+   - Why blocked: `isBootstrappedAdmin()` requires `request.auth.token.email_verified == true`.
+2. **Self-Assigned Admin Role on Signup (`users`)**:
+   - Auth: `{ uid: "user1", email_verified: true }`
+   - Payload on `create` `/users/user1`: `{ "uid": "user1", "email": "u@example.com", "displayName": "U", "photoUrl": "", "role": "admin", "createdAt": "<request.time>", "updatedAt": "<request.time>" }`
+   - Why blocked: `create` requires `incoming().role == 'user'`.
+3. **Privilege Escalation Shadow Field (`users`)**:
+   - Auth: `{ uid: "user1", email_verified: true }`
+   - Payload on `update` `/users/user1`: `{ "displayName": "U", "isVerified": true, "updatedAt": "<request.time>" }`
+   - Why blocked: `isValidUserProfile` enforces `keys().hasOnly(...)` and `affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt'])`.
+4. **Cross-User PII Read / Scraping (`users`)**:
+   - Auth: `{ uid: "user2", email_verified: true }`
+   - Action: `get` `/users/user1` or `list` `/users`
+   - Why blocked: `get` requires `isOwner(userId) || isAdmin()`, and `list` requires `isAdmin()`.
+5. **Client-Spoofed Timestamp (`users` / `watch_history`)**:
+   - Auth: `{ uid: "user1", email_verified: true }`
+   - Payload on `create` `/watch_history/wh_user1_1`: `{ ..., "watchedAt": "2020-01-01T00:00:00Z", "createdAt": "<request.time>", "updatedAt": "<request.time>" }`
+   - Why blocked: `watchedAt == request.time`, `createdAt == request.time`, and `updatedAt == request.time` are strictly enforced.
+6. **Impersonating Another User's Presence (`user_presence`)**:
+   - Auth: `{ uid: "attacker1", email_verified: true }`
+   - Payload on `create` `/user_presence/h_alice`: `{ "uid": "alice_uid", "handle": "alice", "isOnline": true, "showOnline": true, ... }`
+   - Why blocked: `create` requires `incoming().uid == request.auth.uid`.
+7. **Privacy Contradiction on Presence (`user_presence`)**:
+   - Auth: `{ uid: "user1", email_verified: true }`
+   - Payload on `create` `/user_presence/h_user1`: `{ "uid": "user1", "handle": "user1", "isOnline": true, "showOnline": false, ... }`
+   - Why blocked: `isValidUserPresence` requires `(data.showOnline == true || data.isOnline == false)`.
+8. **Hidden Presence Scraping (`user_presence`)**:
+   - Auth: `{ uid: "viewer1", email_verified: true }`
+   - Action: `list` `/user_presence` returning a doc where `showOnline == false` and `uid == "user1"`
+   - Why blocked: `allow list` checks `resource.data.showOnline == true || resource.data.uid == request.auth.uid || isAdmin()`.
+9. **Path ID Poisoning / Denial of Wallet (`watch_history`)**:
+   - Auth: `{ uid: "user1", email_verified: true }`
+   - Action: `create` `/watch_history/invalid$id_too_long_...` (200 chars or illegal chars)
+   - Why blocked: `isValidId(historyId)` rejects IDs outside `^[a-zA-Z0-9_-]+$` or `> 128` chars.
+10. **Reading Another User's Private Watch History (`watch_history`)**:
+    - Auth: `{ uid: "user2", email_verified: true }`
+    - Action: `list` `/watch_history` without filtering `where("uid", "==", "user2")`
+    - Why blocked: `allow list` requires `resource.data.uid == request.auth.uid || isAdmin()`.
+11. **Value Poisoning / Oversized Title String (`watch_history`)**:
+    - Auth: `{ uid: "user1", email_verified: true }`
+    - Payload on `create` `/watch_history/wh_user1_abc`: `{ "uid": "user1", "title": "<5000 char string>", ... }`
+    - Why blocked: `isValidWatchHistoryEntry` enforces `data.title.size() <= 300` (matching `firebase-blueprint.json`).
+12. **Client Escalation via `/admins` Collection (`admins`)**:
+    - Auth: `{ uid: "user1", email_verified: true }`
+    - Payload on `create` `/admins/user1`: `{ "uid": "user1", "createdAt": "<request.time>" }`
+    - Why blocked: `/admins/{adminId}` enforces `allow write: if false;`.

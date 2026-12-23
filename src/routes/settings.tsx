@@ -300,11 +300,14 @@ function Settings() {
       toast.error(merged.error);
       return;
     }
-    const nextTiktok = typeof merged.links.tiktok === "string" ? merged.links.tiktok : "";
-    const nextInstagram = typeof merged.links.instagram === "string" ? merged.links.instagram : "";
-    const nextYoutube = typeof merged.links.youtube === "string" ? merged.links.youtube : "";
-    const nextSnapchat = typeof merged.links.snapchat === "string" ? merged.links.snapchat : "";
-    const nextFacebook = typeof merged.links.facebook === "string" ? merged.links.facebook : "";
+    const nextTiktok = typeof merged.links["tiktok"] === "string" ? merged.links["tiktok"] : "";
+    const nextInstagram =
+      typeof merged.links["instagram"] === "string" ? merged.links["instagram"] : "";
+    const nextYoutube = typeof merged.links["youtube"] === "string" ? merged.links["youtube"] : "";
+    const nextSnapchat =
+      typeof merged.links["snapchat"] === "string" ? merged.links["snapchat"] : "";
+    const nextFacebook =
+      typeof merged.links["facebook"] === "string" ? merged.links["facebook"] : "";
     const nextWebsites = extractProfileWebsites(merged.links);
 
     setSavingLinks(true);
@@ -464,7 +467,7 @@ function Settings() {
                   Boolean(
                     x &&
                     typeof x === "object" &&
-                    typeof (x as Record<string, unknown>).url === "string",
+                    typeof (x as Record<string, unknown>)["url"] === "string",
                   ),
                 )
                 .map((x) => ({

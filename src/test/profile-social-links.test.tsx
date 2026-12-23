@@ -15,7 +15,7 @@ import {
 
 const navigateMock = vi.fn();
 const refreshProfileMock = vi.fn();
-const safeCopyTextMock = vi.hoisted(() => vi.fn(async () => true));
+const safeCopyTextMock = vi.hoisted(() => vi.fn(async (_text: string) => true));
 const toastMocks = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
@@ -141,13 +141,13 @@ describe("Snapchat and Facebook profile links", () => {
     });
 
     expect(mockState.updateEqUserId).toBe("user-1");
-    expect(mockState.savedPayload?.snapchat).toBe("https://snapchat.com/add/alice.snap");
-    expect(mockState.savedPayload?.facebook).toBe("https://www.facebook.com/alice.fb");
-    expect(mockState.savedPayload?.website).toBe("https://example.com/");
-    expect(mockState.savedPayload?._customization).toEqual({ accent_color: "#fe2c55" });
-    expect(mockState.savedPayload?._backgrounds).toEqual({ preset: "midnight" });
-    expect(mockState.savedPayload?._fb_page).toEqual({ pageCategory: "Creator" });
-    expect(mockState.savedPayload?._video_templates).toEqual([{ id: "tpl-1" }]);
+    expect(mockState.savedPayload?.["snapchat"]).toBe("https://snapchat.com/add/alice.snap");
+    expect(mockState.savedPayload?.["facebook"]).toBe("https://www.facebook.com/alice.fb");
+    expect(mockState.savedPayload?.["website"]).toBe("https://example.com/");
+    expect(mockState.savedPayload?.["_customization"]).toEqual({ accent_color: "#fe2c55" });
+    expect(mockState.savedPayload?.["_backgrounds"]).toEqual({ preset: "midnight" });
+    expect(mockState.savedPayload?.["_fb_page"]).toEqual({ pageCategory: "Creator" });
+    expect(mockState.savedPayload?.["_video_templates"]).toEqual([{ id: "tpl-1" }]);
     expect(refreshProfileMock).toHaveBeenCalledTimes(1);
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
@@ -186,14 +186,14 @@ describe("Snapchat and Facebook profile links", () => {
 
     expect("links" in merged).toBe(true);
     if (!("links" in merged)) return;
-    expect(merged.links.snapchat).toBe("https://snapchat.com/add/alice");
-    expect(merged.links.facebook).toBe("https://facebook.com/alice");
-    expect(merged.links.x).toBe("https://x.com/alice");
-    expect(merged.links.website).toBe("https://alice.dev/");
-    expect(merged.links._customization).toEqual({ accent_color: "#fe2c55" });
-    expect(merged.links._backgrounds).toEqual({ preset: "sunset" });
-    expect(merged.links._fb_page).toEqual({ pageCategory: "Artist" });
-    expect(merged.links._video_templates).toEqual([{ id: "t1" }]);
+    expect(merged.links["snapchat"]).toBe("https://snapchat.com/add/alice");
+    expect(merged.links["facebook"]).toBe("https://facebook.com/alice");
+    expect(merged.links["x"]).toBe("https://x.com/alice");
+    expect(merged.links["website"]).toBe("https://alice.dev/");
+    expect(merged.links["_customization"]).toEqual({ accent_color: "#fe2c55" });
+    expect(merged.links["_backgrounds"]).toEqual({ preset: "sunset" });
+    expect(merged.links["_fb_page"]).toEqual({ pageCategory: "Artist" });
+    expect(merged.links["_video_templates"]).toEqual([{ id: "t1" }]);
   });
 
   it("shows and copies the user's Coolerup profile link in EditProfileDialog", async () => {
@@ -241,9 +241,9 @@ describe("Snapchat and Facebook profile links", () => {
       expect(mockState.savedPayload).not.toBeNull();
     });
 
-    expect(mockState.savedPayload?.website).toBe("https://example.com/");
-    expect(mockState.savedPayload?.website_label).toBe("Main Site");
-    expect(mockState.savedPayload?.websites).toEqual([
+    expect(mockState.savedPayload?.["website"]).toBe("https://example.com/");
+    expect(mockState.savedPayload?.["website_label"]).toBe("Main Site");
+    expect(mockState.savedPayload?.["websites"]).toEqual([
       { url: "https://shop.alice.dev/", label: "Merch" },
       { url: "https://blog.alice.dev/" },
     ]);

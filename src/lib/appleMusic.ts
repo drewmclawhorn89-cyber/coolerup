@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { cacheSound, type Sound } from "@/lib/sounds";
+import { withAppleMusicSchema } from "@/lib/appleMusicDatabase";
 
 export function isAppleMusicUrl(url: string): boolean {
   try {
@@ -32,7 +33,8 @@ export const addAppleMusicSong = createServerFn({ method: "POST" })
     };
   })
   .handler(async ({ data, context }) => {
-    const { supabase: db, userId } = context;
+    const db = withAppleMusicSchema(context.supabase);
+    const userId = context.userId;
     const existing = await db
       .from("sounds")
       .select("*")
@@ -75,9 +77,10 @@ export const addAppleMusicSong = createServerFn({ method: "POST" })
 
 export async function getAppleMusicSongs(limit = 10, offset = 0): Promise<Sound[]> {
   const { supabase } = await import("@/integrations/supabase/client");
+  const db = withAppleMusicSchema(supabase);
   const safeLimit = Math.max(1, Math.min(200, limit));
   const from = Math.max(0, offset);
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from("sounds")
     .select("*")
     .eq("source", "apple")

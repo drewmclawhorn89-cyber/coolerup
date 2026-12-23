@@ -93,13 +93,13 @@ export function extractProfileWebsites(
 ): ProfileWebsiteInput[] {
   if (!rawLinks || typeof rawLinks !== "object") return [];
   const items: ProfileWebsiteInput[] = [];
-  const primaryUrl = typeof rawLinks.website === "string" ? rawLinks.website.trim() : "";
+  const primaryUrl = typeof rawLinks["website"] === "string" ? rawLinks["website"].trim() : "";
   const primaryLabel =
-    typeof rawLinks.website_label === "string" ? rawLinks.website_label.trim() : "";
+    typeof rawLinks["website_label"] === "string" ? rawLinks["website_label"].trim() : "";
   if (primaryUrl) {
     items.push({ url: primaryUrl, label: primaryLabel });
   }
-  const extra = rawLinks.websites;
+  const extra = rawLinks["websites"];
   if (Array.isArray(extra)) {
     for (const entry of extra) {
       if (typeof entry === "string") {
@@ -107,8 +107,8 @@ export function extractProfileWebsites(
         if (u) items.push({ url: u, label: "" });
       } else if (entry && typeof entry === "object") {
         const obj = entry as Record<string, unknown>;
-        const u = typeof obj.url === "string" ? obj.url.trim() : "";
-        const l = typeof obj.label === "string" ? obj.label.trim() : "";
+        const u = typeof obj["url"] === "string" ? obj["url"].trim() : "";
+        const l = typeof obj["label"] === "string" ? obj["label"].trim() : "";
         if (u) items.push({ url: u, label: l });
       }
     }
@@ -179,38 +179,39 @@ export function mergeProfileLinks(
     }
     const first = cleanedWebsites[0];
     if (first) {
-      cleanLinks.website = first.url;
+      cleanLinks["website"] = first.url;
       if (first.label) {
-        cleanLinks.website_label = first.label;
+        cleanLinks["website_label"] = first.label;
       }
       if (cleanedWebsites.length > 1) {
-        cleanLinks.websites = cleanedWebsites
+        cleanLinks["websites"] = cleanedWebsites
           .slice(1)
           .map((w) => (w.label ? { url: w.url, label: w.label } : { url: w.url }));
       }
     }
   } else {
     const preserveLabel =
-      typeof existingRawLinks?.website_label === "string"
-        ? existingRawLinks.website_label.trim().slice(0, 40)
+      typeof existingRawLinks?.["website_label"] === "string"
+        ? existingRawLinks["website_label"].trim().slice(0, 40)
         : "";
     if (
-      typeof cleanLinks.website === "string" &&
+      typeof cleanLinks["website"] === "string" &&
       preserveLabel &&
       checkCustomizationTextSafety(preserveLabel, "website label").safe
     ) {
-      cleanLinks.website_label = preserveLabel;
+      cleanLinks["website_label"] = preserveLabel;
     }
-    if (Array.isArray(existingRawLinks?.websites)) {
+    const existingExtras = existingRawLinks?.["websites"];
+    if (Array.isArray(existingExtras)) {
       const preservedExtras: Array<{ url: string; label?: string }> = [];
-      for (const entry of existingRawLinks.websites) {
+      for (const entry of existingExtras) {
         if (typeof entry === "string") {
           const valid = normalizeLink(entry);
           if (valid) preservedExtras.push({ url: valid });
         } else if (entry && typeof entry === "object") {
           const obj = entry as Record<string, unknown>;
-          const valid = typeof obj.url === "string" ? normalizeLink(obj.url) : null;
-          const lbl = typeof obj.label === "string" ? obj.label.trim().slice(0, 40) : "";
+          const valid = typeof obj["url"] === "string" ? normalizeLink(obj["url"]) : null;
+          const lbl = typeof obj["label"] === "string" ? obj["label"].trim().slice(0, 40) : "";
           if (valid) {
             preservedExtras.push(
               lbl && checkCustomizationTextSafety(lbl, "website label").safe
@@ -221,7 +222,7 @@ export function mergeProfileLinks(
         }
       }
       if (preservedExtras.length > 0) {
-        cleanLinks.websites = preservedExtras;
+        cleanLinks["websites"] = preservedExtras;
       }
     }
   }

@@ -89,12 +89,7 @@ async function hasSupabaseSessionToken(): Promise<boolean> {
 }
 
 async function hasSignedInAccount(): Promise<boolean> {
-  if (await hasSupabaseSessionToken()) return true;
-  try {
-    return localStorage.getItem("coolerup:fb-phone-active") === "1";
-  } catch {
-    return false;
-  }
+  return hasSupabaseSessionToken();
 }
 
 /**

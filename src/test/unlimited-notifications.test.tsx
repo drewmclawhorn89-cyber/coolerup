@@ -134,12 +134,6 @@ describe("unlimited notifications for signed-in accounts", () => {
     expect(await ensurePushSubscription()).toBe(false);
     expect(mocks.savePushSubscription).not.toHaveBeenCalled();
 
-    // Signed-in Firebase phone account succeeds without hitting Supabase auth middleware.
-    localStorage.setItem("coolerup:fb-phone-active", "1");
-    expect(await ensurePushSubscription()).toBe(true);
-    expect(mocks.savePushSubscription).not.toHaveBeenCalled();
-    localStorage.removeItem("coolerup:fb-phone-active");
-
     // Signed-in Supabase account subscribes and persists to server with no limit.
     mocks.getSession.mockResolvedValue({ data: { session: { access_token: "jwt-123" } } });
     expect(await ensurePushSubscription()).toBe(true);

@@ -6,9 +6,6 @@ import { KidsPinModal } from "@/components/KidsPinModal";
 import { sendPhoneCode, confirmPhoneCode, type PhoneConfirmation } from "@/lib/phoneAuth";
 import { explainAuthError, normalizePhone } from "@/lib/phone";
 import { EmailAuthForm } from "@/components/EmailAuthForm";
-import { supabase } from "@/integrations/supabase/client";
-import { isMockSupabaseClient } from "@/integrations/supabase/mock";
-import { useOptionalFirebase } from "@/lib/firebaseProvider";
 import { signInWithCoolerupOAuth } from "@/lib/googleAuth";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -295,12 +292,10 @@ function MicrosoftIcon() {
 
 export function PhoneAuthDialog() {
   const auth = useAuth();
-  const firebase = useOptionalFirebase();
   const launchChecked = useRef(false);
   const [open, setOpen] = useState(false);
   const [kidsPinOpen, setKidsPinOpen] = useState(false);
   const [oauthLoading, setOauthLoading] = useState<OAuthProvider | null>(null);
-  const usingFirebaseGoogle = Boolean(firebase && isMockSupabaseClient(supabase));
 
   useEffect(() => {
     const show = () => {
@@ -335,12 +330,6 @@ export function PhoneAuthDialog() {
     if (oauthLoading) return;
     setOauthLoading(provider);
     try {
-      if (provider === "google" && usingFirebaseGoogle && firebase) {
-        await firebase.signInWithGoogle();
-        handleSuccess();
-        return;
-      }
-
       const { error } = await signInWithCoolerupOAuth(provider, window.location.origin);
       if (error) {
         const msg = error.message || "";
@@ -352,8 +341,7 @@ export function PhoneAuthDialog() {
             { duration: 8000 },
           );
         } else {
-          // Raw Firebase strings ("Firebase: Error (auth/unauthorized-domain).")
-          // tell a user nothing actionable, so translate them first.
+          // Translate provider errors into something actionable.
           toast.error(explainAuthError(msg, `Couldn't sign in with ${label}`), {
             duration: 8000,
           });
@@ -376,12 +364,6 @@ export function PhoneAuthDialog() {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
           className="max-h-[calc(100dvh-2rem)] max-w-sm overflow-y-auto border-border bg-card"
-          onInteractOutside={(e) => {
-            const target = e.target as HTMLElement | null;
-            if (target?.closest?.('iframe[src*="recaptcha"], .g-recaptcha')) {
-              e.preventDefault();
-            }
-          }}
         >
           <DialogHeader>
             <DialogTitle>Sign in to coolerup</DialogTitle>
@@ -422,11 +404,6 @@ export function PhoneAuthDialog() {
               )}
               Continue with Google
             </Button>
-            {usingFirebaseGoogle && (
-              <p className="text-center text-[11px] text-muted-foreground">
-                Uses Firebase Google Sign-In and syncs with Firestore.
-              </p>
-            )}
             <Button
               type="button"
               variant="outline"

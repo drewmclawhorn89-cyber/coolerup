@@ -62,3 +62,4 @@
 - Apply story highlight SQL through the managed migration tool; source SQL files alone do not create Cloud tables.
 - Row-visibility policies compare each row against per-statement lists from app_private.* helpers and wrap caller-only checks in (select ...); a function call per row made feed reads take seconds.
 - For You order comes from public.personalized_feed_ids() (security invoker, so video RLS applies; signals via app_private helpers); loop.ts keeps the client shuffle as fallback.
+- No Firebase or Google Meet; Cloud owns accounts and data.

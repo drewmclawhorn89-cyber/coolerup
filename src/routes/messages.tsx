@@ -612,13 +612,6 @@ function Messages() {
               </Link>
               <h1 className="font-display text-xl text-white">Messages</h1>
             </div>
-            <Link
-              to="/meet"
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/15"
-            >
-              <VideoIcon className="h-3.5 w-3.5 text-primary" />
-              Meet
-            </Link>
           </div>
           <input
             value={toUser}

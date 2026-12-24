@@ -100,7 +100,7 @@ export function explainAuthError(message: string, fallback: string, code?: strin
 
   if (c === "auth/unauthorized-domain" || m.includes("unauthorized-domain")) {
     const host = typeof window !== "undefined" ? window.location.hostname : "this domain";
-    return `${host} isn't authorized for popup sign-in yet. Authorize this domain in Firebase Auth settings or try another method.`;
+    return `${host} isn't authorized for popup sign-in yet. Use another sign-in method or try again from the published app.`;
   }
 
   if (c === "auth/popup-blocked" || m.includes("popup-blocked")) {
@@ -117,7 +117,7 @@ export function explainAuthError(message: string, fallback: string, code?: strin
   }
 
   if (c === "auth/network-request-failed" || m.includes("network-request-failed")) {
-    return "Couldn't reach Firebase sign-in servers. Check your connection and try again.";
+    return "Couldn't reach the sign-in service. Check your connection and try again.";
   }
 
   if (c === "auth/captcha-check-failed" || m.includes("captcha")) {

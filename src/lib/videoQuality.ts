@@ -484,7 +484,7 @@ export async function createQualityVersions(original: File | string): Promise<Qu
 /**
  * Spread the database-persisted rendition URLs into the shape `videos` accepts.
  * Note: 4K & 8K play from the untouched `video_url` (and `video_8k_url` /
- * `video_4k_url` when hydrated on read) so strict DB/Firestore schemas without
+ * `video_4k_url` when hydrated on read) so strict database schemas without
  * 4K/8K columns never reject inserts.
  */
 export function qualityColumns(urls: QualityUrls) {

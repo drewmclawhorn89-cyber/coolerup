@@ -1,7 +1,7 @@
 # Fix all logins + fix all errors
 
 ## Auth / login paths
-- [x] Phone (Firebase SMS) sign-in dialog no longer slams shut on re-render
+- [x] Phone sign-in dialog no longer slams shut on re-render
 - [x] Email + password tab verified against the same dialog state machine
 - [x] Google / Apple / Microsoft OAuth buttons verified (popup + redirect broker)
 - [x] Coolerup Kids PIN entry reachable while already signed in

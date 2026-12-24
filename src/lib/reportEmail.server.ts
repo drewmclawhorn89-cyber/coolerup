@@ -433,7 +433,7 @@ async function sendViaEmailProviders(
     }
   }
 
-  // 5. Webhook (e.g. Firebase Cloud Function / Relay webhook)
+  // 5. Webhook (e.g. an automation relay webhook)
   if (cfg.webhookUrl) {
     try {
       const res = await fetch(cfg.webhookUrl, {

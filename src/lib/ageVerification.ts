@@ -252,8 +252,8 @@ async function loadAgeVerificationUncached(): Promise<AgeVerification> {
 
   const region = await regionPromise;
   if (error || !row) {
-    // The migration or Supabase session may not be active (e.g. preview or
-    // Firebase phone auth). Keep 18+ adult access locked, and only require the
+    // The migration or account session may not be active. Keep 18+ adult
+    // access locked, and only require the
     // 16+ UK check if the server explicitly confirmed the caller is in GB.
     return { ...EMPTY, idRequired: region.resolved ? region.idRequired : false };
   }

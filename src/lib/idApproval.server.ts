@@ -5,8 +5,7 @@ export const ID_APPROVAL_REQUIRED_MESSAGE = "Your ID must be approved before you
 
 /**
  * Whether an account may use the app: an admin approved its ID, or it is an
- * admin or a labeled bot. Fails closed when Supabase is configured, and
- * mirrors Firestore `account_id_approved` when running on Firebase.
+ * admin or a labeled bot. Fails closed when the Cloud backend is configured.
  */
 export async function isIdApproved(userId: string): Promise<boolean> {
   if (!hasServerSupabase()) return Boolean(userId);

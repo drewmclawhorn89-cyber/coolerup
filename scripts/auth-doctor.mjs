@@ -3,8 +3,8 @@
  * Coolerup auth doctor.
  *
  * Every sign-in path is backed by a third-party console setting that code
- * cannot change: Supabase provider credentials, Firebase authorised domains,
- * and the SMS provider's billing state. When one of them lapses, the app just
+ * cannot change: Cloud provider credentials and the SMS provider's billing
+ * state. When one of them lapses, the app just
  * says "login failed" and the real cause is invisible.
  *
  * This script probes each backend directly and prints what is actually broken,
@@ -130,16 +130,6 @@ async function checkPhone() {
   record("Phone SMS (Supabase/Twilio)", UNKNOWN, `${res.status}: ${msg || "no detail"}`);
 }
 
-function checkFirebase() {
-  // Authorised domains live behind the Firebase Admin API, which needs a
-  // service account. Without one we can only state the requirement.
-  record(
-    "Firebase (Google/Apple/Microsoft/Phone)",
-    UNKNOWN,
-    "cannot verify without a service account — confirm the deploy host is listed in Authentication → Settings → Authorized domains",
-  );
-}
-
 function print() {
   const width = Math.max(...rows.map((r) => r.path.length));
   console.log("");
@@ -184,5 +174,4 @@ await checkOAuth("google", "Google (Supabase OAuth)");
 await checkOAuth("apple", "Apple (Supabase OAuth)");
 await checkOAuth("azure", "Microsoft (Supabase OAuth)");
 await checkPhone();
-checkFirebase();
 print();

@@ -2,14 +2,11 @@ import { useState, type FormEvent } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { isMockSupabaseClient } from "@/integrations/supabase/mock";
-import { useOptionalFirebase } from "@/lib/firebaseProvider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 export function EmailAuthForm({ onSuccess }: { onSuccess: () => void }) {
-  const firebase = useOptionalFirebase();
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -17,13 +14,6 @@ export function EmailAuthForm({ onSuccess }: { onSuccess: () => void }) {
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (firebase && isMockSupabaseClient(supabase)) {
-      toast.error(
-        "Email/password sign-in isn't enabled in this preview — click Continue with Google below to sign in with Firebase.",
-        { duration: 8000 },
-      );
-      return;
-    }
     const address = email.trim();
     if (!address || password.length < 6) {
       toast.error("Enter your email and a password of at least 6 characters");

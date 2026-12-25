@@ -1,10 +1,10 @@
-import { defineSchedule, hourly, registerWorkflows } from "@lovable.dev/workflows-sdk";
+import { daily, defineSchedule, registerWorkflows } from "@lovable.dev/workflows-sdk";
 import { botActivity } from "./bot-activity";
 
 const botSchedule = defineSchedule({
   id: "bot-activity-hourly",
   workflow: botActivity,
-  cadence: hourly(),
+  cadence: daily({ at: [14] }),
   timeZone: "UTC",
   input: {},
   overlapPolicy: "skip",

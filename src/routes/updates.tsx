@@ -59,6 +59,7 @@ function UpdatesPage() {
   useEffect(() => {
     let alive = true;
     const refresh = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       void fetchPublicSiteStats().then((next) => {
         if (alive && next) setStats(next);
       });
@@ -67,7 +68,7 @@ function UpdatesPage() {
     const unsubscribe = onSiteStatsUpdated((next) => {
       if (alive) setStats(next);
     });
-    const timer = window.setInterval(refresh, 30_000);
+    const timer = window.setInterval(refresh, 60_000);
     return () => {
       alive = false;
       unsubscribe();

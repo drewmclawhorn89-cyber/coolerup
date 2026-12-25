@@ -1,11 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
 import {
+  CHRISTMAS_LIVE_CLOCK_EVENT,
   CHRISTMAS_LIVE_SLUG,
   CHRISTMAS_LIVE_TITLE,
-  useChristmasLiveClock,
+  christmasLiveNow,
 } from "@/lib/christmasLive";
 
 /**
@@ -24,8 +25,7 @@ const ALERTS = [
     id: "day-before",
     column: "reminded_day_before" as const,
     // Dec 24 18:00 -> Dec 25 00:00
-    matches: (now: Date) =>
-      now.getMonth() === 11 && now.getDate() === 24 && now.getHours() >= 18,
+    matches: (now: Date) => now.getMonth() === 11 && now.getDate() === 24 && now.getHours() >= 18,
     title: "Christmas Live tomorrow! 🎄",
     body: "Coolerup Christmas Live starts Dec 25 at 6 PM.",
   },
@@ -43,8 +43,27 @@ const ALERTS = [
 ];
 
 export function ChristmasLiveAlerts({ userId }: { userId?: string | undefined }) {
-  const now = useChristmasLiveClock();
+  const [now, setNow] = useState<Date>(() => christmasLiveNow());
   const fired = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!userId) return;
+    const sync = () => setNow(christmasLiveNow());
+    sync();
+    const timer = window.setInterval(sync, 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") sync();
+    };
+    window.addEventListener(CHRISTMAS_LIVE_CLOCK_EVENT, sync);
+    window.addEventListener("storage", sync);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener(CHRISTMAS_LIVE_CLOCK_EVENT, sync);
+      window.removeEventListener("storage", sync);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [userId]);
 
   useEffect(() => {
     if (!userId) return;

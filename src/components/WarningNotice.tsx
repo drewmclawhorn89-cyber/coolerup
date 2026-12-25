@@ -35,7 +35,10 @@ export function WarningNotice() {
         if (alive && data) setStatus(data as unknown as StrikeStatus);
       });
     load();
-    const t = window.setInterval(load, 60_000);
+    const t = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      load();
+    }, 5 * 60_000);
     try {
       setDismissedAt(Number(window.localStorage.getItem(`${DISMISS_KEY}.${userId}`) ?? 0));
     } catch {
@@ -59,7 +62,8 @@ export function WarningNotice() {
     }
   };
 
-  const reason = (status?.last_reason ?? "").replace(/^Auto Ban:\s*/, "") || "Breaking Coolerup rules";
+  const reason =
+    (status?.last_reason ?? "").replace(/^Auto Ban:\s*/, "") || "Breaking Coolerup rules";
   const until = status?.muted_until ? new Date(status.muted_until).toLocaleString() : null;
   const detail =
     count >= 3 || status?.is_permanent
@@ -70,15 +74,28 @@ export function WarningNotice() {
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 px-4">
-      <div role="alertdialog" aria-label={`Warning ${count}/3`} className="relative w-full max-w-sm rounded-2xl border border-[#FE2C55]/50 bg-black p-5 text-white shadow-xl">
-        <button type="button" onClick={dismiss} aria-label="Close warning" className="absolute right-3 top-3 rounded-full p-1 text-white/60 hover:text-white">
+      <div
+        role="alertdialog"
+        aria-label={`Warning ${count}/3`}
+        className="relative w-full max-w-sm rounded-2xl border border-[#FE2C55]/50 bg-black p-5 text-white shadow-xl"
+      >
+        <button
+          type="button"
+          onClick={dismiss}
+          aria-label="Close warning"
+          className="absolute right-3 top-3 rounded-full p-1 text-white/60 hover:text-white"
+        >
           <X className="h-5 w-5" />
         </button>
         <AlertTriangle className="h-8 w-8 text-[#FE2C55]" />
         <p className="mt-3 text-xl font-bold text-[#FE2C55]">Warning {count}/3</p>
         <p className="mt-1 font-semibold">{reason}</p>
         <p className="mt-2 text-sm text-white/80">{detail}</p>
-        <button type="button" onClick={dismiss} className="mt-5 w-full rounded-full bg-[#FE2C55] py-3 font-bold text-white">
+        <button
+          type="button"
+          onClick={dismiss}
+          className="mt-5 w-full rounded-full bg-[#FE2C55] py-3 font-bold text-white"
+        >
           I understand
         </button>
       </div>

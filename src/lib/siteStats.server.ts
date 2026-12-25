@@ -23,12 +23,19 @@ type VisitorTrackerState = {
   peakActiveUsers: number;
 };
 
+const SUPABASE_COUNTS_CACHE_MS = 60_000;
+
 const tracker: VisitorTrackerState = {
   activeVisitors: new Map(),
   seenVisitorIds: new Set(),
   overflowSeenCount: 0,
   peakActiveUsers: 0,
 };
+
+let cachedSupabaseCounts: {
+  at: number;
+  value: { profilesCount: number; onlinePresenceCount: number } | null;
+} | null = null;
 
 function isValidOpaqueVisitorId(id: unknown): id is string {
   return typeof id === "string" && /^[a-zA-Z0-9_-]{8,128}$/.test(id);
@@ -61,6 +68,7 @@ export function resetSiteStatsForTests(): void {
   tracker.seenVisitorIds.clear();
   tracker.overflowSeenCount = 0;
   tracker.peakActiveUsers = 0;
+  cachedSupabaseCounts = null;
 }
 
 export async function recordServerVisitorPing(input: {
@@ -81,6 +89,10 @@ export async function recordServerVisitorPing(input: {
 
   if (tracker.activeVisitors.size > tracker.peakActiveUsers) {
     tracker.peakActiveUsers = tracker.activeVisitors.size;
+  }
+
+  if (input.active === false) {
+    return buildPublicSiteStatsFromCounts(now, cachedSupabaseCounts?.value ?? null);
   }
 
   return getPublicSiteStats();
@@ -161,12 +173,19 @@ async function fetchSupabaseStatsCounts(nowMs: number): Promise<{
   }
 }
 
-export async function getPublicSiteStats(): Promise<PublicSiteStats> {
-  const now = Date.now();
-  pruneExpiredVisitors(now);
+async function getCachedSupabaseStatsCounts(nowMs: number) {
+  if (cachedSupabaseCounts && nowMs - cachedSupabaseCounts.at < SUPABASE_COUNTS_CACHE_MS) {
+    return cachedSupabaseCounts.value;
+  }
+  const value = await fetchSupabaseStatsCounts(nowMs);
+  cachedSupabaseCounts = { at: nowMs, value };
+  return value;
+}
 
-  const sbStats = await fetchSupabaseStatsCounts(now);
-
+function buildPublicSiteStatsFromCounts(
+  now: number,
+  sbStats: { profilesCount: number; onlinePresenceCount: number } | null,
+): PublicSiteStats {
   const registeredAccounts = sbStats?.profilesCount ?? 0;
   const activeUsersNow = Math.max(tracker.activeVisitors.size, sbStats?.onlinePresenceCount ?? 0);
   const totalPeopleVisited = Math.max(
@@ -181,4 +200,12 @@ export async function getPublicSiteStats(): Promise<PublicSiteStats> {
     registeredAccounts,
     measuredAt: new Date(now).toISOString(),
   };
+}
+
+export async function getPublicSiteStats(): Promise<PublicSiteStats> {
+  const now = Date.now();
+  pruneExpiredVisitors(now);
+
+  const sbStats = await getCachedSupabaseStatsCounts(now);
+  return buildPublicSiteStatsFromCounts(now, sbStats);
 }

@@ -2,7 +2,8 @@ import { useEffect } from "react";
 import type { PublicSiteStats } from "@/lib/siteStats.server";
 
 const VISITOR_ID_KEY = "coolerup:visitor-id:v1";
-const HEARTBEAT_INTERVAL_MS = 90_000;
+const HEARTBEAT_INTERVAL_MS = 3 * 60_000;
+const MIN_REPING_GAP_MS = 60_000;
 const STATS_UPDATED_EVENT = "coolerup:site-stats-updated";
 
 function createAnonymousVisitorId(): string {
@@ -81,20 +82,24 @@ export function useSiteStatsHeartbeat(): void {
   useEffect(() => {
     if (typeof window === "undefined" || import.meta.env.MODE === "test") return;
 
-    const pingActive = () => {
+    let lastPingAt = 0;
+    const pingActive = (force = false) => {
       if (document.visibilityState === "hidden") return;
+      const now = Date.now();
+      if (!force && now - lastPingAt < MIN_REPING_GAP_MS) return;
+      lastPingAt = now;
       void pingSiteStatsHeartbeat({ active: true });
     };
 
-    pingActive();
-    const timer = window.setInterval(pingActive, HEARTBEAT_INTERVAL_MS);
+    pingActive(true);
+    const timer = window.setInterval(() => pingActive(true), HEARTBEAT_INTERVAL_MS);
 
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
-        pingActive();
+        pingActive(false);
       }
     };
-    const onOnline = () => pingActive();
+    const onOnline = () => pingActive(false);
     const onPageHide = () => {
       void pingSiteStatsHeartbeat({ active: false, keepalive: true });
     };

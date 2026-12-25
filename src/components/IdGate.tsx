@@ -153,9 +153,20 @@ export function IdGate({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!userId || access === "checking") return;
     const recheck = () => void load(true);
-    const id = window.setInterval(recheck, 30_000);
-    window.addEventListener("focus", recheck);
     window.addEventListener("coolerup:country-test-mode", recheck);
+
+    if (access === "open") {
+      return () => {
+        window.removeEventListener("coolerup:country-test-mode", recheck);
+      };
+    }
+
+    const visibleRecheck = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      recheck();
+    };
+    const id = window.setInterval(visibleRecheck, 60_000);
+    window.addEventListener("focus", recheck);
     return () => {
       window.clearInterval(id);
       window.removeEventListener("focus", recheck);

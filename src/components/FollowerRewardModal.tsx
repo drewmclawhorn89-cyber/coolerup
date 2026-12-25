@@ -151,8 +151,14 @@ export function FollowerRewardWatcher() {
 
   useEffect(() => {
     if (!userId) return;
+    let lastFocusCheckAt = Date.now();
     void claim();
-    const onFocus = () => void claim();
+    const onFocus = () => {
+      const now = Date.now();
+      if (now - lastFocusCheckAt < 60_000) return;
+      lastFocusCheckAt = now;
+      void claim();
+    };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [userId, claim]);

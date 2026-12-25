@@ -149,7 +149,10 @@ export function ShopPanel({
 
   useEffect(() => {
     if (!handle || !hasPendingOrders) return;
-    const timer = window.setInterval(() => void fetchOrders(), 6_000);
+    const timer = window.setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void fetchOrders();
+    }, 30_000);
     return () => window.clearInterval(timer);
   }, [handle, hasPendingOrders, fetchOrders]);
 
@@ -351,7 +354,9 @@ export function ShopPanel({
               Create a listing with photos, price, category, and location
             </span>
           </span>
-          <span aria-hidden="true" className="text-xl text-white">&rarr;</span>
+          <span aria-hidden="true" className="text-xl text-white">
+            &rarr;
+          </span>
         </a>
       </div>
 

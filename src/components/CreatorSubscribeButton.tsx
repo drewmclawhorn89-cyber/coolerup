@@ -50,7 +50,7 @@ export function CreatorSubscribeButton({
       if (error) throw error;
       return data?.find((row) => paidMembershipActive(row.status, row.paid_until)) ?? null;
     },
-    refetchInterval: 30000,
+    refetchInterval: 3 * 60_000,
   });
 
   const invalidateMembershipQueries = useCallback(() => {

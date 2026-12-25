@@ -133,7 +133,7 @@ function normaliseStatus(value: unknown): AgeVerificationStatus {
   return value === "pending" || value === "approved" || value === "rejected" ? value : "none";
 }
 
-const AGE_VERIFICATION_TTL_MS = 2 * 60_000;
+const AGE_VERIFICATION_TTL_MS = 10 * 60_000;
 let cachedAgeVerification: { value: AgeVerification; at: number } | null = null;
 let inflightAgeVerification: Promise<AgeVerification> | null = null;
 

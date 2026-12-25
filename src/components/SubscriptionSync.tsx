@@ -32,7 +32,11 @@ export function SubscriptionSync() {
       void refreshLifetime(handle);
     }
 
+    let lastFocusSyncAt = Date.now();
     const onFocus = () => {
+      const now = Date.now();
+      if (now - lastFocusSyncAt < 60_000) return;
+      lastFocusSyncAt = now;
       void loadAccountSubscription(userId, handle);
       if (handle) void refreshLifetime(handle);
     };

@@ -28,14 +28,14 @@ function MemberMedia({ post }: { post: MemberPost }) {
     const refresh = async () => {
       const { data, error } = await supabase.storage
         .from(MEMBER_MEDIA_BUCKET)
-        .createSignedUrl(post.media_path, 60);
+        .createSignedUrl(post.media_path, 3600);
       if (alive) {
         setFailed(Boolean(error));
         setUrl(data?.signedUrl ?? "");
       }
     };
     void refresh();
-    const timer = setInterval(() => void refresh(), 45000);
+    const timer = setInterval(() => void refresh(), 45 * 60_000);
     return () => {
       alive = false;
       clearInterval(timer);
@@ -91,7 +91,7 @@ export function MemberPosts({ creatorId, isOwn }: { creatorId: string; isOwn: bo
       if (error) throw error;
       return data;
     },
-    refetchInterval: 30000,
+    refetchInterval: 3 * 60_000,
   });
   const canRead = Boolean(auth.user) && (isOwn || access.data === true);
   const key = ["creator-member-posts", creatorId, auth.user?.id, env];
@@ -109,7 +109,7 @@ export function MemberPosts({ creatorId, isOwn }: { creatorId: string; isOwn: bo
       if (error) throw error;
       return data;
     },
-    refetchInterval: 45000,
+    refetchInterval: 3 * 60_000,
   });
   async function publish() {
     if (!auth.user || !file) return;

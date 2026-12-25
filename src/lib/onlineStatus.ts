@@ -453,6 +453,14 @@ function parseTimestampMs(raw: unknown): number | null {
 
 // --- Supabase Table Persistence (Optional, Migration-Backed) -----------------
 
+let lastPresenceDbWrite: {
+  userId: string;
+  isOnline: boolean;
+  showOnline: boolean;
+  at: number;
+} | null = null;
+const PRESENCE_DB_WRITE_INTERVAL_MS = 4 * 60_000;
+
 async function writePresenceToSupabaseTable(
   userId: string | undefined,
   handle: string,
@@ -461,10 +469,21 @@ async function writePresenceToSupabaseTable(
   showOnline: boolean,
 ): Promise<void> {
   if (supabaseTableUnavailable || !userId) return;
+  const safeOnline = showOnline ? Boolean(isOnline) : false;
+  const now = Date.now();
+  if (
+    lastPresenceDbWrite &&
+    lastPresenceDbWrite.userId === userId &&
+    lastPresenceDbWrite.isOnline === safeOnline &&
+    lastPresenceDbWrite.showOnline === showOnline &&
+    now - lastPresenceDbWrite.at < PRESENCE_DB_WRITE_INTERVAL_MS
+  ) {
+    return;
+  }
   try {
     const { data: sessionData } = await supabase.auth.getSession();
     if (!sessionData.session?.user?.id || sessionData.session.user.id !== userId) return;
-    const safeOnline = showOnline ? Boolean(isOnline) : false;
+    lastPresenceDbWrite = { userId, isOnline: safeOnline, showOnline, at: now };
     const { error } = await (
       supabase as unknown as {
         from: (table: string) => {
@@ -598,7 +617,6 @@ export function publishPresenceState(input: PublishPresenceInput): void {
     input.lastActive,
     input.showOnline,
   );
-
 }
 
 // --- Testable Activity & Inactivity Tracker ----------------------------------

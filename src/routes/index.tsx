@@ -980,7 +980,7 @@ function Index() {
         hiddenAt = Date.now();
         return;
       }
-      if (!hiddenAt || Date.now() - hiddenAt < 60_000) return;
+      if (!hiddenAt || Date.now() - hiddenAt < 5 * 60_000) return;
       hiddenAt = 0;
       if (!navigator.onLine) return;
       resetFeedOrder();

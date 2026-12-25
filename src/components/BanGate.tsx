@@ -71,16 +71,24 @@ export function BanGate({ children }: { children: React.ReactNode }) {
     void check();
   }, [ready, user, check]);
 
-  // Re-check when the tab regains focus and every 60s, so a ban applied while
-  // the app is open takes effect without a hard refresh.
+  // Re-check when the tab regains focus (throttled) and every 5m while visible,
+  // so a ban applied while the app is open takes effect without a hard refresh.
   useEffect(() => {
     if (!user) return;
-    const recheck = () => void check();
-    const id = window.setInterval(recheck, 60_000);
-    window.addEventListener("focus", recheck);
+    let lastRecheckAt = Date.now();
+    const recheck = (force = false) => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      const now = Date.now();
+      if (!force && now - lastRecheckAt < 60_000) return;
+      lastRecheckAt = now;
+      void check();
+    };
+    const onFocus = () => recheck(false);
+    const id = window.setInterval(() => recheck(true), 5 * 60_000);
+    window.addEventListener("focus", onFocus);
     return () => {
       window.clearInterval(id);
-      window.removeEventListener("focus", recheck);
+      window.removeEventListener("focus", onFocus);
     };
   }, [user, check]);
 

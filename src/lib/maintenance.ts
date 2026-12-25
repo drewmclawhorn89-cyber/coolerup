@@ -109,13 +109,18 @@ export type StatusWatcherOptions = {
  * single dropped request doesn't flash the app back on mid-maintenance.
  */
 export function watchAppStatus(options: StatusWatcherOptions): () => void {
-  const { onChange, intervalMs = 15_000, probe = fetchAppStatus } = options;
+  const { onChange, intervalMs = 5 * 60_000, probe = fetchAppStatus } = options;
   let stopped = false;
   let last: AppStatus | null = null;
+  let lastCheckAt = 0;
   let timer: ReturnType<typeof setInterval> | null = null;
 
-  const check = async () => {
+  const check = async (fromVisibility = false) => {
     if (stopped) return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    const now = Date.now();
+    if (fromVisibility && now - lastCheckAt < 60_000) return;
+    lastCheckAt = now;
     const next = await probe();
     if (stopped || !next) return;
     if (last && last.maintenance === next.maintenance && last.message === next.message) return;
@@ -127,7 +132,7 @@ export function watchAppStatus(options: StatusWatcherOptions): () => void {
   timer = setInterval(() => void check(), intervalMs);
 
   const onVisible = () => {
-    if (document.visibilityState === "visible") void check();
+    if (document.visibilityState === "visible") void check(true);
   };
   if (typeof document !== "undefined") {
     document.addEventListener("visibilitychange", onVisible);

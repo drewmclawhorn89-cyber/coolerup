@@ -53,17 +53,7 @@ function rememberPing(): void {
  * hydration, so it does not compete with first paint.
  */
 export function pingTikTokSync(): void {
-  if (typeof window === "undefined") return;
-  if (recentlyPinged()) return;
-
-  rememberPing();
-
-  // `keepalive` lets the request finish even if the user navigates away.
-  void fetch("/api/tiktok/heartbeat", {
-    method: "GET",
-    headers: { accept: "application/json" },
-    keepalive: true,
-  }).catch(() => {
-    /* offline, blocked, or server down — the next load tries again */
-  });
+  // TikTok sync runs on the authenticated server cron schedule (`/api/public/jobs/tiktok-sync`);
+  // `/api/tiktok/heartbeat` requires a server-only bearer token, so pinging it from browsers only
+  // wastes server function invocations with 401 responses.
 }

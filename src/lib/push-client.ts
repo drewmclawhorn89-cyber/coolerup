@@ -79,17 +79,36 @@ async function registerServiceWorker(): Promise<ServiceWorkerRegistration> {
   return reg;
 }
 
-async function hasSupabaseSessionToken(): Promise<boolean> {
+let lastSyncedPushSignature: string | null = null;
+const PUSH_SYNC_KEY = "coolerup:push-synced-sig:v1";
+
+function readSyncedPushSignature(): string | null {
+  if (lastSyncedPushSignature) return lastSyncedPushSignature;
   try {
-    const { data } = await supabase.auth.getSession();
-    return Boolean(data.session?.access_token);
+    return typeof sessionStorage !== "undefined" ? sessionStorage.getItem(PUSH_SYNC_KEY) : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
-async function hasSignedInAccount(): Promise<boolean> {
-  return hasSupabaseSessionToken();
+function writeSyncedPushSignature(sig: string | null): void {
+  lastSyncedPushSignature = sig;
+  try {
+    if (typeof sessionStorage === "undefined") return;
+    if (sig) sessionStorage.setItem(PUSH_SYNC_KEY, sig);
+    else sessionStorage.removeItem(PUSH_SYNC_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+async function hasSupabaseSessionToken(): Promise<string | null> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    return data.session?.access_token ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -101,7 +120,8 @@ async function hasSignedInAccount(): Promise<boolean> {
  */
 export async function ensurePushSubscription(): Promise<boolean> {
   if (!pushSupported() || !VAPID_PUBLIC_KEY) return false;
-  if (!(await hasSignedInAccount())) return false;
+  const accessToken = await hasSupabaseSessionToken();
+  if (!accessToken) return false;
 
   if (Notification.permission === "default") {
     const permission = await Notification.requestPermission();
@@ -124,8 +144,10 @@ export async function ensurePushSubscription(): Promise<boolean> {
     const auth = json.keys?.["auth"];
     if (!json.endpoint || !p256dh || !auth) return false;
 
-    if (await hasSupabaseSessionToken()) {
+    const sig = `${json.endpoint}|${p256dh}|${auth}`;
+    if (readSyncedPushSignature() !== sig) {
       await savePushSubscription({ data: { endpoint: json.endpoint, p256dh, auth } });
+      writeSyncedPushSignature(sig);
     }
     return true;
   } catch {
@@ -142,6 +164,7 @@ export async function disablePushSubscription(): Promise<void> {
   try {
     const reg = await navigator.serviceWorker.getRegistration("/sw.js");
     const sub = await reg?.pushManager.getSubscription();
+    writeSyncedPushSignature(null);
     if (!sub) return;
     const endpoint = sub.endpoint;
     await sub.unsubscribe();

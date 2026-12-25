@@ -58,14 +58,18 @@ export type UpdateWatcherOptions = {
  * Returns a cleanup function.
  */
 export function watchForUpdate(options: UpdateWatcherOptions): () => void {
-  const { onStale, intervalMs = 60_000, probe, clientBuild = appBuildId() } = options;
+  const { onStale, intervalMs = 10 * 60_000, probe, clientBuild = appBuildId() } = options;
   let stopped = false;
   let fired = false;
+  let lastCheckAt = 0;
   let timer: ReturnType<typeof setInterval> | null = null;
 
-  const check = async () => {
+  const check = async (fromVisibility = false) => {
     if (stopped || fired) return;
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    const now = Date.now();
+    if (fromVisibility && now - lastCheckAt < 60_000) return;
+    lastCheckAt = now;
     try {
       const serverBuild = probe ? await probe() : await defaultProbe();
       if (stopped || fired) return;
@@ -82,7 +86,7 @@ export function watchForUpdate(options: UpdateWatcherOptions): () => void {
   timer = setInterval(() => void check(), intervalMs);
 
   const onVisible = () => {
-    if (document.visibilityState === "visible") void check();
+    if (document.visibilityState === "visible") void check(true);
   };
   if (typeof document !== "undefined") {
     document.addEventListener("visibilitychange", onVisible);

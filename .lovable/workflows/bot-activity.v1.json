@@ -10,7 +10,9 @@
       "schedule": {
         "cadence": {
           "daily": {
-            "hours": [14]
+            "hours": [
+              14
+            ]
           }
         },
         "timeZone": "UTC",

@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
   const channel = {
@@ -136,6 +136,10 @@ describe("Christmas Live event page", () => {
     window.localStorage.clear();
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("lists the three real singers before Dec 25", () => {
     render(<EventPage />);
     expect(screen.getByText(/Singers: @maya_sings, @jordanlive, @calebmusic/)).toBeTruthy();
@@ -163,5 +167,22 @@ describe("Christmas Live event page", () => {
     render(<EventPage />);
     expect(screen.getAllByText(/Bring on stage/i).length).toBeGreaterThan(0);
     expect(screen.getByText("Next singer")).toBeTruthy();
+  });
+
+  it("does not show a next-year countdown after the stage closes", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-28T12:00:00"));
+    render(<EventPage />);
+    expect(screen.queryByText(/Next one opens in/i)).toBeNull();
+    expect(screen.queryByText(/Stage opens in/i)).toBeNull();
+    expect(screen.getByText("The next countdown starts November 1.")).toBeTruthy();
+  });
+
+  it("shows the stage countdown again on November 1", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2027-11-01T00:00:00"));
+    render(<EventPage />);
+    expect(screen.getByText("Stage opens in")).toBeTruthy();
+    expect(screen.queryByText("The next countdown starts November 1.")).toBeNull();
   });
 });

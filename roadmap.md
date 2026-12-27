@@ -1,5 +1,6 @@
 # Roadmap
 
+- [ ] Hide the next-year Christmas countdown after Christmas Live ends; bring it back on November 1 on the home banner and event page.
 - [x] Remove Firebase and Google Meet: deleted their integrations, packages, configuration, page and navigation; Cloud accounts/data remain in use. Build OK, 41 focused tests passed, and preview checks found no Google Meet page/menu or Firebase/Meet service requests.
 - [x] Include 4K Ultra HD with Pro and 8K/4K with VIP only; retired separate Ultra HD add-ons, updated quality gates, checkout and upgrade prompts, and preserved historical payment records. Paid/trial entitlement, plan-screen, playback, capture and historical-payment tests pass; build OK.
 

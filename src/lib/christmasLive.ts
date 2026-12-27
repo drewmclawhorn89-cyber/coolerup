@@ -11,7 +11,7 @@
  *
  *   Dec 25, 6:00 PM   -> stage opens
  *   Dec 27, 6:00 PM   -> stage closes (48 hours later, Sunday)
- *   Dec 27, 6:00 PM+  -> "See you next Christmas Dec 25, <next year>"
+ *   Dec 27, 6:00 PM+  -> next-year countdown hidden until Nov 1
  *
  * Keep this file free of React APIs at module scope. The hook is at the bottom.
  */
@@ -135,6 +135,21 @@ export function christmasLivePhase(now: Date = christmasLiveNow()): ChristmasLiv
   if (now < start) return "before";
   if (now <= end) return "live";
   return "after";
+}
+
+/** True while the home Christmas banner should be visible. */
+export function isChristmasBannerVisible(now: Date = christmasLiveNow()): boolean {
+  const seasonStart = new Date(now.getFullYear(), 10, 1, 0, 0, 0, 0);
+  return now >= seasonStart && now <= christmasLiveWindow(now.getFullYear()).end;
+}
+
+/**
+ * True while the event page may count down to this year's stage.
+ * After the stage closes, the next-year countdown stays hidden until Nov 1.
+ */
+export function isChristmasLiveCountdownVisible(now: Date = christmasLiveNow()): boolean {
+  const seasonStart = new Date(now.getFullYear(), 10, 1, 0, 0, 0, 0);
+  return christmasLivePhase(now) === "before" && now >= seasonStart;
 }
 
 /**
@@ -289,7 +304,7 @@ export const CHRISTMAS_LIVE_TEST_PRESETS: ChristmasLiveTestPreset[] = [
   {
     id: "after",
     label: "Dec 27, 6:00 PM — stage closes",
-    expect: "Strip reads “See you next Christmas …”",
+    expect: "Banner hidden; the event page says the next countdown starts November 1",
     phase: "after",
   },
 ];

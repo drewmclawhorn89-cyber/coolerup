@@ -84,10 +84,10 @@ describe("ChristmasCountdown", () => {
     expect(container.textContent).toContain("Coolerup Christmas Live is on now");
   });
 
-  it("says see you next Christmas after Dec 27 2026", () => {
+  it("hides the next-year countdown after Dec 27 2026", () => {
     vi.setSystemTime(new Date("2026-12-28T12:00:00"));
     const { container } = render(<ChristmasCountdown />);
-    expect(container.textContent).toContain("See you next Christmas Dec 25, 2027");
+    expect(container.textContent).toBe("");
   });
 
   it("renders nothing in the off-season", () => {
@@ -112,9 +112,19 @@ describe("ChristmasCountdown", () => {
     expect(view.container.textContent).toContain("Join the stage");
     view.unmount();
 
-    // Dec 28 2027: see you next Christmas, 2028.
+    // Dec 28 2027: no next-year countdown until Nov 1 2028.
     vi.setSystemTime(new Date("2027-12-28T12:00:00"));
     view = render(<ChristmasCountdown />);
-    expect(view.container.textContent).toContain("See you next Christmas Dec 25, 2028");
+    expect(view.container.textContent).toBe("");
+    view.unmount();
+
+    vi.setSystemTime(new Date("2028-10-31T23:59:59"));
+    view = render(<ChristmasCountdown />);
+    expect(view.container.textContent).toBe("");
+    view.unmount();
+
+    vi.setSystemTime(new Date("2028-11-01T00:00:00"));
+    view = render(<ChristmasCountdown />);
+    expect(view.container.textContent).toContain("Christmas Update in");
   });
 });

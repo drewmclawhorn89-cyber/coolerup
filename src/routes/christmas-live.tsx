@@ -36,7 +36,7 @@ import {
   christmasLiveDateLabel,
   christmasLivePhase,
   hasChristmasLiveTestClock,
-  seeYouNextChristmasLabel,
+  isChristmasLiveCountdownVisible,
   setChristmasLiveTestClock,
   songKindLabel,
   useChristmasLiveClock,
@@ -96,6 +96,7 @@ function ChristmasLivePage() {
   const { testNow } = Route.useSearch();
 
   const phase = christmasLivePhase(now);
+  const showStageCountdown = isChristmasLiveCountdownVisible(now);
   const countdown = christmasLiveCountdown(now);
   const performer = currentPerformer(data.performers, data.state);
   const upNext = queuedPerformers(data.performers)[0] ?? null;
@@ -105,6 +106,8 @@ function ChristmasLivePage() {
   const [going, setGoing] = useState(false);
   const [savingReminder, setSavingReminder] = useState(false);
   const [testClockOn, setTestClockOn] = useState(false);
+  const [clockReady, setClockReady] = useState(false);
+  useEffect(() => setClockReady(true), []);
 
   // Owner-only test clock, so the after-the-stage state can be seen off-season.
   useEffect(() => {
@@ -309,8 +312,9 @@ function ChristmasLivePage() {
               </span>
             </div>
 
-            {/* Phase block */}
-            <div className="mt-5">
+            {/* Phase block: wait for hydration before reading the pinned clock. */}
+            {clockReady && (
+              <div className="mt-5">
               {phase === "live" ? (
                 <div className="flex flex-col gap-2">
                   <Button
@@ -327,7 +331,7 @@ function ChristmasLivePage() {
                         : "Waiting for the host to bring the first singer on stage"}
                   </p>
                 </div>
-              ) : phase === "before" ? (
+              ) : showStageCountdown ? (
                 <div className="rounded-2xl border border-white/10 bg-black/40 p-4">
                   <p className="text-[11px] font-black uppercase tracking-widest text-white/40">
                     Stage opens in
@@ -344,13 +348,16 @@ function ChristmasLivePage() {
                 </div>
               ) : (
                 <div className="rounded-2xl border border-white/10 bg-black/40 p-4">
-                  <p className="text-sm font-black">{seeYouNextChristmasLabel(now)}</p>
+                  <p className="text-sm font-black">
+                    {phase === "after" ? "Christmas Live has ended" : "Christmas Live returns Dec 25"}
+                  </p>
                   <p className="mt-1 text-[11px] text-white/50">
-                    The stage closed Dec 27 at 6:00 PM. Next one opens in {countdown.days} days.
+                    The next countdown starts November 1.
                   </p>
                 </div>
               )}
-            </div>
+              </div>
+            )}
 
             {/* Reminder + Going */}
             <div className="mt-3 grid grid-cols-2 gap-2">

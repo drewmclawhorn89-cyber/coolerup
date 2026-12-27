@@ -50,9 +50,9 @@ import { LiveNowList } from "@/components/LiveNowList";
 import { useLiveDirectory, type LiveHost } from "@/lib/liveDirectory";
 import { goLiveGateMessage, useGoLiveEligibility } from "@/lib/liveEligibility";
 import { OnboardingBanner, useOnboardingGuard } from "@/components/OnboardingBanner";
-import { isChristmasCountdownVisible, useChristmasMode } from "@/lib/christmas";
+import { useChristmasMode } from "@/lib/christmas";
 import { isChristmasTestOwner } from "@/lib/christmas-test";
-import { useChristmasLiveTestClock } from "@/lib/christmasLive";
+import { isChristmasBannerVisible, useChristmasLiveClock } from "@/lib/christmasLive";
 import { useChristmasCodesSeason } from "@/lib/christmas-codes";
 import { matchesKeyword, readBool } from "@/lib/prefs";
 import { SHOW_MATURE_PREF } from "@/lib/matureVideos";
@@ -538,18 +538,18 @@ function Index() {
   // Nov 15 2026 -> Jan 1 2027 only. False today (Nov 1 2026), true on its own
   // once the window opens, and false again after it closes.
   const christmas = useChristmasMode();
+  const christmasNow = useChristmasLiveClock();
+  const [christmasClockReady, setChristmasClockReady] = useState(false);
+  useEffect(() => setChristmasClockReady(true), []);
   // The "Codes" tab is seasonal: on Nov 15 - Jan 1, off the rest of the year.
   // It re-appears by itself every Christmas with no deploy and no flag.
   const codesSeason = useChristmasCodesSeason();
   // Facebook tab is UK-only (including @drewmclawhorn3 UK test mode).
   const { ready: ukRegionReady, isUk } = useViewerIsUk();
-  // Pre-launch banner: only until Nov 15 2026, then it hides itself for good.
-  // `!christmas` makes the wrapper disappear the moment the update goes live,
-  // even if this component hasn't re-rendered for another reason.
   // The one Christmas banner. Before Nov 15 it counts down to the update; from
-  // Nov 15 through Jan 1 it points at the Dec 25 Christmas Live stage. It is
-  // never duplicated — the same strip changes what it says.
-  const showCountdown = isChristmasCountdownVisible() || christmas;
+  // Nov 15 until the stage closes it points at Christmas Live. After the event
+  // it stays hidden until Nov 1, so no next-year countdown appears early.
+  const showCountdown = christmasClockReady && isChristmasBannerVisible(christmasNow);
 
   // Ban enforcement now lives in <BanGate /> (mounted in __root.tsx), which
   // covers every route and shows a proper blocked screen instead of an alert.

@@ -9,6 +9,7 @@ import {
   christmasLiveDateLabel,
   christmasLivePhase,
   christmasLiveWindow,
+  isChristmasLiveCountdownVisible,
   isChristmasLiveOpen,
   nextChristmasLiveStart,
   nextChristmasLiveYear,
@@ -161,6 +162,20 @@ describe("christmasLiveCountdown", () => {
     expect(left.days).toBe(362);
     expect(left.hours).toBe(23);
     expect(left.minutes).toBe(59);
+  });
+});
+
+describe("isChristmasLiveCountdownVisible", () => {
+  it("stays hidden after the stage and throughout the off-season", () => {
+    expect(isChristmasLiveCountdownVisible(at("2026-12-28T12:00:00"))).toBe(false);
+    expect(isChristmasLiveCountdownVisible(at("2027-07-04T12:00:00"))).toBe(false);
+    expect(isChristmasLiveCountdownVisible(at("2027-10-31T23:59:59"))).toBe(false);
+  });
+
+  it("returns on Nov 1 and stops when the stage opens", () => {
+    expect(isChristmasLiveCountdownVisible(at("2027-11-01T00:00:00"))).toBe(true);
+    expect(isChristmasLiveCountdownVisible(at("2027-12-25T17:59:59"))).toBe(true);
+    expect(isChristmasLiveCountdownVisible(at("2027-12-25T18:00:00"))).toBe(false);
   });
 });
 

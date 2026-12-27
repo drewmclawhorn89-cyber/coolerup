@@ -5,7 +5,7 @@ import {
   christmasLiveCountdown,
   christmasLiveNow,
   christmasLivePhase,
-  seeYouNextChristmasLabel,
+  isChristmasBannerVisible,
 } from "@/lib/christmasLive";
 
 /**
@@ -17,8 +17,7 @@ import {
  *   Nov 1 -> Nov 15     -> "Christmas Update in 3d 4h 5m 6s — Nov 15!"
  *   Nov 15 -> Dec 25    -> "Coolerup Christmas Live — Dec 25, in 12d 3h"
  *   Dec 25 18:00 -> Dec 27 18:00 -> "Coolerup Christmas Live is on now — Join the stage"
- *   Dec 27 18:00 -> Jan 1        -> "See you next Christmas Dec 25, <next year>"
- *   Jan 1 -> Nov 1      -> hidden (normal coolerup.)
+ *   Dec 27 18:00 -> next Nov 1   -> hidden (no next-year countdown)
  *
  * The whole cycle is year-relative, so it comes back every November with no
  * deploy. There is no terminal date: 2027, 2028 and every year after get the
@@ -57,12 +56,10 @@ export const ChristmasCountdown = () => {
   // Avoid a server/client mismatch on the very first paint.
   if (!mounted) return null;
 
-  // The strip lives from Nov 1 through Jan 1, every year. Off-season it is
-  // gone entirely, and it comes back on its own next November.
+  // The strip lives from Nov 1 until the stage closes on Dec 27. It stays
+  // hidden after that and comes back on its own next November.
   const year = now.getFullYear();
-  const seasonStart = new Date(year, 10, 1, 0, 0, 0, 0); // Nov 1 this year
-  const seasonEnd = new Date(year + 1, 0, 1, 23, 59, 59, 999); // Jan 1 next year
-  if (now < seasonStart || now > seasonEnd) return null;
+  if (!isChristmasBannerVisible(now)) return null;
 
   // 1) Still waiting for the update itself.
   const updateLaunch = new Date(year, 10, 15, 0, 0, 0, 0); // Nov 15 this year
@@ -90,17 +87,8 @@ export const ChristmasCountdown = () => {
     );
   }
 
-  // 3) After the show, before the season ends.
-  if (phase === "after") {
-    return (
-      <a
-        href="/christmas-live"
-        className={`${BAR} block bg-gradient-to-r from-green-700 to-red-700 transition hover:brightness-110`}
-      >
-        🎄 {seeYouNextChristmasLabel(now)}
-      </a>
-    );
-  }
+  // 3) After the show, do not count down to next year until November 1.
+  if (phase === "after") return null;
 
   // 4) Nov 15 -> Dec 25 6:00 PM: count down to the stage.
   const left = christmasLiveCountdown(now);

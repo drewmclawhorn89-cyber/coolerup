@@ -167,6 +167,9 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
           >
             Go home
           </a>
+          <Link to="/local" className="inline-flex items-center justify-center rounded-md border px-4 py-2 text-sm font-medium">
+            Open local mode
+          </Link>
         </div>
       </div>
     </div>
@@ -391,9 +394,14 @@ function AppShellWithKidsLock() {
   );
 }
 
+function OnlineApp() {
+  useSiteStatsHeartbeat();
+  return <AuthProvider><AppShellWithKidsLock /></AuthProvider>;
+}
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
-  useSiteStatsHeartbeat();
+  const isLocal = useRouterState({ select: (s) => s.location.pathname.replace(/\/$/, "") === "/local" });
 
   useEffect(() => {
     initPWAInstallListener();
@@ -417,17 +425,16 @@ function RootComponent() {
   // Nudge the TikTok ingestion job and run content-restore checks after boot
   // hydration/first frame settles so the initial feed load gets full bandwidth.
   useEffect(() => {
+    if (isLocal) return;
     return scheduleIdle(() => {
       pingTikTokSync();
       void restoreTakenDownContent();
     }, 800);
-  }, []);
+  }, [isLocal]);
 
   return (
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <AppShellWithKidsLock />
-      </AuthProvider>
+      {isLocal ? <Outlet /> : <OnlineApp />}
     </QueryClientProvider>
   );
 }

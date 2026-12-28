@@ -20,6 +20,7 @@ import { Route as CreatorRouteImport } from './routes/creator'
 import { Route as CustomizeProfileRouteImport } from './routes/customize-profile'
 import { Route as GroupsRouteImport } from './routes/groups'
 import { Route as LiveRouteImport } from './routes/live'
+import { Route as LocalRouteImport } from './routes/local'
 import { Route as MakeGifRouteImport } from './routes/make-gif'
 import { Route as MessagesRouteImport } from './routes/messages'
 import { Route as MusicRouteImport } from './routes/music'
@@ -138,6 +139,11 @@ const GroupsRoute = GroupsRouteImport.update({
 const LiveRoute = LiveRouteImport.update({
   id: '/live',
   path: '/live',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LocalRoute = LocalRouteImport.update({
+  id: '/local',
+  path: '/local',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MakeGifRoute = MakeGifRouteImport.update({
@@ -476,6 +482,7 @@ export interface FileRoutesByFullPath {
   '/customize-profile': typeof CustomizeProfileRoute
   '/groups': typeof GroupsRouteWithChildren
   '/live': typeof LiveRouteWithChildren
+  '/local': typeof LocalRoute
   '/make-gif': typeof MakeGifRoute
   '/messages': typeof MessagesRoute
   '/music': typeof MusicRoute
@@ -550,6 +557,7 @@ export interface FileRoutesByTo {
   '/creator': typeof CreatorRoute
   '/customize-profile': typeof CustomizeProfileRoute
   '/live': typeof LiveRouteWithChildren
+  '/local': typeof LocalRoute
   '/make-gif': typeof MakeGifRoute
   '/messages': typeof MessagesRoute
   '/music': typeof MusicRoute
@@ -628,6 +636,7 @@ export interface FileRoutesById {
   '/customize-profile': typeof CustomizeProfileRoute
   '/groups': typeof GroupsRouteWithChildren
   '/live': typeof LiveRouteWithChildren
+  '/local': typeof LocalRoute
   '/make-gif': typeof MakeGifRoute
   '/messages': typeof MessagesRoute
   '/music': typeof MusicRoute
@@ -707,6 +716,7 @@ export interface FileRouteTypes {
     | '/customize-profile'
     | '/groups'
     | '/live'
+    | '/local'
     | '/make-gif'
     | '/messages'
     | '/music'
@@ -781,6 +791,7 @@ export interface FileRouteTypes {
     | '/creator'
     | '/customize-profile'
     | '/live'
+    | '/local'
     | '/make-gif'
     | '/messages'
     | '/music'
@@ -858,6 +869,7 @@ export interface FileRouteTypes {
     | '/customize-profile'
     | '/groups'
     | '/live'
+    | '/local'
     | '/make-gif'
     | '/messages'
     | '/music'
@@ -936,6 +948,7 @@ export interface RootRouteChildren {
   CustomizeProfileRoute: typeof CustomizeProfileRoute
   GroupsRoute: typeof GroupsRouteWithChildren
   LiveRoute: typeof LiveRouteWithChildren
+  LocalRoute: typeof LocalRoute
   MakeGifRoute: typeof MakeGifRoute
   MessagesRoute: typeof MessagesRoute
   MusicRoute: typeof MusicRoute
@@ -1071,6 +1084,13 @@ declare module '@tanstack/react-router' {
       path: '/live'
       fullPath: '/live'
       preLoaderRoute: typeof LiveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/local': {
+      id: '/local'
+      path: '/local'
+      fullPath: '/local'
+      preLoaderRoute: typeof LocalRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/make-gif': {
@@ -1586,6 +1606,7 @@ const rootRouteChildren: RootRouteChildren = {
   CustomizeProfileRoute: CustomizeProfileRoute,
   GroupsRoute: GroupsRouteWithChildren,
   LiveRoute: LiveRouteWithChildren,
+  LocalRoute: LocalRoute,
   MakeGifRoute: MakeGifRoute,
   MessagesRoute: MessagesRoute,
   MusicRoute: MusicRoute,

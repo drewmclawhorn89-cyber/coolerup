@@ -1526,6 +1526,13 @@ function Index() {
   // Browser, Shop, Facebook (UK-only), Marketplace, Groups, Dating, LIVE, Codes and Explore sit inside one "More" menu.
   const moreTabItems: TopTabItem[] = [
     {
+      key: "local",
+      label: "Local mode",
+      icon: <WifiOff className="size-3.5" />,
+      onClick: () => void navigate({ to: "/local" }),
+      active: false,
+    },
+    {
       key: "browser",
       label: "Browser",
       icon: <Globe className="size-3.5" />,
@@ -2410,7 +2417,10 @@ function Index() {
                 className="no-scrollbar min-h-0 flex-1 snap-y snap-mandatory overflow-y-scroll overscroll-contain [overflow-anchor:none]"
               >
                 {error && !offlineMode && !(videos && videos.length > 0) && (
-                  <Empty text="Couldn't load videos. Refresh to try again." />
+                  <div className="space-y-3 p-6 text-center">
+                    <p className="text-sm text-muted-foreground">Couldn't load videos. Refresh to try again, or watch your device videos in local mode.</p>
+                    <Link to="/local" className="inline-flex rounded-md border px-4 py-2 text-sm font-medium">Open local mode</Link>
+                  </div>
                 )}
                 {!error && videos === null && activeTab !== "saved" && (
                   <FeedLoadingSpinner

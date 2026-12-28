@@ -123,3 +123,7 @@
 - [x] For You feed also pushes up videos that are blowing up right now.
 - [x] Turn off zooming in on every device.
 - [ ] Fix the profile page bugs (find what fails on /u/$username, fix and verify in the running app).
+
+- [x] Add a device-only local mode for paused Cloud; imports, real playback, persistence, removal and no Cloud requests verified on desktop and phone.
+
+- [x] Clarify local video posting: device imports are supported; public posts and sharing across accounts still require awake Cloud.

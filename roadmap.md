@@ -127,3 +127,5 @@
 - [x] Add a device-only local mode for paused Cloud; imports, real playback, persistence, removal and no Cloud requests verified on desktop and phone.
 
 - [x] Clarify local video posting: device imports are supported; public posts and sharing across accounts still require awake Cloud.
+
+- [ ] Match local mode to the online desktop sidebar and full-height phone video feed; preserve device-only imports and storage.

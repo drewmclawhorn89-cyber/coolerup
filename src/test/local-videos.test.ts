@@ -1,15 +1,31 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  addLocalMessage,
+  addLocalStory,
   cleanLocalVideoTitle,
   deleteLocalVideoMeta,
+  detectLocalMediaKind,
   formatLocalAddedTime,
   formatLocalBytes,
+  markAllLocalNotificationsRead,
   normalizeLocalHandle,
+  pushLocalNotification,
   readAllLocalMeta,
+  readLocalCollections,
+  readLocalFollows,
   readLocalHandle,
+  readLocalMessages,
+  readLocalNotifications,
+  readLocalProfile,
+  readLocalStories,
+  removeLocalStory,
+  saveLocalCollection,
+  toggleLocalFollow,
   updateLocalVideoMeta,
+  validateLocalAudio,
   validateLocalVideo,
   writeLocalHandle,
+  writeLocalProfile,
 } from "@/lib/localVideos";
 
 describe("device-only video imports", () => {
@@ -41,6 +57,21 @@ describe("device-only video imports", () => {
     );
   });
 
+  it("detects video, photo, and audio files properly", () => {
+    expect(detectLocalMediaKind({ name: "sunset.jpg", type: "image/jpeg", size: 200 })).toBe(
+      "photo",
+    );
+    expect(detectLocalMediaKind({ name: "clip.webm", type: "video/webm", size: 200 })).toBe(
+      "video",
+    );
+    expect(() =>
+      validateLocalAudio({ name: "beat.mp3", type: "audio/mpeg", size: 300 }),
+    ).not.toThrow();
+    expect(() =>
+      validateLocalAudio({ name: "doc.pdf", type: "application/pdf", size: 300 }),
+    ).toThrow("Choose an audio file");
+  });
+
   it("formats readable titles and byte counts", () => {
     expect(cleanLocalVideoTitle("summer_trip_2026.MP4")).toBe("summer trip 2026");
     expect(cleanLocalVideoTitle(".mp4")).toBe(".mp4");
@@ -57,15 +88,47 @@ describe("device-only video imports", () => {
     expect(readLocalHandle()).toBe("camera_roll");
 
     updateLocalVideoMeta("vid-1", { liked: true, caption: "Beach sunset", note: "0:12 wave" });
-    updateLocalVideoMeta("vid-1", { saved: true });
+    updateLocalVideoMeta("vid-1", { saved: true, reposted: true });
     expect(readAllLocalMeta()["vid-1"]).toEqual({
       liked: true,
       saved: true,
+      reposted: true,
       caption: "Beach sunset",
       note: "0:12 wave",
     });
 
     deleteLocalVideoMeta("vid-1");
     expect(readAllLocalMeta()["vid-1"]).toBeUndefined();
+  });
+
+  it("manages local follows, inbox notifications, stories, profile, messages, and playlists", () => {
+    expect(toggleLocalFollow("@alice")).toEqual({ follows: ["alice"], following: true });
+    expect(readLocalFollows()).toEqual(["alice"]);
+    expect(toggleLocalFollow("alice")).toEqual({ follows: [], following: false });
+
+    pushLocalNotification({ type: "like", actor: "device", text: "Liked clip", videoId: "v1" });
+    expect(readLocalNotifications()).toHaveLength(1);
+    expect(readLocalNotifications()[0]?.read).toBe(false);
+    markAllLocalNotificationsRead();
+    expect(readLocalNotifications()[0]?.read).toBe(true);
+
+    const stories = addLocalStory({
+      author: "device",
+      caption: "Morning coffee",
+      mediaKind: "photo",
+      dataUrl: "data:image/png;base64,abc",
+    });
+    expect(readLocalStories()).toHaveLength(1);
+    removeLocalStory(stories[0]!.id);
+    expect(readLocalStories()).toHaveLength(0);
+
+    const prof = writeLocalProfile({ displayName: "Alex", handle: "alex_local", bio: "Clips" });
+    expect(readLocalProfile()).toEqual(prof);
+
+    addLocalMessage("alex_local", "Draft idea");
+    expect(readLocalMessages()).toHaveLength(1);
+
+    saveLocalCollection("Summer", "Trip clips", ["v1", "v2"]);
+    expect(readLocalCollections()[0]?.videoIds).toEqual(["v1", "v2"]);
   });
 });

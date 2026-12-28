@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -11,23 +12,37 @@ import {
 import { createPortal } from "react-dom";
 import {
   ArrowLeft,
+  Bell,
   Bookmark,
   Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Compass,
   Download,
+  Ellipsis,
+  EyeOff,
   Film,
   Gauge,
   Globe,
   Heart,
   Home,
-  LayoutGrid,
+  Lock,
+  MessageCircle,
   Music,
   Pencil,
   Play,
   Plus,
+  Radio,
+  Repeat2,
   Search,
+  Settings,
   Share2,
+  ShoppingBag,
   Trash2,
   Upload,
+  User,
+  Users,
   Volume2,
   VolumeX,
   X,
@@ -41,22 +56,64 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { SoundBar } from "@/components/SoundBar";
 import { FeedLoadingSpinner } from "@/components/FeedLoadingSpinner";
+import { LocalCreateModal } from "@/components/LocalCreateModal";
+import {
+  LocalCommentsSheet,
+  LocalGroupsView,
+  LocalInboxView,
+  LocalMessagesView,
+  LocalMusicView,
+  LocalProfileView,
+  LocalSettingsView,
+  LocalShopView,
+  LocalVideosTheaterView,
+} from "@/components/LocalPanels";
 import { scrollToNextFeedCard, setAutoNextEnabled, useAutoNext } from "@/lib/autoNext";
 import { computeVideoMediaLayout } from "@/lib/videoFit";
 import { haptic } from "@/lib/prefs";
 import {
-  addLocalVideo,
+  addLocalAudio,
+  addLocalMediaFile,
+  addLocalMessage,
+  addLocalStory,
   cleanLocalVideoTitle,
+  clearAllLocalMedia,
   formatLocalAddedTime,
   formatLocalBytes,
+  listLocalAudio,
   listLocalVideos,
+  markAllLocalNotificationsRead,
+  normalizeLocalHandle,
+  pushLocalNotification,
   readAllLocalMeta,
-  readLocalHandle,
+  readLocalCollections,
+  readLocalFollows,
+  readLocalMessages,
+  readLocalNotifications,
+  readLocalProfile,
+  readLocalStories,
+  removeLocalAudio,
+  removeLocalStory,
   removeLocalVideo,
+  saveLocalCollection,
+  toggleLocalFollow,
   updateLocalVideoMeta,
-  writeLocalHandle,
+  writeLocalProfile,
+  type LocalAudioTrack,
+  type LocalCollection,
+  type LocalComment,
+  type LocalNoteMessage,
+  type LocalNotification,
+  type LocalProfile,
+  type LocalStory,
   type LocalVideo,
   type LocalVideoMetaMap,
 } from "@/lib/localVideos";
@@ -68,12 +125,12 @@ export const Route = createFileRoute("/local")({
       { title: "Local mode — Coolerup" },
       {
         name: "description",
-        content: "Watch videos from your device in a full-screen feed. Nothing is uploaded.",
+        content: "Watch, create, and organize videos on your device. Nothing is uploaded.",
       },
       { property: "og:title", content: "Local mode — Coolerup" },
       {
         property: "og:description",
-        content: "A separate device-only video feed. Nothing leaves this device.",
+        content: "A full device-only Coolerup experience. Nothing leaves this device.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -83,38 +140,45 @@ export const Route = createFileRoute("/local")({
   component: LocalPage,
 });
 
-type LocalTab = "foryou" | "saved" | "liked" | "library";
+type LocalTab =
+  | "home"
+  | "foryou"
+  | "explore"
+  | "following"
+  | "saved"
+  | "liked"
+  | "videos"
+  | "music"
+  | "shop"
+  | "groups"
+  | "inbox"
+  | "messages"
+  | "profile"
+  | "settings";
 
-const LOCAL_TABS: {
-  id: LocalTab;
-  label: string;
-  title: string;
-  subtitle: string;
-}[] = [
-  {
-    id: "foryou",
-    label: "For You",
-    title: "For You",
-    subtitle: "Your device videos in a full-screen vertical feed",
-  },
-  {
-    id: "saved",
-    label: "Saved",
-    title: "Saved",
-    subtitle: "Bookmarked clips from this device",
-  },
-  {
-    id: "liked",
-    label: "Liked",
-    title: "Liked",
-    subtitle: "Everything you've hearted on this device",
-  },
-  {
-    id: "library",
-    label: "Library",
-    title: "Library",
-    subtitle: "Browse, rename, or manage clips stored in this browser",
-  },
+const HEADERS: Record<LocalTab, [string, string]> = {
+  home: ["Home", "Your local mix on this device"],
+  foryou: ["For You", "A fresh clip with every scroll"],
+  explore: ["Explore", "Most loved on your device"],
+  following: ["Following", "Device creators you follow"],
+  saved: ["Saved", "Bookmarked clips ready anytime"],
+  liked: ["Liked", "Everything you've hearted"],
+  videos: ["Videos", "Widescreen player & local library"],
+  music: ["Music", "Device audio tracks & video sounds"],
+  shop: ["Shop", "Free Coolerup themes & appearance packs"],
+  groups: ["Groups", "Playlists & collections on this device"],
+  inbox: ["Inbox", "Your stories & local activity"],
+  messages: ["Messages", "Notes & creator threads on this device"],
+  profile: ["Profile", "Your local profile & media grid"],
+  settings: ["Settings", "Playback, themes & device storage"],
+};
+
+const SIDEBAR_NAV: { id: LocalTab; label: string; icon: typeof Home }[] = [
+  { id: "foryou", label: "Home", icon: Home },
+  { id: "explore", label: "Explore", icon: Users },
+  { id: "following", label: "Following", icon: Users },
+  { id: "shop", label: "Shop", icon: ShoppingBag },
+  { id: "inbox", label: "Inbox", icon: Bell },
 ];
 
 const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
@@ -148,11 +212,40 @@ function useBlobUrl(blob: Blob | null, enabled: boolean): string {
     }
     const next = URL.createObjectURL(blob);
     setUrl(next);
-    return () => {
-      URL.revokeObjectURL(next);
-    };
+    return () => URL.revokeObjectURL(next);
   }, [blob, enabled]);
   return url;
+}
+
+function LiveTvIcon({ active }: { active?: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 28 28"
+      fill="none"
+      aria-hidden="true"
+      className={`size-[26px] ${active ? "text-[#fe2c55]" : "text-white"}`}
+    >
+      <path
+        d="M9.5 4.5L13.5 8.5M18.5 4.5L14.5 8.5"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+      <rect x="3.5" y="8.5" width="21" height="15" rx="4" stroke="currentColor" strokeWidth="2" />
+      <text
+        x="14"
+        y="18.2"
+        textAnchor="middle"
+        fill="currentColor"
+        fontSize="7.4"
+        fontWeight="800"
+        letterSpacing="0.4"
+        fontFamily="system-ui, -apple-system, sans-serif"
+      >
+        LIVE
+      </text>
+    </svg>
+  );
 }
 
 function HomeNavIcon({ active }: { active: boolean }) {
@@ -167,6 +260,26 @@ function HomeNavIcon({ active }: { active: boolean }) {
     );
   }
   return <Home className="h-[22px] w-[22px]" />;
+}
+
+function InboxNavIcon({ active }: { active: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className="h-[22px] w-[22px]">
+      <path
+        d="M5 4.25h14A2.75 2.75 0 0 1 21.75 7v8.5A2.75 2.75 0 0 1 19 18.25H9.8l-4.05 2.95c-.55.4-1.3.01-1.3-.67v-2.3A2.75 2.75 0 0 1 2.25 15.5V7A2.75 2.75 0 0 1 5 4.25Z"
+        fill={active ? "currentColor" : "none"}
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M8.5 11.25h7"
+        stroke={active ? "#000000" : "currentColor"}
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
 }
 
 function TikTokCommentIcon({ className = "h-8 w-8" }: { className?: string }) {
@@ -194,7 +307,7 @@ function TikTokShareIcon({ className = "h-8 w-8" }: { className?: string }) {
   );
 }
 
-function SoundDisc({ spinning, muted }: { spinning: boolean; muted: boolean }) {
+function SoundDisc({ spinning, coverUrl }: { spinning?: boolean; coverUrl?: string | null }) {
   return (
     <span
       className={`relative flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-zinc-700 via-zinc-900 to-black p-2 shadow-[0_4px_16px_rgba(0,0,0,0.65)] ring-1 ring-white/15 ${
@@ -203,12 +316,23 @@ function SoundDisc({ spinning, muted }: { spinning: boolean; muted: boolean }) {
     >
       <span className="pointer-events-none absolute inset-[3px] rounded-full border border-white/10" />
       <span className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-zinc-800">
-        {muted ? (
-          <VolumeX className="h-4 w-4 text-white/80 drop-shadow" />
+        {coverUrl ? (
+          <img src={coverUrl} alt="" className="h-full w-full object-cover" />
         ) : (
           <Music className="h-4 w-4 text-white drop-shadow" />
         )}
       </span>
+    </span>
+  );
+}
+
+function SoundRailLabel({ title }: { title: string }) {
+  return (
+    <span
+      className="mt-0.5 block h-[13px] w-[72px] truncate text-center text-[10px] font-bold leading-[13px] text-white drop-shadow"
+      aria-hidden
+    >
+      {title}
     </span>
   );
 }
@@ -220,6 +344,11 @@ function RailButton({
   pressed,
   activeClass = "text-white",
   ariaLabel,
+  onPointerDown,
+  onPointerUp,
+  onPointerLeave,
+  onPointerCancel,
+  onContextMenu,
 }: {
   children: React.ReactNode;
   label: string;
@@ -227,6 +356,11 @@ function RailButton({
   pressed?: boolean;
   activeClass?: string;
   ariaLabel?: string;
+  onPointerDown?: (e: React.PointerEvent<HTMLButtonElement>) => void;
+  onPointerUp?: (e: React.PointerEvent<HTMLButtonElement>) => void;
+  onPointerLeave?: (e: React.PointerEvent<HTMLButtonElement>) => void;
+  onPointerCancel?: (e: React.PointerEvent<HTMLButtonElement>) => void;
+  onContextMenu?: (e: MouseEvent<HTMLButtonElement>) => void;
 }) {
   return (
     <button
@@ -234,7 +368,12 @@ function RailButton({
       onClick={onClick}
       aria-label={ariaLabel}
       aria-pressed={pressed}
-      className="flex min-w-[44px] min-h-[44px] touch-manipulation select-none flex-col items-center justify-center bg-transparent p-0 focus-visible:outline-none"
+      onPointerDown={onPointerDown}
+      onPointerUp={onPointerUp}
+      onPointerLeave={onPointerLeave}
+      onPointerCancel={onPointerCancel}
+      onContextMenu={onContextMenu}
+      className="flex touch-manipulation select-none flex-col items-center bg-transparent p-0 focus-visible:outline-none"
     >
       <span className="flex items-center justify-center">{children}</span>
       <span
@@ -248,31 +387,271 @@ function RailButton({
   );
 }
 
+type TopTabItem = {
+  key: string;
+  label: string;
+  icon?: React.ReactNode;
+  onClick: () => void;
+  active: boolean;
+  children?: TopTabItem[];
+};
+
+function LocalTopTabs({
+  className = "",
+  items,
+  onSearch,
+  onLive,
+}: {
+  className?: string;
+  items: TopTabItem[];
+  onSearch: () => void;
+  onLive: () => void;
+}) {
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const btnRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const [ends, setEnds] = useState({ atStart: true, atEnd: false });
+
+  const measure = useCallback(() => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    const max = strip.scrollWidth - strip.clientWidth;
+    const atStart = strip.scrollLeft <= 2;
+    const atEnd = strip.scrollLeft >= max - 2;
+    setEnds((prev) =>
+      prev.atStart === atStart && prev.atEnd === atEnd ? prev : { atStart, atEnd },
+    );
+  }, []);
+
+  useEffect(() => {
+    measure();
+    const strip = stripRef.current;
+    if (!strip || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, [measure, items.length]);
+
+  const step = (direction: "left" | "right") => {
+    const strip = stripRef.current;
+    if (!strip) return;
+    const stripRect = strip.getBoundingClientRect();
+    const positions = btnRefs.current
+      .map((btn) => {
+        if (!btn) return null;
+        const r = btn.getBoundingClientRect();
+        return { left: r.left - stripRect.left + strip.scrollLeft, width: r.width };
+      })
+      .filter((p): p is { left: number; width: number } => p !== null);
+    if (positions.length === 0) return;
+
+    const viewLeft = strip.scrollLeft;
+    let current = 0;
+    for (let i = 0; i < positions.length; i += 1) {
+      if ((positions[i]?.left ?? Infinity) <= viewLeft + 8) current = i;
+    }
+
+    const targetIndex = direction === "right" ? current + 1 : current - 1;
+    if (targetIndex < 0) {
+      strip.scrollTo({ left: 0, behavior: "smooth" });
+      return;
+    }
+    if (targetIndex >= positions.length) {
+      strip.scrollTo({ left: strip.scrollWidth, behavior: "smooth" });
+      return;
+    }
+    const target = positions[targetIndex];
+    if (!target) return;
+    strip.scrollTo({ left: Math.max(0, target.left - 4), behavior: "smooth" });
+  };
+
+  const arrowClass =
+    "flex h-6 w-5 shrink-0 items-center justify-center rounded-full text-white/75 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] transition hover:text-white disabled:pointer-events-none disabled:opacity-20";
+  const mask = ends.atEnd
+    ? undefined
+    : "linear-gradient(to right, black 0, black calc(100% - 20px), transparent 100%)";
+
+  return (
+    <div className={className}>
+      <button
+        type="button"
+        onClick={onLive}
+        aria-label="Open local LIVE studio"
+        title="LIVE"
+        className="mr-0.5 flex h-8 w-8 shrink-0 items-center justify-center drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] transition hover:opacity-80"
+      >
+        <LiveTvIcon />
+      </button>
+
+      <button
+        type="button"
+        onClick={() => step("left")}
+        disabled={ends.atStart}
+        aria-label="Show earlier tabs"
+        className={arrowClass}
+      >
+        <ChevronLeft className="size-4" />
+      </button>
+
+      <div
+        ref={stripRef}
+        onScroll={measure}
+        style={{ maskImage: mask, WebkitMaskImage: mask }}
+        className="no-scrollbar flex min-w-0 flex-1 items-center gap-3.5 overflow-x-auto px-1 touch-pan-x"
+      >
+        {items.map((item, index) =>
+          item.children ? (
+            <DropdownMenu key={item.key}>
+              <DropdownMenuTrigger asChild>
+                <button
+                  ref={(node) => {
+                    btnRefs.current[index] = node;
+                  }}
+                  type="button"
+                  aria-current={item.active ? "page" : undefined}
+                  className={`relative flex shrink-0 items-center gap-1 whitespace-nowrap border-b-0 py-1.5 text-[15px] [text-shadow:0_1px_3px_rgba(0,0,0,0.85)] transition-colors md:border-b-2 md:py-1 md:text-[13px] md:[text-shadow:none] ${
+                    item.active
+                      ? "border-white font-bold text-white"
+                      : "border-transparent font-medium text-white/70 hover:text-white"
+                  }`}
+                >
+                  {item.icon}
+                  {item.children.find((c) => c.active)?.label ?? item.label}
+                  <ChevronDown className="size-3.5" />
+                  {item.active && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -bottom-0.5 left-1/2 h-[2.5px] w-7 -translate-x-1/2 rounded-full bg-white md:hidden"
+                    />
+                  )}
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-44">
+                {item.children.map((child) => (
+                  <DropdownMenuItem
+                    key={child.key}
+                    onSelect={child.onClick}
+                    className={child.active ? "font-bold" : ""}
+                  >
+                    {child.icon}
+                    {child.label}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : (
+            <button
+              key={item.key}
+              ref={(node) => {
+                btnRefs.current[index] = node;
+              }}
+              type="button"
+              onClick={item.onClick}
+              aria-current={item.active ? "page" : undefined}
+              className={`relative flex shrink-0 items-center gap-1 whitespace-nowrap border-b-0 py-1.5 text-[15px] [text-shadow:0_1px_3px_rgba(0,0,0,0.85)] transition-colors md:border-b-2 md:py-1 md:text-[13px] md:[text-shadow:none] ${
+                item.active
+                  ? "border-white font-bold text-white"
+                  : "border-transparent font-medium text-white/70 hover:text-white"
+              }`}
+            >
+              {item.icon}
+              {item.label}
+              {item.active && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -bottom-0.5 left-1/2 h-[2.5px] w-7 -translate-x-1/2 rounded-full bg-white md:hidden"
+                />
+              )}
+            </button>
+          ),
+        )}
+      </div>
+
+      <button
+        type="button"
+        onClick={() => step("right")}
+        disabled={ends.atEnd}
+        aria-label="Show later tabs"
+        className={arrowClass}
+      >
+        <ChevronRight className="size-4" />
+      </button>
+
+      <div className="ml-0.5 flex shrink-0 items-center gap-1 md:hidden">
+        <button
+          type="button"
+          aria-label="Search videos"
+          onClick={onSearch}
+          className="flex h-8 w-8 items-center justify-center text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] transition hover:opacity-80"
+        >
+          <Search className="size-[22px] stroke-[2.25]" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function renderCaptionParts(text: string, onHashtagClick: (tag: string) => void) {
+  const parts = text.split(/(#[\w-]+)/g);
+  if (parts.length === 1) return text;
+  return parts.map((part, idx) =>
+    part.startsWith("#") ? (
+      <button
+        key={idx}
+        type="button"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={(e) => {
+          e.stopPropagation();
+          onHashtagClick(part);
+        }}
+        className="pointer-events-auto font-semibold text-white hover:underline"
+      >
+        {part}
+      </button>
+    ) : (
+      part
+    ),
+  );
+}
+
 function LocalPage() {
+  const navigate = Route.useNavigate();
   const [items, setItems] = useState<LocalVideo[]>([]);
+  const [audioTracks, setAudioTracks] = useState<LocalAudioTrack[]>([]);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
   const [tab, setTab] = useState<LocalTab>("foryou");
   const [metaMap, setMetaMap] = useState<LocalVideoMetaMap>(() => readAllLocalMeta());
-  const [handle, setHandle] = useState(() => readLocalHandle());
+  const [profile, setProfile] = useState<LocalProfile>(() => readLocalProfile());
+  const [follows, setFollows] = useState<string[]>(() => readLocalFollows());
+  const [notifications, setNotifications] = useState<LocalNotification[]>(() =>
+    readLocalNotifications(),
+  );
+  const [stories, setStories] = useState<LocalStory[]>(() => readLocalStories());
+  const [messages, setMessages] = useState<LocalNoteMessage[]>(() => readLocalMessages());
+  const [collections, setCollections] = useState<LocalCollection[]>(() => readLocalCollections());
+
   const [muted, setMuted] = useState(false);
   const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [fitPreference, setFitPreference] = useState<"auto" | "cover" | "contain">("auto");
   const [activeIndex, setActiveIndex] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [draggingFiles, setDraggingFiles] = useState(false);
 
+  const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const [commentsTargetId, setCommentsTargetId] = useState<string | null>(null);
+  const [soundPickerVideoId, setSoundPickerVideoId] = useState<string | null>(null);
+
   const [editingVideo, setEditingVideo] = useState<LocalVideo | null>(null);
   const [editCaption, setEditCaption] = useState("");
+  const [editCreator, setEditCreator] = useState("");
   const [editNote, setEditNote] = useState("");
-
-  const [editingHandleOpen, setEditingHandleOpen] = useState(false);
-  const [handleDraft, setHandleDraft] = useState("");
+  const [editPrivate, setEditPrivate] = useState(false);
 
   const [confirmRemoveItem, setConfirmRemoveItem] = useState<LocalVideo | null>(null);
 
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const feedScrollRef = useRef<HTMLDivElement | null>(null);
   const scrollSettleTimerRef = useRef<number | null>(null);
   const wheelLockUntilRef = useRef(0);
@@ -280,9 +659,11 @@ function LocalPage() {
 
   useEffect(() => {
     let active = true;
-    void listLocalVideos()
-      .then((rows) => {
-        if (active) setItems(rows);
+    Promise.all([listLocalVideos(), listLocalAudio()])
+      .then(([vids, tracks]) => {
+        if (!active) return;
+        setItems(vids);
+        setAudioTracks(tracks);
       })
       .catch((e: unknown) => {
         if (active) setError(e instanceof Error ? e.message : "Couldn't open device storage.");
@@ -297,27 +678,65 @@ function LocalPage() {
 
   const totalBytes = useMemo(() => items.reduce((sum, item) => sum + item.blob.size, 0), [items]);
 
-  const filteredItems = useMemo(() => {
+  const unreadCount = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
+
+  const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return items.filter((item) => {
+    const list = items.filter((item) => {
       const meta = metaMap[item.id];
+      if (meta?.notInterested) return false;
+      const isPriv = Boolean(meta?.isPrivate ?? item.isPrivate);
+      if (isPriv && tab !== "profile") return false;
+      const creator = normalizeLocalHandle(meta?.creator ?? item.creator ?? profile.handle);
+
       if (tab === "saved" && !meta?.saved) return false;
       if (tab === "liked" && !meta?.liked) return false;
+      if (tab === "following" && !follows.includes(creator)) return false;
+
       if (!q) return true;
       const caption = (meta?.caption ?? cleanLocalVideoTitle(item.name)).toLowerCase();
       const note = (meta?.note ?? "").toLowerCase();
-      return item.name.toLowerCase().includes(q) || caption.includes(q) || note.includes(q);
+      return (
+        item.name.toLowerCase().includes(q) ||
+        caption.includes(q) ||
+        note.includes(q) ||
+        creator.toLowerCase().includes(q)
+      );
     });
-  }, [items, metaMap, query, tab]);
 
-  const isFeedTab = tab === "foryou" || tab === "saved" || tab === "liked";
+    if (tab === "explore") {
+      return [...list].sort((a, b) => {
+        const aScore =
+          (metaMap[a.id]?.likesCount ?? (metaMap[a.id]?.liked ? 1 : 0)) +
+          (metaMap[a.id]?.repostCount ?? 0);
+        const bScore =
+          (metaMap[b.id]?.likesCount ?? (metaMap[b.id]?.liked ? 1 : 0)) +
+          (metaMap[b.id]?.repostCount ?? 0);
+        return bScore - aScore || b.addedAt - a.addedAt;
+      });
+    }
+    if (tab === "home") {
+      return [...list].sort(
+        (a, b) => ((a.id.charCodeAt(0) + a.addedAt) % 97) - ((b.id.charCodeAt(0) + b.addedAt) % 97),
+      );
+    }
+    return list;
+  }, [follows, items, metaMap, profile.handle, query, tab]);
+
+  const isFeedTab =
+    tab === "home" ||
+    tab === "foryou" ||
+    tab === "explore" ||
+    tab === "following" ||
+    tab === "saved" ||
+    tab === "liked";
 
   useEffect(() => {
     setActiveIndex((prev) => {
-      if (filteredItems.length === 0) return 0;
-      return Math.min(prev, filteredItems.length - 1);
+      if (shown.length === 0) return 0;
+      return Math.min(prev, shown.length - 1);
     });
-  }, [filteredItems.length]);
+  }, [shown.length]);
 
   const scrollToFeedIndex = useCallback((idx: number, behavior: ScrollBehavior = "auto") => {
     setActiveIndex(idx);
@@ -336,20 +755,38 @@ function LocalPage() {
     });
   }, []);
 
-  const importFiles = useCallback(
+  const jumpToVideoId = useCallback(
+    (videoId: string) => {
+      setTab("foryou");
+      setQuery("");
+      requestAnimationFrame(() => {
+        const idx = items.findIndex((x) => x.id === videoId);
+        if (idx >= 0) scrollToFeedIndex(idx, "auto");
+      });
+    },
+    [items, scrollToFeedIndex],
+  );
+
+  const pushNotif = useCallback((entry: Omit<LocalNotification, "id" | "createdAt" | "read">) => {
+    setNotifications(pushLocalNotification(entry));
+  }, []);
+
+  const importMediaFiles = useCallback(
     async (files: File[]) => {
       if (files.length === 0) return;
       setBusy(true);
       setError("");
       let addedCount = 0;
       let firstError = "";
+      let firstAddedId: string | undefined;
       for (const file of files) {
         try {
-          await addLocalVideo(file);
+          const item = await addLocalMediaFile(file, { creator: profile.handle });
           addedCount += 1;
+          if (!firstAddedId) firstAddedId = item.id;
         } catch (e) {
           if (!firstError) {
-            firstError = e instanceof Error ? e.message : "Couldn't add this video.";
+            firstError = e instanceof Error ? e.message : "Couldn't add this file.";
           }
         }
       }
@@ -357,16 +794,23 @@ function LocalPage() {
         const refreshed = await listLocalVideos();
         setItems(refreshed);
         if (addedCount > 0) {
+          pushNotif({
+            type: "upload",
+            actor: profile.handle,
+            text:
+              addedCount === 1
+                ? "Added a new clip to your device feed"
+                : `Added ${addedCount} clips to your device feed`,
+            ...(firstAddedId ? { videoId: firstAddedId } : {}),
+          });
           toast.success(
             addedCount === 1
-              ? "Added video to your device feed"
-              : `Added ${addedCount} videos to your device feed`,
+              ? "Added to your device feed"
+              : `Added ${addedCount} clips to your device feed`,
           );
-          if (tab !== "library") {
-            setTab("foryou");
-            setQuery("");
-            scrollToFeedIndex(0, "auto");
-          }
+          setTab("foryou");
+          setQuery("");
+          scrollToFeedIndex(0, "auto");
         }
         if (firstError) {
           setError(firstError);
@@ -378,54 +822,139 @@ function LocalPage() {
         setBusy(false);
       }
     },
-    [scrollToFeedIndex, tab],
+    [profile.handle, pushNotif, scrollToFeedIndex],
   );
 
-  const openFilePicker = useCallback(() => {
-    fileInputRef.current?.click();
+  const importAudioFiles = useCallback(async (files: File[]) => {
+    if (files.length === 0) return;
+    let added = 0;
+    for (const file of files) {
+      try {
+        await addLocalAudio(file);
+        added += 1;
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "Couldn't add audio file");
+      }
+    }
+    if (added > 0) {
+      setAudioTracks(await listLocalAudio());
+      toast.success(added === 1 ? "Added music track" : `Added ${added} music tracks`);
+      setTab("music");
+    }
   }, []);
 
-  const handleToggleMute = useCallback(() => {
-    setMuted((m) => !m);
-  }, []);
+  const handleToggleLike = useCallback(
+    (item: LocalVideo) => {
+      haptic();
+      setMetaMap((prev) => {
+        const cur = prev[item.id];
+        const nextLiked = !cur?.liked;
+        const baseCount = cur?.likesCount ?? (cur?.liked ? 1 : 0);
+        const nextCount = Math.max(0, baseCount + (nextLiked ? 1 : -1));
+        if (nextLiked) {
+          pushNotif({
+            type: "like",
+            actor: profile.handle,
+            text: `Liked "${cleanLocalVideoTitle(item.name)}"`,
+            videoId: item.id,
+          });
+        }
+        return updateLocalVideoMeta(item.id, { liked: nextLiked, likesCount: nextCount });
+      });
+    },
+    [profile.handle, pushNotif],
+  );
 
-  const handleAutoMute = useCallback(() => {
-    setMuted(true);
-  }, []);
-
-  const handleToggleLike = useCallback((item: LocalVideo) => {
-    haptic();
-    setMetaMap((prev) => {
-      const nextLiked = !prev[item.id]?.liked;
-      return updateLocalVideoMeta(item.id, { liked: nextLiked });
-    });
-  }, []);
-
-  const handleEnsureLiked = useCallback((item: LocalVideo) => {
-    haptic();
-    setMetaMap((prev) => {
-      if (prev[item.id]?.liked) return prev;
-      return updateLocalVideoMeta(item.id, { liked: true });
-    });
-  }, []);
+  const handleEnsureLiked = useCallback(
+    (item: LocalVideo) => {
+      haptic();
+      setMetaMap((prev) => {
+        const cur = prev[item.id];
+        if (cur?.liked) return prev;
+        const nextCount = Math.max(1, (cur?.likesCount ?? 0) + 1);
+        pushNotif({
+          type: "like",
+          actor: profile.handle,
+          text: `Liked "${cleanLocalVideoTitle(item.name)}"`,
+          videoId: item.id,
+        });
+        return updateLocalVideoMeta(item.id, { liked: true, likesCount: nextCount });
+      });
+    },
+    [profile.handle, pushNotif],
+  );
 
   const handleToggleSave = useCallback((item: LocalVideo) => {
     haptic();
     setMetaMap((prev) => {
       const nextSaved = !prev[item.id]?.saved;
-      toast.success(nextSaved ? "Saved to your device tab" : "Removed from Saved");
+      toast.success(nextSaved ? "Saved to your profile & Saved tab" : "Removed from Saved");
       return updateLocalVideoMeta(item.id, { saved: nextSaved });
     });
   }, []);
+
+  const handleToggleRepost = useCallback(
+    (item: LocalVideo) => {
+      haptic();
+      setMetaMap((prev) => {
+        const cur = prev[item.id];
+        const nextReposted = !cur?.reposted;
+        const base = cur?.repostCount ?? (cur?.reposted ? 1 : 0);
+        const nextCount = Math.max(0, base + (nextReposted ? 1 : -1));
+        if (nextReposted) {
+          toast.success("Reposted on this device");
+          pushNotif({
+            type: "repost",
+            actor: profile.handle,
+            text: `Reposted "${cleanLocalVideoTitle(item.name)}"`,
+            videoId: item.id,
+          });
+        } else {
+          toast("Removed repost");
+        }
+        return updateLocalVideoMeta(item.id, {
+          reposted: nextReposted,
+          repostCount: nextCount,
+        });
+      });
+    },
+    [profile.handle, pushNotif],
+  );
+
+  const handleNotInterested = useCallback((item: LocalVideo) => {
+    setMetaMap(updateLocalVideoMeta(item.id, { notInterested: true }));
+    toast.success("Hidden from feed");
+  }, []);
+
+  const handleToggleFollow = useCallback(
+    (creatorHandle: string) => {
+      const normalized = normalizeLocalHandle(creatorHandle);
+      const { follows: nextFollows, following } = toggleLocalFollow(normalized);
+      setFollows(nextFollows);
+      if (following) {
+        pushNotif({
+          type: "follow",
+          actor: profile.handle,
+          text: `Followed @${normalized}`,
+        });
+        toast.success(`Following @${normalized}`);
+      } else {
+        toast(`Unfollowed @${normalized}`);
+      }
+    },
+    [profile.handle, pushNotif],
+  );
 
   const openEditor = useCallback(
     (item: LocalVideo) => {
       const meta = metaMap[item.id];
       setEditingVideo(item);
       setEditCaption(meta?.caption ?? cleanLocalVideoTitle(item.name));
+      setEditCreator(meta?.creator ?? item.creator ?? profile.handle);
       setEditNote(meta?.note ?? "");
+      setEditPrivate(Boolean(meta?.isPrivate ?? item.isPrivate));
     },
-    [metaMap],
+    [metaMap, profile.handle],
   );
 
   const saveEditor = useCallback(() => {
@@ -433,30 +962,28 @@ function LocalPage() {
     const defaultTitle = cleanLocalVideoTitle(editingVideo.name);
     const trimmedCaption = editCaption.trim();
     const nextMap = updateLocalVideoMeta(editingVideo.id, {
-      caption:
-        trimmedCaption && trimmedCaption !== defaultTitle
-          ? trimmedCaption
-          : trimmedCaption || defaultTitle,
+      caption: trimmedCaption || defaultTitle,
+      creator: normalizeLocalHandle(editCreator),
       note: editNote.trim(),
+      isPrivate: editPrivate,
     });
     setMetaMap(nextMap);
     setEditingVideo(null);
     toast.success("Updated video details");
-  }, [editCaption, editNote, editingVideo]);
+  }, [editCaption, editCreator, editNote, editPrivate, editingVideo]);
 
   const confirmDelete = useCallback(async () => {
     if (!confirmRemoveItem) return;
     const target = confirmRemoveItem;
     setConfirmRemoveItem(null);
     setBusy(true);
-    setError("");
     try {
       await removeLocalVideo(target.id);
       setItems((rows) => rows.filter((row) => row.id !== target.id));
       setMetaMap(readAllLocalMeta());
       toast.success("Removed from local library");
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Couldn't remove this video.";
+      const msg = e instanceof Error ? e.message : "Couldn't remove this clip.";
       setError(msg);
       toast.error(msg);
     } finally {
@@ -466,14 +993,14 @@ function LocalPage() {
 
   const commitScrollIndex = useCallback(
     (el: HTMLDivElement) => {
-      if (el.clientHeight <= 0 || filteredItems.length === 0) return;
+      if (el.clientHeight <= 0 || shown.length === 0) return;
       const idx = Math.max(
         0,
-        Math.min(filteredItems.length - 1, Math.round(el.scrollTop / el.clientHeight)),
+        Math.min(shown.length - 1, Math.round(el.scrollTop / el.clientHeight)),
       );
       setActiveIndex((prev) => (prev === idx ? prev : idx));
     },
-    [filteredItems.length],
+    [shown.length],
   );
 
   useEffect(() => {
@@ -491,16 +1018,13 @@ function LocalPage() {
 
     const onWheel = (e: WheelEvent) => {
       if (Math.abs(e.deltaY) < Math.abs(e.deltaX) || Math.abs(e.deltaY) < 8) return;
-      if (el.clientHeight <= 0 || filteredItems.length <= 1) return;
+      if (el.clientHeight <= 0 || shown.length <= 1) return;
       e.preventDefault();
       const now = performance.now();
       if (now < wheelLockUntilRef.current) return;
       wheelLockUntilRef.current = now + 320;
       const current = Math.round(el.scrollTop / el.clientHeight);
-      const next = Math.max(
-        0,
-        Math.min(filteredItems.length - 1, current + (e.deltaY > 0 ? 1 : -1)),
-      );
+      const next = Math.max(0, Math.min(shown.length - 1, current + (e.deltaY > 0 ? 1 : -1)));
       if (next !== current) {
         el.scrollTo({ top: next * el.clientHeight, behavior: "smooth" });
         setActiveIndex(next);
@@ -517,10 +1041,12 @@ function LocalPage() {
         scrollSettleTimerRef.current = null;
       }
     };
-  }, [commitScrollIndex, filteredItems.length, isFeedTab]);
+  }, [commitScrollIndex, isFeedTab, shown.length]);
 
   useEffect(() => {
-    if (!isFeedTab || editingVideo || editingHandleOpen || confirmRemoveItem) return;
+    if (!isFeedTab || createMenuOpen || commentsTargetId || editingVideo || confirmRemoveItem) {
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
@@ -529,14 +1055,12 @@ function LocalPage() {
       ) {
         return;
       }
-      if (e.key === "ArrowDown" && filteredItems.length > 0) {
+      if (e.key === "ArrowDown" && shown.length > 0) {
         e.preventDefault();
-        const next = Math.min(filteredItems.length - 1, activeIndex + 1);
-        scrollToFeedIndex(next, "smooth");
-      } else if (e.key === "ArrowUp" && filteredItems.length > 0) {
+        scrollToFeedIndex(Math.min(shown.length - 1, activeIndex + 1), "smooth");
+      } else if (e.key === "ArrowUp" && shown.length > 0) {
         e.preventDefault();
-        const prev = Math.max(0, activeIndex - 1);
-        scrollToFeedIndex(prev, "smooth");
+        scrollToFeedIndex(Math.max(0, activeIndex - 1), "smooth");
       } else if (e.key.toLowerCase() === "m") {
         setMuted((m) => !m);
       }
@@ -545,29 +1069,136 @@ function LocalPage() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     activeIndex,
+    commentsTargetId,
     confirmRemoveItem,
-    editingHandleOpen,
+    createMenuOpen,
     editingVideo,
-    filteredItems.length,
     isFeedTab,
     scrollToFeedIndex,
+    shown.length,
   ]);
 
-  const activeMeta = LOCAL_TABS.find((entry) => entry.id === tab) ?? LOCAL_TABS[0]!;
-  const currentTabTitle = query.trim() ? `Results for "${query.trim()}"` : activeMeta.title;
-  const currentTabSub = query.trim()
-    ? `${filteredItems.length} ${filteredItems.length === 1 ? "video" : "videos"} on this device`
-    : activeMeta.subtitle;
+  const moreTabItems: TopTabItem[] = [
+    {
+      key: "online",
+      label: "Online mode",
+      icon: <Globe className="size-3.5" />,
+      onClick: () => void navigate({ to: "/" }),
+      active: false,
+    },
+    {
+      key: "explore",
+      label: "Explore",
+      icon: <Compass className="size-3.5" />,
+      onClick: () => selectTab("explore"),
+      active: tab === "explore",
+    },
+    {
+      key: "saved",
+      label: "Saved",
+      icon: <Bookmark className="size-3.5" />,
+      onClick: () => selectTab("saved"),
+      active: tab === "saved",
+    },
+    {
+      key: "liked",
+      label: "Liked",
+      icon: <Heart className="size-3.5" />,
+      onClick: () => selectTab("liked"),
+      active: tab === "liked",
+    },
+    {
+      key: "shop",
+      label: "Shop",
+      icon: <ShoppingBag className="size-3.5" />,
+      onClick: () => selectTab("shop"),
+      active: tab === "shop",
+    },
+    {
+      key: "groups",
+      label: "Groups",
+      icon: <Users className="size-3.5" />,
+      onClick: () => selectTab("groups"),
+      active: tab === "groups",
+    },
+    {
+      key: "profile",
+      label: "Profile",
+      icon: <User className="size-3.5" />,
+      onClick: () => selectTab("profile"),
+      active: tab === "profile",
+    },
+    {
+      key: "settings",
+      label: "Settings",
+      icon: <Settings className="size-3.5" />,
+      onClick: () => selectTab("settings"),
+      active: tab === "settings",
+    },
+  ];
 
-  const topTabsClass = isFeedTab
-    ? "mobile-topbar absolute inset-x-0 top-0 z-30 flex shrink-0 items-center gap-2 bg-gradient-to-b from-black/75 via-black/30 to-transparent px-3 pb-4 pt-[max(0.5rem,env(safe-area-inset-top))] md:relative md:inset-x-auto md:top-auto md:border-b md:border-white/10 md:bg-background md:bg-none md:px-6 md:pb-2 md:pt-2"
-    : "mobile-topbar relative z-30 flex shrink-0 items-center gap-2 border-b border-white/10 bg-background px-3 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] md:px-6 md:pb-2 md:pt-2";
+  const topTabItems: TopTabItem[] = [
+    { key: "home", label: "Home", onClick: () => selectTab("home"), active: tab === "home" },
+    {
+      key: "following",
+      label: "Following",
+      onClick: () => selectTab("following"),
+      active: tab === "following",
+    },
+    {
+      key: "foryou",
+      label: "For You",
+      onClick: () => selectTab("foryou"),
+      active: tab === "foryou",
+    },
+    {
+      key: "videos",
+      label: "Videos",
+      icon: <Play className="size-3.5 fill-current" />,
+      onClick: () => selectTab("videos"),
+      active: tab === "videos",
+    },
+    {
+      key: "music",
+      label: "Music",
+      icon: <Music className="size-3.5" />,
+      onClick: () => selectTab("music"),
+      active: tab === "music",
+    },
+    {
+      key: "more",
+      label: "More",
+      icon: <Ellipsis className="size-3.5" />,
+      onClick: () => {},
+      active: moreTabItems.some((item) => item.active),
+      children: moreTabItems,
+    },
+  ];
+
+  const topTabsFeedClass =
+    "absolute inset-x-0 top-0 z-30 flex shrink-0 items-center gap-1 bg-gradient-to-b from-black/65 via-black/20 to-transparent px-2.5 pb-4 pt-[max(0.5rem,env(safe-area-inset-top))] " +
+    "md:relative md:inset-x-auto md:top-auto md:gap-2 md:border-b md:border-white/10 md:bg-background md:bg-none md:px-4 md:pb-2 md:pt-2";
+  const topTabsStaticClass =
+    "relative z-30 flex shrink-0 items-center gap-1 border-b border-white/10 bg-background px-2 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)] md:gap-2 md:px-4 md:pb-2 md:pt-2";
+
+  const [headerTitle, headerSub] = query.trim()
+    ? [`Results for "${query.trim()}"`, `${shown.length} clips`]
+    : HEADERS[tab];
+
+  const commentsTarget = commentsTargetId
+    ? (items.find((x) => x.id === commentsTargetId) ?? null)
+    : null;
+  const commentsTargetMeta = commentsTarget ? metaMap[commentsTarget.id] : undefined;
+
+  const soundPickerTarget = soundPickerVideoId
+    ? (items.find((x) => x.id === soundPickerVideoId) ?? null)
+    : null;
 
   const onDropFiles = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setDraggingFiles(false);
     const files = Array.from(e.dataTransfer.files ?? []);
-    if (files.length > 0) void importFiles(files);
+    if (files.length > 0) void importMediaFiles(files);
   };
 
   return (
@@ -584,31 +1215,14 @@ function LocalPage() {
       }}
       onDrop={onDropFiles}
     >
-      <input
-        ref={fileInputRef}
-        id="local-video-files"
-        type="file"
-        accept="video/*,.mp4,.mov,.webm,.m4v"
-        multiple
-        disabled={!ready || busy}
-        className="sr-only"
-        onChange={(event) => {
-          const files = Array.from(event.currentTarget.files ?? []);
-          event.currentTarget.value = "";
-          if (files.length > 0) void importFiles(files);
-        }}
-      />
-
       {/* Desktop Left Sidebar matching Home Feed */}
       <aside className="hidden w-64 shrink-0 flex-col gap-5 border-r border-white/10 bg-sidebar p-5 md:flex">
         <div className="px-1">
-          <Link to="/" className="block">
-            <h1 className="font-display text-3xl tracking-tight text-white">
-              coolerup<span className="text-white">.</span>
-            </h1>
-          </Link>
+          <h1 className="font-display text-3xl tracking-tight">
+            coolerup<span className="text-white">.</span>
+          </h1>
           <p className="mt-1 text-[10px] font-semibold tracking-[0.28em] text-muted-foreground">
-            DEVICE FEED
+            A LITTLE MORE YOU
           </p>
         </div>
 
@@ -618,183 +1232,153 @@ function LocalPage() {
           className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-left transition hover:border-white/20 hover:bg-white/[0.08]"
         >
           <Search className="h-4 w-4 text-muted-foreground" />
-          <span className="text-sm text-muted-foreground">
-            {query.trim() ? query.trim() : "Search device videos"}
+          <span className="truncate text-sm text-muted-foreground">
+            {query.trim() ? query.trim() : "Search videos"}
           </span>
         </button>
 
-        <nav aria-label="Local navigation" className="flex flex-col gap-1">
-          <button
-            type="button"
-            onClick={() => selectTab("foryou")}
-            aria-current={tab === "foryou" ? "page" : undefined}
-            className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm transition ${
-              tab === "foryou"
-                ? "bg-white/10 font-bold text-white"
-                : "font-medium text-white/65 hover:bg-white/[0.05] hover:text-white"
-            }`}
-          >
-            <Home className="h-4 w-4 shrink-0" />
-            <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
-              <span className="truncate">For You</span>
-              {items.length > 0 && (
-                <span className="text-xs font-semibold tabular-nums text-white/50">
-                  {items.length}
+        <nav aria-label="Main navigation" className="flex flex-col gap-1">
+          {SIDEBAR_NAV.map(({ id, label, icon: Icon }) => {
+            const isCurrent = tab === id || (id === "foryou" && tab === "home");
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => selectTab(id)}
+                aria-current={isCurrent ? "page" : undefined}
+                className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm transition ${
+                  isCurrent
+                    ? "bg-white/10 font-bold text-white"
+                    : "font-medium text-white/65 hover:bg-white/[0.05] hover:text-white"
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                  <span className="truncate">{label}</span>
+                  {id === "inbox" && unreadCount > 0 && (
+                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1.5 text-[10px] font-bold tabular-nums text-black">
+                      {unreadCount}
+                    </span>
+                  )}
                 </span>
-              )}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => selectTab("saved")}
-            aria-current={tab === "saved" ? "page" : undefined}
-            className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm transition ${
-              tab === "saved"
-                ? "bg-white/10 font-bold text-white"
-                : "font-medium text-white/65 hover:bg-white/[0.05] hover:text-white"
-            }`}
-          >
-            <Bookmark className="h-4 w-4 shrink-0" />
-            <span className="truncate">Saved</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => selectTab("liked")}
-            aria-current={tab === "liked" ? "page" : undefined}
-            className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm transition ${
-              tab === "liked"
-                ? "bg-white/10 font-bold text-white"
-                : "font-medium text-white/65 hover:bg-white/[0.05] hover:text-white"
-            }`}
-          >
-            <Heart className="h-4 w-4 shrink-0" />
-            <span className="truncate">Liked</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => selectTab("library")}
-            aria-current={tab === "library" ? "page" : undefined}
-            className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm transition ${
-              tab === "library"
-                ? "bg-white/10 font-bold text-white"
-                : "font-medium text-white/65 hover:bg-white/[0.05] hover:text-white"
-            }`}
-          >
-            <LayoutGrid className="h-4 w-4 shrink-0" />
-            <span className="truncate">Library</span>
-          </button>
+              </button>
+            );
+          })}
         </nav>
 
         <div className="border-t border-white/10 pt-3">
           <p className="mb-1.5 px-3.5 text-[11px] font-semibold tracking-wide text-muted-foreground">
-            Switch
+            Library
           </p>
           <div className="flex flex-col gap-1">
+            <button
+              type="button"
+              onClick={() => selectTab("videos")}
+              className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-left text-sm transition ${
+                tab === "videos"
+                  ? "bg-white/10 font-bold text-white"
+                  : "font-medium text-white/65 hover:bg-white/[0.05] hover:text-white"
+              }`}
+            >
+              <Play className="h-4 w-4 shrink-0" />
+              <span>Videos</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => selectTab("music")}
+              className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-left text-sm transition ${
+                tab === "music"
+                  ? "bg-white/10 font-bold text-white"
+                  : "font-medium text-white/65 hover:bg-white/[0.05] hover:text-white"
+              }`}
+            >
+              <Music className="h-4 w-4 shrink-0" />
+              <span>Music</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => selectTab("messages")}
+              className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-left text-sm transition ${
+                tab === "messages"
+                  ? "bg-white/10 font-bold text-white"
+                  : "font-medium text-white/65 hover:bg-white/[0.05] hover:text-white"
+              }`}
+            >
+              <MessageCircle className="h-4 w-4 shrink-0" />
+              <span>Messages</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => selectTab("settings")}
+              className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-left text-sm transition ${
+                tab === "settings"
+                  ? "bg-white/10 font-bold text-white"
+                  : "font-medium text-white/65 hover:bg-white/[0.05] hover:text-white"
+              }`}
+            >
+              <Settings className="h-4 w-4 shrink-0" />
+              <span>Settings</span>
+            </button>
             <Link
               to="/"
-              className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-white/75 transition hover:bg-white/[0.05] hover:text-white"
+              className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
             >
-              <ArrowLeft className="h-4 w-4 shrink-0" />
-              <span>Return to online</span>
+              <Globe className="h-4 w-4 shrink-0" />
+              <span>Online mode</span>
             </Link>
           </div>
         </div>
 
         <button
           type="button"
-          onClick={openFilePicker}
-          disabled={!ready || busy}
-          className="flex items-center justify-center gap-2 rounded-full create-pink py-3 font-bold shadow-[0_10px_30px_-10px_#ec4899] transition hover:opacity-95 disabled:opacity-50"
+          onClick={() => setCreateMenuOpen(true)}
+          className="flex items-center justify-center gap-2 rounded-full create-pink py-3 font-bold shadow-[0_10px_30px_-10px_#ec4899] transition hover:opacity-95"
         >
-          <Plus className="h-5 w-5" /> {busy ? "Adding…" : "Add videos"}
+          <Plus className="h-5 w-5" /> Create
         </button>
 
         <div className="mt-auto flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.04] p-2.5">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary font-display text-sm uppercase text-primary-foreground">
-            {handle[0] ?? "D"}
-          </div>
-          <div className="min-w-0 flex-1 text-xs">
-            <p className="truncate font-bold text-white">@{handle}</p>
-            <p className="truncate tabular-nums text-muted-foreground">
-              {items.length} clips · {formatLocalBytes(totalBytes)}
-            </p>
-          </div>
           <button
             type="button"
-            aria-label="Edit local handle"
-            onClick={() => {
-              setHandleDraft(handle);
-              setEditingHandleOpen(true);
-            }}
+            onClick={() => selectTab("profile")}
+            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+          >
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary font-display text-sm uppercase text-primary-foreground">
+              {profile.handle[0] ?? "D"}
+            </div>
+            <div className="min-w-0 flex-1 text-xs">
+              <p className="truncate font-bold text-white">{profile.displayName}</p>
+              <p className="truncate text-muted-foreground">@{profile.handle}</p>
+            </div>
+          </button>
+          <Link
+            to="/"
+            aria-label="Return to online"
+            title="Return to online"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-white/10 hover:text-white"
           >
-            <Pencil className="h-3.5 w-3.5" />
-          </button>
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
         </div>
       </aside>
 
-      {/* Main Feed Column */}
-      <main className="relative flex h-[100dvh] w-full min-w-0 flex-1 flex-col overflow-hidden bg-black md:h-auto md:bg-transparent">
-        <header className="hidden shrink-0 px-10 pb-2 pt-6 md:block">
-          <h2 className="break-words font-display text-3xl">{currentTabTitle}</h2>
-          <p className="text-sm text-muted-foreground">{currentTabSub}</p>
-        </header>
+      {/* Main Column */}
+      <main className="relative flex h-[100dvh] w-full min-w-0 flex-1 flex-col overflow-hidden bg-background md:h-auto md:bg-transparent">
+        {isFeedTab && (
+          <header className="hidden shrink-0 px-10 pb-2 pt-6 md:block">
+            <h2 className="break-words font-display text-3xl">{headerTitle}</h2>
+            <p className="text-sm text-muted-foreground">{headerSub}</p>
+          </header>
+        )}
 
-        <div className="relative flex min-h-0 flex-1 flex-col bg-black md:bg-background">
-          {/* Top Bar */}
-          <div className={topTabsClass}>
-            <Link
-              to="/"
-              aria-label="Return to online app"
-              className="flex h-9 shrink-0 items-center gap-1 rounded-full bg-black/45 px-2.5 text-xs font-semibold text-white backdrop-blur-sm transition hover:bg-black/65 md:hidden"
-            >
-              <Globe className="size-3.5" />
-              <span className="whitespace-nowrap">Online</span>
-            </Link>
+        <div className="relative flex min-h-0 flex-1 flex-col bg-background">
+          <LocalTopTabs
+            className={isFeedTab ? topTabsFeedClass : topTabsStaticClass}
+            items={topTabItems}
+            onSearch={() => setSearchOpen((v) => !v)}
+            onLive={() => setCreateMenuOpen(true)}
+          />
 
-            <div className="no-scrollbar flex min-w-0 flex-1 items-center justify-center gap-4 overflow-x-auto px-1 md:justify-start md:gap-5">
-              {LOCAL_TABS.map((item) => {
-                const isActive = tab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => selectTab(item.id)}
-                    aria-current={isActive ? "page" : undefined}
-                    className={`relative shrink-0 whitespace-nowrap border-b-0 py-1.5 text-[15px] [text-shadow:0_1px_3px_rgba(0,0,0,0.85)] transition-colors md:border-b-2 md:py-1 md:text-[13px] md:[text-shadow:none] ${
-                      isActive
-                        ? "border-white font-bold text-white"
-                        : "border-transparent font-medium text-white/70 hover:text-white"
-                    }`}
-                  >
-                    {item.label}
-                    {isActive && (
-                      <span
-                        aria-hidden="true"
-                        className="pointer-events-none absolute -bottom-0.5 left-1/2 h-[2.5px] w-7 -translate-x-1/2 rounded-full bg-white md:hidden"
-                      />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                aria-label={searchOpen ? "Close search" : "Search device videos"}
-                onClick={() => setSearchOpen((v) => !v)}
-                className="flex h-9 w-9 items-center justify-center text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] transition hover:opacity-80"
-              >
-                {searchOpen ? <X className="size-5" /> : <Search className="size-[21px]" />}
-              </button>
-            </div>
-          </div>
-
-          {/* Expandable Search Bar */}
           {searchOpen && (
             <div className="relative z-30 shrink-0 border-b border-white/10 bg-black/95 px-3 py-2 pt-[calc(max(0.5rem,env(safe-area-inset-top))+2.75rem)] backdrop-blur md:px-6 md:pt-2">
               <div className="mx-auto flex max-w-xl items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-3 py-1.5">
@@ -803,7 +1387,7 @@ function LocalPage() {
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search by title, filename, or note…"
+                  placeholder="Search captions, #hashtags, @creators, or filenames…"
                   autoFocus
                   className="min-w-0 flex-1 bg-transparent text-sm text-white placeholder:text-white/45 outline-none"
                 />
@@ -838,77 +1422,106 @@ function LocalPage() {
             </div>
           )}
 
-          {/* Feed or 3-Column Library Grid */}
-          {tab === "library" ? (
-            <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto px-2 pb-[calc(5.25rem+env(safe-area-inset-bottom))] pt-3 md:px-6 md:pb-8">
-              {!ready ? (
-                <FeedLoadingSpinner
-                  label="Opening device library"
-                  className="h-full"
-                  spinnerClassName="h-7 w-7"
-                />
-              ) : filteredItems.length === 0 ? (
-                <LocalEmptyState
-                  tab={tab}
-                  hasAnyItems={items.length > 0}
-                  hasQuery={Boolean(query.trim())}
-                  busy={busy}
-                  onAdd={openFilePicker}
-                  onClearQuery={() => setQuery("")}
-                  onShowAll={() => selectTab("foryou")}
-                />
-              ) : (
-                <div className="mx-auto max-w-5xl space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-white/65">
-                    <span className="tabular-nums">
-                      {filteredItems.length} {filteredItems.length === 1 ? "video" : "videos"} ·{" "}
-                      {formatLocalBytes(
-                        filteredItems.reduce((sum, item) => sum + item.blob.size, 0),
-                      )}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={openFilePicker}
-                      disabled={busy}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 font-semibold text-white transition hover:bg-white/20"
-                    >
-                      <Plus className="size-3.5" /> Add more
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-1 sm:gap-2 md:grid-cols-4 lg:grid-cols-5">
-                    {filteredItems.map((item, idx) => {
-                      const meta = metaMap[item.id];
-                      const title = meta?.caption?.trim() || cleanLocalVideoTitle(item.name);
-                      return (
-                        <LocalLibraryTile
-                          key={item.id}
-                          item={item}
-                          title={title}
-                          liked={Boolean(meta?.liked)}
-                          saved={Boolean(meta?.saved)}
-                          onOpen={() => {
-                            setTab("foryou");
-                            scrollToFeedIndex(idx, "auto");
-                          }}
-                          onEdit={() => openEditor(item)}
-                          onRemove={() => setConfirmRemoveItem(item)}
-                        />
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
+          {/* Non-Feed Tab Views */}
+          {tab === "inbox" ? (
+            <LocalInboxView
+              profile={profile}
+              stories={stories}
+              notifications={notifications}
+              onOpenStoryCreator={() => setCreateMenuOpen(true)}
+              onDeleteStory={(id) => setStories(removeLocalStory(id))}
+              onMarkAllRead={() => setNotifications(markAllLocalNotificationsRead())}
+              onOpenMessages={() => selectTab("messages")}
+              onJumpToVideo={jumpToVideoId}
+            />
+          ) : tab === "music" ? (
+            <LocalMusicView
+              tracks={audioTracks}
+              onAddTrack={() => setCreateMenuOpen(true)}
+              onRemoveTrack={(id) => {
+                void removeLocalAudio(id).then(async () => {
+                  setAudioTracks(await listLocalAudio());
+                  toast.success("Removed track");
+                });
+              }}
+              {...(shown[activeIndex]
+                ? {
+                    onAttachTrackToCurrent: (track: LocalAudioTrack) => {
+                      const vid = shown[activeIndex]!;
+                      setMetaMap(updateLocalVideoMeta(vid.id, { soundId: track.id }));
+                      toast.success(`Set sound to "${cleanLocalVideoTitle(track.name)}"`);
+                      selectTab("foryou");
+                    },
+                  }
+                : {})}
+            />
+          ) : tab === "videos" ? (
+            <LocalVideosTheaterView
+              items={items}
+              metaMap={metaMap}
+              onAddMedia={() => setCreateMenuOpen(true)}
+              onOpenInFeed={(idx) => {
+                setTab("foryou");
+                scrollToFeedIndex(idx, "auto");
+              }}
+            />
+          ) : tab === "messages" ? (
+            <LocalMessagesView
+              profile={profile}
+              messages={messages}
+              follows={follows}
+              onSendMessage={(toHandle, text) => setMessages(addLocalMessage(toHandle, text))}
+            />
+          ) : tab === "shop" ? (
+            <LocalShopView />
+          ) : tab === "groups" ? (
+            <LocalGroupsView
+              collections={collections}
+              items={items}
+              onSaveCollection={(name, desc, ids) => {
+                setCollections(saveLocalCollection(name, desc, ids));
+                toast.success("Playlist saved");
+              }}
+              onPlayVideo={jumpToVideoId}
+            />
+          ) : tab === "profile" ? (
+            <LocalProfileView
+              profile={profile}
+              items={items}
+              metaMap={metaMap}
+              follows={follows}
+              onSaveProfile={(patch) => setProfile(writeLocalProfile(patch))}
+              onOpenInFeed={jumpToVideoId}
+              onEditItem={openEditor}
+              onRemoveItem={setConfirmRemoveItem}
+              onOpenSettings={() => selectTab("settings")}
+            />
+          ) : tab === "settings" ? (
+            <LocalSettingsView
+              totalCount={items.length}
+              totalBytes={totalBytes}
+              onClearAll={async () => {
+                await clearAllLocalMedia();
+                setItems([]);
+                setAudioTracks([]);
+                setMetaMap({});
+                setNotifications([]);
+                setStories([]);
+                setMessages([]);
+                setCollections([]);
+                toast.success("Local library cleared");
+              }}
+            />
           ) : (
+            /* Vertical Snap Video Feed (Home / Following / For You / Explore / Saved / Liked) */
             <div
               ref={feedScrollRef}
               onScroll={(e) => {
                 const el = e.currentTarget;
-                if (el.clientHeight <= 0 || filteredItems.length === 0) return;
+                if (el.clientHeight <= 0 || shown.length === 0) return;
                 const nearestIdx = Math.max(
                   0,
-                  Math.min(filteredItems.length - 1, Math.round(el.scrollTop / el.clientHeight)),
+                  Math.min(shown.length - 1, Math.round(el.scrollTop / el.clientHeight)),
                 );
                 const distancePx = Math.abs(el.scrollTop - nearestIdx * el.clientHeight);
                 if (scrollSettleTimerRef.current !== null) {
@@ -922,32 +1535,39 @@ function LocalPage() {
                 scrollSettleTimerRef.current = window.setTimeout(() => {
                   scrollSettleTimerRef.current = null;
                   commitScrollIndex(el);
-                }, 120);
+                }, 140);
               }}
               className="no-scrollbar min-h-0 flex-1 snap-y snap-mandatory overflow-y-scroll overscroll-contain [overflow-anchor:none]"
             >
               {!ready ? (
                 <FeedLoadingSpinner
-                  label="Opening device library"
+                  label="Loading clips"
                   className="h-full bg-black"
                   spinnerClassName="h-7 w-7"
                 />
-              ) : filteredItems.length === 0 ? (
-                <LocalEmptyState
+              ) : shown.length === 0 ? (
+                <LocalEmptyFeed
                   tab={tab}
                   hasAnyItems={items.length > 0}
                   hasQuery={Boolean(query.trim())}
                   busy={busy}
-                  onAdd={openFilePicker}
+                  onOpenCreate={() => setCreateMenuOpen(true)}
                   onClearQuery={() => setQuery("")}
-                  onShowAll={() => selectTab("foryou")}
+                  onShowForYou={() => selectTab("foryou")}
                 />
               ) : (
-                filteredItems.map((item, idx) => {
+                shown.map((item, idx) => {
                   const meta = metaMap[item.id];
+                  const creator = normalizeLocalHandle(
+                    meta?.creator ?? item.creator ?? profile.handle,
+                  );
+                  const soundTrackId = meta?.soundId ?? item.soundId;
+                  const soundTrack = soundTrackId
+                    ? (audioTracks.find((t) => t.id === soundTrackId) ?? null)
+                    : null;
                   return (
                     <div
-                      key={item.id}
+                      key={`${tab}-${item.id}`}
                       data-feed-slot="true"
                       data-video-id={item.id}
                       className="h-full w-full shrink-0 snap-start snap-always"
@@ -955,27 +1575,42 @@ function LocalPage() {
                       {Math.abs(idx - activeIndex) <= 3 ? (
                         <LocalVideoCard
                           item={item}
-                          handle={handle}
+                          creator={creator}
+                          myHandle={profile.handle}
                           caption={meta?.caption?.trim() || cleanLocalVideoTitle(item.name)}
                           note={meta?.note ?? ""}
                           liked={Boolean(meta?.liked)}
+                          likesCount={meta?.likesCount ?? (meta?.liked ? 1 : 0)}
                           saved={Boolean(meta?.saved)}
+                          reposted={Boolean(meta?.reposted)}
+                          repostCount={meta?.repostCount ?? (meta?.reposted ? 1 : 0)}
+                          commentsCount={meta?.comments?.length ?? 0}
+                          isFollowing={follows.includes(creator)}
+                          soundTrack={soundTrack}
                           muted={muted}
                           playbackRate={playbackRate}
+                          fitPreference={fitPreference}
                           autoNext={autoNext}
                           isCardActive={idx === activeIndex}
                           shouldLoad={Math.abs(idx - activeIndex) <= 1}
-                          onToggleMute={handleToggleMute}
-                          onAutoMute={handleAutoMute}
+                          onToggleMute={() => setMuted((m) => !m)}
+                          onAutoMute={() => setMuted(true)}
                           onToggleLike={() => handleToggleLike(item)}
                           onEnsureLiked={() => handleEnsureLiked(item)}
                           onToggleSave={() => handleToggleSave(item)}
+                          onToggleRepost={() => handleToggleRepost(item)}
+                          onNotInterested={() => handleNotInterested(item)}
+                          onToggleFollow={() => handleToggleFollow(creator)}
+                          onOpenComments={() => setCommentsTargetId(item.id)}
+                          onOpenSoundPicker={() => setSoundPickerVideoId(item.id)}
                           onOpenEditor={() => openEditor(item)}
-                          onEditHandle={() => {
-                            setHandleDraft(handle);
-                            setEditingHandleOpen(true);
+                          onOpenProfile={() => selectTab("profile")}
+                          onHashtagClick={(tag) => {
+                            setQuery(tag);
+                            setSearchOpen(true);
                           }}
                           onChangeSpeed={setPlaybackRate}
+                          onChangeFit={setFitPreference}
                           onToggleAutoNext={() => setAutoNextEnabled(!autoNext)}
                           onRemove={() => setConfirmRemoveItem(item)}
                         />
@@ -990,99 +1625,129 @@ function LocalPage() {
           )}
         </div>
 
-        {/* Mobile Bottom Navigation Bar matching Home Feed */}
-        <nav
-          aria-label="Phone navigation"
-          className={`mobile-bottom-nav grid w-full grid-cols-5 place-items-center gap-0 rounded-none border-0 px-0 md:hidden ${
-            isFeedTab
-              ? "absolute inset-x-0 bottom-0 z-30 border-t border-white/10 bg-black"
-              : "shrink-0 border-t border-white/10 bg-background/95 backdrop-blur"
-          }`}
-        >
-          <Button
-            variant="ghost"
-            onClick={() => selectTab("foryou")}
-            aria-current={tab === "foryou" ? "page" : undefined}
-            className={`h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] transition-colors ${
-              tab === "foryou"
-                ? "font-semibold text-white"
-                : "font-medium text-white/60 hover:text-white"
+        {/* Mobile Bottom Navigation Bar matching Home Feed (Home, Explore, +, Inbox, Profile) */}
+        {!commentsTargetId && (
+          <nav
+            aria-label="Phone navigation"
+            className={`mobile-bottom-nav grid w-full grid-cols-5 place-items-center gap-0 rounded-none border-0 px-0 md:hidden ${
+              isFeedTab
+                ? "absolute inset-x-0 bottom-0 z-30 border-t border-white/10 bg-black"
+                : "shrink-0 border-t border-white/10 bg-background/95 backdrop-blur"
             }`}
           >
-            <HomeNavIcon active={tab === "foryou"} />
-            Home
-          </Button>
+            <Button
+              variant="ghost"
+              onClick={() => selectTab("foryou")}
+              aria-current={tab === "foryou" || tab === "home" ? "page" : undefined}
+              className={`h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] transition-colors ${
+                tab === "foryou" || tab === "home"
+                  ? "font-semibold text-white"
+                  : "font-medium text-white/60 hover:text-white"
+              }`}
+            >
+              <HomeNavIcon active={tab === "foryou" || tab === "home"} />
+              Home
+            </Button>
 
-          <Button
-            variant="ghost"
-            onClick={() => selectTab("saved")}
-            aria-current={tab === "saved" ? "page" : undefined}
-            className={`h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] transition-colors ${
-              tab === "saved"
-                ? "font-semibold text-white"
-                : "font-medium text-white/60 hover:text-white"
-            }`}
-          >
-            <Bookmark className="h-[22px] w-[22px]" />
-            Saved
-          </Button>
+            <Button
+              variant="ghost"
+              onClick={() => selectTab("explore")}
+              aria-current={tab === "explore" ? "page" : undefined}
+              className={`h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] transition-colors ${
+                tab === "explore"
+                  ? "font-semibold text-white"
+                  : "font-medium text-white/60 hover:text-white"
+              }`}
+            >
+              <Users className="h-[22px] w-[22px]" />
+              Explore
+            </Button>
 
-          <Button
-            aria-label="Add device videos"
-            disabled={!ready || busy}
-            onClick={openFilePicker}
-            className="m-auto h-8 w-11 rounded-[9px] bg-[#2563EB] px-0 text-white shadow-[0_4px_14px_rgba(37,99,235,0.45)] [&_svg]:size-6"
-          >
-            <Plus strokeWidth={2.75} />
-          </Button>
+            <Button
+              aria-label="Create video or go live"
+              disabled={!ready || busy}
+              onClick={() => setCreateMenuOpen(true)}
+              className="m-auto h-8 w-11 rounded-[9px] bg-[#2563EB] px-0 text-white shadow-[0_4px_14px_rgba(37,99,235,0.45)] [&_svg]:size-6"
+            >
+              <Plus strokeWidth={2.75} />
+            </Button>
 
-          <Button
-            variant="ghost"
-            onClick={() => selectTab("library")}
-            aria-current={tab === "library" ? "page" : undefined}
-            className={`h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] transition-colors ${
-              tab === "library"
-                ? "font-semibold text-white"
-                : "font-medium text-white/60 hover:text-white"
-            }`}
-          >
-            <LayoutGrid className="h-[22px] w-[22px]" />
-            Library
-          </Button>
+            <Fragment>
+              <Button
+                variant="ghost"
+                onClick={() => selectTab("inbox")}
+                aria-current={tab === "inbox" ? "page" : undefined}
+                className={`relative h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] transition-colors ${
+                  tab === "inbox"
+                    ? "font-semibold text-white"
+                    : "font-medium text-white/60 hover:text-white"
+                }`}
+              >
+                <span className="relative">
+                  <InboxNavIcon active={tab === "inbox"} />
+                  {unreadCount > 0 && (
+                    <span className="absolute -right-2 -top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#fe2c55] px-1 text-[9px] font-bold tabular-nums text-white">
+                      {unreadCount > 99 ? "99+" : unreadCount}
+                    </span>
+                  )}
+                </span>
+                Inbox
+              </Button>
+            </Fragment>
 
-          <Link
-            to="/"
-            aria-label="Online"
-            className="flex h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 text-[10px] font-medium text-white/75 transition-colors hover:text-white [&_svg]:size-[22px]"
-          >
-            <Globe />
-            Online
-          </Link>
-        </nav>
+            <Button
+              variant="ghost"
+              aria-label="Profile"
+              onClick={() => selectTab("profile")}
+              aria-current={tab === "profile" ? "page" : undefined}
+              className={`h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] transition-colors ${
+                tab === "profile"
+                  ? "font-semibold text-white"
+                  : "font-medium text-white/75 hover:text-white"
+              } [&_svg]:size-[22px]`}
+            >
+              <User />
+              Profile
+            </Button>
+          </nav>
+        )}
       </main>
 
       {/* Desktop Right Aside matching Home Feed */}
       <aside className="hidden w-72 shrink-0 flex-col justify-center border-l border-white/10 p-6 xl:flex">
         <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-7">
           <p className="font-display text-3xl leading-[0.98]">
-            DEVICE FEED.
+            LESS PERFECT.
             <br />
-            <span className="text-primary">ALWAYS READY.</span>
+            <span className="text-primary">MORE REAL.</span>
           </p>
           <p className="mt-4 text-sm text-muted-foreground">
-            Saved in this browser on your device. Nothing leaves your phone or computer.
+            Saved in this browser on your device — nothing is uploaded
           </p>
           <button
             type="button"
-            onClick={openFilePicker}
-            disabled={!ready || busy}
-            className="mt-6 w-full rounded-full border border-primary/80 py-2.5 text-sm font-bold text-primary transition hover:bg-primary hover:text-primary-foreground disabled:opacity-50"
+            onClick={() => setCreateMenuOpen(true)}
+            className="mt-6 w-full rounded-full border border-primary/80 py-2.5 text-sm font-bold text-primary transition hover:bg-primary hover:text-primary-foreground"
           >
-            {busy ? "Adding…" : "Add videos"}
+            Share yours
           </button>
           <div className="mt-4 flex items-center justify-center gap-4 text-xs text-muted-foreground">
+            <button
+              type="button"
+              onClick={() => selectTab("profile")}
+              className="underline-offset-4 hover:text-foreground hover:underline"
+            >
+              Profile
+            </button>
+            <button
+              type="button"
+              onClick={() => selectTab("settings")}
+              className="underline-offset-4 hover:text-foreground hover:underline"
+            >
+              Settings
+            </button>
             <Link to="/" className="underline-offset-4 hover:text-foreground hover:underline">
-              Return to online app
+              Online
             </Link>
           </div>
         </div>
@@ -1097,52 +1762,217 @@ function LocalPage() {
           <div className="flex h-16 w-16 items-center justify-center rounded-full bg-white/10 text-white">
             <Upload className="size-8" />
           </div>
-          <p className="font-display text-xl text-white">Drop videos to add to device feed</p>
-          <p className="text-xs text-white/65">MP4, MOV, WebM — stored locally only</p>
+          <p className="font-display text-xl text-white">Drop videos or photos to add</p>
+          <p className="text-xs text-white/65">Saved locally only — never uploaded</p>
         </div>
       )}
 
-      {/* Edit Video Details / Notes Dialog */}
+      {/* Full Create Sheet (Record, Photo, Upload, Templates, Story, Music, Local LIVE) */}
+      <LocalCreateModal
+        open={createMenuOpen}
+        onOpenChange={setCreateMenuOpen}
+        handle={profile.handle}
+        onImportMediaFiles={importMediaFiles}
+        onImportAudioFiles={importAudioFiles}
+        onCreateStory={(story) => {
+          setStories(addLocalStory({ ...story, author: profile.handle }));
+          pushNotif({
+            type: "story",
+            actor: profile.handle,
+            text: "Posted a 24h local story",
+          });
+          toast.success("Added to your local story");
+          selectTab("inbox");
+        }}
+      />
+
+      {/* Comments Drawer */}
+      <LocalCommentsSheet
+        open={Boolean(commentsTarget)}
+        videoTitle={
+          commentsTarget
+            ? commentsTargetMeta?.caption?.trim() || cleanLocalVideoTitle(commentsTarget.name)
+            : ""
+        }
+        comments={commentsTargetMeta?.comments ?? []}
+        handle={profile.handle}
+        onClose={() => setCommentsTargetId(null)}
+        onAddComment={(text) => {
+          if (!commentsTarget) return;
+          const nextComment: LocalComment = {
+            id:
+              typeof crypto !== "undefined" && crypto.randomUUID
+                ? crypto.randomUUID()
+                : `${Date.now()}`,
+            author: profile.handle,
+            text,
+            createdAt: Date.now(),
+          };
+          const current = commentsTargetMeta?.comments ?? [];
+          setMetaMap(
+            updateLocalVideoMeta(commentsTarget.id, {
+              comments: [nextComment, ...current],
+            }),
+          );
+          pushNotif({
+            type: "comment",
+            actor: profile.handle,
+            text: `Commented: "${text.slice(0, 60)}"`,
+            videoId: commentsTarget.id,
+          });
+        }}
+        onToggleCommentLike={(commentId) => {
+          if (!commentsTarget) return;
+          const current = commentsTargetMeta?.comments ?? [];
+          setMetaMap(
+            updateLocalVideoMeta(commentsTarget.id, {
+              comments: current.map((c) => (c.id === commentId ? { ...c, liked: !c.liked } : c)),
+            }),
+          );
+        }}
+        onDeleteComment={(commentId) => {
+          if (!commentsTarget) return;
+          const current = commentsTargetMeta?.comments ?? [];
+          setMetaMap(
+            updateLocalVideoMeta(commentsTarget.id, {
+              comments: current.filter((c) => c.id !== commentId),
+            }),
+          );
+        }}
+      />
+
+      {/* Attach / Change Sound Sheet */}
+      <Dialog
+        open={Boolean(soundPickerTarget)}
+        onOpenChange={(open) => !open && setSoundPickerVideoId(null)}
+      >
+        <DialogContent className="border-white/15 bg-zinc-950 text-white sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-display text-lg">Choose sound</DialogTitle>
+            <DialogDescription className="text-xs text-white/60">
+              Use original clip audio or pair a music track from your device.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (!soundPickerTarget) return;
+                setMetaMap(updateLocalVideoMeta(soundPickerTarget.id, { soundId: "" }));
+                setSoundPickerVideoId(null);
+                toast.success("Using original audio");
+              }}
+              className="flex w-full items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-left text-sm font-medium text-white hover:bg-white/10"
+            >
+              <span>Original sound</span>
+              {soundPickerTarget &&
+                !(metaMap[soundPickerTarget.id]?.soundId || soundPickerTarget.soundId) && (
+                  <Check className="size-4 text-white" />
+                )}
+            </button>
+
+            {audioTracks.map((track) => {
+              const active =
+                soundPickerTarget &&
+                (metaMap[soundPickerTarget.id]?.soundId ?? soundPickerTarget.soundId) === track.id;
+              return (
+                <button
+                  key={track.id}
+                  type="button"
+                  onClick={() => {
+                    if (!soundPickerTarget) return;
+                    setMetaMap(updateLocalVideoMeta(soundPickerTarget.id, { soundId: track.id }));
+                    setSoundPickerVideoId(null);
+                    toast.success(`Paired "${cleanLocalVideoTitle(track.name)}"`);
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-left text-sm font-medium text-white hover:bg-white/10"
+                >
+                  <span className="truncate">{cleanLocalVideoTitle(track.name)}</span>
+                  {active && <Check className="size-4 shrink-0 text-white" />}
+                </button>
+              );
+            })}
+
+            <div className="pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setSoundPickerVideoId(null);
+                  setCreateMenuOpen(true);
+                }}
+                className="w-full rounded-xl border-white/15 bg-white/5 text-white hover:bg-white/10"
+              >
+                <Plus className="size-4" /> Add new music track
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Video Details Dialog */}
       <Dialog open={Boolean(editingVideo)} onOpenChange={(open) => !open && setEditingVideo(null)}>
         <DialogContent className="border-white/15 bg-zinc-950 text-white sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="font-display text-lg">Video details</DialogTitle>
+            <DialogTitle className="font-display text-lg">Edit clip</DialogTitle>
             <DialogDescription className="text-xs text-white/60">
-              Saved only in this browser. The original file is never changed.
+              Saved only in this browser. The original file on your device is unchanged.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
-            <div className="space-y-1.5">
+          <div className="space-y-3.5">
+            <div className="space-y-1">
               <label htmlFor="local-edit-caption" className="text-xs font-semibold text-white/80">
-                Title / Caption
+                Caption (supports #hashtags)
               </label>
               <input
                 id="local-edit-caption"
                 type="text"
                 value={editCaption}
-                onChange={(e) => setEditCaption(e.target.value.slice(0, 140))}
-                placeholder="Give this clip a title…"
-                className="w-full rounded-xl border border-white/15 bg-black px-3 py-2.5 text-sm text-white placeholder:text-white/40 outline-none focus:border-white/40"
+                onChange={(e) => setEditCaption(e.target.value.slice(0, 160))}
+                className="w-full rounded-xl border border-white/15 bg-black px-3 py-2 text-sm text-white outline-none focus:border-white/40"
               />
             </div>
-            <div className="space-y-1.5">
+
+            <div className="space-y-1">
+              <label htmlFor="local-edit-creator" className="text-xs font-semibold text-white/80">
+                Creator handle
+              </label>
+              <div className="flex items-center rounded-xl border border-white/15 bg-black px-3 py-2">
+                <span className="text-sm font-bold text-white/50">@</span>
+                <input
+                  id="local-edit-creator"
+                  type="text"
+                  value={editCreator}
+                  onChange={(e) => setEditCreator(e.target.value.slice(0, 24))}
+                  className="min-w-0 flex-1 bg-transparent pl-1 text-sm text-white outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
               <label htmlFor="local-edit-note" className="text-xs font-semibold text-white/80">
                 Personal notes
               </label>
               <textarea
                 id="local-edit-note"
-                rows={3}
+                rows={2}
                 value={editNote}
                 onChange={(e) => setEditNote(e.target.value.slice(0, 500))}
-                placeholder="Add timestamps, reminders, or notes…"
-                className="w-full resize-none rounded-xl border border-white/15 bg-black px-3 py-2.5 text-sm text-white placeholder:text-white/40 outline-none focus:border-white/40"
+                className="w-full resize-none rounded-xl border border-white/15 bg-black px-3 py-2 text-sm text-white outline-none focus:border-white/40"
               />
             </div>
-            {editingVideo && (
-              <p className="text-xs tabular-nums text-white/50">
-                {editingVideo.name} · {formatLocalBytes(editingVideo.blob.size)}
-              </p>
-            )}
+
+            <button
+              type="button"
+              onClick={() => setEditPrivate((v) => !v)}
+              className="flex w-full items-center justify-between rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2.5 text-left text-sm"
+            >
+              <span className="flex items-center gap-2 font-medium text-white">
+                <Lock className="size-4 text-white/70" /> Private (only in Profile → Private)
+              </span>
+              <span className="text-xs font-bold text-white">{editPrivate ? "On" : "Off"}</span>
+            </button>
+
             <div className="flex justify-end gap-2 pt-1">
               <Button
                 type="button"
@@ -1164,52 +1994,7 @@ function LocalPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Edit Local Creator Handle Dialog */}
-      <Dialog open={editingHandleOpen} onOpenChange={setEditingHandleOpen}>
-        <DialogContent className="border-white/15 bg-zinc-950 text-white sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="font-display text-lg">Device handle</DialogTitle>
-            <DialogDescription className="text-xs text-white/60">
-              Customize the handle shown on your local video cards.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div className="flex items-center rounded-xl border border-white/15 bg-black px-3 py-2">
-              <span className="text-sm font-bold text-white/50">@</span>
-              <input
-                type="text"
-                value={handleDraft}
-                onChange={(e) => setHandleDraft(e.target.value.slice(0, 24))}
-                placeholder="device"
-                className="min-w-0 flex-1 bg-transparent pl-1 text-sm text-white outline-none"
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setEditingHandleOpen(false)}
-                className="text-white/75"
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                onClick={() => {
-                  setHandle(writeLocalHandle(handleDraft));
-                  setEditingHandleOpen(false);
-                  toast.success("Updated device handle");
-                }}
-                className="bg-white text-black hover:bg-white/90"
-              >
-                Save
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Remove Video Confirmation Dialog */}
+      {/* Remove Clip Confirmation Dialog */}
       <Dialog
         open={Boolean(confirmRemoveItem)}
         onOpenChange={(open) => !open && setConfirmRemoveItem(null)}
@@ -1249,41 +2034,43 @@ function LocalPage() {
   );
 }
 
-function LocalEmptyState({
+function LocalEmptyFeed({
   tab,
   hasAnyItems,
   hasQuery,
   busy,
-  onAdd,
+  onOpenCreate,
   onClearQuery,
-  onShowAll,
+  onShowForYou,
 }: {
   tab: LocalTab;
   hasAnyItems: boolean;
   hasQuery: boolean;
   busy: boolean;
-  onAdd: () => void;
+  onOpenCreate: () => void;
   onClearQuery: () => void;
-  onShowAll: () => void;
+  onShowForYou: () => void;
 }) {
   const message = hasQuery
-    ? "No matching device videos."
+    ? "No matching clips on this device."
     : tab === "saved" && hasAnyItems
-      ? "No saved clips yet. Tap the bookmark icon on any video."
+      ? "No saved clips yet. Tap the bookmark on any video."
       : tab === "liked" && hasAnyItems
-        ? "No liked clips yet. Double-tap a video or tap the heart."
-        : "Add videos from your phone or computer to watch in a full-screen feed. Nothing leaves your device.";
+        ? "No liked clips yet. Double-tap any video or tap the heart."
+        : tab === "following" && hasAnyItems
+          ? "Follow a creator badge (+) on any clip to see their videos here."
+          : "Record, snap, upload, or create with templates right on this device. Nothing is uploaded.";
 
   return (
-    <div className="flex h-full flex-col items-center justify-center px-6 text-center text-white">
+    <div className="flex h-full flex-col items-center justify-center bg-black px-6 text-center text-white">
       <div className="flex h-16 w-16 items-center justify-center rounded-full bg-white/10 text-white">
         <Film className="size-8" />
       </div>
       <h3 className="mt-4 font-display text-2xl">
         {hasQuery
           ? "No matches"
-          : hasAnyItems && tab !== "foryou"
-            ? `Nothing in ${tab === "saved" ? "Saved" : "Liked"}`
+          : hasAnyItems && tab !== "foryou" && tab !== "home"
+            ? "Nothing here yet"
             : "Your device feed"}
       </h3>
       <p className="mt-2 max-w-xs text-sm text-white/65">{message}</p>
@@ -1297,22 +2084,22 @@ function LocalEmptyState({
           >
             Clear search
           </Button>
-        ) : hasAnyItems && tab !== "foryou" && tab !== "library" ? (
+        ) : hasAnyItems && tab !== "foryou" && tab !== "home" ? (
           <Button
             type="button"
-            onClick={onShowAll}
+            onClick={onShowForYou}
             className="rounded-full bg-white px-6 text-black hover:bg-white/90"
           >
-            Back to For You
+            Go to For You
           </Button>
         ) : (
           <Button
             type="button"
             disabled={busy}
-            onClick={onAdd}
+            onClick={onOpenCreate}
             className="rounded-full create-pink px-6 font-bold shadow-[0_10px_30px_-10px_#ec4899] hover:opacity-95"
           >
-            <Plus className="size-4" /> Add device videos
+            <Plus className="size-4" /> Create or add videos
           </Button>
         )}
       </div>
@@ -1327,93 +2114,23 @@ function LocalEmptyState({
   );
 }
 
-function LocalLibraryTile({
-  item,
-  title,
-  liked,
-  saved,
-  onOpen,
-  onEdit,
-  onRemove,
-}: {
-  item: LocalVideo;
-  title: string;
-  liked: boolean;
-  saved: boolean;
-  onOpen: () => void;
-  onEdit: () => void;
-  onRemove: () => void;
-}) {
-  const url = useBlobUrl(item.blob, true);
-
-  return (
-    <div className="group relative aspect-[9/16] overflow-hidden rounded-xl border border-white/10 bg-zinc-950">
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-label={`Play ${title}`}
-        className="block h-full w-full text-left"
-      >
-        {url ? (
-          <video
-            src={url}
-            muted
-            playsInline
-            preload="metadata"
-            className="h-full w-full object-cover transition duration-200 group-hover:scale-[1.02]"
-          />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center bg-zinc-900">
-            <Film className="size-6 text-white/30" />
-          </div>
-        )}
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent p-2 pt-8">
-          <p className="line-clamp-2 text-xs font-semibold leading-snug text-white">{title}</p>
-          <p className="mt-0.5 flex items-center gap-1.5 text-[11px] tabular-nums text-white/65">
-            <span>{formatLocalBytes(item.blob.size)}</span>
-            {liked && <Heart className="size-3 fill-[#FE2C55] text-[#FE2C55]" aria-hidden />}
-            {saved && <Bookmark className="size-3 fill-yellow-400 text-yellow-400" aria-hidden />}
-          </p>
-        </div>
-      </button>
-
-      <div className="absolute right-1.5 top-1.5 flex items-center gap-1 opacity-100 md:opacity-0 md:transition-opacity md:group-hover:opacity-100">
-        <button
-          type="button"
-          aria-label={`Edit ${title}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            onEdit();
-          }}
-          className="flex h-8 w-8 items-center justify-center rounded-full bg-black/65 text-white backdrop-blur-sm transition hover:bg-black/85"
-        >
-          <Pencil className="size-3.5" />
-        </button>
-        <button
-          type="button"
-          aria-label={`Remove ${title}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            onRemove();
-          }}
-          className="flex h-8 w-8 items-center justify-center rounded-full bg-black/65 text-white backdrop-blur-sm transition hover:bg-[#FE2C55]"
-        >
-          <Trash2 className="size-3.5" />
-        </button>
-      </div>
-    </div>
-  );
-}
-
 function LocalVideoCard({
   item,
-  handle,
+  creator,
+  myHandle,
   caption,
   note,
   liked,
+  likesCount,
   saved,
+  reposted,
+  repostCount,
+  commentsCount,
+  isFollowing,
+  soundTrack,
   muted,
   playbackRate,
+  fitPreference,
   autoNext,
   isCardActive,
   shouldLoad,
@@ -1422,20 +2139,35 @@ function LocalVideoCard({
   onToggleLike,
   onEnsureLiked,
   onToggleSave,
+  onToggleRepost,
+  onNotInterested,
+  onToggleFollow,
+  onOpenComments,
+  onOpenSoundPicker,
   onOpenEditor,
-  onEditHandle,
+  onOpenProfile,
+  onHashtagClick,
   onChangeSpeed,
+  onChangeFit,
   onToggleAutoNext,
   onRemove,
 }: {
   item: LocalVideo;
-  handle: string;
+  creator: string;
+  myHandle: string;
   caption: string;
   note: string;
   liked: boolean;
+  likesCount: number;
   saved: boolean;
+  reposted: boolean;
+  repostCount: number;
+  commentsCount: number;
+  isFollowing: boolean;
+  soundTrack: LocalAudioTrack | null;
   muted: boolean;
   playbackRate: number;
+  fitPreference: "auto" | "cover" | "contain";
   autoNext: boolean;
   isCardActive: boolean;
   shouldLoad: boolean;
@@ -1444,25 +2176,41 @@ function LocalVideoCard({
   onToggleLike: () => void;
   onEnsureLiked: () => void;
   onToggleSave: () => void;
+  onToggleRepost: () => void;
+  onNotInterested: () => void;
+  onToggleFollow: () => void;
+  onOpenComments: () => void;
+  onOpenSoundPicker: () => void;
   onOpenEditor: () => void;
-  onEditHandle: () => void;
+  onOpenProfile: () => void;
+  onHashtagClick: (tag: string) => void;
   onChangeSpeed: (rate: number) => void;
+  onChangeFit: (fit: "auto" | "cover" | "contain") => void;
   onToggleAutoNext: () => void;
   onRemove: () => void;
 }) {
+  const isPhoto = item.kind === "photo" || item.blob.type.startsWith("image/");
   const src = useBlobUrl(item.blob, shouldLoad);
+  const soundSrc = useBlobUrl(soundTrack?.blob ?? null, Boolean(soundTrack && shouldLoad));
+
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const progressRef = useRef<HTMLDivElement | null>(null);
+
   const tapTimerRef = useRef<number | null>(null);
   const longPressRef = useRef<number | null>(null);
+  const likePressRef = useRef<number | null>(null);
   const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
   const suppressClickRef = useRef(false);
+  const likeSuppressRef = useRef(false);
 
   const [playing, setPlaying] = useState(false);
   const [burst, setBurst] = useState(false);
   const [likeBurstBtn, setLikeBurstBtn] = useState(false);
-  const [showOptions, setShowOptions] = useState(false);
+  const [showLikeMenu, setShowLikeMenu] = useState(false);
+  const [showQualitySheet, setShowQualitySheet] = useState(false);
+  const [showShareSheet, setShowShareSheet] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [mediaSize, setMediaSize] = useState<{ width: number; height: number } | null>(null);
   const [boxSize, setBoxSize] = useState<{ width: number; height: number } | null>(null);
@@ -1482,7 +2230,7 @@ function LocalVideoCard({
     return () => observer.disconnect();
   }, []);
 
-  const mediaLayout = useMemo(
+  const computedLayout = useMemo(
     () =>
       mediaSize
         ? computeVideoMediaLayout(
@@ -1494,17 +2242,44 @@ function LocalVideoCard({
         : { fit: "cover" as const, isLandscape: false },
     [boxSize?.height, boxSize?.width, mediaSize],
   );
-  const mediaFitClass = mediaLayout.fit === "contain" ? "object-contain" : "object-cover";
+  const effectiveFit = fitPreference === "auto" ? computedLayout.fit : fitPreference;
+  const mediaFitClass = effectiveFit === "contain" ? "object-contain" : "object-cover";
+
+  const hasBorrowedSound = Boolean(soundTrack && soundSrc);
+
+  const syncBorrowedAudio = useCallback(
+    (shouldPlay: boolean) => {
+      const a = audioRef.current;
+      if (!a || !hasBorrowedSound) return;
+      if (!shouldPlay) {
+        if (!a.paused) a.pause();
+        return;
+      }
+      a.muted = muted;
+      if (!muted && a.volume === 0) a.volume = 1;
+      a.playbackRate = playbackRate;
+      if (a.paused) {
+        a.play().catch(() => {
+          if (!muted) {
+            a.muted = true;
+            onAutoMute();
+            void a.play().catch(() => {});
+          }
+        });
+      }
+    },
+    [hasBorrowedSound, muted, onAutoMute, playbackRate],
+  );
 
   const playSafely = useCallback(
     (el: HTMLVideoElement) => {
-      el.muted = muted;
+      el.muted = muted || hasBorrowedSound;
       el.playbackRate = playbackRate;
       claimLocalPlayback(el);
       const p = el.play();
       if (p && typeof p.catch === "function") {
         p.catch(() => {
-          if (!muted) {
+          if (!muted && !hasBorrowedSound) {
             el.muted = true;
             if (Date.now() - lastLocalAutoMuteAt > 300) {
               lastLocalAutoMuteAt = Date.now();
@@ -1515,32 +2290,46 @@ function LocalVideoCard({
         });
       }
     },
-    [muted, onAutoMute, playbackRate],
+    [hasBorrowedSound, muted, onAutoMute, playbackRate],
   );
 
   useEffect(() => {
     const el = videoRef.current;
-    if (!el) return;
-    el.muted = muted;
-    if (!muted && el.volume === 0) el.volume = 1;
-  }, [muted]);
+    if (el) {
+      el.muted = muted || hasBorrowedSound;
+      if (!el.muted && el.volume === 0) el.volume = 1;
+      el.playbackRate = playbackRate;
+    }
+    const a = audioRef.current;
+    if (a) {
+      a.muted = muted;
+      if (!muted && a.volume === 0) a.volume = 1;
+      a.playbackRate = playbackRate;
+    }
+  }, [hasBorrowedSound, muted, playbackRate]);
 
   useEffect(() => {
     const el = videoRef.current;
-    if (!el) return;
-    el.playbackRate = playbackRate;
-  }, [playbackRate]);
-
-  useEffect(() => {
-    const el = videoRef.current;
+    if (isPhoto) {
+      if (isCardActive && hasBorrowedSound) {
+        syncBorrowedAudio(true);
+        setPlaying(true);
+      } else {
+        syncBorrowedAudio(false);
+        setPlaying(false);
+      }
+      return;
+    }
     if (!el) return;
     if (isCardActive && src) {
       playSafely(el);
+      if (hasBorrowedSound) syncBorrowedAudio(true);
     } else {
       el.pause();
       releaseLocalPlayback(el);
+      syncBorrowedAudio(false);
     }
-  }, [isCardActive, playSafely, src]);
+  }, [hasBorrowedSound, isCardActive, isPhoto, playSafely, src, syncBorrowedAudio]);
 
   useEffect(() => {
     const el = videoRef.current;
@@ -1548,25 +2337,39 @@ function LocalVideoCard({
       releaseLocalPlayback(el);
       if (tapTimerRef.current !== null) window.clearTimeout(tapTimerRef.current);
       if (longPressRef.current !== null) window.clearTimeout(longPressRef.current);
+      if (likePressRef.current !== null) window.clearTimeout(likePressRef.current);
     };
   }, []);
 
   useEffect(() => {
-    if (!showOptions) return;
+    if (!showLikeMenu && !showQualitySheet && !showShareSheet) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setShowOptions(false);
+      if (e.key === "Escape") {
+        setShowLikeMenu(false);
+        setShowQualitySheet(false);
+        setShowShareSheet(false);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showOptions]);
+  }, [showLikeMenu, showQualitySheet, showShareSheet]);
 
   const togglePlay = () => {
+    if (isPhoto) {
+      if (!hasBorrowedSound) return;
+      const next = !playing;
+      syncBorrowedAudio(next);
+      setPlaying(next);
+      return;
+    }
     const el = videoRef.current;
     if (!el) return;
     if (el.paused) {
       playSafely(el);
+      if (hasBorrowedSound) syncBorrowedAudio(true);
     } else {
       el.pause();
+      syncBorrowedAudio(false);
     }
   };
 
@@ -1578,7 +2381,7 @@ function LocalVideoCard({
     onEnsureLiked();
   };
 
-  const handleVideoTap = () => {
+  const handleMediaTap = () => {
     if (suppressClickRef.current) {
       suppressClickRef.current = false;
       return;
@@ -1604,9 +2407,43 @@ function LocalVideoCard({
     el.currentTime = ratio * el.duration;
   };
 
+  const cancelLikePress = useCallback(() => {
+    if (likePressRef.current) window.clearTimeout(likePressRef.current);
+    likePressRef.current = null;
+  }, []);
+
+  const startLikePress = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      e.stopPropagation();
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      cancelLikePress();
+      likePressRef.current = window.setTimeout(() => {
+        likePressRef.current = null;
+        likeSuppressRef.current = true;
+        haptic();
+        setShowLikeMenu(true);
+      }, 600);
+    },
+    [cancelLikePress],
+  );
+
+  const handleLikeClick = useCallback(
+    (e: MouseEvent<HTMLButtonElement>) => {
+      e.stopPropagation();
+      if (likeSuppressRef.current) {
+        likeSuppressRef.current = false;
+        return;
+      }
+      setLikeBurstBtn(true);
+      window.setTimeout(() => setLikeBurstBtn(false), 450);
+      onToggleLike();
+    },
+    [onToggleLike],
+  );
+
   const handleShareFile = async () => {
     const file = new File([item.blob], item.name, {
-      type: item.blob.type || "video/mp4",
+      type: item.blob.type || (isPhoto ? "image/jpeg" : "video/mp4"),
     });
     if (
       typeof navigator !== "undefined" &&
@@ -1615,7 +2452,7 @@ function LocalVideoCard({
     ) {
       try {
         await navigator.share({ files: [file], title: caption });
-        setShowOptions(false);
+        setShowShareSheet(false);
         return;
       } catch (e) {
         if (e instanceof Error && e.name === "AbortError") return;
@@ -1633,16 +2470,20 @@ function LocalVideoCard({
     a.click();
     a.remove();
     window.setTimeout(() => URL.revokeObjectURL(href), 1000);
-    setShowOptions(false);
+    setShowShareSheet(false);
     toast.success("Downloaded copy from device library");
   };
 
   const postedLabel = formatLocalAddedTime(item.addedAt);
+  const soundTitle = soundTrack
+    ? cleanLocalVideoTitle(soundTrack.name)
+    : `Original sound - @${creator}`;
 
   return (
     <section className="feed-card relative h-full w-full bg-transparent md:flex md:items-center md:justify-center md:bg-transparent md:py-4">
       <div className="relative flex h-full w-full items-end md:h-auto md:w-auto md:gap-4">
         <div className="flex h-full min-w-0 flex-1 flex-col md:h-auto md:flex-none md:gap-3">
+          {/* Card frame: long-press 500ms opens playback/quality sheet like VideoCard */}
           <div
             ref={cardRef}
             onPointerDown={(e) => {
@@ -1652,7 +2493,7 @@ function LocalVideoCard({
               longPressRef.current = window.setTimeout(() => {
                 suppressClickRef.current = true;
                 haptic();
-                setShowOptions(true);
+                setShowQualitySheet(true);
               }, 500);
             }}
             onPointerMove={(e) => {
@@ -1669,28 +2510,49 @@ function LocalVideoCard({
               if (longPressRef.current) window.clearTimeout(longPressRef.current);
               longPressRef.current = null;
             }}
+            onPointerLeave={() => {
+              pointerStartRef.current = null;
+              if (longPressRef.current) window.clearTimeout(longPressRef.current);
+              longPressRef.current = null;
+            }}
             onPointerCancel={() => {
               pointerStartRef.current = null;
               if (longPressRef.current) window.clearTimeout(longPressRef.current);
               longPressRef.current = null;
             }}
             className={`relative h-full w-full overflow-hidden bg-black md:rounded-2xl md:bg-card ${
-              mediaLayout.isLandscape
+              computedLayout.isLandscape
                 ? "md:aspect-video md:h-auto md:max-h-[calc(100dvh-11rem)] md:w-[min(78vw,820px)]"
                 : "md:aspect-[9/16] md:h-[calc(100dvh-11rem)] md:max-h-[760px] md:w-auto"
             }`}
           >
-            {src && !loadError && (
+            {src && isPhoto && (
+              <img
+                src={src}
+                alt={caption}
+                onClick={handleMediaTap}
+                onLoad={(e) => {
+                  const img = e.currentTarget;
+                  if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                    setMediaSize({ width: img.naturalWidth, height: img.naturalHeight });
+                  }
+                }}
+                onError={() => setLoadError(true)}
+                className={`absolute inset-0 h-full w-full cursor-pointer ${mediaFitClass}`}
+              />
+            )}
+
+            {src && !isPhoto && !loadError && (
               <video
                 ref={videoRef}
                 src={src}
                 autoPlay={isCardActive}
                 loop={!autoNext}
-                muted={muted}
+                muted={muted || hasBorrowedSound}
                 playsInline
                 preload={isCardActive ? "auto" : "metadata"}
                 disableRemotePlayback
-                onClick={handleVideoTap}
+                onClick={handleMediaTap}
                 onLoadedMetadata={(e) => {
                   const v = e.currentTarget;
                   if (v.videoWidth > 0 && v.videoHeight > 0) {
@@ -1701,10 +2563,12 @@ function LocalVideoCard({
                 onPlay={(e) => {
                   claimLocalPlayback(e.currentTarget);
                   setPlaying(true);
+                  if (hasBorrowedSound) syncBorrowedAudio(true);
                 }}
                 onPause={(e) => {
                   releaseLocalPlayback(e.currentTarget);
                   setPlaying(false);
+                  syncBorrowedAudio(false);
                 }}
                 onEnded={(e) => {
                   releaseLocalPlayback(e.currentTarget);
@@ -1727,10 +2591,14 @@ function LocalVideoCard({
               />
             )}
 
+            {hasBorrowedSound && (
+              <audio ref={audioRef} src={soundSrc} loop muted={muted} preload="auto" aria-hidden />
+            )}
+
             {loadError && (
               <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black px-6 text-center text-white">
                 <p className="text-sm font-semibold">This browser can't play {item.name}</p>
-                <p className="text-xs text-white/60">Try an MP4 or WebM file.</p>
+                <p className="text-xs text-white/60">Try an MP4, WebM, or JPG file.</p>
                 <button
                   type="button"
                   onClick={onRemove}
@@ -1741,7 +2609,7 @@ function LocalVideoCard({
               </div>
             )}
 
-            {!playing && !loadError && src && (
+            {!isPhoto && !playing && !loadError && src && (
               <button
                 type="button"
                 aria-label="Play video"
@@ -1766,17 +2634,32 @@ function LocalVideoCard({
 
             {/* Bottom-left metadata stack matching online VideoCard */}
             <div className="video-caption pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col gap-1 pb-[calc(5rem+env(safe-area-inset-bottom))] pl-3 pr-[90px] pt-16 md:pb-3 md:pr-3">
+              {reposted && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpenProfile();
+                  }}
+                  className="repost-label pointer-events-auto flex max-w-[calc(100vw-90px)] items-center gap-1 text-[12px] font-semibold leading-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] md:max-w-full"
+                >
+                  <Repeat2 className="h-[13px] w-[13px] shrink-0" aria-hidden />
+                  <span className="truncate">@{myHandle} reposted</span>
+                </button>
+              )}
+
               <div className="flex min-w-0 max-w-[calc(100vw-90px)] items-center gap-1.5 [text-shadow:0_1px_3px_rgba(0,0,0,0.9)] md:max-w-full">
                 <button
                   type="button"
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onEditHandle();
+                    onOpenProfile();
                   }}
                   className="poster-handle pointer-events-auto min-w-0 truncate text-[15px] font-bold leading-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
                 >
-                  @{handle}
+                  @{creator}
                 </button>
                 <span className="shrink-0 whitespace-nowrap text-[12px] font-medium leading-tight text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
                   • {postedLabel}
@@ -1785,7 +2668,7 @@ function LocalVideoCard({
 
               <div className="max-w-[calc(100vw-90px)] md:max-w-full">
                 <p className="line-clamp-3 break-words text-sm leading-snug text-white/95 [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]">
-                  {caption}
+                  {renderCaptionParts(caption, onHashtagClick)}
                 </p>
                 {note.trim() && (
                   <p className="mt-0.5 line-clamp-2 break-words text-xs leading-snug text-white/75 [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]">
@@ -1795,46 +2678,67 @@ function LocalVideoCard({
               </div>
 
               <SoundBar
-                title={`Original sound - @${handle}`}
-                creatorUsername={handle}
-                onOpenSound={onToggleMute}
+                title={soundTitle}
+                creatorUsername={creator}
+                onOpenSound={onOpenSoundPicker}
               />
             </div>
 
             {/* Bottom Progress Scrubber */}
-            <div
-              onClick={seek}
-              className="group/scrub absolute inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 h-3 cursor-pointer md:bottom-0"
-            >
-              <div className="absolute inset-x-0 bottom-0 h-[2px] bg-white/25 transition-all group-hover/scrub:h-1">
-                <div ref={progressRef} className="h-full bg-white" style={{ width: "0%" }} />
+            {!isPhoto && (
+              <div
+                onClick={seek}
+                className="group/scrub absolute inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-20 h-3 cursor-pointer md:bottom-0"
+              >
+                <div className="absolute inset-x-0 bottom-0 h-[2px] bg-white/25 transition-all group-hover/scrub:h-1">
+                  <div ref={progressRef} className="h-full bg-white" style={{ width: "0%" }} />
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
 
-        {/* Right-side vertical TikTok-style action rail */}
+        {/* Right-side vertical TikTok-style action rail (exact 6 controls) */}
         <div className="absolute bottom-[calc(4.65rem+env(safe-area-inset-bottom))] right-2.5 z-20 flex flex-col items-center gap-3.5 md:static md:mb-10">
-          <button
-            type="button"
-            onClick={onEditHandle}
-            aria-label={`Edit @${handle}`}
-            className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-full border-2 border-white bg-primary font-display text-base uppercase text-primary-foreground shadow-[0_2px_8px_rgba(0,0,0,0.45)]"
-          >
-            {handle[0] ?? "D"}
-          </button>
+          {/* 1. Avatar + Follow Chin Badge */}
+          <div className="flex flex-col items-center">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenProfile();
+              }}
+              aria-label={`View @${creator}'s profile`}
+              className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-full border-2 border-white bg-primary font-display text-base uppercase text-primary-foreground shadow-[0_2px_8px_rgba(0,0,0,0.45)]"
+            >
+              {creator[0] ?? "D"}
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleFollow();
+              }}
+              aria-label={isFollowing ? `Unfollow @${creator}` : `Follow @${creator}`}
+              aria-pressed={isFollowing}
+              className="-mt-2.5 flex h-5 w-5 items-center justify-center rounded-full bg-white text-[12px] font-bold leading-none text-black"
+            >
+              {isFollowing ? "✓" : "+"}
+            </button>
+          </div>
 
+          {/* 2. Heart — tap to like, hold 600ms for Repost / Not interested */}
           <RailButton
-            label={liked ? "1" : "0"}
+            label={String(likesCount)}
             ariaLabel={liked ? "Unlike video" : "Like video"}
             pressed={liked}
             activeClass="text-[#fe2c55]"
-            onClick={(e) => {
-              e.stopPropagation();
-              setLikeBurstBtn(true);
-              window.setTimeout(() => setLikeBurstBtn(false), 450);
-              onToggleLike();
-            }}
+            onClick={handleLikeClick}
+            onPointerDown={startLikePress}
+            onPointerUp={cancelLikePress}
+            onPointerLeave={cancelLikePress}
+            onPointerCancel={cancelLikePress}
+            onContextMenu={(e) => e.preventDefault()}
           >
             <Heart
               className={`h-8 w-8 [filter:drop-shadow(0_2px_6px_rgba(0,0,0,0.45))] ${
@@ -1843,17 +2747,19 @@ function LocalVideoCard({
             />
           </RailButton>
 
+          {/* 3. Comment Drawer */}
           <RailButton
-            label={note.trim() ? "Note" : "Edit"}
-            ariaLabel="Edit caption and notes"
+            label={String(commentsCount)}
+            ariaLabel="Open comments"
             onClick={(e) => {
               e.stopPropagation();
-              onOpenEditor();
+              onOpenComments();
             }}
           >
             <TikTokCommentIcon className="h-8 w-8 [filter:drop-shadow(0_2px_6px_rgba(0,0,0,0.45))]" />
           </RailButton>
 
+          {/* 4. Bookmark / Save */}
           <RailButton
             label={saved ? "Saved" : ""}
             ariaLabel={saved ? "Remove from Saved" : "Save video"}
@@ -1871,36 +2777,37 @@ function LocalVideoCard({
             />
           </RailButton>
 
+          {/* 5. Share & Options */}
           <RailButton
             label="Share"
-            ariaLabel="Video options and share"
+            ariaLabel="Share and video options"
             onClick={(e) => {
               e.stopPropagation();
-              setShowOptions(true);
+              setShowShareSheet(true);
             }}
           >
             <TikTokShareIcon className="h-8 w-8 text-white [filter:drop-shadow(0_2px_6px_rgba(0,0,0,0.45))]" />
           </RailButton>
 
+          {/* 6. Spinning Sound Disc */}
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              onToggleMute();
+              onOpenSoundPicker();
             }}
-            aria-label={muted ? "Unmute sound" : "Mute sound"}
+            aria-label={`Open sound: ${soundTitle}`}
+            title={soundTitle}
             className="flex flex-col items-center bg-transparent p-0 focus-visible:outline-none"
           >
-            <SoundDisc spinning={playing && !muted} muted={muted} />
-            <span className="mt-0.5 block h-[13px] w-[72px] truncate text-center text-[10px] font-bold leading-[13px] text-white drop-shadow">
-              {muted ? "Muted" : `${playbackRate === 1 ? "Sound" : `${playbackRate}x`}`}
-            </span>
+            <SoundDisc spinning={playing} />
+            <SoundRailLabel title={soundTitle} />
           </button>
         </div>
       </div>
 
-      {/* Options / Share Bottom Sheet */}
-      {showOptions &&
+      {/* Long-Press Heart Sheet: Repost / Not interested / Cancel */}
+      {showLikeMenu &&
         (() => {
           const sheet = (
             <div
@@ -1913,45 +2820,76 @@ function LocalVideoCard({
             >
               <button
                 type="button"
-                aria-label="Close options"
-                onClick={() => setShowOptions(false)}
+                aria-label="Close menu"
+                onClick={() => setShowLikeMenu(false)}
                 className="absolute inset-0 bg-black/50 backdrop-blur-[2px]"
               />
-              <div className="sheet-up relative w-full max-w-[430px] rounded-t-2xl bg-[#1c1c1e] p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] text-white shadow-2xl md:mb-6 md:max-w-sm md:rounded-2xl">
-                <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/25" aria-hidden />
-
-                <div className="mb-2 border-b border-white/10 px-2 pb-2.5">
-                  <p className="truncate text-sm font-semibold text-white">{caption}</p>
-                  <p className="mt-0.5 text-xs tabular-nums text-white/55">
-                    {item.name} · {formatLocalBytes(item.blob.size)}
-                  </p>
-                </div>
-
+              <div className="sheet-up relative w-full max-w-[430px] rounded-t-2xl bg-[#1c1c1e] p-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] text-white shadow-2xl md:mb-6 md:max-w-sm md:rounded-2xl">
+                <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-white/25" aria-hidden />
                 <button
                   type="button"
                   onClick={() => {
-                    onToggleMute();
-                    setShowOptions(false);
+                    setShowLikeMenu(false);
+                    onToggleRepost();
                   }}
-                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] font-semibold hover:bg-white/10"
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-[15px] font-semibold"
                 >
-                  {muted ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
-                  <span>{muted ? "Unmute sound" : "Mute sound"}</span>
+                  <Repeat2
+                    className={`h-5 w-5 ${reposted ? "text-yellow-400" : "text-white"}`}
+                    aria-hidden
+                  />
+                  <span>{reposted ? "Remove repost" : "Repost"}</span>
+                  <span className="ml-auto text-xs font-bold tabular-nums text-white/50">
+                    {repostCount}
+                  </span>
                 </button>
-
                 <button
                   type="button"
                   onClick={() => {
-                    setShowOptions(false);
-                    onOpenEditor();
+                    setShowLikeMenu(false);
+                    onNotInterested();
                   }}
-                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] font-semibold hover:bg-white/10"
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-[15px] font-semibold"
                 >
-                  <Pencil className="h-5 w-5" />
-                  <span>Edit caption &amp; notes</span>
+                  <EyeOff className="h-5 w-5 text-white" aria-hidden />
+                  <span>Not interested</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setShowLikeMenu(false)}
+                  className="mt-1 w-full rounded-xl px-3 py-3 text-[15px] font-semibold text-white/70"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          );
+          return typeof document !== "undefined" && document.body
+            ? createPortal(sheet, document.body)
+            : sheet;
+        })()}
 
-                <div className="px-3 py-2.5">
+      {/* Long-Press Playback / Quality Sheet */}
+      {showQualitySheet &&
+        (() => {
+          const sheet = (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Playback settings"
+              className="fixed inset-0 z-[90] flex items-end justify-center"
+              onTouchStart={(e) => e.stopPropagation()}
+              onTouchMove={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                aria-label="Close playback settings"
+                onClick={() => setShowQualitySheet(false)}
+                className="absolute inset-0 bg-black/50 backdrop-blur-[2px]"
+              />
+              <div className="sheet-up relative w-full max-w-[430px] space-y-3 rounded-t-2xl bg-[#1c1c1e] p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] text-white shadow-2xl md:mb-6 md:max-w-sm md:rounded-2xl">
+                <div className="mx-auto h-1 w-10 rounded-full bg-white/25" aria-hidden />
+                <div>
                   <div className="flex items-center gap-2 text-xs font-semibold text-white/65">
                     <Gauge className="size-4" />
                     <span>Playback speed</span>
@@ -1974,16 +2912,131 @@ function LocalVideoCard({
                   </div>
                 </div>
 
+                <div>
+                  <p className="text-xs font-semibold text-white/65">Screen fit</p>
+                  <div className="mt-2 grid grid-cols-3 gap-1.5">
+                    {(["auto", "cover", "contain"] as const).map((fit) => (
+                      <button
+                        key={fit}
+                        type="button"
+                        onClick={() => onChangeFit(fit)}
+                        className={`rounded-lg py-1.5 text-xs font-semibold capitalize transition ${
+                          fitPreference === fit
+                            ? "bg-white text-black"
+                            : "bg-white/10 text-white/80 hover:bg-white/20"
+                        }`}
+                      >
+                        {fit === "cover" ? "Fill" : fit === "contain" ? "Fit" : "Auto"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 <button
                   type="button"
-                  onClick={onToggleAutoNext}
+                  onClick={() => {
+                    onToggleAutoNext();
+                    setShowQualitySheet(false);
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl bg-white/5 px-3 py-2.5 text-sm font-semibold"
+                >
+                  <span>Auto-scroll to next clip</span>
+                  <span className="text-xs text-white/65">{autoNext ? "On" : "Off"}</span>
+                </button>
+              </div>
+            </div>
+          );
+          return typeof document !== "undefined" && document.body
+            ? createPortal(sheet, document.body)
+            : sheet;
+        })()}
+
+      {/* Share & Options Bottom Sheet */}
+      {showShareSheet &&
+        (() => {
+          const sheet = (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Share and video options"
+              className="fixed inset-0 z-[90] flex items-end justify-center"
+              onTouchStart={(e) => e.stopPropagation()}
+              onTouchMove={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                aria-label="Close options"
+                onClick={() => setShowShareSheet(false)}
+                className="absolute inset-0 bg-black/50 backdrop-blur-[2px]"
+              />
+              <div className="sheet-up relative w-full max-w-[430px] rounded-t-2xl bg-[#1c1c1e] p-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] text-white shadow-2xl md:mb-6 md:max-w-sm md:rounded-2xl">
+                <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/25" aria-hidden />
+
+                <div className="mb-2 border-b border-white/10 px-2 pb-2.5">
+                  <p className="truncate text-sm font-semibold text-white">{caption}</p>
+                  <p className="mt-0.5 text-xs tabular-nums text-white/55">
+                    {item.name} · {formatLocalBytes(item.blob.size)}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowShareSheet(false);
+                    onToggleRepost();
+                  }}
                   className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] font-semibold hover:bg-white/10"
                 >
-                  <Check className={`h-5 w-5 ${autoNext ? "text-emerald-400" : "text-white/30"}`} />
-                  <span>Auto-advance to next video</span>
-                  <span className="ml-auto text-xs font-bold text-white/55">
-                    {autoNext ? "On" : "Off"}
-                  </span>
+                  <Repeat2 className={`h-5 w-5 ${reposted ? "text-yellow-400" : "text-white"}`} />
+                  <span>{reposted ? "Remove repost" : "Repost"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onToggleMute();
+                    setShowShareSheet(false);
+                  }}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] font-semibold hover:bg-white/10"
+                >
+                  {muted ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
+                  <span>{muted ? "Unmute sound" : "Mute sound"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowShareSheet(false);
+                    setShowQualitySheet(true);
+                  }}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] font-semibold hover:bg-white/10"
+                >
+                  <Gauge className="h-5 w-5" />
+                  <span>Speed &amp; screen fit ({playbackRate}x)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowShareSheet(false);
+                    onOpenSoundPicker();
+                  }}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] font-semibold hover:bg-white/10"
+                >
+                  <Music className="h-5 w-5" />
+                  <span>Change sound / music</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowShareSheet(false);
+                    onOpenEditor();
+                  }}
+                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] font-semibold hover:bg-white/10"
+                >
+                  <Pencil className="h-5 w-5" />
+                  <span>Edit caption, creator &amp; privacy</span>
                 </button>
 
                 <button
@@ -1992,7 +3045,7 @@ function LocalVideoCard({
                   className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] font-semibold hover:bg-white/10"
                 >
                   <Share2 className="h-5 w-5" />
-                  <span>Share video file</span>
+                  <span>Share file</span>
                 </button>
 
                 <button
@@ -2007,7 +3060,7 @@ function LocalVideoCard({
                 <button
                   type="button"
                   onClick={() => {
-                    setShowOptions(false);
+                    setShowShareSheet(false);
                     onRemove();
                   }}
                   className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] font-semibold text-[#FE2C55] hover:bg-[#FE2C55]/10"
@@ -2018,7 +3071,7 @@ function LocalVideoCard({
 
                 <button
                   type="button"
-                  onClick={() => setShowOptions(false)}
+                  onClick={() => setShowShareSheet(false)}
                   className="mt-1 w-full rounded-xl px-3 py-2.5 text-[15px] font-semibold text-white/70 hover:bg-white/5"
                 >
                   Cancel

@@ -131,3 +131,4 @@
 - [ ] Match local mode to the online desktop sidebar and full-height phone video feed; preserve device-only imports and storage.
 
 - [x] Bottom-bar plus button shows red on the left half and orange on the right half, in both online and local mode.
+- [x] Plus button shows red on the left, blue in the middle, and orange on the right.

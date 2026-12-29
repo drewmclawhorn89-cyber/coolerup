@@ -145,6 +145,7 @@ describe("TikTok feed & nav layout parity without removing any controls", () => 
     expect(css).toContain("--create-blue: #25f4ee;");
     expect(css).toContain("--create-orange: #fe2c55;");
     expect(css).toContain("--create-side-red: #ff1f1f;");
+    expect(css).toContain("--create-side-blue: #2563eb;");
     expect(css).toContain("--create-side-orange: #ff8a00;");
   });
 

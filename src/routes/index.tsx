@@ -2524,7 +2524,7 @@ function Index() {
               onClick={() =>
                 guardOnboarding(() => (auth.user ? setCreateMenuOpen(true) : auth.signIn()))
               }
-              className="m-auto h-8 w-11 rounded-[9px] bg-[#2563EB] px-0 text-white shadow-[0_4px_14px_rgba(37,99,235,0.45)] [&_svg]:size-6"
+              className="m-auto h-8 w-11 rounded-[9px] create-split-accent px-0 text-white shadow-[0_4px_14px_var(--create-side-shadow)] [&_svg]:size-6"
             >
               <Plus strokeWidth={2.75} />
             </Button>

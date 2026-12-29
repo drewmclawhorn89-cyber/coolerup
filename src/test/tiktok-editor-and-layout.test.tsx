@@ -129,7 +129,7 @@ describe("TikTok-style video editing engine & studio", () => {
 });
 
 describe("TikTok feed & nav layout parity without removing any controls", () => {
-  it("keeps top bar tabs, LIVE TV shortcut, unboxed search, black bottom bar, and cyan/white/pink + button", () => {
+  it("keeps top bar tabs, LIVE TV shortcut, unboxed search, black bottom bar, and red/orange split + button", () => {
     const indexTsx = read("src/routes/index.tsx");
     expect(indexTsx).toContain('aria-label="Watch LIVE"');
     expect(indexTsx).toContain('label: "Home"');
@@ -139,11 +139,13 @@ describe("TikTok feed & nav layout parity without removing any controls", () => 
     expect(indexTsx).toContain('label: "Music"');
     expect(indexTsx).toContain('label: "More"');
     expect(indexTsx).toContain("border-t border-white/10 bg-black");
-    expect(indexTsx).toContain("m-auto h-8 w-11 rounded-[9px] bg-[#2563EB] px-0 text-white");
+    expect(indexTsx).toContain("m-auto h-8 w-11 rounded-[9px] create-split-accent px-0 text-white");
 
     const css = read("src/styles.css");
     expect(css).toContain("--create-blue: #25f4ee;");
     expect(css).toContain("--create-orange: #fe2c55;");
+    expect(css).toContain("--create-side-red: #ff1f1f;");
+    expect(css).toContain("--create-side-orange: #ff8a00;");
   });
 
   it("uses filled white right-rail icons, 48px avatar, vinyl sound disc, and preserves caption/follow/share invariants", () => {

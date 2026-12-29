@@ -129,3 +129,5 @@
 - [x] Clarify local video posting: device imports are supported; public posts and sharing across accounts still require awake Cloud.
 
 - [ ] Match local mode to the online desktop sidebar and full-height phone video feed; preserve device-only imports and storage.
+
+- [x] Bottom-bar plus button shows red on the left half and orange on the right half, in both online and local mode.

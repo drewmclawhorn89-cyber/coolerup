@@ -166,6 +166,9 @@
   );
   --create-blue: #25f4ee;
   --create-orange: #fe2c55;
+  --create-side-red: #ff1f1f;
+  --create-side-orange: #ff8a00;
+  --create-side-shadow: rgba(255, 31, 31, 0.45);
 }
 
 @theme inline {
@@ -289,6 +292,20 @@
   box-shadow:
     -3px 0 0 var(--create-blue),
     3px 0 0 var(--create-orange);
+}
+
+/*
+ * The bottom-bar plus button: red on the left half, orange on the right half.
+ * Hard split at 50% so the two colors read as separate sides, not a blend.
+ */
+@utility create-split-accent {
+  background-image: linear-gradient(
+    90deg,
+    var(--create-side-red) 0%,
+    var(--create-side-red) 50%,
+    var(--create-side-orange) 50%,
+    var(--create-side-orange) 100%
+  );
 }
 
 .video-caption {

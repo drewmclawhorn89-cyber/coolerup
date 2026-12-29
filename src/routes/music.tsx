@@ -119,7 +119,7 @@ export const Route = createFileRoute("/music")({
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
-    links: [{ rel: "canonical", href: "https://coolerloop.app/music" }],
+    links: [{ rel: "canonical", href: "https://coolerup.lovable.app/music" }],
   }),
   component: MusicPage,
 });

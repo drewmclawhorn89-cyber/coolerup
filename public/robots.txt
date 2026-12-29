@@ -13,4 +13,4 @@ Allow: /
 User-agent: *
 Allow: /
 
-Sitemap: https://coolerloop.app/sitemap.xml
+Sitemap: https://coolerup.lovable.app/sitemap.xml

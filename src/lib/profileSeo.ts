@@ -20,7 +20,7 @@ export function publicProfileQuery<
 
 export function profileSearchHead(username: string, profile: PublicProfileSummary | null) {
   const handle = profile?.handle ?? username;
-  const url = `https://coolerloop.app/u/${encodeURIComponent(handle)}`;
+  const url = `https://coolerup.lovable.app/u/${encodeURIComponent(handle)}`;
   const title = profile?.display_name
     ? `${profile.display_name} (@${handle}) — Coolerup`
     : `@${handle} — Coolerup`;

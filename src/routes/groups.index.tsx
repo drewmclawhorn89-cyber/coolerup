@@ -13,7 +13,7 @@ export const Route = createFileRoute("/groups/")({
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
-    links: [{ rel: "canonical", href: "https://coolerloop.app/groups" }],
+    links: [{ rel: "canonical", href: "https://coolerup.lovable.app/groups" }],
   }),
   component: GroupsIndex,
 });

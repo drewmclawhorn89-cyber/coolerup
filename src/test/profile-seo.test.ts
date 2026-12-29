@@ -17,6 +17,6 @@ describe("public profile search privacy", () => {
   it("allows indexing only when the public query returned a profile", () => {
     const head = profileSearchHead("creator", { handle: "creator", display_name: "Creator", bio: null });
     expect(head.meta).toContainEqual({ name: "robots", content: "index, follow" });
-    expect(head.links).toEqual([{ rel: "canonical", href: "https://coolerloop.app/u/creator" }]);
+    expect(head.links).toEqual([{ rel: "canonical", href: "https://coolerup.lovable.app/u/creator" }]);
   });
 });

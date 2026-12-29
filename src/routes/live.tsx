@@ -36,7 +36,7 @@ export const Route = createFileRoute("/live")({
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
-    links: [{ rel: "canonical", href: "https://coolerloop.app/live" }],
+    links: [{ rel: "canonical", href: "https://coolerup.lovable.app/live" }],
   }),
   component: LivePage,
 });

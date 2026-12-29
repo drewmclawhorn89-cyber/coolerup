@@ -10,7 +10,7 @@ import {
 } from "./facebook";
 import { MAX_PAID_PRICE_CENTS, MIN_PAID_PRICE_CENTS } from "./paidVideos";
 
-const FACEBOOK_UA = "Mozilla/5.0 (compatible; CoolerupLinkResolver/1.0; +https://coolerloop.app)";
+const FACEBOOK_UA = "Mozilla/5.0 (compatible; CoolerupLinkResolver/1.0; +https://coolerup.lovable.app)";
 
 /**
  * Best-effort resolution and OpenGraph metadata fetch for a Facebook video link.

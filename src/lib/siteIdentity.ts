@@ -7,7 +7,7 @@ import {
 import type { PublicSiteStats } from "@/lib/siteStats.server";
 
 /** Public links must never advertise a preview or alternate deployment origin. */
-export const SITE_URL = "https://coolerloop.app";
+export const SITE_URL = "https://coolerup.lovable.app";
 export const SITE_TITLE = "Coolerup — Watch Videos, Discover Creators & Share Your World";
 export const SITE_DESCRIPTION =
   "Watch short videos and full-length videos, discover creators, shop user listings after reaching 100 followers, try 4K and 8K subscriptions with no payment required, enjoy music, and share your world on Coolerup.";

@@ -87,7 +87,7 @@ async function checkEmail() {
 
 async function checkOAuth(provider, label) {
   const res = await probe(
-    `${SUPABASE_URL}/auth/v1/authorize?provider=${provider}&redirect_to=${encodeURIComponent("https://coolerloop.app/auth/callback")}`,
+    `${SUPABASE_URL}/auth/v1/authorize?provider=${provider}&redirect_to=${encodeURIComponent("https://coolerup.lovable.app/auth/callback")}`,
     { headers: authHeaders, redirect: "manual" },
   );
   const msg = res.body?.msg ?? "";

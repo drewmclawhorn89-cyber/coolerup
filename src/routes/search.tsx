@@ -54,7 +54,7 @@ export const Route = createFileRoute("/search")({
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
-    links: [{ rel: "canonical", href: "https://coolerloop.app/search" }],
+    links: [{ rel: "canonical", href: "https://coolerup.lovable.app/search" }],
   }),
   component: SearchPage,
 });

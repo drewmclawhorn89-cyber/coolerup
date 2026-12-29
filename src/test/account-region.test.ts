@@ -19,7 +19,7 @@ describe("UK-only 16+ account ID requirement", () => {
     expect(requiresAccountId("GB")).toBe(true);
   });
   it("ignores a caller's country header", () => {
-    const request = Object.assign(new Request("https://coolerloop.app", {
+    const request = Object.assign(new Request("https://coolerup.lovable.app", {
       headers: { "cf-ipcountry": "US" },
     }), { cf: undefined });
     expect(trustedRequestCountry(request)).toBeNull();

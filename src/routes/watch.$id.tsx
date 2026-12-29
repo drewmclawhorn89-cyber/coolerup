@@ -93,12 +93,12 @@ export const Route = createFileRoute("/watch/$id")({
   staticData: { sitemap: true },
   head: ({ params }) => ({
     links: [
-      { rel: "canonical", href: `https://coolerloop.app/watch/${encodeURIComponent(params.id)}` },
+      { rel: "canonical", href: `https://coolerup.lovable.app/watch/${encodeURIComponent(params.id)}` },
     ],
     meta: [
       {
         property: "og:url",
-        content: `https://coolerloop.app/watch/${encodeURIComponent(params.id)}`,
+        content: `https://coolerup.lovable.app/watch/${encodeURIComponent(params.id)}`,
       },
       { title: "Watch — Coolerup" },
       { name: "description", content: "Watch full-length videos on Coolerup." },

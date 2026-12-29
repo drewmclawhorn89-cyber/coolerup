@@ -10,7 +10,7 @@ import {
 } from "@/lib/sitemap";
 import { getNewestUpdate } from "@/lib/appUpdates";
 
-const BASE_URL = "https://coolerloop.app";
+const BASE_URL = "https://coolerup.lovable.app";
 const PAGE_SIZE = 1000;
 
 async function publicClient() {

@@ -151,10 +151,10 @@ describe("Coolerup Google OAuth Sign-In", () => {
       value: { location: { assign: assignTop } },
     });
     try {
-      const result = await signInWithCoolerupGoogle("https://coolerloop.app");
+      const result = await signInWithCoolerupGoogle("https://coolerup.lovable.app");
       expect(result.error).toBeNull();
       expect(mockLovableSignInWithOAuth).toHaveBeenCalledWith("google", {
-        redirect_uri: "https://coolerloop.app",
+        redirect_uri: "https://coolerup.lovable.app",
       });
       expect(assignTop).not.toHaveBeenCalled();
       expect(mockSupabaseSignInWithOAuth).not.toHaveBeenCalled();
@@ -165,7 +165,7 @@ describe("Coolerup Google OAuth Sign-In", () => {
 
   it("returns errors thrown by the managed helper", async () => {
     mockLovableSignInWithOAuth.mockRejectedValueOnce(new Error("Network unavailable"));
-    const result = await signInWithCoolerupGoogle("https://coolerloop.app");
+    const result = await signInWithCoolerupGoogle("https://coolerup.lovable.app");
     expect(result.error?.message).toBe("Network unavailable");
   });
 

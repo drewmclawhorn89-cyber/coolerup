@@ -57,7 +57,7 @@ describe("Coolerup updates timeline & Google visibility", () => {
     };
     expect(appNode.datePublished).toBe(getOldestUpdate().releasedAt);
     expect(appNode.dateModified).toBe(getNewestUpdate().releasedAt);
-    expect(appNode.releaseNotes).toBe("https://coolerloop.app/updates");
+    expect(appNode.releaseNotes).toBe("https://coolerup.lovable.app/updates");
     expect(appNode.interactionStatistic).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -90,11 +90,11 @@ describe("Coolerup updates timeline & Google visibility", () => {
     const matches = router.matchRoutes("/updates");
     expect(matches.at(-1)?.routeId).toBe("/updates");
 
-    const xml = sitemapXML("https://coolerloop.app", [
+    const xml = sitemapXML("https://coolerup.lovable.app", [
       { path: "/", lastmod: getNewestUpdate().releasedAt },
       { path: "/updates", lastmod: getNewestUpdate().releasedAt },
     ]);
-    expect(xml).toContain("<loc>https://coolerloop.app/updates</loc>");
+    expect(xml).toContain("<loc>https://coolerup.lovable.app/updates</loc>");
     expect(xml).toContain(`<lastmod>${getNewestUpdate().releasedAt}</lastmod>`);
   });
 

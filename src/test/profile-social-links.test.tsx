@@ -200,12 +200,12 @@ describe("Snapchat and Facebook profile links", () => {
     render(<EditProfileDialog open onOpenChange={vi.fn()} />);
 
     const profileUrlInput = screen.getByLabelText("Your Coolerup profile link") as HTMLInputElement;
-    expect(profileUrlInput.value).toBe("https://coolerloop.app/u/alice");
+    expect(profileUrlInput.value).toBe("https://coolerup.lovable.app/u/alice");
 
     fireEvent.click(screen.getByRole("button", { name: /^Copy$/i }));
 
     await waitFor(() => {
-      expect(safeCopyTextMock).toHaveBeenCalledWith("https://coolerloop.app/u/alice");
+      expect(safeCopyTextMock).toHaveBeenCalledWith("https://coolerup.lovable.app/u/alice");
     });
     expect(toastMocks.success).toHaveBeenCalledWith(
       "Coolerup link copied! Paste it on Facebook or anywhere.",

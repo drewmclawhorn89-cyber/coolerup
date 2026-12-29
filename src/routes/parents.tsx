@@ -19,7 +19,7 @@ export const Route = createFileRoute("/parents")({
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
-    links: [{ rel: "canonical", href: "https://coolerloop.app/parents" }],
+    links: [{ rel: "canonical", href: "https://coolerup.lovable.app/parents" }],
   }),
   component: ParentsRoutePage,
 });

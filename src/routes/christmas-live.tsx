@@ -84,7 +84,7 @@ export const Route = createFileRoute("/christmas-live")({
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
-    links: [{ rel: "canonical", href: "https://coolerloop.app/christmas-live" }],
+    links: [{ rel: "canonical", href: "https://coolerup.lovable.app/christmas-live" }],
   }),
   component: ChristmasLivePage,
 });

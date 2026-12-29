@@ -105,7 +105,7 @@
 - [ ] Edit your profile
 - [ ] Real calling from the Messages inbox
 - [x] Test the 3-strike auto-ban ladder end to end
-- [ ] Finish Google Search Console setup (current diagnostic reports no verified property covering coolerloop.app; requires owner Google access).
+- [ ] Finish Google Search Console setup (current diagnostic reports no verified property covering coolerup.lovable.app; requires owner Google access).
 - [x] Switch account in Settings
 - [x] Add more login methods (Google, Apple, email) in Settings
 - [x] Phone number saves to account, not device
@@ -132,3 +132,4 @@
 
 - [x] Bottom-bar plus button shows red on the left half and orange on the right half, in both online and local mode.
 - [x] Plus button shows red on the left, blue in the middle, and orange on the right.
+- [x] Point search metadata, sitemap and robots at the current published address (coolerup.lovable.app).

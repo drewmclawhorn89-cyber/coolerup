@@ -65,6 +65,8 @@ import {
 import { SoundBar } from "@/components/SoundBar";
 import { FeedLoadingSpinner } from "@/components/FeedLoadingSpinner";
 import { LocalCreateModal } from "@/components/LocalCreateModal";
+import { NewYearsCountdown } from "@/components/NewYearsCountdown";
+import { isNewYearsBannerVisible, useNewYearsClock } from "@/lib/newYears";
 import {
   LocalCommentsSheet,
   LocalGroupsView,
@@ -656,6 +658,10 @@ function LocalPage() {
   const scrollSettleTimerRef = useRef<number | null>(null);
   const wheelLockUntilRef = useRef(0);
   const autoNext = useAutoNext();
+  const newYearsNow = useNewYearsClock();
+  const [newYearsMounted, setNewYearsMounted] = useState(false);
+  useEffect(() => setNewYearsMounted(true), []);
+  const showNewYears = newYearsMounted && isNewYearsBannerVisible(newYearsNow);
 
   useEffect(() => {
     let active = true;
@@ -1364,6 +1370,12 @@ function LocalPage() {
 
       {/* Main Column */}
       <main className="relative flex h-[100dvh] w-full min-w-0 flex-1 flex-col overflow-hidden bg-background md:h-auto md:bg-transparent">
+        {showNewYears && (
+          <div className="shrink-0 bg-zinc-950 pt-[env(safe-area-inset-top)]">
+            <NewYearsCountdown />
+          </div>
+        )}
+
         {isFeedTab && (
           <header className="hidden shrink-0 px-10 pb-2 pt-6 md:block">
             <h2 className="break-words font-display text-3xl">{headerTitle}</h2>

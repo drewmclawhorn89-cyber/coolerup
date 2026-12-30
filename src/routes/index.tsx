@@ -46,6 +46,7 @@ import { VideoCard } from "@/components/VideoCard";
 import { SantaHat } from "@/components/SantaHat";
 import { ChristmasLights } from "@/components/ChristmasLights";
 import { ChristmasCountdown } from "@/components/ChristmasCountdown";
+import { NewYearsCountdown } from "@/components/NewYearsCountdown";
 import { LiveNowList } from "@/components/LiveNowList";
 import { useLiveDirectory, type LiveHost } from "@/lib/liveDirectory";
 import { goLiveGateMessage, useGoLiveEligibility } from "@/lib/liveEligibility";
@@ -53,6 +54,7 @@ import { OnboardingBanner, useOnboardingGuard } from "@/components/OnboardingBan
 import { useChristmasMode } from "@/lib/christmas";
 import { isChristmasTestOwner } from "@/lib/christmas-test";
 import { isChristmasBannerVisible, useChristmasLiveClock } from "@/lib/christmasLive";
+import { isNewYearsBannerVisible } from "@/lib/newYears";
 import { useChristmasCodesSeason } from "@/lib/christmas-codes";
 import { matchesKeyword, readBool } from "@/lib/prefs";
 import { SHOW_MATURE_PREF } from "@/lib/matureVideos";
@@ -550,6 +552,8 @@ function Index() {
   // Nov 15 until the stage closes it points at Christmas Live. After the event
   // it stays hidden until Nov 1, so no next-year countdown appears early.
   const showCountdown = christmasClockReady && isChristmasBannerVisible(christmasNow);
+  // New Year's countdown — only visible Dec 30 through New Year's every year.
+  const showNewYears = christmasClockReady && isNewYearsBannerVisible(christmasNow);
 
   // Ban enforcement now lives in <BanGate /> (mounted in __root.tsx), which
   // covers every route and shows a proper blocked screen instead of an alert.
@@ -2005,6 +2009,13 @@ function Index() {
           </div>
         )}
 
+        {/* New Year's countdown — only visible Dec 30 through New Year's every year. */}
+        {showNewYears && (
+          <div className="shrink-0 bg-zinc-950 pt-[env(safe-area-inset-top)]">
+            <NewYearsCountdown />
+          </div>
+        )}
+
         {query.trim() && userResults.length > 0 && (
           <div className="shrink-0 border-b bg-sidebar px-4 py-3 md:px-10">
             <p className="mb-2 text-xs font-bold uppercase tracking-widest text-muted-foreground">
@@ -2418,8 +2429,16 @@ function Index() {
               >
                 {error && !offlineMode && !(videos && videos.length > 0) && (
                   <div className="space-y-3 p-6 text-center">
-                    <p className="text-sm text-muted-foreground">Couldn't load videos. Refresh to try again, or watch your device videos in local mode.</p>
-                    <Link to="/local" className="inline-flex rounded-md border px-4 py-2 text-sm font-medium">Open local mode</Link>
+                    <p className="text-sm text-muted-foreground">
+                      Couldn't load videos. Refresh to try again, or watch your device videos in
+                      local mode.
+                    </p>
+                    <Link
+                      to="/local"
+                      className="inline-flex rounded-md border px-4 py-2 text-sm font-medium"
+                    >
+                      Open local mode
+                    </Link>
                   </div>
                 )}
                 {!error && videos === null && activeTab !== "saved" && (

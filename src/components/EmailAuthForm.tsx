@@ -6,8 +6,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-export function EmailAuthForm({ onSuccess }: { onSuccess: () => void }) {
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+export function EmailAuthForm({
+  onSuccess,
+  initialMode = "signin",
+}: {
+  onSuccess: () => void;
+  initialMode?: "signin" | "signup";
+}) {
+  const [mode, setMode] = useState<"signin" | "signup">(initialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -59,6 +65,7 @@ export function EmailAuthForm({ onSuccess }: { onSuccess: () => void }) {
           type="email"
           autoComplete="email"
           placeholder="you@example.com"
+          className="h-13 rounded-full border-0 bg-secondary px-5 text-base"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
         />
@@ -69,11 +76,16 @@ export function EmailAuthForm({ onSuccess }: { onSuccess: () => void }) {
           id="auth-password"
           type="password"
           autoComplete={mode === "signin" ? "current-password" : "new-password"}
+          className="h-13 rounded-full border-0 bg-secondary px-5 text-base"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
       </div>
-      <Button type="submit" className="w-full rounded-full" disabled={loading}>
+      <Button
+        type="submit"
+        className="h-13 w-full rounded-full bg-white text-base font-semibold text-black hover:bg-white/90"
+        disabled={loading}
+      >
         {loading && <Loader2 className="animate-spin" />}
         {mode === "signin" ? "Sign in" : "Create account"}
       </Button>

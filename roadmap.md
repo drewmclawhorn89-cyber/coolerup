@@ -133,3 +133,4 @@
 - [x] Bottom-bar plus button shows red on the left half and orange on the right half, in both online and local mode.
 - [x] Plus button shows red on the left, blue in the middle, and orange on the right.
 - [x] Point search metadata, sitemap and robots at the current published address (coolerup.lovable.app).
+- [x] Restyle the sign-in screen to the TikTok-style layout (black, Coolerup name, no Facebook).

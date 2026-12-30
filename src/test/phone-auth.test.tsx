@@ -40,7 +40,7 @@ describe("PhoneAuthForm", () => {
     fireEvent.change(phoneInput, { target: { value: "+1+1 (555) 123-4567" } });
     expect((phoneInput as HTMLInputElement).value).toBe("+1 (555) 123-4567");
 
-    fireEvent.click(screen.getByRole("button", { name: /Send Code/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Log in/i }));
 
     await waitFor(() => {
       expect(sendPhoneCodeMock).toHaveBeenCalledWith("+15551234567");
@@ -70,7 +70,7 @@ describe("PhoneAuthForm", () => {
     fireEvent.change(screen.getByLabelText(/Phone number/i), {
       target: { value: "+15551234567" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Send Code/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Log in/i }));
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe(
@@ -93,7 +93,7 @@ describe("PhoneAuthForm", () => {
     fireEvent.change(screen.getByLabelText(/Phone number/i), {
       target: { value: "+15551234567" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Send Code/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Log in/i }));
 
     const otpInput = await screen.findByLabelText(/Verification code/i);
     fireEvent.change(otpInput, { target: { value: "654321" } });

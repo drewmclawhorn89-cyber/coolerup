@@ -86,8 +86,8 @@ describe("all login methods visibility", () => {
   it("shows Phone, Email, Google, Apple, and Microsoft sign-in options in the auth dialog", async () => {
     render(<PhoneAuthDialog />);
 
-    expect(screen.getByRole("tab", { name: /Phone/i })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /Email/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Continue with email/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Facebook/i })).not.toBeInTheDocument();
     expect(screen.getByLabelText(/Phone number/i)).toBeInTheDocument();
 
     expect(screen.getByRole("button", { name: /Continue with Google/i })).toBeInTheDocument();

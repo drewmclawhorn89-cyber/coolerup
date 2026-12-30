@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Loader2, Sparkles } from "lucide-react";
+import { Loader2, Mail, Smartphone, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { OPEN_AUTH_EVENT, useAuth } from "@/hooks/useAuth";
 import { KidsPinModal } from "@/components/KidsPinModal";
@@ -11,17 +11,23 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 
 const OTP_LENGTH = 6;
 const RESEND_SECONDS = 60;
+
+/** Main action: white pill on the black sign-in screen. */
+const PRIMARY_PILL =
+  "h-13 w-full rounded-full bg-white text-base font-semibold text-black hover:bg-white/90";
+/** Sign-in choices: same-size outlined pills, mark on the left, label centered. */
+const CHOICE_PILL =
+  "relative h-13 w-full rounded-full border-[#8E918F] bg-[#131314] px-12 text-base font-normal text-[#E3E3E3] hover:bg-[#1f1f20] hover:text-white";
+const CHOICE_MARK = "absolute left-5 top-1/2 -translate-y-1/2";
 
 export function PhoneAuthForm({ onSuccess }: { onSuccess: () => void }) {
   const [phone, setPhone] = useState("");
@@ -154,30 +160,33 @@ export function PhoneAuthForm({ onSuccess }: { onSuccess: () => void }) {
       {!sentTo ? (
         <form onSubmit={sendCode} className="flex flex-col gap-3">
           <div className="flex flex-col gap-2">
-            <Label htmlFor="auth-phone">Phone number</Label>
+            <Label htmlFor="auth-phone" className="sr-only">
+              Phone number
+            </Label>
             <Input
               id="auth-phone"
               type="tel"
               inputMode="tel"
               autoComplete="tel"
-              placeholder="+1 555 123 4567"
+              placeholder="Phone number, e.g. +1 555 123 4567"
+              className="h-13 rounded-full border-0 bg-secondary px-5 text-base"
               value={phone}
               onChange={(e) => handlePhoneChange(e.target.value)}
               autoFocus
             />
-            <p className="text-xs text-muted-foreground">
+            <p className="px-2 text-xs text-muted-foreground">
               Include your country code. We'll text you a 6-digit code — new numbers get an account
               automatically.
             </p>
             {errorMessage && (
-              <p role="alert" className="text-xs text-destructive">
+              <p role="alert" className="px-2 text-xs text-destructive">
                 {errorMessage}
               </p>
             )}
           </div>
-          <Button type="submit" className="w-full rounded-full" disabled={loading}>
+          <Button type="submit" className={PRIMARY_PILL} disabled={loading}>
             {loading && <Loader2 className="animate-spin" />}
-            Send Code
+            Log in
           </Button>
         </form>
       ) : (
@@ -210,7 +219,7 @@ export function PhoneAuthForm({ onSuccess }: { onSuccess: () => void }) {
           )}
           <Button
             type="submit"
-            className="w-full rounded-full"
+            className={PRIMARY_PILL}
             disabled={loading || token.length !== OTP_LENGTH}
           >
             {loading && <Loader2 className="animate-spin" />}
@@ -250,30 +259,18 @@ type OAuthProvider = "google" | "apple" | "microsoft";
 
 function GoogleIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
-      <path
-        fill="#4285F4"
-        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-      />
-      <path
-        fill="#34A853"
-        d="M12 24c3.3 0 6.08-1.09 8.11-2.96l-3.88-3.05c-1.08.72-2.45 1.16-4.23 1.16-3.25 0-6.01-2.19-6.99-5.14H1.01v3.14C3.05 21.2 7.21 24 12 24Z"
-      />
-      <path
-        fill="#FBBC05"
-        d="M5.01 14.01c-.25-.72-.39-1.49-.39-2.29s.14-1.57.39-2.29V6.29H1.01A11.98 11.98 0 0 0 0 11.72c0 1.94.46 3.77 1.01 5.43l4-3.14Z"
-      />
-      <path
-        fill="#EA4335"
-        d="M12 4.75c1.8 0 3.41.62 4.68 1.83l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.05 2.8 1.01 6.29l4 3.14C5.99 6.94 8.75 4.75 12 4.75Z"
-      />
+    <svg viewBox="0 0 24 24" className="h-[18px] w-[18px] shrink-0" aria-hidden="true">
+      <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z" />
+      <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z" />
+      <path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z" />
+      <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z" />
     </svg>
   );
 }
 
 function AppleIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 fill-current" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0 fill-current" aria-hidden="true">
       <path d="M16.365 1.43c0 1.14-.493 2.27-1.177 3.08-.744.9-1.99 1.57-2.987 1.57-.12 0-.23-.02-.3-.03-.01-.06-.04-.22-.04-.39 0-1.15.572-2.27 1.206-2.98.804-.94 2.142-1.64 3.248-1.68.03.13.05.28.05.43Zm4.565 15.71c-.03.07-.463 1.58-1.518 3.12-.945 1.34-1.94 2.71-3.43 2.71-1.517 0-1.9-.88-3.63-.88-1.698 0-2.302.91-3.67.91-1.377 0-2.332-1.26-3.428-2.8-1.287-1.82-2.323-4.63-2.323-7.28 0-4.28 2.797-6.55 5.552-6.55 1.448 0 2.675.95 3.6.95.865 0 2.222-1.01 3.902-1.01.613 0 2.886.06 4.374 2.19-.13.09-2.383 1.37-2.383 4.19 0 3.26 2.854 4.42 2.955 4.45Z" />
     </svg>
   );
@@ -281,7 +278,7 @@ function AppleIcon() {
 
 function MicrosoftIcon() {
   return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" aria-hidden="true">
+    <svg viewBox="0 0 24 24" className="h-[18px] w-[18px] shrink-0" aria-hidden="true">
       <path fill="#F25022" d="M1 1h10v10H1z" />
       <path fill="#7FBA00" d="M13 1h10v10H13z" />
       <path fill="#00A4EF" d="M1 13h10v10H1z" />
@@ -295,6 +292,8 @@ export function PhoneAuthDialog() {
   const launchChecked = useRef(false);
   const [open, setOpen] = useState(false);
   const [kidsPinOpen, setKidsPinOpen] = useState(false);
+  const [method, setMethod] = useState<"phone" | "email">("phone");
+  const [emailMode, setEmailMode] = useState<"signin" | "signup">("signin");
   const [oauthLoading, setOauthLoading] = useState<OAuthProvider | null>(null);
 
   useEffect(() => {
@@ -362,79 +361,101 @@ export function PhoneAuthDialog() {
   return (
     <>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent
-          className="max-h-[calc(100dvh-2rem)] max-w-sm overflow-y-auto border-border bg-card"
-        >
-          <DialogHeader>
-            <DialogTitle>Sign in to coolerup</DialogTitle>
-            <DialogDescription>Choose how you'd like to sign in.</DialogDescription>
-          </DialogHeader>
+        <DialogContent className="flex h-dvh max-h-dvh w-full max-w-none flex-col gap-0 rounded-none border-0 bg-black px-6 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] pt-[calc(env(safe-area-inset-top)+1.5rem)] text-white sm:h-auto sm:max-h-[calc(100dvh-2rem)] sm:max-w-sm sm:rounded-2xl sm:border sm:border-border">
+          <DialogTitle className="sr-only">Sign in to coolerup</DialogTitle>
+          <DialogDescription className="sr-only">
+            Choose how you'd like to sign in.
+          </DialogDescription>
 
-          <Tabs defaultValue="phone" className="w-full">
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="phone">Phone</TabsTrigger>
-              <TabsTrigger value="email">Email</TabsTrigger>
-            </TabsList>
-            <TabsContent value="phone" className="mt-3">
-              <PhoneAuthForm onSuccess={handleSuccess} />
-            </TabsContent>
-            <TabsContent value="email" className="mt-3">
-              <EmailAuthForm onSuccess={handleSuccess} />
-            </TabsContent>
-          </Tabs>
-
-          <div className="relative my-1 flex items-center">
-            <div className="flex-grow border-t border-border" />
-            <span className="mx-3 shrink-0 text-xs uppercase text-muted-foreground">or</span>
-            <div className="flex-grow border-t border-border" />
+          <div
+            aria-hidden="true"
+            className="pb-10 pt-12 text-center text-5xl font-extrabold tracking-tight text-white sm:pb-8 sm:pt-6"
+          >
+            coolerup.
           </div>
 
-          <div className="flex flex-col gap-2">
+          {method === "phone" ? (
+            <PhoneAuthForm onSuccess={handleSuccess} />
+          ) : (
+            <EmailAuthForm key={emailMode} initialMode={emailMode} onSuccess={handleSuccess} />
+          )}
+
+          <div className="relative my-6 flex items-center">
+            <div className="grow border-t border-white/15" />
+            <span className="mx-4 shrink-0 text-sm text-white/80">or</span>
+            <div className="grow border-t border-white/15" />
+          </div>
+
+          <div className="flex flex-col gap-3">
             <Button
               type="button"
               variant="outline"
-              className="w-full rounded-full"
+              className={CHOICE_PILL}
+              onClick={() => {
+                setEmailMode("signin");
+                setMethod(method === "phone" ? "email" : "phone");
+              }}
+            >
+              <span className={CHOICE_MARK}>
+                {method === "phone" ? (
+                  <Mail className="h-5 w-5" aria-hidden="true" />
+                ) : (
+                  <Smartphone className="h-5 w-5" aria-hidden="true" />
+                )}
+              </span>
+              {method === "phone" ? "Continue with email" : "Continue with phone"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className={CHOICE_PILL}
               disabled={oauthLoading !== null}
               onClick={() => void handleOAuth("google")}
             >
-              {oauthLoading === "google" ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <GoogleIcon />
-              )}
+              <span className={CHOICE_MARK}>
+                {oauthLoading === "google" ? (
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                ) : (
+                  <GoogleIcon />
+                )}
+              </span>
               Continue with Google
             </Button>
             <Button
               type="button"
               variant="outline"
-              className="w-full rounded-full"
+              className={CHOICE_PILL}
               disabled={oauthLoading !== null}
               onClick={() => void handleOAuth("apple")}
             >
-              {oauthLoading === "apple" ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <AppleIcon />
-              )}
+              <span className={CHOICE_MARK}>
+                {oauthLoading === "apple" ? (
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                ) : (
+                  <AppleIcon />
+                )}
+              </span>
               Continue with Apple
             </Button>
             <Button
               type="button"
               variant="outline"
-              className="w-full rounded-full"
+              className={CHOICE_PILL}
               disabled={oauthLoading !== null}
               onClick={() => void handleOAuth("microsoft")}
             >
-              {oauthLoading === "microsoft" ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <MicrosoftIcon />
-              )}
+              <span className={CHOICE_MARK}>
+                {oauthLoading === "microsoft" ? (
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                ) : (
+                  <MicrosoftIcon />
+                )}
+              </span>
               Continue with Microsoft
             </Button>
           </div>
 
-          <div className="pt-2">
+          <div className="pt-6">
             <button
               type="button"
               onClick={() => {
@@ -451,6 +472,26 @@ export function PhoneAuthDialog() {
                 </span>
               </span>
             </button>
+          </div>
+
+          <div className="mt-auto flex flex-col items-center gap-3 pt-8 text-center">
+            <button
+              type="button"
+              className="text-base text-white/60 underline underline-offset-4 hover:text-white"
+              onClick={() => {
+                setEmailMode("signup");
+                setMethod("email");
+              }}
+            >
+              Create an account
+            </button>
+            <p className="text-xs leading-relaxed text-white/50">
+              By continuing, you acknowledge that you have read our{" "}
+              <a href="/privacy" className="text-sky-400 hover:underline">
+                Privacy Policy
+              </a>{" "}
+              to learn how we collect, use, and share your data.
+            </p>
           </div>
         </DialogContent>
       </Dialog>

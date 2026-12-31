@@ -7,6 +7,7 @@ import {
   Copy,
   CreditCard,
   Gem,
+  HardDrive,
   Lock,
   LogOut,
   Music,
@@ -1245,6 +1246,17 @@ function Settings() {
             </div>
 
             <TikTokLinkedAccounts enabled={!!auth.user} />
+
+            <Link
+              to="/drive"
+              className="flex w-full items-center justify-between rounded-2xl border border-white/10 bg-white/[0.03] px-5 py-4 text-sm font-semibold text-white transition hover:bg-white/[0.06]"
+            >
+              <span className="flex items-center gap-2.5">
+                <HardDrive className="h-4 w-4 text-sky-400" />
+                Google Drive
+              </span>
+              <ChevronRight className="h-4 w-4 text-white/50" />
+            </Link>
 
             {/* Subscriptions & Earnings */}
             <CreatorSubscriptionSettings />

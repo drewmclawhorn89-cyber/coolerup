@@ -143,15 +143,21 @@ describe("TikTok feed & nav layout parity without removing any controls", () => 
 
     const bottomNavMatch = indexTsx.match(/aria-label="Phone navigation"[\s\S]*?<\/nav>/);
     expect(bottomNavMatch?.[0]).toBeTruthy();
+    expect(bottomNavMatch?.[0]).toContain("grid-cols-7");
+    expect(bottomNavMatch?.[0]).not.toContain("grid-cols-6");
     expect(bottomNavMatch?.[0]).not.toContain('"following"');
     expect(bottomNavMatch?.[0]).toContain('aria-label="Friends"');
     expect(bottomNavMatch?.[0]).toContain('to="/search"');
+    expect(bottomNavMatch?.[0]).toContain('to="/maps"');
 
     const localTsx = read("src/routes/local.tsx");
     const localBottomNav = localTsx.match(/aria-label="Phone navigation"[\s\S]*?<\/nav>/);
     expect(localBottomNav?.[0]).toBeTruthy();
+    expect(localBottomNav?.[0]).toContain("grid-cols-7");
+    expect(localBottomNav?.[0]).not.toContain("grid-cols-6");
     expect(localBottomNav?.[0]).toContain('aria-label="Friends"');
     expect(localBottomNav?.[0]).toContain('aria-label="Search"');
+    expect(localBottomNav?.[0]).toContain('to="/maps"');
 
     const css = read("src/styles.css");
     expect(css).toContain("--create-blue: #25f4ee;");

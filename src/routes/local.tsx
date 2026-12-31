@@ -1275,7 +1275,13 @@ function LocalPage() {
               </button>
             );
           })}
-        <Link to="/maps" className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"><MapPin className="size-4 shrink-0" />Maps</Link>
+          <Link
+            to="/maps"
+            className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
+          >
+            <MapPin className="size-4 shrink-0" />
+            Maps
+          </Link>
         </nav>
 
         <div className="border-t border-white/10 pt-3">
@@ -1643,11 +1649,11 @@ function LocalPage() {
           )}
         </div>
 
-        {/* Mobile Bottom Navigation Bar matching Home Feed (Home, Friends, Search, +, Inbox, Profile) */}
+        {/* Mobile Bottom Navigation Bar matching Home Feed (Home, Friends, Search, +, Inbox, Profile, Maps) */}
         {!commentsTargetId && (
           <nav
             aria-label="Phone navigation"
-            className={`mobile-bottom-nav grid w-full grid-cols-6 place-items-center gap-0 rounded-none border-0 px-0 md:hidden ${
+            className={`mobile-bottom-nav grid w-full grid-cols-7 place-items-center gap-0 rounded-none border-0 px-0 md:hidden ${
               isFeedTab
                 ? "absolute inset-x-0 bottom-0 z-30 border-t border-white/10 bg-black"
                 : "shrink-0 border-t border-white/10 bg-background/95 backdrop-blur"
@@ -1657,7 +1663,7 @@ function LocalPage() {
               variant="ghost"
               onClick={() => selectTab("foryou")}
               aria-current={tab === "foryou" || tab === "home" ? "page" : undefined}
-              className={`h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] transition-colors ${
+              className={`h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
                 tab === "foryou" || tab === "home"
                   ? "font-semibold text-white"
                   : "font-medium text-white/60 hover:text-white"
@@ -1672,11 +1678,11 @@ function LocalPage() {
               aria-label="Friends"
               onClick={() => selectTab("friends")}
               aria-current={tab === "friends" ? "page" : undefined}
-              className={`h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] transition-colors ${
+              className={`h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
                 tab === "friends"
                   ? "font-semibold text-white"
                   : "font-medium text-white/60 hover:text-white"
-              } [&_svg]:size-[22px]`}
+              }`}
             >
               <Users />
               Friends
@@ -1694,11 +1700,11 @@ function LocalPage() {
                 }
               }}
               aria-pressed={searchOpen}
-              className={`h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] transition-colors ${
+              className={`h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
                 searchOpen
                   ? "font-semibold text-white"
                   : "font-medium text-white/60 hover:text-white"
-              } [&_svg]:size-[22px]`}
+              }`}
             >
               <Search />
               Search
@@ -1718,7 +1724,7 @@ function LocalPage() {
                 variant="ghost"
                 onClick={() => selectTab("inbox")}
                 aria-current={tab === "inbox" ? "page" : undefined}
-                className={`relative h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] transition-colors ${
+                className={`relative h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
                   tab === "inbox"
                     ? "font-semibold text-white"
                     : "font-medium text-white/60 hover:text-white"
@@ -1741,19 +1747,19 @@ function LocalPage() {
               aria-label="Profile"
               onClick={() => selectTab("profile")}
               aria-current={tab === "profile" ? "page" : undefined}
-              className={`h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] transition-colors ${
+              className={`h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
                 tab === "profile"
                   ? "font-semibold text-white"
                   : "font-medium text-white/75 hover:text-white"
-              } [&_svg]:size-[22px]`}
+              }`}
             >
               <User />
               Profile
             </Button>
-          <Link
+            <Link
               to="/maps"
               aria-label="Maps"
-              className="flex h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 text-[10px] font-medium text-white/60 transition-colors hover:text-white [&_svg]:size-[22px]"
+              className="flex h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none font-medium whitespace-nowrap text-white/60 transition-colors hover:text-white [&_svg]:size-[22px]"
             >
               <MapPin />
               Maps

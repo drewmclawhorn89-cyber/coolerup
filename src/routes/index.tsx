@@ -1964,7 +1964,13 @@ function Index() {
               </button>
             );
           })}
-        <Link to="/maps" className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"><MapPin className="size-4 shrink-0" />Maps</Link>
+          <Link
+            to="/maps"
+            className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
+          >
+            <MapPin className="size-4 shrink-0" />
+            Maps
+          </Link>
         </nav>
 
         <div className="border-t border-white/10 pt-3">
@@ -2598,7 +2604,7 @@ function Index() {
         {!commentsSheetOpen && (
           <nav
             aria-label="Phone navigation"
-            className={`mobile-bottom-nav grid w-full grid-cols-6 place-items-center gap-0 rounded-none border-0 px-0 md:hidden ${
+            className={`mobile-bottom-nav grid w-full grid-cols-7 place-items-center gap-0 rounded-none border-0 px-0 md:hidden ${
               isFeedView
                 ? "absolute inset-x-0 bottom-0 z-30 border-t border-white/10 bg-black"
                 : "shrink-0 border-t border-white/10 bg-background/95 backdrop-blur"
@@ -2615,7 +2621,7 @@ function Index() {
                     setFeedTab("foryou");
                   }}
                   aria-current={isCurrent ? "page" : undefined}
-                  className={`h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] transition-colors ${
+                  className={`h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
                     isCurrent
                       ? "font-semibold text-white"
                       : "font-medium text-white/60 hover:text-white"
@@ -2635,11 +2641,11 @@ function Index() {
                 requestAnimationFrame(() => feedScrollRef.current?.scrollTo({ top: 0 }));
               }}
               aria-current={activeTab === "friends" ? "page" : undefined}
-              className={`h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] transition-colors ${
+              className={`h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
                 activeTab === "friends"
                   ? "font-semibold text-white"
                   : "font-medium text-white/60 hover:text-white"
-              } [&_svg]:size-[22px]`}
+              }`}
             >
               <Users />
               Friends
@@ -2647,7 +2653,7 @@ function Index() {
             <Link
               to="/search"
               aria-label="Search"
-              className="flex h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 text-[10px] font-medium text-white/60 transition-colors hover:text-white [&_svg]:size-[22px]"
+              className="flex h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none font-medium whitespace-nowrap text-white/60 transition-colors hover:text-white [&_svg]:size-[22px]"
             >
               <Search />
               Search
@@ -2669,7 +2675,7 @@ function Index() {
                     variant="ghost"
                     onClick={() => setTab(id)}
                     aria-current={isCurrent ? "page" : undefined}
-                    className={`relative h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] transition-colors ${
+                    className={`relative h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
                       isCurrent
                         ? "font-semibold text-white"
                         : "font-medium text-white/60 hover:text-white"
@@ -2693,7 +2699,7 @@ function Index() {
                 to="/u/$username"
                 params={{ username: auth.handle }}
                 aria-label="Profile"
-                className="flex h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 text-[10px] font-medium text-white/75 transition-colors hover:text-white [&_svg]:size-[22px]"
+                className="flex h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none font-medium whitespace-nowrap text-white/75 transition-colors hover:text-white [&_svg]:size-[22px]"
               >
                 <User />
                 Profile
@@ -2703,16 +2709,16 @@ function Index() {
                 variant="ghost"
                 aria-label="Profile"
                 onClick={() => auth.signIn()}
-                className="h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] font-medium text-white/75 transition-colors hover:text-white [&_svg]:size-[22px]"
+                className="h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none font-medium whitespace-nowrap text-white/75 transition-colors hover:text-white [&_svg]:size-[22px]"
               >
                 <User />
                 Profile
               </Button>
             )}
-          <Link
+            <Link
               to="/maps"
               aria-label="Maps"
-              className="flex h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 text-[10px] font-medium text-white/60 transition-colors hover:text-white [&_svg]:size-[22px]"
+              className="flex h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none font-medium whitespace-nowrap text-white/60 transition-colors hover:text-white [&_svg]:size-[22px]"
             >
               <MapPin />
               Maps

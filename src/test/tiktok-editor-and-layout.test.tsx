@@ -141,6 +141,16 @@ describe("TikTok feed & nav layout parity without removing any controls", () => 
     expect(indexTsx).toContain("border-t border-white/10 bg-black");
     expect(indexTsx).toContain("m-auto h-8 w-11 rounded-[9px] create-split-accent px-0 text-white");
 
+    const bottomNavMatch = indexTsx.match(/aria-label="Phone navigation"[\s\S]*?<\/nav>/);
+    expect(bottomNavMatch?.[0]).toBeTruthy();
+    expect(bottomNavMatch?.[0]).not.toContain('"following"');
+    expect(bottomNavMatch?.[0]).toContain('to="/search"');
+
+    const localTsx = read("src/routes/local.tsx");
+    const localBottomNav = localTsx.match(/aria-label="Phone navigation"[\s\S]*?<\/nav>/);
+    expect(localBottomNav?.[0]).toBeTruthy();
+    expect(localBottomNav?.[0]).toContain('aria-label="Search"');
+
     const css = read("src/styles.css");
     expect(css).toContain("--create-blue: #25f4ee;");
     expect(css).toContain("--create-orange: #fe2c55;");

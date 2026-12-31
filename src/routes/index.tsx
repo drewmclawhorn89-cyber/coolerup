@@ -2510,34 +2510,36 @@ function Index() {
                 : "shrink-0 border-t border-white/10 bg-background/95 backdrop-blur"
             }`}
           >
-            {NAV.filter((n) => n.id === "foryou" || n.id === "following").map(
-              ({ id, label, icon: Icon }) => {
-                const isCurrent = activeTab === id;
-                return (
-                  <Button
-                    key={id}
-                    variant="ghost"
-                    onClick={() => {
-                      setTab(id);
-                      if (id === "foryou") setFeedTab("foryou");
-                    }}
-                    aria-current={isCurrent ? "page" : undefined}
-                    className={`h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] transition-colors ${
-                      isCurrent
-                        ? "font-semibold text-white"
-                        : "font-medium text-white/60 hover:text-white"
-                    }`}
-                  >
-                    {id === "foryou" ? (
-                      <HomeNavIcon active={isCurrent} />
-                    ) : (
-                      <Icon className="h-[22px] w-[22px]" />
-                    )}
-                    {label}
-                  </Button>
-                );
-              },
-            )}
+            {NAV.filter((n) => n.id === "foryou").map(({ id, label }) => {
+              const isCurrent = activeTab === id;
+              return (
+                <Button
+                  key={id}
+                  variant="ghost"
+                  onClick={() => {
+                    setTab(id);
+                    setFeedTab("foryou");
+                  }}
+                  aria-current={isCurrent ? "page" : undefined}
+                  className={`h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] transition-colors ${
+                    isCurrent
+                      ? "font-semibold text-white"
+                      : "font-medium text-white/60 hover:text-white"
+                  }`}
+                >
+                  <HomeNavIcon active={isCurrent} />
+                  {label}
+                </Button>
+              );
+            })}
+            <Link
+              to="/search"
+              aria-label="Search"
+              className="flex h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 text-[10px] font-medium text-white/60 transition-colors hover:text-white [&_svg]:size-[22px]"
+            >
+              <Search />
+              Search
+            </Link>
             <Button
               aria-label="Create video or go live"
               onClick={() =>

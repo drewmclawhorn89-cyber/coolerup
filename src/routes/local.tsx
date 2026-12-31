@@ -1663,16 +1663,24 @@ function LocalPage() {
 
             <Button
               variant="ghost"
-              onClick={() => selectTab("explore")}
-              aria-current={tab === "explore" ? "page" : undefined}
+              aria-label="Search"
+              onClick={() => {
+                if (!isFeedTab) {
+                  setTab("foryou");
+                  setSearchOpen(true);
+                } else {
+                  setSearchOpen((v) => !v);
+                }
+              }}
+              aria-pressed={searchOpen}
               className={`h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] transition-colors ${
-                tab === "explore"
+                searchOpen
                   ? "font-semibold text-white"
                   : "font-medium text-white/60 hover:text-white"
-              }`}
+              } [&_svg]:size-[22px]`}
             >
-              <Users className="h-[22px] w-[22px]" />
-              Explore
+              <Search />
+              Search
             </Button>
 
             <Button

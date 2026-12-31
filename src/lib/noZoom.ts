@@ -22,6 +22,7 @@ export function installNoZoom(): () => void {
   if (typeof window === "undefined") return () => {};
   const cancel = (e: Event) => e.preventDefault();
   const onTouchMove = (e: TouchEvent) => {
+    if (e.target instanceof Element && e.target.closest("[data-map-surface]")) return;
     if (e.touches.length > 1) e.preventDefault();
   };
   const onWheel = (e: WheelEvent) => {

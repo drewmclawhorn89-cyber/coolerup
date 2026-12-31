@@ -134,3 +134,6 @@
 - [x] Plus button shows red on the left, blue in the middle, and orange on the right.
 - [x] Point search metadata, sitemap and robots at the current published address (coolerup.lovable.app).
 - [x] Restyle the sign-in screen to the TikTok-style layout (black, Coolerup name, no Facebook).
+
+- [ ] Add rightmost Snapchat-style Maps tab, private live device location, and phone/desktop checks.
+- [ ] Activate opt-in location sharing with both mutual friends and selected friends (waiting for Cloud access).

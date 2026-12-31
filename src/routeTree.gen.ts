@@ -22,6 +22,7 @@ import { Route as GroupsRouteImport } from './routes/groups'
 import { Route as LiveRouteImport } from './routes/live'
 import { Route as LocalRouteImport } from './routes/local'
 import { Route as MakeGifRouteImport } from './routes/make-gif'
+import { Route as MapsRouteImport } from './routes/maps'
 import { Route as MessagesRouteImport } from './routes/messages'
 import { Route as MusicRouteImport } from './routes/music'
 import { Route as NetflixRouteImport } from './routes/netflix'
@@ -149,6 +150,11 @@ const LocalRoute = LocalRouteImport.update({
 const MakeGifRoute = MakeGifRouteImport.update({
   id: '/make-gif',
   path: '/make-gif',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MapsRoute = MapsRouteImport.update({
+  id: '/maps',
+  path: '/maps',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MessagesRoute = MessagesRouteImport.update({
@@ -484,6 +490,7 @@ export interface FileRoutesByFullPath {
   '/live': typeof LiveRouteWithChildren
   '/local': typeof LocalRoute
   '/make-gif': typeof MakeGifRoute
+  '/maps': typeof MapsRoute
   '/messages': typeof MessagesRoute
   '/music': typeof MusicRoute
   '/netflix': typeof NetflixRoute
@@ -559,6 +566,7 @@ export interface FileRoutesByTo {
   '/live': typeof LiveRouteWithChildren
   '/local': typeof LocalRoute
   '/make-gif': typeof MakeGifRoute
+  '/maps': typeof MapsRoute
   '/messages': typeof MessagesRoute
   '/music': typeof MusicRoute
   '/netflix': typeof NetflixRoute
@@ -638,6 +646,7 @@ export interface FileRoutesById {
   '/live': typeof LiveRouteWithChildren
   '/local': typeof LocalRoute
   '/make-gif': typeof MakeGifRoute
+  '/maps': typeof MapsRoute
   '/messages': typeof MessagesRoute
   '/music': typeof MusicRoute
   '/netflix': typeof NetflixRoute
@@ -718,6 +727,7 @@ export interface FileRouteTypes {
     | '/live'
     | '/local'
     | '/make-gif'
+    | '/maps'
     | '/messages'
     | '/music'
     | '/netflix'
@@ -793,6 +803,7 @@ export interface FileRouteTypes {
     | '/live'
     | '/local'
     | '/make-gif'
+    | '/maps'
     | '/messages'
     | '/music'
     | '/netflix'
@@ -871,6 +882,7 @@ export interface FileRouteTypes {
     | '/live'
     | '/local'
     | '/make-gif'
+    | '/maps'
     | '/messages'
     | '/music'
     | '/netflix'
@@ -950,6 +962,7 @@ export interface RootRouteChildren {
   LiveRoute: typeof LiveRouteWithChildren
   LocalRoute: typeof LocalRoute
   MakeGifRoute: typeof MakeGifRoute
+  MapsRoute: typeof MapsRoute
   MessagesRoute: typeof MessagesRoute
   MusicRoute: typeof MusicRoute
   NetflixRoute: typeof NetflixRoute
@@ -1098,6 +1111,13 @@ declare module '@tanstack/react-router' {
       path: '/make-gif'
       fullPath: '/make-gif'
       preLoaderRoute: typeof MakeGifRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/maps': {
+      id: '/maps'
+      path: '/maps'
+      fullPath: '/maps'
+      preLoaderRoute: typeof MapsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/messages': {
@@ -1608,6 +1628,7 @@ const rootRouteChildren: RootRouteChildren = {
   LiveRoute: LiveRouteWithChildren,
   LocalRoute: LocalRoute,
   MakeGifRoute: MakeGifRoute,
+  MapsRoute: MapsRoute,
   MessagesRoute: MessagesRoute,
   MusicRoute: MusicRoute,
   NetflixRoute: NetflixRoute,

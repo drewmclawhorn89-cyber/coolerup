@@ -44,6 +44,10 @@ import { CountryTestBanner } from "../components/CountryTestBanner";
 import { hydrateParentControls, useKidsModeState } from "../lib/kidsMode";
 import { USE_SOUND_EVENT, type PlayerTrack } from "../lib/songPlayer";
 import type { Sound } from "../lib/sounds";
+import { GMP_QUOTA_EXCEEDED_EVENT } from "../lib/googleMaps";
+import { installGoogleMapsQuotaGuard } from "../lib/mapsQuotaGuard";
+
+installGoogleMapsQuotaGuard();
 
 const CallOverlay = lazy(() =>
   import("../components/CallOverlay").then((m) => ({ default: m.CallOverlay })),
@@ -399,11 +403,41 @@ function OnlineApp() {
   return <AuthProvider><AppShellWithKidsLock /></AuthProvider>;
 }
 
+function GoogleMapsQuotaBanner() {
+  const [quotaExceeded, setQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setQuotaExceeded(true);
+    window.addEventListener(GMP_QUOTA_EXCEEDED_EVENT, onQuotaExceeded);
+    return () => window.removeEventListener(GMP_QUOTA_EXCEEDED_EVENT, onQuotaExceeded);
+  }, []);
+
+  if (!quotaExceeded) return null;
+
+  return (
+    <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+      <span>
+        Google Maps Platform quota reached. If you are the app owner, visit{" "}
+        <a
+          href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline font-semibold text-amber-950 hover:text-amber-800"
+        >
+          maps developer site
+        </a>{" "}
+        for instructions to update your account.
+      </span>
+    </div>
+  );
+}
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const isLocal = useRouterState({ select: (s) => s.location.pathname.replace(/\/$/, "") === "/local" });
 
   useEffect(() => {
+    installGoogleMapsQuotaGuard();
     initPWAInstallListener();
     applyPrefs();
     const mq = window.matchMedia?.("(prefers-color-scheme: light)");
@@ -434,6 +468,7 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <GoogleMapsQuotaBanner />
       {isLocal ? <Outlet /> : <OnlineApp />}
     </QueryClientProvider>
   );

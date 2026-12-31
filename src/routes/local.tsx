@@ -148,6 +148,7 @@ type LocalTab =
   | "foryou"
   | "explore"
   | "following"
+  | "friends"
   | "saved"
   | "liked"
   | "videos"
@@ -164,6 +165,7 @@ const HEADERS: Record<LocalTab, [string, string]> = {
   foryou: ["For You", "A fresh clip with every scroll"],
   explore: ["Explore", "Most loved on your device"],
   following: ["Following", "Device creators you follow"],
+  friends: ["Friends", "Clips from friends on this device"],
   saved: ["Saved", "Bookmarked clips ready anytime"],
   liked: ["Liked", "Everything you've hearted"],
   videos: ["Videos", "Widescreen player & local library"],
@@ -699,6 +701,7 @@ function LocalPage() {
       if (tab === "saved" && !meta?.saved) return false;
       if (tab === "liked" && !meta?.liked) return false;
       if (tab === "following" && !follows.includes(creator)) return false;
+      if (tab === "friends" && !follows.includes(creator)) return false;
 
       if (!q) return true;
       const caption = (meta?.caption ?? cleanLocalVideoTitle(item.name)).toLowerCase();
@@ -735,6 +738,7 @@ function LocalPage() {
     tab === "foryou" ||
     tab === "explore" ||
     tab === "following" ||
+    tab === "friends" ||
     tab === "saved" ||
     tab === "liked";
 
@@ -1639,7 +1643,7 @@ function LocalPage() {
           )}
         </div>
 
-        {/* Mobile Bottom Navigation Bar matching Home Feed (Home, Explore, +, Inbox, Profile) */}
+        {/* Mobile Bottom Navigation Bar matching Home Feed (Home, Friends, Search, +, Inbox, Profile) */}
         {!commentsTargetId && (
           <nav
             aria-label="Phone navigation"
@@ -1661,6 +1665,21 @@ function LocalPage() {
             >
               <HomeNavIcon active={tab === "foryou" || tab === "home"} />
               Home
+            </Button>
+
+            <Button
+              variant="ghost"
+              aria-label="Friends"
+              onClick={() => selectTab("friends")}
+              aria-current={tab === "friends" ? "page" : undefined}
+              className={`h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] transition-colors ${
+                tab === "friends"
+                  ? "font-semibold text-white"
+                  : "font-medium text-white/60 hover:text-white"
+              } [&_svg]:size-[22px]`}
+            >
+              <Users />
+              Friends
             </Button>
 
             <Button
@@ -2087,8 +2106,10 @@ function LocalEmptyFeed({
       ? "No saved clips yet. Tap the bookmark on any video."
       : tab === "liked" && hasAnyItems
         ? "No liked clips yet. Double-tap any video or tap the heart."
-        : tab === "following" && hasAnyItems
-          ? "Follow a creator badge (+) on any clip to see their videos here."
+        : (tab === "following" || tab === "friends") && hasAnyItems
+          ? tab === "friends"
+            ? "Follow a friend's badge (+) on any clip to see their videos here."
+            : "Follow a creator badge (+) on any clip to see their videos here."
           : "Record, snap, upload, or create with templates right on this device. Nothing is uploaded.";
 
   return (

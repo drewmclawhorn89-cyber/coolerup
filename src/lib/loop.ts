@@ -605,7 +605,8 @@ function randomUuid(): string {
 
 type FeedScope =
   | { kind: "ids"; ids: string[] }
-  | { kind: "cursor"; cursor: string; limit: number; viewerId: string | null };
+  | { kind: "cursor"; cursor: string; limit: number; viewerId: string | null }
+  | { kind: "handles"; handles: string[]; viewerId: string | null };
 
 /**
  * First page of the feed.
@@ -659,6 +660,13 @@ async function fetchVideoRows(scope: FeedScope): Promise<Video[]> {
   const scoped = (select: string): ScopedQuery => {
     const base = untypedDb.from("videos").select(select);
     if (scope.kind === "ids") return base.in("id", scope.ids) as unknown as ScopedQuery;
+    if (scope.kind === "handles") {
+      const visible = applyPrivacyFilter(
+        base.in("username", scope.handles).eq("hidden", false).is("hidden_at", null),
+        scope.viewerId,
+      );
+      return visible.order("created_at", { ascending: false }).limit(50) as unknown as ScopedQuery;
+    }
     const visible = applyPrivacyFilter(
       base.eq("hidden", false).is("hidden_at", null),
       scope.viewerId,
@@ -1797,6 +1805,14 @@ export async function fetchRepostsByHandles(handles: string[]) {
         : null,
   );
   return filterVideosForPrivacy(videoRows.filter((v): v is Video => v !== null));
+}
+
+/** Recent public/accessible videos posted by the given handles (e.g. mutual friends). */
+export async function fetchVideosByHandles(handles: string[]): Promise<Video[]> {
+  const clean = Array.from(new Set(handles.map((h) => h.trim()).filter(Boolean)));
+  if (clean.length === 0) return [];
+  const viewerId = await currentViewerId();
+  return fetchVideoRows({ kind: "handles", handles: clean, viewerId });
 }
 
 export async function deleteVideo(video: Video) {

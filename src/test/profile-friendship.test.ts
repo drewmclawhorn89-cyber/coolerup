@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { areProfileFriends, profileFollowsViewer } from "@/lib/profileFriendship";
+import {
+  areProfileFriends,
+  mutualFriendHandles,
+  profileFollowsViewer,
+} from "@/lib/profileFriendship";
 
 vi.mock("@/lib/follow", () => ({ isFollowing: vi.fn() }));
 import { isFollowing } from "@/lib/follow";
@@ -25,5 +29,12 @@ describe("profile friendship", () => {
     expect(await profileFollowsViewer(null, "viewer-handle")).toBe(false);
     expect(await profileFollowsViewer("target-account-id", null)).toBe(false);
     expect(isFollowing).not.toHaveBeenCalled();
+  });
+
+  it("derives mutual friend handles strictly from both follow directions", () => {
+    expect(
+      mutualFriendHandles(["alice", "bob", "CHARLIE", "alice"], ["CHARLIE", "dana", "Alice"]),
+    ).toEqual(["alice", "CHARLIE"]);
+    expect(mutualFriendHandles(["only_following"], ["only_follower"])).toEqual([]);
   });
 });

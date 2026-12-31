@@ -107,6 +107,7 @@ import {
   fetchRepostsByHandles,
   fetchVideoCounts,
   fetchVideos,
+  fetchVideosByHandles,
   isVideoInFeedOrder,
   parseCaption,
   prewarmVideoUrls,
@@ -129,6 +130,7 @@ import { InboxSkeleton, ListRowSkeleton, PanelSkeleton } from "@/components/Skel
 import { isBannedAuthor, useBannedHandles, useBlocked } from "@/lib/safety";
 import { fetchRepostAttribution, REPOST_EVENT } from "@/lib/reposts";
 import { useAuth } from "@/hooks/useAuth";
+import { mutualFriendHandles } from "@/lib/profileFriendship";
 import { useViewerIsUk } from "@/lib/countryTestMode";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -184,7 +186,15 @@ export const Route = createFileRoute("/")({
 });
 
 type Tab =
-  "foryou" | "explore" | "following" | "liked" | "saved" | "inbox" | "subscriptions" | "shop";
+  | "foryou"
+  | "explore"
+  | "following"
+  | "friends"
+  | "liked"
+  | "saved"
+  | "inbox"
+  | "subscriptions"
+  | "shop";
 type FeedTab =
   | "home"
   | "following"
@@ -513,6 +523,7 @@ const HEADERS: Record<Tab, [string, string]> = {
   foryou: ["For You", "A fresh perspective with every scroll"],
   explore: ["Explore", "Most loved right now"],
   following: ["Following", "Creators you keep coming back to"],
+  friends: ["Friends", "Videos from people you're friends with"],
   liked: ["Liked", "Everything you've hearted"],
   saved: ["Offline", "Watch anytime, even without a connection"],
   inbox: ["Inbox", "All your notifications"],
@@ -583,6 +594,9 @@ function Index() {
   const [tab, setTab] = useState<Tab>("foryou");
   const [feedTab, setFeedTab] = useState<FeedTab>("foryou");
   const [followingList, setFollowingList] = useState<string[]>([]);
+  const [followerHandles, setFollowerHandles] = useState<string[]>([]);
+  const [friendsFeed, setFriendsFeed] = useState<Video[]>([]);
+  const [friendsLoading, setFriendsLoading] = useState(false);
   const [repostedFeed, setRepostedFeed] = useState<Video[]>([]);
   /** videoId -> handle of whoever reposted it, for the "@name reposted" label. */
   const [repostBy, setRepostBy] = useState<Map<string, string>>(new Map());
@@ -678,6 +692,51 @@ function Index() {
       .eq("follower_id", auth.user.id)
       .then(({ data }) => setFollowingList((data ?? []).map((r) => r.following_username)));
   }, [auth.user?.id]);
+
+  useEffect(() => {
+    if (!auth.user || !me) {
+      setFollowerHandles([]);
+      return;
+    }
+    let active = true;
+    supabase
+      .from("follows")
+      .select("follower_username")
+      .eq("following_username", me)
+      .then(({ data }) => {
+        if (active) setFollowerHandles((data ?? []).map((r) => r.follower_username));
+      });
+    return () => {
+      active = false;
+    };
+  }, [auth.user?.id, me]);
+
+  const friendsList = useMemo(
+    () => mutualFriendHandles(followingList, followerHandles),
+    [followingList, followerHandles],
+  );
+
+  useEffect(() => {
+    if (!auth.user || friendsList.length === 0) {
+      setFriendsFeed([]);
+      setFriendsLoading(false);
+      return;
+    }
+    if (tab !== "friends") return;
+    let active = true;
+    setFriendsLoading(true);
+    fetchVideosByHandles(friendsList)
+      .then((v) => {
+        if (active) setFriendsFeed(v);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setFriendsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [auth.user?.id, friendsList, tab]);
 
   // Reposts by people you follow show up in the Following feed.
   useEffect(() => {
@@ -1354,7 +1413,30 @@ function Index() {
   const activeTab = offlineMode ? "saved" : tab;
 
   const shown = useMemo(() => {
-    let list = activeTab === "saved" ? saved : (videos ?? []);
+    let list: Video[];
+    if (activeTab === "saved") {
+      list = saved;
+    } else if (activeTab === "friends") {
+      const friendSet = new Set(friendsList.map((h) => h.toLowerCase()));
+      if (friendSet.size === 0) {
+        list = [];
+      } else {
+        const merged = new Map<string, Video>();
+        for (const v of friendsFeed) {
+          if (friendSet.has(v.username.toLowerCase())) merged.set(v.id, v);
+        }
+        for (const v of videos ?? []) {
+          if (friendSet.has(v.username.toLowerCase()) && !merged.has(v.id)) {
+            merged.set(v.id, v);
+          }
+        }
+        list = Array.from(merged.values()).sort(
+          (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+        );
+      }
+    } else {
+      list = videos ?? [];
+    }
     const q = query.trim().toLowerCase();
     if (q)
       list = list.filter(
@@ -1398,6 +1480,8 @@ function Index() {
   }, [
     videos,
     saved,
+    friendsFeed,
+    friendsList,
     query,
     activeTab,
     liked,
@@ -1496,7 +1580,7 @@ function Index() {
   const topTab =
     activeTab === "subscriptions" || activeTab === "shop"
       ? activeTab
-      : activeTab === "following" || activeTab === "explore"
+      : activeTab === "following" || activeTab === "explore" || activeTab === "friends"
         ? activeTab
         : activeTab === "inbox" || activeTab === "saved" || activeTab === "liked"
           ? activeTab
@@ -2443,15 +2527,17 @@ function Index() {
                     </Link>
                   </div>
                 )}
-                {!error && videos === null && activeTab !== "saved" && (
+                {((!error && videos === null && activeTab !== "saved" && activeTab !== "friends") ||
+                  (activeTab === "friends" && friendsLoading && shown.length === 0)) && (
                   <FeedLoadingSpinner
-                    label="Loading videos"
+                    label={activeTab === "friends" ? "Loading friends' videos" : "Loading videos"}
                     className="h-full bg-black"
                     spinnerClassName="h-7 w-7"
                   />
                 )}
                 {(!error || offlineMode) &&
-                  (videos || activeTab === "saved") &&
+                  (videos || activeTab === "saved" || activeTab === "friends") &&
+                  !(activeTab === "friends" && friendsLoading) &&
                   shown.length === 0 && (
                     <Empty
                       text={
@@ -2461,7 +2547,13 @@ function Index() {
                             ? "No LIVE now"
                             : activeTab === "following"
                               ? "Follow creators to see their videos here."
-                              : "Nothing here yet."
+                              : activeTab === "friends"
+                                ? !auth.user
+                                  ? "Sign in and follow each other with friends to see their videos here."
+                                  : friendsList.length === 0
+                                    ? "Follow people who follow you back to see friends' videos here."
+                                    : "No videos from your friends yet."
+                                : "Nothing here yet."
                       }
                     />
                   )}
@@ -2534,6 +2626,24 @@ function Index() {
                 </Button>
               );
             })}
+            <Button
+              variant="ghost"
+              aria-label="Friends"
+              onClick={() => {
+                setTab("friends");
+                setActiveVideoIndex(0);
+                requestAnimationFrame(() => feedScrollRef.current?.scrollTo({ top: 0 }));
+              }}
+              aria-current={activeTab === "friends" ? "page" : undefined}
+              className={`h-14 min-w-0 flex-col gap-0.5 rounded-none px-0 text-[10px] transition-colors ${
+                activeTab === "friends"
+                  ? "font-semibold text-white"
+                  : "font-medium text-white/60 hover:text-white"
+              } [&_svg]:size-[22px]`}
+            >
+              <Users />
+              Friends
+            </Button>
             <Link
               to="/search"
               aria-label="Search"

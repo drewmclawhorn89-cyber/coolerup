@@ -2694,6 +2694,14 @@ function Index() {
                 </Fragment>
               );
             })}
+            <Link
+              to="/maps"
+              aria-label="Maps"
+              className="flex h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none font-medium whitespace-nowrap text-white/60 transition-colors hover:text-white [&_svg]:size-[22px]"
+            >
+              <MapPin />
+              Maps
+            </Link>
             {auth.user && auth.handle ? (
               <Link
                 to="/u/$username"
@@ -2715,14 +2723,6 @@ function Index() {
                 Profile
               </Button>
             )}
-            <Link
-              to="/maps"
-              aria-label="Maps"
-              className="flex h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none font-medium whitespace-nowrap text-white/60 transition-colors hover:text-white [&_svg]:size-[22px]"
-            >
-              <MapPin />
-              Maps
-            </Link>
           </nav>
         )}
       </main>

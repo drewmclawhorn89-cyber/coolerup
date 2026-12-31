@@ -1649,7 +1649,7 @@ function LocalPage() {
           )}
         </div>
 
-        {/* Mobile Bottom Navigation Bar matching Home Feed (Home, Friends, Search, +, Inbox, Profile, Maps) */}
+        {/* Mobile Bottom Navigation Bar matching Home Feed (Home, Friends, Search, +, Inbox, Maps, Profile) */}
         {!commentsTargetId && (
           <nav
             aria-label="Phone navigation"
@@ -1742,6 +1742,15 @@ function LocalPage() {
               </Button>
             </Fragment>
 
+            <Link
+              to="/maps"
+              aria-label="Maps"
+              className="flex h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none font-medium whitespace-nowrap text-white/60 transition-colors hover:text-white [&_svg]:size-[22px]"
+            >
+              <MapPin />
+              Maps
+            </Link>
+
             <Button
               variant="ghost"
               aria-label="Profile"
@@ -1756,14 +1765,6 @@ function LocalPage() {
               <User />
               Profile
             </Button>
-            <Link
-              to="/maps"
-              aria-label="Maps"
-              className="flex h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none font-medium whitespace-nowrap text-white/60 transition-colors hover:text-white [&_svg]:size-[22px]"
-            >
-              <MapPin />
-              Maps
-            </Link>
           </nav>
         )}
       </main>

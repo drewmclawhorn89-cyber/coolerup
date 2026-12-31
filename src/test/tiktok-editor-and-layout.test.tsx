@@ -142,22 +142,26 @@ describe("TikTok feed & nav layout parity without removing any controls", () => 
     expect(indexTsx).toContain("m-auto h-8 w-11 rounded-[9px] create-split-accent px-0 text-white");
 
     const bottomNavMatch = indexTsx.match(/aria-label="Phone navigation"[\s\S]*?<\/nav>/);
-    expect(bottomNavMatch?.[0]).toBeTruthy();
-    expect(bottomNavMatch?.[0]).toContain("grid-cols-7");
-    expect(bottomNavMatch?.[0]).not.toContain("grid-cols-6");
-    expect(bottomNavMatch?.[0]).not.toContain('"following"');
-    expect(bottomNavMatch?.[0]).toContain('aria-label="Friends"');
-    expect(bottomNavMatch?.[0]).toContain('to="/search"');
-    expect(bottomNavMatch?.[0]).toContain('to="/maps"');
+    const bottomNav = bottomNavMatch?.[0] ?? "";
+    expect(bottomNav).toBeTruthy();
+    expect(bottomNav).toContain("grid-cols-7");
+    expect(bottomNav).not.toContain("grid-cols-6");
+    expect(bottomNav).not.toContain('"following"');
+    expect(bottomNav).toContain('aria-label="Friends"');
+    expect(bottomNav).toContain('to="/search"');
+    expect(bottomNav).toContain('to="/maps"');
+    expect(bottomNav.indexOf('to="/maps"')).toBeLessThan(bottomNav.indexOf('aria-label="Profile"'));
 
     const localTsx = read("src/routes/local.tsx");
     const localBottomNav = localTsx.match(/aria-label="Phone navigation"[\s\S]*?<\/nav>/);
-    expect(localBottomNav?.[0]).toBeTruthy();
-    expect(localBottomNav?.[0]).toContain("grid-cols-7");
-    expect(localBottomNav?.[0]).not.toContain("grid-cols-6");
-    expect(localBottomNav?.[0]).toContain('aria-label="Friends"');
-    expect(localBottomNav?.[0]).toContain('aria-label="Search"');
-    expect(localBottomNav?.[0]).toContain('to="/maps"');
+    const localNav = localBottomNav?.[0] ?? "";
+    expect(localNav).toBeTruthy();
+    expect(localNav).toContain("grid-cols-7");
+    expect(localNav).not.toContain("grid-cols-6");
+    expect(localNav).toContain('aria-label="Friends"');
+    expect(localNav).toContain('aria-label="Search"');
+    expect(localNav).toContain('to="/maps"');
+    expect(localNav.indexOf('to="/maps"')).toBeLessThan(localNav.indexOf('aria-label="Profile"'));
 
     const css = read("src/styles.css");
     expect(css).toContain("--create-blue: #25f4ee;");

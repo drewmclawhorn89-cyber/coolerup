@@ -12,35 +12,36 @@ import {
 const root = resolve(__dirname, "../..");
 const read = (rel: string) => readFileSync(resolve(root, rel), "utf8");
 
-describe("Local mode is permanently off", () => {
+describe("Local mode is enabled", () => {
   beforeEach(() => {
     window.localStorage.clear();
   });
 
-  it("reports Local mode unavailable regardless of date", () => {
-    expect(isLocalModeAvailable()).toBe(false);
-    expect(isLocalModeAvailable(new Date(2026, 11, 31, 18, 0, 0))).toBe(false);
-    expect(isLocalModeAvailable(new Date(2027, 0, 1, 10, 25, 0))).toBe(false);
-    expect(isLocalModeAvailable(new Date(2027, 0, 5, 0, 0, 0))).toBe(false);
-    expect(hasLocalModeEnded()).toBe(true);
-    expect(isLocalModeSunsetReached()).toBe(true);
+  it("reports Local mode available across dates", () => {
+    expect(isLocalModeAvailable()).toBe(true);
+    expect(isLocalModeAvailable(new Date(2027, 0, 1, 12, 4, 0))).toBe(true);
+    expect(isLocalModeAvailable(new Date(2027, 0, 5, 0, 0, 0))).toBe(true);
+    expect(hasLocalModeEnded()).toBe(false);
+    expect(isLocalModeSunsetReached()).toBe(false);
   });
 
-  it("returns false from useLocalModeAvailable", () => {
+  it("returns true from useLocalModeAvailable", () => {
     const { result } = renderHook(() => useLocalModeAvailable());
-    expect(result.current).toBe(false);
+    expect(result.current).toBe(true);
   });
 
-  it("gates /local route, Home More menu, and root fallback links behind useLocalModeAvailable", () => {
+  it("wires /local route, Home More menu, and root fallback links to useLocalModeAvailable", () => {
     const localRoute = read("src/routes/local.tsx");
     expect(localRoute).toContain("useLocalModeAvailable");
-    expect(localRoute).toContain("Local mode has ended");
+    expect(localRoute).toContain("LocalPageActive");
 
     const indexRoute = read("src/routes/index.tsx");
     expect(indexRoute).toContain("useLocalModeAvailable");
     expect(indexRoute).toContain("localModeAvailable");
+    expect(indexRoute).toContain('label: "Local mode"');
 
     const rootRoute = read("src/routes/__root.tsx");
     expect(rootRoute).toContain("useLocalModeAvailable");
+    expect(rootRoute).toContain('to="/local"');
   });
 });

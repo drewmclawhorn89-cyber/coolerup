@@ -1,10 +1,12 @@
 import { useMemo, useState, type FormEvent } from "react";
 import {
   ArrowLeft,
+  Cloud,
   Compass,
   ExternalLink,
   Gift,
   Globe,
+  HardDrive,
   Link2,
   Radio,
   Settings,
@@ -60,6 +62,8 @@ function openInApp(app: SocialApp) {
 type MorePanelProps = {
   codesSeason?: boolean;
   onOpenBrowser?: () => void;
+  onOpenCloud?: () => void;
+  onOpenDrive?: () => void;
   onSelectMarketplace?: () => void;
   onSelectGroups?: () => void;
   onSelectLive?: () => void;
@@ -71,6 +75,8 @@ type MorePanelProps = {
 export function MorePanel({
   codesSeason = false,
   onOpenBrowser,
+  onOpenCloud,
+  onOpenDrive,
   onSelectMarketplace,
   onSelectGroups,
   onSelectLive,
@@ -85,6 +91,8 @@ export function MorePanel({
 
   const extras = [
     { key: "browser", label: "Browser", icon: Globe, onClick: onOpenBrowser },
+    { key: "drive", label: "Google Drive", icon: HardDrive, onClick: onOpenDrive },
+    { key: "cloud", label: "Cloud Sync", icon: Cloud, onClick: onOpenCloud },
     { key: "marketplace", label: "Marketplace", icon: Store, onClick: onSelectMarketplace },
     { key: "groups", label: "Groups", icon: Users, onClick: onSelectGroups },
     { key: "live", label: "LIVE", icon: Radio, onClick: onSelectLive },

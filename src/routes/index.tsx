@@ -7,6 +7,7 @@ import {
   Bell,
   ChevronLeft,
   ChevronRight,
+  Cloud,
   Compass,
   ChevronDown,
   Download,
@@ -14,6 +15,7 @@ import {
   Facebook,
   Gift,
   Globe,
+  HardDrive,
   Heart,
   Home,
   LogOut,
@@ -1629,6 +1631,20 @@ function Index() {
       active: false,
     },
     {
+      key: "drive",
+      label: "Google Drive",
+      icon: <HardDrive className="size-3.5" />,
+      onClick: () => void navigate({ to: "/drive" }),
+      active: false,
+    },
+    {
+      key: "cloud",
+      label: "Cloud Sync",
+      icon: <Cloud className="size-3.5" />,
+      onClick: () => void navigate({ to: "/cloud" }),
+      active: false,
+    },
+    {
       key: "shop",
       label: "Shop",
       icon: <ShoppingBag className="size-3.5" />,
@@ -1998,6 +2014,20 @@ function Index() {
             >
               <MessageCircle className="h-4 w-4 shrink-0" />
               <span>Messages</span>
+            </Link>
+            <Link
+              to="/drive"
+              className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
+            >
+              <HardDrive className="h-4 w-4 shrink-0" />
+              <span>Google Drive</span>
+            </Link>
+            <Link
+              to="/cloud"
+              className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
+            >
+              <Cloud className="h-4 w-4 shrink-0" />
+              <span>Cloud Sync</span>
             </Link>
             <Link
               to="/settings"

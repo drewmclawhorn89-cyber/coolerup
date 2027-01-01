@@ -90,6 +90,7 @@ import {
   addLocalStory,
   cleanLocalVideoTitle,
   clearAllLocalMedia,
+  filterAndOrderLocalFeed,
   formatLocalAddedTime,
   formatLocalBytes,
   listLocalAudio,
@@ -108,6 +109,7 @@ import {
   removeLocalStory,
   removeLocalVideo,
   saveLocalCollection,
+  shuffleLocalFeed,
   toggleLocalFollow,
   updateLocalVideoMeta,
   writeLocalProfile,
@@ -634,9 +636,7 @@ function LocalPage() {
       <main className="flex min-h-dvh flex-col items-center justify-center bg-black px-6 text-center text-white">
         <div className="max-w-sm space-y-4">
           <h1 className="font-display text-2xl font-bold">Local mode has ended</h1>
-          <p className="text-sm text-white/65">
-            Local mode permanently turned off on January 5, 2027.
-          </p>
+          <p className="text-sm text-white/65">Local mode has been turned off.</p>
           <Link
             to="/"
             className="inline-flex items-center justify-center rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-black transition hover:bg-white/90"
@@ -693,6 +693,7 @@ function LocalPageActive() {
   const feedScrollRef = useRef<HTMLDivElement | null>(null);
   const scrollSettleTimerRef = useRef<number | null>(null);
   const wheelLockUntilRef = useRef(0);
+  const pendingJumpIdRef = useRef<string | null>(null);
   const autoNext = useAutoNext();
   const newYearsNow = useNewYearsClock();
   const [newYearsMounted, setNewYearsMounted] = useState(false);
@@ -704,7 +705,7 @@ function LocalPageActive() {
     Promise.all([listLocalVideos(), listLocalAudio()])
       .then(([vids, tracks]) => {
         if (!active) return;
-        setItems(vids);
+        setItems(shuffleLocalFeed(vids));
         setAudioTracks(tracks);
       })
       .catch((e: unknown) => {
@@ -718,53 +719,41 @@ function LocalPageActive() {
     };
   }, []);
 
+  // Re-mix the local library when returning to the foreground after >= 5 min away,
+  // matching online feed session re-shuffling behavior.
+  useEffect(() => {
+    let hiddenAt = 0;
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        hiddenAt = Date.now();
+        return;
+      }
+      if (!hiddenAt || Date.now() - hiddenAt < 5 * 60_000) return;
+      hiddenAt = 0;
+      setItems((prev) => (prev.length > 1 ? shuffleLocalFeed(prev) : prev));
+      setActiveIndex(0);
+      if (feedScrollRef.current) feedScrollRef.current.scrollTop = 0;
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+
   const totalBytes = useMemo(() => items.reduce((sum, item) => sum + item.blob.size, 0), [items]);
 
   const unreadCount = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
 
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const list = items.filter((item) => {
-      const meta = metaMap[item.id];
-      if (meta?.notInterested) return false;
-      const isPriv = Boolean(meta?.isPrivate ?? item.isPrivate);
-      if (isPriv && tab !== "profile") return false;
-      const creator = normalizeLocalHandle(meta?.creator ?? item.creator ?? profile.handle);
-
-      if (tab === "saved" && !meta?.saved) return false;
-      if (tab === "liked" && !meta?.liked) return false;
-      if (tab === "following" && !follows.includes(creator)) return false;
-      if (tab === "friends" && !follows.includes(creator)) return false;
-
-      if (!q) return true;
-      const caption = (meta?.caption ?? cleanLocalVideoTitle(item.name)).toLowerCase();
-      const note = (meta?.note ?? "").toLowerCase();
-      return (
-        item.name.toLowerCase().includes(q) ||
-        caption.includes(q) ||
-        note.includes(q) ||
-        creator.toLowerCase().includes(q)
-      );
-    });
-
-    if (tab === "explore") {
-      return [...list].sort((a, b) => {
-        const aScore =
-          (metaMap[a.id]?.likesCount ?? (metaMap[a.id]?.liked ? 1 : 0)) +
-          (metaMap[a.id]?.repostCount ?? 0);
-        const bScore =
-          (metaMap[b.id]?.likesCount ?? (metaMap[b.id]?.liked ? 1 : 0)) +
-          (metaMap[b.id]?.repostCount ?? 0);
-        return bScore - aScore || b.addedAt - a.addedAt;
-      });
-    }
-    if (tab === "home") {
-      return [...list].sort(
-        (a, b) => ((a.id.charCodeAt(0) + a.addedAt) % 97) - ((b.id.charCodeAt(0) + b.addedAt) % 97),
-      );
-    }
-    return list;
-  }, [follows, items, metaMap, profile.handle, query, tab]);
+  const shown = useMemo(
+    () =>
+      filterAndOrderLocalFeed({
+        items,
+        metaMap,
+        tab,
+        follows,
+        myHandle: profile.handle,
+        query,
+      }),
+    [follows, items, metaMap, profile.handle, query, tab],
+  );
 
   const isFeedTab =
     tab === "home" ||
@@ -799,17 +788,19 @@ function LocalPageActive() {
     });
   }, []);
 
-  const jumpToVideoId = useCallback(
-    (videoId: string) => {
-      setTab("foryou");
-      setQuery("");
-      requestAnimationFrame(() => {
-        const idx = items.findIndex((x) => x.id === videoId);
-        if (idx >= 0) scrollToFeedIndex(idx, "auto");
-      });
-    },
-    [items, scrollToFeedIndex],
-  );
+  useEffect(() => {
+    const targetId = pendingJumpIdRef.current;
+    if (!targetId || tab !== "foryou" || query.trim() !== "") return;
+    pendingJumpIdRef.current = null;
+    const idx = shown.findIndex((x) => x.id === targetId);
+    if (idx >= 0) scrollToFeedIndex(idx, "auto");
+  }, [query, scrollToFeedIndex, shown, tab]);
+
+  const jumpToVideoId = useCallback((videoId: string) => {
+    pendingJumpIdRef.current = videoId;
+    setTab("foryou");
+    setQuery("");
+  }, []);
 
   const pushNotif = useCallback((entry: Omit<LocalNotification, "id" | "createdAt" | "read">) => {
     setNotifications(pushLocalNotification(entry));
@@ -836,7 +827,16 @@ function LocalPageActive() {
       }
       try {
         const refreshed = await listLocalVideos();
-        setItems(refreshed);
+        setItems((prev) => {
+          if (prev.length === 0) return shuffleLocalFeed(refreshed);
+          const prevIds = new Set(prev.map((x) => x.id));
+          const refreshedById = new Map(refreshed.map((x) => [x.id, x]));
+          const newlyAdded = refreshed.filter((x) => !prevIds.has(x.id));
+          const keptShuffled = prev
+            .map((x) => refreshedById.get(x.id))
+            .filter((x): x is LocalVideo => Boolean(x));
+          return [...newlyAdded, ...keptShuffled];
+        });
         if (addedCount > 0) {
           pushNotif({
             type: "upload",
@@ -1517,10 +1517,7 @@ function LocalPageActive() {
               items={items}
               metaMap={metaMap}
               onAddMedia={() => setCreateMenuOpen(true)}
-              onOpenInFeed={(idx) => {
-                setTab("foryou");
-                scrollToFeedIndex(idx, "auto");
-              }}
+              onOpenInFeed={jumpToVideoId}
             />
           ) : tab === "messages" ? (
             <LocalMessagesView

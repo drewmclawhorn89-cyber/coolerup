@@ -94,6 +94,7 @@ const LOCAL_INBOX_STORAGE_KEY = "coolerup:local-inbox:v1";
 const LOCAL_STORIES_STORAGE_KEY = "coolerup:local-stories:v1";
 const LOCAL_MESSAGES_STORAGE_KEY = "coolerup:local-messages:v1";
 const LOCAL_COLLECTIONS_STORAGE_KEY = "coolerup:local-collections:v1";
+const LAST_LOCAL_FIRST_KEY = "coolerup:local-last-first:v1";
 const DEFAULT_LOCAL_HANDLE = "device";
 
 export function validateLocalVideo(file: Pick<File, "name" | "type" | "size">): void {
@@ -603,8 +604,96 @@ export async function clearAllLocalMedia(): Promise<void> {
       window.localStorage.removeItem(LOCAL_STORIES_STORAGE_KEY);
       window.localStorage.removeItem(LOCAL_MESSAGES_STORAGE_KEY);
       window.localStorage.removeItem(LOCAL_COLLECTIONS_STORAGE_KEY);
+      window.localStorage.removeItem(LAST_LOCAL_FIRST_KEY);
     } catch {
       /* ignore */
     }
   }
+}
+
+/**
+ * Fisher-Yates shuffle across the entire local library, matching the online
+ * feed's per-session randomization and avoiding repeating the same opening
+ * clip twice in a row across visits.
+ */
+export function shuffleLocalFeed<T extends { id: string }>(items: readonly T[]): T[] {
+  const mixed = [...items];
+  for (let i = mixed.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [mixed[i], mixed[j]] = [mixed[j]!, mixed[i]!];
+  }
+  if (mixed.length > 1 && typeof window !== "undefined") {
+    try {
+      const lastFirstId = window.localStorage.getItem(LAST_LOCAL_FIRST_KEY);
+      if (lastFirstId && mixed[0]?.id === lastFirstId) {
+        const swapIdx = 1 + Math.floor(Math.random() * (mixed.length - 1));
+        [mixed[0], mixed[swapIdx]] = [mixed[swapIdx]!, mixed[0]!];
+      }
+      if (mixed[0]?.id) {
+        window.localStorage.setItem(LAST_LOCAL_FIRST_KEY, mixed[0].id);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return mixed;
+}
+
+/**
+ * Filters local items for the active feed tab while preserving the randomized
+ * session mix (including Home, For You, Following, Friends, Saved, Liked,
+ * and tie-breaks in Explore), matching online feed behavior.
+ */
+export function filterAndOrderLocalFeed({
+  items,
+  metaMap,
+  tab,
+  follows,
+  myHandle,
+  query,
+}: {
+  items: readonly LocalVideo[];
+  metaMap: LocalVideoMetaMap;
+  tab: string;
+  follows: readonly string[];
+  myHandle: string;
+  query: string;
+}): LocalVideo[] {
+  const q = query.trim().toLowerCase();
+  const list = items.filter((item) => {
+    const meta = metaMap[item.id];
+    if (meta?.notInterested) return false;
+    const isPriv = Boolean(meta?.isPrivate ?? item.isPrivate);
+    if (isPriv && tab !== "profile") return false;
+    const creator = normalizeLocalHandle(meta?.creator ?? item.creator ?? myHandle);
+
+    if (tab === "saved" && !meta?.saved) return false;
+    if (tab === "liked" && !meta?.liked) return false;
+    if (tab === "following" && !follows.includes(creator)) return false;
+    if (tab === "friends" && !follows.includes(creator)) return false;
+
+    if (!q) return true;
+    const caption = (meta?.caption ?? cleanLocalVideoTitle(item.name)).toLowerCase();
+    const note = (meta?.note ?? "").toLowerCase();
+    return (
+      item.name.toLowerCase().includes(q) ||
+      caption.includes(q) ||
+      note.includes(q) ||
+      creator.toLowerCase().includes(q)
+    );
+  });
+
+  if (tab === "explore") {
+    return [...list].sort((a, b) => {
+      const aScore =
+        (metaMap[a.id]?.likesCount ?? (metaMap[a.id]?.liked ? 1 : 0)) +
+        (metaMap[a.id]?.repostCount ?? 0);
+      const bScore =
+        (metaMap[b.id]?.likesCount ?? (metaMap[b.id]?.liked ? 1 : 0)) +
+        (metaMap[b.id]?.repostCount ?? 0);
+      return bScore - aScore;
+    });
+  }
+
+  return list;
 }

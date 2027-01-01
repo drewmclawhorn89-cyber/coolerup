@@ -602,7 +602,7 @@ export function LocalVideosTheaterView({
   items: LocalVideo[];
   metaMap: LocalVideoMetaMap;
   onAddMedia: () => void;
-  onOpenInFeed: (idx: number) => void;
+  onOpenInFeed: (videoId: string) => void;
 }) {
   const videosOnly = useMemo(() => items.filter((i) => i.kind !== "photo"), [items]);
   const [selectedId, setSelectedId] = useState<string | null>(videosOnly[0]?.id ?? null);
@@ -650,10 +650,7 @@ export function LocalVideosTheaterView({
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => {
-                  const idx = items.findIndex((x) => x.id === selected.id);
-                  if (idx >= 0) onOpenInFeed(idx);
-                }}
+                onClick={() => onOpenInFeed(selected.id)}
                 className="rounded-full border-white/15 bg-white/5 text-white hover:bg-white/15"
               >
                 Watch in feed
@@ -1022,14 +1019,20 @@ export function LocalProfileView({
   const [bioDraft, setBioDraft] = useState(profile.bio);
 
   const likesCount = items.filter((i) => metaMap[i.id]?.liked).length;
-  const shown = items.filter((i) => {
-    const meta = metaMap[i.id];
-    const isPriv = Boolean(meta?.isPrivate ?? i.isPrivate);
-    if (subTab === "private") return isPriv;
-    if (subTab === "saved") return Boolean(meta?.saved);
-    if (subTab === "liked") return Boolean(meta?.liked);
-    return !isPriv;
-  });
+  const shown = useMemo(
+    () =>
+      [...items]
+        .sort((a, b) => b.addedAt - a.addedAt)
+        .filter((i) => {
+          const meta = metaMap[i.id];
+          const isPriv = Boolean(meta?.isPrivate ?? i.isPrivate);
+          if (subTab === "private") return isPriv;
+          if (subTab === "saved") return Boolean(meta?.saved);
+          if (subTab === "liked") return Boolean(meta?.liked);
+          return !isPriv;
+        }),
+    [items, metaMap, subTab],
+  );
 
   return (
     <div className="no-scrollbar min-h-0 flex-1 overflow-y-auto px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] pt-4 md:px-10">

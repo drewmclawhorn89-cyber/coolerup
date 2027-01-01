@@ -25,7 +25,6 @@ import {
   Film,
   Gauge,
   Globe,
-  HardDrive,
   Heart,
   Home,
   Lock,
@@ -1099,13 +1098,6 @@ function LocalPage() {
       active: false,
     },
     {
-      key: "drive",
-      label: "Google Drive",
-      icon: <HardDrive className="size-3.5" />,
-      onClick: () => void navigate({ to: "/drive" }),
-      active: false,
-    },
-    {
       key: "explore",
       label: "Explore",
       icon: <Compass className="size-3.5" />,
@@ -1345,13 +1337,6 @@ function LocalPage() {
               <Settings className="h-4 w-4 shrink-0" />
               <span>Settings</span>
             </button>
-            <Link
-              to="/drive"
-              className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
-            >
-              <HardDrive className="h-4 w-4 shrink-0" />
-              <span>Google Drive</span>
-            </Link>
             <Link
               to="/"
               className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"

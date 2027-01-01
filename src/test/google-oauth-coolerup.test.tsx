@@ -6,14 +6,12 @@ const {
   mockSupabaseGetUser,
   mockSupabaseOnAuthStateChange,
   mockLovableSignInWithOAuth,
-  mockFirebaseGoogleSignIn,
   mockToastError,
 } = vi.hoisted(() => ({
   mockSupabaseSignInWithOAuth: vi.fn(),
   mockSupabaseGetUser: vi.fn(),
   mockSupabaseOnAuthStateChange: vi.fn(),
   mockLovableSignInWithOAuth: vi.fn(),
-  mockFirebaseGoogleSignIn: vi.fn(),
   mockToastError: vi.fn(),
 }));
 
@@ -48,11 +46,6 @@ vi.mock("@/integrations/lovable", () => ({
       signInWithOAuth: (...args: unknown[]) => mockLovableSignInWithOAuth(...args),
     },
   },
-}));
-
-
-vi.mock("@/lib/firebaseGoogleAuth", () => ({
-  signInWithFirebaseGoogle: (...args: unknown[]) => mockFirebaseGoogleSignIn(...args),
 }));
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -101,7 +94,6 @@ describe("Coolerup Google OAuth Sign-In", () => {
       error: null,
     });
     mockLovableSignInWithOAuth.mockResolvedValue({ redirected: true });
-    mockFirebaseGoogleSignIn.mockResolvedValue({ error: new Error("Firebase unavailable") });
     mockSupabaseGetUser.mockResolvedValue({
       data: {
         user: {
@@ -125,29 +117,6 @@ describe("Coolerup Google OAuth Sign-In", () => {
       });
     });
     expect(mockSupabaseSignInWithOAuth).not.toHaveBeenCalled();
-  });
-
-
-  it("uses Firebase Google sign-in when it creates the Coolerup session", async () => {
-    mockFirebaseGoogleSignIn.mockResolvedValueOnce({ error: null });
-    render(<PhoneAuthDialog />);
-    fireEvent.click(await screen.findByRole("button", { name: /Continue with Google/i }));
-    await waitFor(() => {
-      expect(mockFirebaseGoogleSignIn).toHaveBeenCalledTimes(1);
-    });
-    expect(mockLovableSignInWithOAuth).not.toHaveBeenCalled();
-  });
-
-  it("does not open managed Google sign-in after a Firebase popup cancellation", async () => {
-    mockFirebaseGoogleSignIn.mockResolvedValueOnce({
-      error: Object.assign(new Error("Popup closed"), { code: "auth/popup-closed-by-user" }),
-    });
-    render(<PhoneAuthDialog />);
-    fireEvent.click(await screen.findByRole("button", { name: /Continue with Google/i }));
-    await waitFor(() => {
-      expect(mockFirebaseGoogleSignIn).toHaveBeenCalledTimes(1);
-    });
-    expect(mockLovableSignInWithOAuth).not.toHaveBeenCalled();
   });
 
   it("keeps Apple sign-in unchanged", async () => {

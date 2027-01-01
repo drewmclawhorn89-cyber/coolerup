@@ -16,10 +16,8 @@ import { Route as AiRouteImport } from './routes/ai'
 import { Route as BetaRouteImport } from './routes/beta'
 import { Route as BrowserRouteImport } from './routes/browser'
 import { Route as ChristmasLiveRouteImport } from './routes/christmas-live'
-import { Route as CloudRouteImport } from './routes/cloud'
 import { Route as CreatorRouteImport } from './routes/creator'
 import { Route as CustomizeProfileRouteImport } from './routes/customize-profile'
-import { Route as DriveRouteImport } from './routes/drive'
 import { Route as GroupsRouteImport } from './routes/groups'
 import { Route as LiveRouteImport } from './routes/live'
 import { Route as LocalRouteImport } from './routes/local'
@@ -124,11 +122,6 @@ const ChristmasLiveRoute = ChristmasLiveRouteImport.update({
   path: '/christmas-live',
   getParentRoute: () => rootRouteImport,
 } as any)
-const CloudRoute = CloudRouteImport.update({
-  id: '/cloud',
-  path: '/cloud',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const CreatorRoute = CreatorRouteImport.update({
   id: '/creator',
   path: '/creator',
@@ -137,11 +130,6 @@ const CreatorRoute = CreatorRouteImport.update({
 const CustomizeProfileRoute = CustomizeProfileRouteImport.update({
   id: '/customize-profile',
   path: '/customize-profile',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DriveRoute = DriveRouteImport.update({
-  id: '/drive',
-  path: '/drive',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GroupsRoute = GroupsRouteImport.update({
@@ -496,10 +484,8 @@ export interface FileRoutesByFullPath {
   '/beta': typeof BetaRoute
   '/browser': typeof BrowserRouteWithChildren
   '/christmas-live': typeof ChristmasLiveRoute
-  '/cloud': typeof CloudRoute
   '/creator': typeof CreatorRoute
   '/customize-profile': typeof CustomizeProfileRoute
-  '/drive': typeof DriveRoute
   '/groups': typeof GroupsRouteWithChildren
   '/live': typeof LiveRouteWithChildren
   '/local': typeof LocalRoute
@@ -575,10 +561,8 @@ export interface FileRoutesByTo {
   '/admin': typeof AdminRoute
   '/beta': typeof BetaRoute
   '/christmas-live': typeof ChristmasLiveRoute
-  '/cloud': typeof CloudRoute
   '/creator': typeof CreatorRoute
   '/customize-profile': typeof CustomizeProfileRoute
-  '/drive': typeof DriveRoute
   '/live': typeof LiveRouteWithChildren
   '/local': typeof LocalRoute
   '/make-gif': typeof MakeGifRoute
@@ -656,10 +640,8 @@ export interface FileRoutesById {
   '/beta': typeof BetaRoute
   '/browser': typeof BrowserRouteWithChildren
   '/christmas-live': typeof ChristmasLiveRoute
-  '/cloud': typeof CloudRoute
   '/creator': typeof CreatorRoute
   '/customize-profile': typeof CustomizeProfileRoute
-  '/drive': typeof DriveRoute
   '/groups': typeof GroupsRouteWithChildren
   '/live': typeof LiveRouteWithChildren
   '/local': typeof LocalRoute
@@ -739,10 +721,8 @@ export interface FileRouteTypes {
     | '/beta'
     | '/browser'
     | '/christmas-live'
-    | '/cloud'
     | '/creator'
     | '/customize-profile'
-    | '/drive'
     | '/groups'
     | '/live'
     | '/local'
@@ -818,10 +798,8 @@ export interface FileRouteTypes {
     | '/admin'
     | '/beta'
     | '/christmas-live'
-    | '/cloud'
     | '/creator'
     | '/customize-profile'
-    | '/drive'
     | '/live'
     | '/local'
     | '/make-gif'
@@ -898,10 +876,8 @@ export interface FileRouteTypes {
     | '/beta'
     | '/browser'
     | '/christmas-live'
-    | '/cloud'
     | '/creator'
     | '/customize-profile'
-    | '/drive'
     | '/groups'
     | '/live'
     | '/local'
@@ -980,10 +956,8 @@ export interface RootRouteChildren {
   BetaRoute: typeof BetaRoute
   BrowserRoute: typeof BrowserRouteWithChildren
   ChristmasLiveRoute: typeof ChristmasLiveRoute
-  CloudRoute: typeof CloudRoute
   CreatorRoute: typeof CreatorRoute
   CustomizeProfileRoute: typeof CustomizeProfileRoute
-  DriveRoute: typeof DriveRoute
   GroupsRoute: typeof GroupsRouteWithChildren
   LiveRoute: typeof LiveRouteWithChildren
   LocalRoute: typeof LocalRoute
@@ -1097,13 +1071,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChristmasLiveRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/cloud': {
-      id: '/cloud'
-      path: '/cloud'
-      fullPath: '/cloud'
-      preLoaderRoute: typeof CloudRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/creator': {
       id: '/creator'
       path: '/creator'
@@ -1116,13 +1083,6 @@ declare module '@tanstack/react-router' {
       path: '/customize-profile'
       fullPath: '/customize-profile'
       preLoaderRoute: typeof CustomizeProfileRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/drive': {
-      id: '/drive'
-      path: '/drive'
-      fullPath: '/drive'
-      preLoaderRoute: typeof DriveRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/groups': {
@@ -1662,10 +1622,8 @@ const rootRouteChildren: RootRouteChildren = {
   BetaRoute: BetaRoute,
   BrowserRoute: BrowserRouteWithChildren,
   ChristmasLiveRoute: ChristmasLiveRoute,
-  CloudRoute: CloudRoute,
   CreatorRoute: CreatorRoute,
   CustomizeProfileRoute: CustomizeProfileRoute,
-  DriveRoute: DriveRoute,
   GroupsRoute: GroupsRouteWithChildren,
   LiveRoute: LiveRouteWithChildren,
   LocalRoute: LocalRoute,

@@ -40,7 +40,7 @@ function MapsPage() {
       <Button variant="ghost" className="rounded-full text-xs" aria-pressed={locating} onClick={() => setLocating(!locating)}><LocateFixed className="size-4" />{locating ? 'Stop my location' : 'Find me'}</Button>
     </div>
     {(locating || error) && <p role="status" className="shrink-0 px-4 pb-2 text-xs text-muted-foreground">{error ?? (position ? `Your live location is visible only to you${accuracy !== null ? ` · accuracy about ${Math.round(accuracy)} m` : ''}.` : 'Waiting for your device location…')}</p>}
-    <LiveMap position={position} accuracy={accuracy} />
+    <LiveMap position={position} />
     <section className="shrink-0 border-t border-border bg-background px-4 pb-3 pt-4" aria-label="Friends on the map">
       <div className="mb-2 flex items-center justify-between"><h2 className="flex items-center gap-2 font-semibold"><Users className="size-5" />Friends on the map</h2><span className="rounded-full border border-border px-2 py-1 text-[10px]">Not connected</span></div>
       <p className="text-xs leading-relaxed text-muted-foreground">Friend locations need Lovable Cloud to be available. No locations are shared while this is unavailable.</p>
@@ -50,7 +50,7 @@ function MapsPage() {
         <div className="grid grid-cols-2 gap-2"><Button variant="outline" disabled className="h-auto min-h-10 whitespace-normal rounded-xl text-xs">All mutual friends</Button><Button variant="outline" disabled className="h-auto min-h-10 whitespace-normal rounded-xl text-xs">Selected friends</Button></div>
         <p className="mt-3 text-xs text-muted-foreground">Find me requests your device location for this screen only. Stop it at any time; closing this page stops tracking.</p>
       </div>}
-      <p className="mt-3 text-[10px] text-muted-foreground">Map provided by Google · <a href="https://maps.google.com/help/terms_maps/?utm_campaign=gmp_mcp_codeassist_v1_aistudio" target="_blank" rel="noreferrer" className="underline">Google Maps terms</a> · <a href="https://policies.google.com/privacy?utm_campaign=gmp_mcp_codeassist_v1_aistudio" target="_blank" rel="noreferrer" className="underline">Google privacy</a></p>
+      <p className="mt-3 text-[10px] text-muted-foreground">Map provided by Google · <a href="https://maps.google.com/help/terms_maps/" target="_blank" rel="noreferrer" className="underline">Google Maps terms</a> · <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer" className="underline">Google privacy</a></p>
     </section>
     <nav aria-label="Maps navigation" className="mobile-bottom-nav grid shrink-0 grid-cols-2 border-t border-border">
       <Link to="/" className="flex h-14 items-center justify-center gap-2 text-sm text-muted-foreground"><ArrowLeft className="size-5" />Back to feed</Link>

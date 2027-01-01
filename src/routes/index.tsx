@@ -605,6 +605,7 @@ function Index() {
   const { online, reconnecting: signalReconnecting } = useSignalStatus();
   const [liked, setLiked] = useState<Set<string>>(new Set());
   const custom = useAppCustomization();
+  const commentsSheetOpen = useCommentsSheetOpen();
   const [tab, setTab] = useState<Tab>(() => {
     const def = readAppCustomization().defaultFeedTab;
     return def === "following" || def === "explore" ? def : "foryou";
@@ -1850,7 +1851,6 @@ function Index() {
   // user signs in/out and whenever the app returns to the foreground, so likes
   // made on another device (or before a stale session) show as filled hearts.
   const authUserId = auth.user?.id;
-  const commentsSheetOpen = useCommentsSheetOpen();
 
   // Commit activeVideoIndex cleanly once scrolling finishes (scrollend) and
   // step exactly one video per desktop wheel gesture so snap-mandatory never
@@ -2691,7 +2691,7 @@ function Index() {
           </>
         )}
 
-        {!commentsSheetOpen && custom.bottomNavPosition !== "hidden" && (
+        {!commentsSheetOpen && (
           <nav
             aria-label="Phone navigation"
             style={
@@ -2701,7 +2701,7 @@ function Index() {
                   }
                 : undefined
             }
-            className={`mobile-bottom-nav grid w-full grid-cols-7 place-items-center gap-0 rounded-none border-0 px-0 md:hidden ${
+            className={`${custom.bottomNavPosition === "hidden" ? "hidden " : ""}mobile-bottom-nav grid w-full grid-cols-7 place-items-center gap-0 rounded-none border-0 px-0 md:hidden ${
               custom.bottomNavPosition === "top"
                 ? isFeedView
                   ? "order-first shrink-0 border-b border-white/10 bg-black pt-[env(safe-area-inset-top)]"

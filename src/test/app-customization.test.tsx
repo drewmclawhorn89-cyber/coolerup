@@ -192,11 +192,15 @@ describe("AppCustomizationStudio UI controls & live preview", () => {
 });
 
 describe("App-wide wiring checks", () => {
-  it("integrates customization hooks across feeds, player, prefs, and settings", () => {
+  it("integrates customization hooks across feeds, player, prefs, and settings without TDZ errors", () => {
+    const indexSrc = readSource("src/routes/index.tsx");
     expect(readSource("src/lib/prefs.ts")).toContain("applyAppCustomization");
-    expect(readSource("src/routes/index.tsx")).toContain("useAppCustomization");
-    expect(readSource("src/routes/index.tsx")).toContain("resolveTopTabsConfig");
-    expect(readSource("src/routes/index.tsx")).toContain("resolveBottomNavLayout");
+    expect(indexSrc).toContain("useAppCustomization");
+    expect(indexSrc).toContain("resolveTopTabsConfig");
+    expect(indexSrc).toContain("resolveBottomNavLayout");
+    expect(indexSrc.indexOf("const commentsSheetOpen = useCommentsSheetOpen();")).toBeLessThan(
+      indexSrc.indexOf("const hasBottomPhoneBar"),
+    );
     expect(readSource("src/routes/local.tsx")).toContain("useAppCustomization");
     expect(readSource("src/components/VideoCard.tsx")).toContain("actionRailSide");
     expect(readSource("src/routes/settings.tsx")).toContain('to="/customize"');

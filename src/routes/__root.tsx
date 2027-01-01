@@ -44,6 +44,7 @@ import { CountryTestBanner } from "../components/CountryTestBanner";
 import { hydrateParentControls, useKidsModeState } from "../lib/kidsMode";
 import { USE_SOUND_EVENT, type PlayerTrack } from "../lib/songPlayer";
 import type { Sound } from "../lib/sounds";
+import { useLocalModeAvailable } from "../lib/localModeSunset";
 
 const CallOverlay = lazy(() =>
   import("../components/CallOverlay").then((m) => ({ default: m.CallOverlay })),
@@ -138,6 +139,7 @@ function NotFoundComponent() {
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
+  const localModeAvailable = useLocalModeAvailable();
   useEffect(() => {
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
   }, [error]);
@@ -167,9 +169,14 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
           >
             Go home
           </a>
-          <Link to="/local" className="inline-flex items-center justify-center rounded-md border px-4 py-2 text-sm font-medium">
-            Open local mode
-          </Link>
+          {localModeAvailable && (
+            <Link
+              to="/local"
+              className="inline-flex items-center justify-center rounded-md border px-4 py-2 text-sm font-medium"
+            >
+              Open local mode
+            </Link>
+          )}
         </div>
       </div>
     </div>
@@ -396,12 +403,20 @@ function AppShellWithKidsLock() {
 
 function OnlineApp() {
   useSiteStatsHeartbeat();
-  return <AuthProvider><AppShellWithKidsLock /></AuthProvider>;
+  return (
+    <AuthProvider>
+      <AppShellWithKidsLock />
+    </AuthProvider>
+  );
 }
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
-  const isLocal = useRouterState({ select: (s) => s.location.pathname.replace(/\/$/, "") === "/local" });
+  const localModeAvailable = useLocalModeAvailable();
+  const isLocalPath = useRouterState({
+    select: (s) => s.location.pathname.replace(/\/$/, "") === "/local",
+  });
+  const isLocal = localModeAvailable && isLocalPath;
 
   useEffect(() => {
     initPWAInstallListener();

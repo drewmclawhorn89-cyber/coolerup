@@ -68,6 +68,7 @@ import { FeedLoadingSpinner } from "@/components/FeedLoadingSpinner";
 import { LocalCreateModal } from "@/components/LocalCreateModal";
 import { NewYearsCountdown } from "@/components/NewYearsCountdown";
 import { isNewYearsBannerVisible, useNewYearsClock } from "@/lib/newYears";
+import { useLocalModeAvailable } from "@/lib/localModeSunset";
 import {
   LocalCommentsSheet,
   LocalGroupsView,
@@ -619,6 +620,38 @@ function renderCaptionParts(text: string, onHashtagClick: (tag: string) => void)
 }
 
 function LocalPage() {
+  const available = useLocalModeAvailable();
+  const navigate = Route.useNavigate();
+
+  useEffect(() => {
+    if (!available) {
+      void navigate({ to: "/", replace: true });
+    }
+  }, [available, navigate]);
+
+  if (!available) {
+    return (
+      <main className="flex min-h-dvh flex-col items-center justify-center bg-black px-6 text-center text-white">
+        <div className="max-w-sm space-y-4">
+          <h1 className="font-display text-2xl font-bold">Local mode has ended</h1>
+          <p className="text-sm text-white/65">
+            Local mode permanently turned off on January 5, 2027.
+          </p>
+          <Link
+            to="/"
+            className="inline-flex items-center justify-center rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-black transition hover:bg-white/90"
+          >
+            Go to Coolerup
+          </Link>
+        </div>
+      </main>
+    );
+  }
+
+  return <LocalPageActive />;
+}
+
+function LocalPageActive() {
   const navigate = Route.useNavigate();
   const [items, setItems] = useState<LocalVideo[]>([]);
   const [audioTracks, setAudioTracks] = useState<LocalAudioTrack[]>([]);

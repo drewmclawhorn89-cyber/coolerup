@@ -59,6 +59,7 @@ import { isNewYearsBannerVisible } from "@/lib/newYears";
 import { useChristmasCodesSeason } from "@/lib/christmas-codes";
 import { matchesKeyword, readBool } from "@/lib/prefs";
 import { SHOW_MATURE_PREF } from "@/lib/matureVideos";
+import { useLocalModeAvailable } from "@/lib/localModeSunset";
 // Heavy, interaction-only surfaces are split out so the initial feed bundle stays small.
 const UploadDialog = lazy(() =>
   import("@/components/UploadDialog").then((m) => ({ default: m.UploadDialog })),
@@ -558,6 +559,7 @@ function Index() {
   // The "Codes" tab is seasonal: on Nov 15 - Jan 1, off the rest of the year.
   // It re-appears by itself every Christmas with no deploy and no flag.
   const codesSeason = useChristmasCodesSeason();
+  const localModeAvailable = useLocalModeAvailable();
   // Facebook tab is UK-only (including @drewmclawhorn3 UK test mode).
   const { ready: ukRegionReady, isUk } = useViewerIsUk();
   // The one Christmas banner. Before Nov 15 it counts down to the update; from
@@ -1614,13 +1616,17 @@ function Index() {
   // and steps left/right with the always-visible arrows so no tab is ever unreachable.
   // Browser, Shop, Facebook (UK-only), Marketplace, Groups, Dating, LIVE, Codes and Explore sit inside one "More" menu.
   const moreTabItems: TopTabItem[] = [
-    {
-      key: "local",
-      label: "Local mode",
-      icon: <WifiOff className="size-3.5" />,
-      onClick: () => void navigate({ to: "/local" }),
-      active: false,
-    },
+    ...(localModeAvailable
+      ? [
+          {
+            key: "local",
+            label: "Local mode",
+            icon: <WifiOff className="size-3.5" />,
+            onClick: () => void navigate({ to: "/local" }),
+            active: false,
+          },
+        ]
+      : []),
     {
       key: "browser",
       label: "Browser",
@@ -2522,15 +2528,18 @@ function Index() {
                 {error && !offlineMode && !(videos && videos.length > 0) && (
                   <div className="space-y-3 p-6 text-center">
                     <p className="text-sm text-muted-foreground">
-                      Couldn't load videos. Refresh to try again, or watch your device videos in
-                      local mode.
+                      {localModeAvailable
+                        ? "Couldn't load videos. Refresh to try again, or watch your device videos in local mode."
+                        : "Couldn't load videos. Refresh to try again."}
                     </p>
-                    <Link
-                      to="/local"
-                      className="inline-flex rounded-md border px-4 py-2 text-sm font-medium"
-                    >
-                      Open local mode
-                    </Link>
+                    {localModeAvailable && (
+                      <Link
+                        to="/local"
+                        className="inline-flex rounded-md border px-4 py-2 text-sm font-medium"
+                      >
+                        Open local mode
+                      </Link>
+                    )}
                   </div>
                 )}
                 {((!error && videos === null && activeTab !== "saved" && activeTab !== "friends") ||

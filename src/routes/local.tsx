@@ -40,6 +40,7 @@ import {
   Settings,
   Share2,
   ShoppingBag,
+  SlidersHorizontal,
   Trash2,
   Upload,
   User,
@@ -83,6 +84,12 @@ import {
 import { scrollToNextFeedCard, setAutoNextEnabled, useAutoNext } from "@/lib/autoNext";
 import { computeVideoMediaLayout } from "@/lib/videoFit";
 import { haptic } from "@/lib/prefs";
+import {
+  resolveBottomNavLayout,
+  resolveTopTabsConfig,
+  useAppCustomization,
+  type TopTabsPosition,
+} from "@/lib/appCustomization";
 import {
   addLocalAudio,
   addLocalMediaFile,
@@ -407,11 +414,13 @@ type TopTabItem = {
 function LocalTopTabs({
   className = "",
   items,
+  position = "top",
   onSearch,
   onLive,
 }: {
   className?: string;
   items: TopTabItem[];
+  position?: TopTabsPosition;
   onSearch: () => void;
   onLive: () => void;
 }) {
@@ -477,6 +486,8 @@ function LocalTopTabs({
   const mask = ends.atEnd
     ? undefined
     : "linear-gradient(to right, black 0, black calc(100% - 20px), transparent 100%)";
+
+  if (position === "hidden") return null;
 
   return (
     <div className={className}>
@@ -653,6 +664,7 @@ function LocalPage() {
 
 function LocalPageActive() {
   const navigate = Route.useNavigate();
+  const custom = useAppCustomization();
   const [items, setItems] = useState<LocalVideo[]>([]);
   const [audioTracks, setAudioTracks] = useState<LocalAudioTrack[]>([]);
   const [ready, setReady] = useState(false);
@@ -1122,6 +1134,62 @@ function LocalPageActive() {
     shown.length,
   ]);
 
+  const allLocalTopTabsByKey: Record<string, TopTabItem | undefined> = {
+    home: { key: "home", label: "Home", onClick: () => selectTab("home"), active: tab === "home" },
+    following: {
+      key: "following",
+      label: "Following",
+      onClick: () => selectTab("following"),
+      active: tab === "following",
+    },
+    foryou: {
+      key: "foryou",
+      label: "For You",
+      onClick: () => selectTab("foryou"),
+      active: tab === "foryou",
+    },
+    videos: {
+      key: "videos",
+      label: "Videos",
+      icon: <Play className="size-3.5 fill-current" />,
+      onClick: () => selectTab("videos"),
+      active: tab === "videos",
+    },
+    music: {
+      key: "music",
+      label: "Music",
+      icon: <Music className="size-3.5" />,
+      onClick: () => selectTab("music"),
+      active: tab === "music",
+    },
+    explore: {
+      key: "explore",
+      label: "Explore",
+      icon: <Compass className="size-3.5" />,
+      onClick: () => selectTab("explore"),
+      active: tab === "explore",
+    },
+    groups: {
+      key: "groups",
+      label: "Groups",
+      icon: <Users className="size-3.5" />,
+      onClick: () => selectTab("groups"),
+      active: tab === "groups",
+    },
+    shop: {
+      key: "shop",
+      label: "Shop",
+      icon: <ShoppingBag className="size-3.5" />,
+      onClick: () => selectTab("shop"),
+      active: tab === "shop",
+    },
+  };
+
+  const { barItems: customizedBarTabs, moreItems: customizedMoreTabs } = resolveTopTabsConfig(
+    allLocalTopTabsByKey,
+    custom,
+  );
+
   const moreTabItems: TopTabItem[] = [
     {
       key: "online",
@@ -1130,13 +1198,7 @@ function LocalPageActive() {
       onClick: () => void navigate({ to: "/" }),
       active: false,
     },
-    {
-      key: "explore",
-      label: "Explore",
-      icon: <Compass className="size-3.5" />,
-      onClick: () => selectTab("explore"),
-      active: tab === "explore",
-    },
+    ...customizedMoreTabs,
     {
       key: "saved",
       label: "Saved",
@@ -1152,25 +1214,18 @@ function LocalPageActive() {
       active: tab === "liked",
     },
     {
-      key: "shop",
-      label: "Shop",
-      icon: <ShoppingBag className="size-3.5" />,
-      onClick: () => selectTab("shop"),
-      active: tab === "shop",
-    },
-    {
-      key: "groups",
-      label: "Groups",
-      icon: <Users className="size-3.5" />,
-      onClick: () => selectTab("groups"),
-      active: tab === "groups",
-    },
-    {
       key: "profile",
       label: "Profile",
       icon: <User className="size-3.5" />,
       onClick: () => selectTab("profile"),
       active: tab === "profile",
+    },
+    {
+      key: "customize",
+      label: "Customize Tabs & App",
+      icon: <SlidersHorizontal className="size-3.5" />,
+      onClick: () => void navigate({ to: "/customize" }),
+      active: false,
     },
     {
       key: "settings",
@@ -1182,33 +1237,7 @@ function LocalPageActive() {
   ];
 
   const topTabItems: TopTabItem[] = [
-    { key: "home", label: "Home", onClick: () => selectTab("home"), active: tab === "home" },
-    {
-      key: "following",
-      label: "Following",
-      onClick: () => selectTab("following"),
-      active: tab === "following",
-    },
-    {
-      key: "foryou",
-      label: "For You",
-      onClick: () => selectTab("foryou"),
-      active: tab === "foryou",
-    },
-    {
-      key: "videos",
-      label: "Videos",
-      icon: <Play className="size-3.5 fill-current" />,
-      onClick: () => selectTab("videos"),
-      active: tab === "videos",
-    },
-    {
-      key: "music",
-      label: "Music",
-      icon: <Music className="size-3.5" />,
-      onClick: () => selectTab("music"),
-      active: tab === "music",
-    },
+    ...customizedBarTabs,
     {
       key: "more",
       label: "More",
@@ -1219,11 +1248,26 @@ function LocalPageActive() {
     },
   ];
 
-  const topTabsFeedClass =
-    "absolute inset-x-0 top-0 z-30 flex shrink-0 items-center gap-1 bg-gradient-to-b from-black/65 via-black/20 to-transparent px-2.5 pb-4 pt-[max(0.5rem,env(safe-area-inset-top))] " +
-    "md:relative md:inset-x-auto md:top-auto md:gap-2 md:border-b md:border-white/10 md:bg-background md:bg-none md:px-4 md:pb-2 md:pt-2";
-  const topTabsStaticClass =
-    "relative z-30 flex shrink-0 items-center gap-1 border-b border-white/10 bg-background px-2 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)] md:gap-2 md:px-4 md:pb-2 md:pt-2";
+  const isBottomFeedTabs = custom.topTabsPosition === "bottom";
+  const hasBottomPhoneBar = custom.bottomNavPosition === "bottom" && !commentsTargetId;
+  const hasTopPhoneBar = custom.bottomNavPosition === "top" && !commentsTargetId;
+
+  const topTabsFeedClass = isBottomFeedTabs
+    ? `absolute inset-x-0 z-30 flex shrink-0 items-center gap-1 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-2.5 pt-3 md:relative md:order-last md:inset-x-auto md:bottom-auto md:gap-2 md:border-t md:border-white/10 md:bg-background md:bg-none md:px-4 md:py-2 ${
+        hasBottomPhoneBar
+          ? "bottom-[calc(3.5rem+env(safe-area-inset-bottom))] pb-2"
+          : "bottom-0 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+      }`
+    : `absolute inset-x-0 z-30 flex shrink-0 items-center gap-1 bg-gradient-to-b from-black/65 via-black/20 to-transparent px-2.5 pb-4 md:relative md:inset-x-auto md:top-auto md:gap-2 md:border-b md:border-white/10 md:bg-background md:bg-none md:px-4 md:pb-2 md:pt-2 ${
+        hasTopPhoneBar
+          ? "top-[calc(3.5rem+env(safe-area-inset-top))] pt-2"
+          : "top-0 pt-[max(0.5rem,env(safe-area-inset-top))]"
+      }`;
+  const topTabsStaticClass = isBottomFeedTabs
+    ? "relative order-last z-30 flex shrink-0 items-center gap-1 border-t border-white/10 bg-background px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:gap-2 md:px-4 md:py-2"
+    : `relative z-30 flex shrink-0 items-center gap-1 border-b border-white/10 bg-background px-2 pb-2 ${
+        hasTopPhoneBar ? "pt-2" : "pt-[calc(env(safe-area-inset-top)+0.5rem)]"
+      } md:gap-2 md:px-4 md:pb-2 md:pt-2`;
 
   const [headerTitle, headerSub] = query.trim()
     ? [`Results for "${query.trim()}"`, `${shown.length} clips`]
@@ -1245,6 +1289,12 @@ function LocalPageActive() {
     if (files.length > 0) void importMediaFiles(files);
   };
 
+  const bottomNavLayout = resolveBottomNavLayout(custom);
+  const localSidebarMap = new Map(SIDEBAR_NAV.map((item) => [item.id, item] as const));
+  const orderedSidebarIds = custom.sidebarOrder.filter(
+    (id) => !custom.hiddenSidebarItems.includes(id),
+  );
+
   return (
     <div
       className="flex h-[100dvh] w-full overflow-hidden bg-background text-foreground"
@@ -1259,162 +1309,186 @@ function LocalPageActive() {
       }}
       onDrop={onDropFiles}
     >
-      {/* Desktop Left Sidebar matching Home Feed */}
-      <aside className="hidden w-64 shrink-0 flex-col gap-5 border-r border-white/10 bg-sidebar p-5 md:flex">
-        <div className="px-1">
-          <h1 className="font-display text-3xl tracking-tight">
-            coolerup<span className="text-white">.</span>
-          </h1>
-          <p className="mt-1 text-[10px] font-semibold tracking-[0.28em] text-muted-foreground">
-            A LITTLE MORE YOU
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setSearchOpen((v) => !v)}
-          className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-left transition hover:border-white/20 hover:bg-white/[0.08]"
+      {/* Desktop Left/Right Sidebar matching Home Feed */}
+      {custom.sidebarPosition !== "hidden" && (
+        <aside
+          className={`hidden w-64 shrink-0 flex-col gap-5 bg-sidebar p-5 md:flex ${
+            custom.sidebarPosition === "right"
+              ? "order-last border-l border-white/10"
+              : "order-first border-r border-white/10"
+          }`}
         >
-          <Search className="h-4 w-4 text-muted-foreground" />
-          <span className="truncate text-sm text-muted-foreground">
-            {query.trim() ? query.trim() : "Search videos"}
-          </span>
-        </button>
+          <div className="px-1">
+            <h1 className="font-display text-3xl tracking-tight">
+              {custom.appTitle.trim() || "coolerup"}
+              <span className="text-white">.</span>
+            </h1>
+            <p className="mt-1 text-[10px] font-semibold tracking-[0.28em] text-muted-foreground">
+              {custom.appTagline.trim() || "A LITTLE MORE YOU"}
+            </p>
+          </div>
 
-        <nav aria-label="Main navigation" className="flex flex-col gap-1">
-          {SIDEBAR_NAV.map(({ id, label, icon: Icon }) => {
-            const isCurrent = tab === id || (id === "foryou" && tab === "home");
-            return (
+          <button
+            type="button"
+            onClick={() => setSearchOpen((v) => !v)}
+            className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-left transition hover:border-white/20 hover:bg-white/[0.08]"
+          >
+            <Search className="h-4 w-4 text-muted-foreground" />
+            <span className="truncate text-sm text-muted-foreground">
+              {query.trim() ? query.trim() : "Search videos"}
+            </span>
+          </button>
+
+          <nav aria-label="Main navigation" className="flex flex-col gap-1">
+            {orderedSidebarIds.map((sidebarId) => {
+              if (sidebarId === "maps") {
+                return (
+                  <Link
+                    key="maps"
+                    to="/maps"
+                    className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
+                  >
+                    <MapPin className="size-4 shrink-0" />
+                    Maps
+                  </Link>
+                );
+              }
+              const entry = localSidebarMap.get(sidebarId as LocalTab);
+              if (!entry) return null;
+              const { id, label, icon: Icon } = entry;
+              const isCurrent = tab === id || (id === "foryou" && tab === "home");
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => selectTab(id)}
+                  aria-current={isCurrent ? "page" : undefined}
+                  className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm transition ${
+                    isCurrent
+                      ? "bg-white/10 font-bold text-white"
+                      : "font-medium text-white/65 hover:bg-white/[0.05] hover:text-white"
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                    <span className="truncate">{label}</span>
+                    {id === "inbox" && unreadCount > 0 && (
+                      <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1.5 text-[10px] font-bold tabular-nums text-black">
+                        {unreadCount}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="border-t border-white/10 pt-3">
+            <p className="mb-1.5 px-3.5 text-[11px] font-semibold tracking-wide text-muted-foreground">
+              Library
+            </p>
+            <div className="flex flex-col gap-1">
               <button
-                key={id}
                 type="button"
-                onClick={() => selectTab(id)}
-                aria-current={isCurrent ? "page" : undefined}
-                className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm transition ${
-                  isCurrent
+                onClick={() => selectTab("videos")}
+                className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-left text-sm transition ${
+                  tab === "videos"
                     ? "bg-white/10 font-bold text-white"
                     : "font-medium text-white/65 hover:bg-white/[0.05] hover:text-white"
                 }`}
               >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                  <span className="truncate">{label}</span>
-                  {id === "inbox" && unreadCount > 0 && (
-                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1.5 text-[10px] font-bold tabular-nums text-black">
-                      {unreadCount}
-                    </span>
-                  )}
-                </span>
+                <Play className="h-4 w-4 shrink-0" />
+                <span>Videos</span>
               </button>
-            );
-          })}
-          <Link
-            to="/maps"
-            className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
-          >
-            <MapPin className="size-4 shrink-0" />
-            Maps
-          </Link>
-        </nav>
+              <button
+                type="button"
+                onClick={() => selectTab("music")}
+                className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-left text-sm transition ${
+                  tab === "music"
+                    ? "bg-white/10 font-bold text-white"
+                    : "font-medium text-white/65 hover:bg-white/[0.05] hover:text-white"
+                }`}
+              >
+                <Music className="h-4 w-4 shrink-0" />
+                <span>Music</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => selectTab("messages")}
+                className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-left text-sm transition ${
+                  tab === "messages"
+                    ? "bg-white/10 font-bold text-white"
+                    : "font-medium text-white/65 hover:bg-white/[0.05] hover:text-white"
+                }`}
+              >
+                <MessageCircle className="h-4 w-4 shrink-0" />
+                <span>Messages</span>
+              </button>
+              <Link
+                to="/customize"
+                className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
+              >
+                <SlidersHorizontal className="h-4 w-4 shrink-0" />
+                <span>Customize</span>
+              </Link>
+              <button
+                type="button"
+                onClick={() => selectTab("settings")}
+                className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-left text-sm transition ${
+                  tab === "settings"
+                    ? "bg-white/10 font-bold text-white"
+                    : "font-medium text-white/65 hover:bg-white/[0.05] hover:text-white"
+                }`}
+              >
+                <Settings className="h-4 w-4 shrink-0" />
+                <span>Settings</span>
+              </button>
+              <Link
+                to="/"
+                className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
+              >
+                <Globe className="h-4 w-4 shrink-0" />
+                <span>Online mode</span>
+              </Link>
+            </div>
+          </div>
 
-        <div className="border-t border-white/10 pt-3">
-          <p className="mb-1.5 px-3.5 text-[11px] font-semibold tracking-wide text-muted-foreground">
-            Library
-          </p>
-          <div className="flex flex-col gap-1">
+          <button
+            type="button"
+            onClick={() => setCreateMenuOpen(true)}
+            className="flex items-center justify-center gap-2 rounded-full create-pink py-3 font-bold shadow-[0_10px_30px_-10px_#ec4899] transition hover:opacity-95"
+          >
+            <Plus className="h-5 w-5" /> Create
+          </button>
+
+          <div className="mt-auto flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.04] p-2.5">
             <button
               type="button"
-              onClick={() => selectTab("videos")}
-              className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-left text-sm transition ${
-                tab === "videos"
-                  ? "bg-white/10 font-bold text-white"
-                  : "font-medium text-white/65 hover:bg-white/[0.05] hover:text-white"
-              }`}
+              onClick={() => selectTab("profile")}
+              className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
             >
-              <Play className="h-4 w-4 shrink-0" />
-              <span>Videos</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => selectTab("music")}
-              className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-left text-sm transition ${
-                tab === "music"
-                  ? "bg-white/10 font-bold text-white"
-                  : "font-medium text-white/65 hover:bg-white/[0.05] hover:text-white"
-              }`}
-            >
-              <Music className="h-4 w-4 shrink-0" />
-              <span>Music</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => selectTab("messages")}
-              className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-left text-sm transition ${
-                tab === "messages"
-                  ? "bg-white/10 font-bold text-white"
-                  : "font-medium text-white/65 hover:bg-white/[0.05] hover:text-white"
-              }`}
-            >
-              <MessageCircle className="h-4 w-4 shrink-0" />
-              <span>Messages</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => selectTab("settings")}
-              className={`flex items-center gap-3 rounded-xl px-3.5 py-2 text-left text-sm transition ${
-                tab === "settings"
-                  ? "bg-white/10 font-bold text-white"
-                  : "font-medium text-white/65 hover:bg-white/[0.05] hover:text-white"
-              }`}
-            >
-              <Settings className="h-4 w-4 shrink-0" />
-              <span>Settings</span>
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary font-display text-sm uppercase text-primary-foreground">
+                {profile.handle[0] ?? "D"}
+              </div>
+              <div className="min-w-0 flex-1 text-xs">
+                <p className="truncate font-bold text-white">{profile.displayName}</p>
+                <p className="truncate text-muted-foreground">@{profile.handle}</p>
+              </div>
             </button>
             <Link
               to="/"
-              className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
+              aria-label="Return to online"
+              title="Return to online"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-white/10 hover:text-white"
             >
-              <Globe className="h-4 w-4 shrink-0" />
-              <span>Online mode</span>
+              <ArrowLeft className="h-4 w-4" />
             </Link>
           </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setCreateMenuOpen(true)}
-          className="flex items-center justify-center gap-2 rounded-full create-pink py-3 font-bold shadow-[0_10px_30px_-10px_#ec4899] transition hover:opacity-95"
-        >
-          <Plus className="h-5 w-5" /> Create
-        </button>
-
-        <div className="mt-auto flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.04] p-2.5">
-          <button
-            type="button"
-            onClick={() => selectTab("profile")}
-            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-          >
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary font-display text-sm uppercase text-primary-foreground">
-              {profile.handle[0] ?? "D"}
-            </div>
-            <div className="min-w-0 flex-1 text-xs">
-              <p className="truncate font-bold text-white">{profile.displayName}</p>
-              <p className="truncate text-muted-foreground">@{profile.handle}</p>
-            </div>
-          </button>
-          <Link
-            to="/"
-            aria-label="Return to online"
-            title="Return to online"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-white/10 hover:text-white"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </Link>
-        </div>
-      </aside>
+        </aside>
+      )}
 
       {/* Main Column */}
-      <main className="relative flex h-[100dvh] w-full min-w-0 flex-1 flex-col overflow-hidden bg-background md:h-auto md:bg-transparent">
+      <main className="order-2 relative flex h-[100dvh] w-full min-w-0 flex-1 flex-col overflow-hidden bg-background md:h-auto md:bg-transparent">
         {showNewYears && (
           <div className="shrink-0 bg-zinc-950 pt-[env(safe-area-inset-top)]">
             <NewYearsCountdown />
@@ -1432,6 +1506,7 @@ function LocalPageActive() {
           <LocalTopTabs
             className={isFeedTab ? topTabsFeedClass : topTabsStaticClass}
             items={topTabItems}
+            position={custom.topTabsPosition}
             onSearch={() => setSearchOpen((v) => !v)}
             onLive={() => setCreateMenuOpen(true)}
           />
@@ -1679,48 +1754,62 @@ function LocalPageActive() {
           )}
         </div>
 
-        {/* Mobile Bottom Navigation Bar matching Home Feed (Home, Friends, Search, +, Inbox, Maps, Profile) */}
-        {!commentsTargetId && (
+        {/* Mobile Bottom/Top Navigation Bar matching Home Feed */}
+        {!commentsTargetId && custom.bottomNavPosition !== "hidden" && (
           <nav
             aria-label="Phone navigation"
+            style={
+              bottomNavLayout.visibleCount !== 7
+                ? {
+                    gridTemplateColumns: `repeat(${bottomNavLayout.visibleCount}, minmax(0, 1fr))`,
+                  }
+                : undefined
+            }
             className={`mobile-bottom-nav grid w-full grid-cols-7 place-items-center gap-0 rounded-none border-0 px-0 md:hidden ${
-              isFeedTab
-                ? "absolute inset-x-0 bottom-0 z-30 border-t border-white/10 bg-black"
-                : "shrink-0 border-t border-white/10 bg-background/95 backdrop-blur"
+              custom.bottomNavPosition === "top"
+                ? isFeedTab
+                  ? "order-first shrink-0 border-b border-white/10 bg-black pt-[env(safe-area-inset-top)]"
+                  : "order-first shrink-0 border-b border-white/10 bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur"
+                : isFeedTab
+                  ? "absolute inset-x-0 bottom-0 z-30 border-t border-white/10 bg-black"
+                  : "shrink-0 border-t border-white/10 bg-background/95 backdrop-blur"
             }`}
           >
             <Button
               variant="ghost"
+              style={{ order: bottomNavLayout.orderMap.home }}
               onClick={() => selectTab("foryou")}
               aria-current={tab === "foryou" || tab === "home" ? "page" : undefined}
-              className={`h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
+              className={`${bottomNavLayout.hiddenSet.has("home") ? "hidden " : ""}h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
                 tab === "foryou" || tab === "home"
                   ? "font-semibold text-white"
                   : "font-medium text-white/60 hover:text-white"
               }`}
             >
               <HomeNavIcon active={tab === "foryou" || tab === "home"} />
-              Home
+              {custom.showBottomNavLabels && "Home"}
             </Button>
 
             <Button
               variant="ghost"
               aria-label="Friends"
+              style={{ order: bottomNavLayout.orderMap.friends }}
               onClick={() => selectTab("friends")}
               aria-current={tab === "friends" ? "page" : undefined}
-              className={`h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
+              className={`${bottomNavLayout.hiddenSet.has("friends") ? "hidden " : ""}h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
                 tab === "friends"
                   ? "font-semibold text-white"
                   : "font-medium text-white/60 hover:text-white"
               }`}
             >
               <Users />
-              Friends
+              {custom.showBottomNavLabels && "Friends"}
             </Button>
 
             <Button
               variant="ghost"
               aria-label="Search"
+              style={{ order: bottomNavLayout.orderMap.search }}
               onClick={() => {
                 if (!isFeedTab) {
                   setTab("foryou");
@@ -1730,21 +1819,22 @@ function LocalPageActive() {
                 }
               }}
               aria-pressed={searchOpen}
-              className={`h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
+              className={`${bottomNavLayout.hiddenSet.has("search") ? "hidden " : ""}h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
                 searchOpen
                   ? "font-semibold text-white"
                   : "font-medium text-white/60 hover:text-white"
               }`}
             >
               <Search />
-              Search
+              {custom.showBottomNavLabels && "Search"}
             </Button>
 
             <Button
               aria-label="Create video or go live"
               disabled={!ready || busy}
+              style={{ order: bottomNavLayout.orderMap.create }}
               onClick={() => setCreateMenuOpen(true)}
-              className="m-auto h-8 w-11 rounded-[9px] create-split-accent px-0 text-white shadow-[0_4px_14px_var(--create-side-shadow)] [&_svg]:size-6"
+              className={`${bottomNavLayout.hiddenSet.has("create") ? "hidden " : ""}m-auto h-8 w-11 rounded-[9px] create-split-accent px-0 text-white shadow-[0_4px_14px_var(--create-side-shadow)] [&_svg]:size-6`}
             >
               <Plus strokeWidth={2.75} />
             </Button>
@@ -1752,9 +1842,10 @@ function LocalPageActive() {
             <Fragment>
               <Button
                 variant="ghost"
+                style={{ order: bottomNavLayout.orderMap.inbox }}
                 onClick={() => selectTab("inbox")}
                 aria-current={tab === "inbox" ? "page" : undefined}
-                className={`relative h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
+                className={`${bottomNavLayout.hiddenSet.has("inbox") ? "hidden " : ""}relative h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
                   tab === "inbox"
                     ? "font-semibold text-white"
                     : "font-medium text-white/60 hover:text-white"
@@ -1768,76 +1859,92 @@ function LocalPageActive() {
                     </span>
                   )}
                 </span>
-                Inbox
+                {custom.showBottomNavLabels && "Inbox"}
               </Button>
             </Fragment>
 
             <Link
               to="/maps"
               aria-label="Maps"
-              className="flex h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none font-medium whitespace-nowrap text-white/60 transition-colors hover:text-white [&_svg]:size-[22px]"
+              style={{ order: bottomNavLayout.orderMap.maps }}
+              className={`${bottomNavLayout.hiddenSet.has("maps") ? "hidden " : ""}flex h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none font-medium whitespace-nowrap text-white/60 transition-colors hover:text-white [&_svg]:size-[22px]`}
             >
               <MapPin />
-              Maps
+              {custom.showBottomNavLabels && "Maps"}
             </Link>
 
             <Button
               variant="ghost"
               aria-label="Profile"
+              style={{ order: bottomNavLayout.orderMap.profile }}
               onClick={() => selectTab("profile")}
               aria-current={tab === "profile" ? "page" : undefined}
-              className={`h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
+              className={`${bottomNavLayout.hiddenSet.has("profile") ? "hidden " : ""}h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
                 tab === "profile"
                   ? "font-semibold text-white"
                   : "font-medium text-white/75 hover:text-white"
               }`}
             >
               <User />
-              Profile
+              {custom.showBottomNavLabels && "Profile"}
             </Button>
           </nav>
         )}
       </main>
 
       {/* Desktop Right Aside matching Home Feed */}
-      <aside className="hidden w-72 shrink-0 flex-col justify-center border-l border-white/10 p-6 xl:flex">
-        <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-7">
-          <p className="font-display text-3xl leading-[0.98]">
-            LESS PERFECT.
-            <br />
-            <span className="text-primary">MORE REAL.</span>
-          </p>
-          <p className="mt-4 text-sm text-muted-foreground">
-            Saved in this browser on your device — nothing is uploaded
-          </p>
-          <button
-            type="button"
-            onClick={() => setCreateMenuOpen(true)}
-            className="mt-6 w-full rounded-full border border-primary/80 py-2.5 text-sm font-bold text-primary transition hover:bg-primary hover:text-primary-foreground"
-          >
-            Share yours
-          </button>
-          <div className="mt-4 flex items-center justify-center gap-4 text-xs text-muted-foreground">
+      {custom.showRightPanel && (
+        <aside
+          className={`hidden w-72 shrink-0 flex-col justify-center p-6 xl:flex ${
+            custom.sidebarPosition === "right"
+              ? "order-1 border-r border-white/10"
+              : "order-3 border-l border-white/10"
+          }`}
+        >
+          <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-7">
+            <p className="font-display text-3xl leading-[0.98]">
+              LESS PERFECT.
+              <br />
+              <span className="text-primary">MORE REAL.</span>
+            </p>
+            <p className="mt-4 text-sm text-muted-foreground">
+              Saved in this browser on your device — nothing is uploaded
+            </p>
             <button
               type="button"
-              onClick={() => selectTab("profile")}
-              className="underline-offset-4 hover:text-foreground hover:underline"
+              onClick={() => setCreateMenuOpen(true)}
+              className="mt-6 w-full rounded-full border border-primary/80 py-2.5 text-sm font-bold text-primary transition hover:bg-primary hover:text-primary-foreground"
             >
-              Profile
+              Share yours
             </button>
-            <button
-              type="button"
-              onClick={() => selectTab("settings")}
-              className="underline-offset-4 hover:text-foreground hover:underline"
-            >
-              Settings
-            </button>
-            <Link to="/" className="underline-offset-4 hover:text-foreground hover:underline">
-              Online
-            </Link>
+            <div className="mt-4 flex items-center justify-center gap-4 text-xs text-muted-foreground">
+              <button
+                type="button"
+                onClick={() => selectTab("profile")}
+                className="underline-offset-4 hover:text-foreground hover:underline"
+              >
+                Profile
+              </button>
+              <button
+                type="button"
+                onClick={() => selectTab("settings")}
+                className="underline-offset-4 hover:text-foreground hover:underline"
+              >
+                Settings
+              </button>
+              <Link
+                to="/customize"
+                className="underline-offset-4 hover:text-foreground hover:underline"
+              >
+                Customize
+              </Link>
+              <Link to="/" className="underline-offset-4 hover:text-foreground hover:underline">
+                Online
+              </Link>
+            </div>
           </div>
-        </div>
-      </aside>
+        </aside>
+      )}
 
       {/* Drag & Drop Fullscreen Overlay */}
       {draggingFiles && (
@@ -2277,6 +2384,7 @@ function LocalVideoCard({
   onToggleAutoNext: () => void;
   onRemove: () => void;
 }) {
+  const custom = useAppCustomization();
   const isPhoto = item.kind === "photo" || item.blob.type.startsWith("image/");
   const src = useBlobUrl(item.blob, shouldLoad);
   const soundSrc = useBlobUrl(soundTrack?.blob ?? null, Boolean(soundTrack && shouldLoad));
@@ -2330,7 +2438,12 @@ function LocalVideoCard({
         : { fit: "cover" as const, isLandscape: false },
     [boxSize?.height, boxSize?.width, mediaSize],
   );
-  const effectiveFit = fitPreference === "auto" ? computedLayout.fit : fitPreference;
+  const effectiveFit =
+    fitPreference === "auto"
+      ? custom.defaultVideoFit === "auto"
+        ? computedLayout.fit
+        : custom.defaultVideoFit
+      : fitPreference;
   const mediaFitClass = effectiveFit === "contain" ? "object-contain" : "object-cover";
 
   const hasBorrowedSound = Boolean(soundTrack && soundSrc);
@@ -2720,56 +2833,72 @@ function LocalVideoCard({
               </div>
             )}
 
-            {/* Bottom-left metadata stack matching online VideoCard */}
-            <div className="video-caption pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col gap-1 pb-[calc(5rem+env(safe-area-inset-bottom))] pl-3 pr-[90px] pt-16 md:pb-3 md:pr-3">
-              {reposted && (
-                <button
-                  type="button"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenProfile();
-                  }}
-                  className="repost-label pointer-events-auto flex max-w-[calc(100vw-90px)] items-center gap-1 text-[12px] font-semibold leading-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] md:max-w-full"
-                >
-                  <Repeat2 className="h-[13px] w-[13px] shrink-0" aria-hidden />
-                  <span className="truncate">@{myHandle} reposted</span>
-                </button>
+            {/* Bottom metadata stack matching online VideoCard */}
+            <div
+              className={`video-caption pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col gap-1 pt-16 md:items-start md:pb-3 md:pl-3 md:pr-3 md:text-left ${
+                custom.actionRailSide === "left"
+                  ? "items-end pl-[90px] pr-3 text-right"
+                  : "pl-3 pr-[90px]"
+              } ${
+                custom.topTabsPosition === "bottom" && custom.bottomNavPosition === "bottom"
+                  ? "pb-[calc(7.75rem+env(safe-area-inset-bottom))]"
+                  : "pb-[calc(5rem+env(safe-area-inset-bottom))]"
+              }`}
+            >
+              {custom.showCaptions && (
+                <>
+                  {reposted && (
+                    <button
+                      type="button"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenProfile();
+                      }}
+                      className="repost-label pointer-events-auto flex max-w-[calc(100vw-90px)] items-center gap-1 text-[12px] font-semibold leading-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] md:max-w-full"
+                    >
+                      <Repeat2 className="h-[13px] w-[13px] shrink-0" aria-hidden />
+                      <span className="truncate">@{myHandle} reposted</span>
+                    </button>
+                  )}
+
+                  <div className="flex min-w-0 max-w-[calc(100vw-90px)] items-center gap-1.5 [text-shadow:0_1px_3px_rgba(0,0,0,0.9)] md:max-w-full">
+                    <button
+                      type="button"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenProfile();
+                      }}
+                      className="poster-handle pointer-events-auto min-w-0 truncate text-[15px] font-bold leading-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+                    >
+                      @{creator}
+                    </button>
+                    <span className="shrink-0 whitespace-nowrap text-[12px] font-medium leading-tight text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
+                      • {postedLabel}
+                    </span>
+                  </div>
+
+                  <div className="max-w-[calc(100vw-90px)] md:max-w-full">
+                    <p className="line-clamp-3 break-words text-sm leading-snug text-white/95 [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]">
+                      {renderCaptionParts(caption, onHashtagClick)}
+                    </p>
+                    {note.trim() && (
+                      <p className="mt-0.5 line-clamp-2 break-words text-xs leading-snug text-white/75 [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]">
+                        {note.trim()}
+                      </p>
+                    )}
+                  </div>
+                </>
               )}
 
-              <div className="flex min-w-0 max-w-[calc(100vw-90px)] items-center gap-1.5 [text-shadow:0_1px_3px_rgba(0,0,0,0.9)] md:max-w-full">
-                <button
-                  type="button"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenProfile();
-                  }}
-                  className="poster-handle pointer-events-auto min-w-0 truncate text-[15px] font-bold leading-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
-                >
-                  @{creator}
-                </button>
-                <span className="shrink-0 whitespace-nowrap text-[12px] font-medium leading-tight text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">
-                  • {postedLabel}
-                </span>
-              </div>
-
-              <div className="max-w-[calc(100vw-90px)] md:max-w-full">
-                <p className="line-clamp-3 break-words text-sm leading-snug text-white/95 [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]">
-                  {renderCaptionParts(caption, onHashtagClick)}
-                </p>
-                {note.trim() && (
-                  <p className="mt-0.5 line-clamp-2 break-words text-xs leading-snug text-white/75 [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]">
-                    {note.trim()}
-                  </p>
-                )}
-              </div>
-
-              <SoundBar
-                title={soundTitle}
-                creatorUsername={creator}
-                onOpenSound={onOpenSoundPicker}
-              />
+              {custom.showSoundBar && (
+                <SoundBar
+                  title={soundTitle}
+                  creatorUsername={creator}
+                  onOpenSound={onOpenSoundPicker}
+                />
+              )}
             </div>
 
             {/* Bottom Progress Scrubber */}
@@ -2786,8 +2915,24 @@ function LocalVideoCard({
           </div>
         </div>
 
-        {/* Right-side vertical TikTok-style action rail (exact 6 controls) */}
-        <div className="absolute bottom-[calc(4.65rem+env(safe-area-inset-bottom))] right-2.5 z-20 flex flex-col items-center gap-3.5 md:static md:mb-10">
+        {/* Vertical TikTok-style action rail (right or left) */}
+        <div
+          className={`absolute z-20 flex flex-col items-center gap-3.5 md:static md:mb-10 ${
+            custom.actionRailSide === "left" ? "left-2.5 md:order-first" : "right-2.5"
+          } ${
+            custom.actionRailSize === "compact"
+              ? "origin-bottom scale-90"
+              : custom.actionRailSize === "large"
+                ? "origin-bottom scale-110"
+                : ""
+          } ${
+            custom.bottomNavPosition === "bottom"
+              ? custom.topTabsPosition === "bottom"
+                ? "bottom-[calc(7.4rem+env(safe-area-inset-bottom))]"
+                : "bottom-[calc(4.65rem+env(safe-area-inset-bottom))]"
+              : "bottom-[calc(3.25rem+env(safe-area-inset-bottom))]"
+          }`}
+        >
           {/* 1. Avatar + Follow Chin Badge */}
           <div className="flex flex-col items-center">
             <button
@@ -2801,23 +2946,25 @@ function LocalVideoCard({
             >
               {creator[0] ?? "D"}
             </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleFollow();
-              }}
-              aria-label={isFollowing ? `Unfollow @${creator}` : `Follow @${creator}`}
-              aria-pressed={isFollowing}
-              className="-mt-2.5 flex h-5 w-5 items-center justify-center rounded-full bg-white text-[12px] font-bold leading-none text-black"
-            >
-              {isFollowing ? "✓" : "+"}
-            </button>
+            {custom.showFollowOnCard && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleFollow();
+                }}
+                aria-label={isFollowing ? `Unfollow @${creator}` : `Follow @${creator}`}
+                aria-pressed={isFollowing}
+                className="-mt-2.5 flex h-5 w-5 items-center justify-center rounded-full bg-white text-[12px] font-bold leading-none text-black"
+              >
+                {isFollowing ? "✓" : "+"}
+              </button>
+            )}
           </div>
 
           {/* 2. Heart — tap to like, hold 600ms for Repost / Not interested */}
           <RailButton
-            label={String(likesCount)}
+            label={custom.showActionCounts ? String(likesCount) : ""}
             ariaLabel={liked ? "Unlike video" : "Like video"}
             pressed={liked}
             activeClass="text-[#fe2c55]"
@@ -2837,7 +2984,7 @@ function LocalVideoCard({
 
           {/* 3. Comment Drawer */}
           <RailButton
-            label={String(commentsCount)}
+            label={custom.showActionCounts ? String(commentsCount) : ""}
             ariaLabel="Open comments"
             onClick={(e) => {
               e.stopPropagation();
@@ -2849,7 +2996,7 @@ function LocalVideoCard({
 
           {/* 4. Bookmark / Save */}
           <RailButton
-            label={saved ? "Saved" : ""}
+            label={custom.showActionCounts && saved ? "Saved" : ""}
             ariaLabel={saved ? "Remove from Saved" : "Save video"}
             pressed={saved}
             activeClass="text-yellow-400"
@@ -2867,7 +3014,7 @@ function LocalVideoCard({
 
           {/* 5. Share & Options */}
           <RailButton
-            label="Share"
+            label={custom.showActionCounts ? "Share" : ""}
             ariaLabel="Share and video options"
             onClick={(e) => {
               e.stopPropagation();
@@ -2889,7 +3036,7 @@ function LocalVideoCard({
             className="flex flex-col items-center bg-transparent p-0 focus-visible:outline-none"
           >
             <SoundDisc spinning={playing} />
-            <SoundRailLabel title={soundTitle} />
+            {custom.showActionCounts && <SoundRailLabel title={soundTitle} />}
           </button>
         </div>
       </div>

@@ -26,6 +26,7 @@ import {
   Search,
   Settings,
   ShoppingBag,
+  SlidersHorizontal,
   Store,
   User,
   Users,
@@ -60,6 +61,13 @@ import { useChristmasCodesSeason } from "@/lib/christmas-codes";
 import { matchesKeyword, readBool } from "@/lib/prefs";
 import { SHOW_MATURE_PREF } from "@/lib/matureVideos";
 import { useLocalModeAvailable } from "@/lib/localModeSunset";
+import {
+  readAppCustomization,
+  resolveBottomNavLayout,
+  resolveTopTabsConfig,
+  useAppCustomization,
+  type TopTabsPosition,
+} from "@/lib/appCustomization";
 // Heavy, interaction-only surfaces are split out so the initial feed bundle stays small.
 const UploadDialog = lazy(() =>
   import("@/components/UploadDialog").then((m) => ({ default: m.UploadDialog })),
@@ -223,6 +231,7 @@ type TopTabItem = {
 type TopTabsCtx = {
   items: TopTabItem[];
   christmas: boolean;
+  position?: TopTabsPosition;
   onSearch: () => void;
   onLive?: () => void;
 };
@@ -298,7 +307,7 @@ function InboxNavIcon({ active }: { active: boolean }) {
 // on every state change. That made the arrow buttons look dead: they scrolled,
 // then the strip remounted and snapped back. Keeping it stable fixes that.
 function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx }) {
-  const { items, christmas, onSearch, onLive } = ctx;
+  const { items, christmas, position = "top", onSearch, onLive } = ctx;
   const stripRef = useRef<HTMLDivElement | null>(null);
   const btnRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [ends, setEnds] = useState({ atStart: true, atEnd: false });
@@ -382,9 +391,11 @@ function TopTabs({ className = "", ctx }: { className?: string; ctx: TopTabsCtx 
     ? undefined
     : "linear-gradient(to right, black 0, black calc(100% - 20px), transparent 100%)";
 
+  if (position === "hidden") return null;
+
   return (
     <div className={`${className} ${christmas ? "christmas-tabs" : ""}`}>
-      {christmas && <ChristmasLights />}
+      {christmas && position === "top" && <ChristmasLights />}
       {onLive && (
         <button
           type="button"
@@ -593,8 +604,12 @@ function Index() {
   const [saved, setSaved] = useState<Video[]>([]);
   const { online, reconnecting: signalReconnecting } = useSignalStatus();
   const [liked, setLiked] = useState<Set<string>>(new Set());
-  const [tab, setTab] = useState<Tab>("foryou");
-  const [feedTab, setFeedTab] = useState<FeedTab>("foryou");
+  const custom = useAppCustomization();
+  const [tab, setTab] = useState<Tab>(() => {
+    const def = readAppCustomization().defaultFeedTab;
+    return def === "following" || def === "explore" ? def : "foryou";
+  });
+  const [feedTab, setFeedTab] = useState<FeedTab>(() => readAppCustomization().defaultFeedTab);
   const [followingList, setFollowingList] = useState<string[]>([]);
   const [followerHandles, setFollowerHandles] = useState<string[]>([]);
   const [friendsFeed, setFriendsFeed] = useState<Video[]>([]);
@@ -1611,109 +1626,26 @@ function Index() {
     }
   }, [ukRegionReady, isUk, feedTab]);
 
-  // One shared top tab bar (Home | Following | For You | Videos | Music | Browser | Marketplace | Groups | LIVE | Codes | Explore).
-  // It renders on every screen and at every breakpoint, scrolls smoothly with touch/wheel,
-  // and steps left/right with the always-visible arrows so no tab is ever unreachable.
-  // Browser, Shop, Facebook (UK-only), Marketplace, Groups, Dating, LIVE, Codes and Explore sit inside one "More" menu.
-  const moreTabItems: TopTabItem[] = [
-    ...(localModeAvailable
-      ? [
-          {
-            key: "local",
-            label: "Local mode",
-            icon: <WifiOff className="size-3.5" />,
-            onClick: () => void navigate({ to: "/local" }),
-            active: false,
-          },
-        ]
-      : []),
-    {
-      key: "browser",
-      label: "Browser",
-      icon: <Globe className="size-3.5" />,
-      onClick: () => void navigate({ to: "/browser" }),
-      active: false,
+  const allTopTabsByKey: Record<string, TopTabItem | undefined> = {
+    home: {
+      key: "home",
+      label: "Home",
+      onClick: () => pickFeedTab("home"),
+      active: topTab === "home",
     },
-    {
-      key: "shop",
-      label: "Shop",
-      icon: <ShoppingBag className="size-3.5" />,
-      onClick: () => setTab("shop"),
-      active: topTab === "shop",
-    },
-    ...(isUk
-      ? [
-          {
-            key: "facebook",
-            label: "Facebook",
-            icon: <Facebook className="size-3.5" />,
-            onClick: () => pickFeedTab("facebook"),
-            active: topTab === "facebook",
-          },
-        ]
-      : []),
-    {
-      key: "marketplace",
-      label: "Marketplace",
-      icon: <Store className="size-3.5" />,
-      onClick: () => pickFeedTab("marketplace"),
-      active: topTab === "marketplace",
-    },
-    {
-      key: "groups",
-      label: "Groups",
-      icon: <Users className="size-3.5" />,
-      onClick: () => pickFeedTab("groups"),
-      active: topTab === "groups",
-    },
-    {
-      key: "dating",
-      label: "Dating",
-      icon: <Heart className="size-3.5" />,
-      onClick: () => pickFeedTab("dating"),
-      active: topTab === "dating",
-    },
-    {
-      key: "live",
-      label: "LIVE",
-      icon: <Radio className="size-3.5" />,
-      onClick: () => pickFeedTab("live"),
-      active: topTab === "live",
-    },
-    ...(codesSeason
-      ? [
-          {
-            key: "codes",
-            label: "Codes",
-            icon: <Gift className="size-3.5" />,
-            onClick: () => pickFeedTab("codes"),
-            active: topTab === "codes",
-          },
-        ]
-      : []),
-    {
-      key: "explore",
-      label: "Explore",
-      icon: <Compass className="size-3.5" />,
-      onClick: () => pickFeedTab("explore"),
-      active: topTab === "explore",
-    },
-  ];
-  const topTabItems: TopTabItem[] = [
-    { key: "home", label: "Home", onClick: () => pickFeedTab("home"), active: topTab === "home" },
-    {
+    following: {
       key: "following",
       label: "Following",
       onClick: () => pickFeedTab("following"),
       active: topTab === "following",
     },
-    {
+    foryou: {
       key: "foryou",
       label: "For You",
       onClick: () => pickFeedTab("foryou"),
       active: topTab === "foryou",
     },
-    {
+    videos: {
       // Full-length videos live on their own YouTube-style page, not in the feed.
       key: "videos",
       label: "Videos",
@@ -1721,7 +1653,7 @@ function Index() {
       onClick: () => void navigate({ to: "/videos" }),
       active: false,
     },
-    {
+    music: {
       // Music lives on its own page so the song keeps playing while you browse.
       key: "music",
       label: "Music",
@@ -1729,6 +1661,106 @@ function Index() {
       onClick: () => void navigate({ to: "/music" }),
       active: false,
     },
+    ...(localModeAvailable
+      ? {
+          local: {
+            key: "local",
+            label: "Local mode",
+            icon: <WifiOff className="size-3.5" />,
+            onClick: () => void navigate({ to: "/local" }),
+            active: false,
+          },
+        }
+      : {}),
+    browser: {
+      key: "browser",
+      label: "Browser",
+      icon: <Globe className="size-3.5" />,
+      onClick: () => void navigate({ to: "/browser" }),
+      active: false,
+    },
+    shop: {
+      key: "shop",
+      label: "Shop",
+      icon: <ShoppingBag className="size-3.5" />,
+      onClick: () => setTab("shop"),
+      active: topTab === "shop",
+    },
+    ...(isUk
+      ? {
+          facebook: {
+            key: "facebook",
+            label: "Facebook",
+            icon: <Facebook className="size-3.5" />,
+            onClick: () => pickFeedTab("facebook"),
+            active: topTab === "facebook",
+          },
+        }
+      : {}),
+    marketplace: {
+      key: "marketplace",
+      label: "Marketplace",
+      icon: <Store className="size-3.5" />,
+      onClick: () => pickFeedTab("marketplace"),
+      active: topTab === "marketplace",
+    },
+    groups: {
+      key: "groups",
+      label: "Groups",
+      icon: <Users className="size-3.5" />,
+      onClick: () => pickFeedTab("groups"),
+      active: topTab === "groups",
+    },
+    dating: {
+      key: "dating",
+      label: "Dating",
+      icon: <Heart className="size-3.5" />,
+      onClick: () => pickFeedTab("dating"),
+      active: topTab === "dating",
+    },
+    live: {
+      key: "live",
+      label: "LIVE",
+      icon: <Radio className="size-3.5" />,
+      onClick: () => pickFeedTab("live"),
+      active: topTab === "live",
+    },
+    ...(codesSeason
+      ? {
+          codes: {
+            key: "codes",
+            label: "Codes",
+            icon: <Gift className="size-3.5" />,
+            onClick: () => pickFeedTab("codes"),
+            active: topTab === "codes",
+          },
+        }
+      : {}),
+    explore: {
+      key: "explore",
+      label: "Explore",
+      icon: <Compass className="size-3.5" />,
+      onClick: () => pickFeedTab("explore"),
+      active: topTab === "explore",
+    },
+  };
+
+  const { barItems: customizedBarTabs, moreItems: customizedMoreTabs } = resolveTopTabsConfig(
+    allTopTabsByKey,
+    custom,
+  );
+  const moreTabItems: TopTabItem[] = [
+    ...customizedMoreTabs,
+    {
+      key: "customize",
+      label: "Customize Tabs & App",
+      icon: <SlidersHorizontal className="size-3.5" />,
+      onClick: () => void navigate({ to: "/customize" }),
+      active: false,
+    },
+  ];
+  const topTabItems: TopTabItem[] = [
+    ...customizedBarTabs,
     {
       key: "more",
       label: "More",
@@ -1744,28 +1776,46 @@ function Index() {
   const topTabsCtx: TopTabsCtx = {
     items: topTabItems,
     christmas,
+    position: custom.topTabsPosition,
     onSearch: () => void navigate({ to: "/search" }),
     onLive: () => pickFeedTab("live"),
   };
 
+  const isBottomFeedTabs = custom.topTabsPosition === "bottom";
+  const hasBottomPhoneBar = custom.bottomNavPosition === "bottom" && !commentsSheetOpen;
+  const hasTopPhoneBar = custom.bottomNavPosition === "top" && !commentsSheetOpen;
+
   // On the mobile video feed, the top tabs sit on top of the edge-to-edge
-  // full-screen video (no black bar shrinking the frame). Non-feed tabs keep
-  // a solid bar above their scrollable list.
-  const topTabsFeedClass =
-    "absolute inset-x-0 top-0 z-30 flex shrink-0 items-center gap-1 bg-gradient-to-b from-black/65 via-black/20 to-transparent px-2.5 pb-4 " +
-    "md:relative md:inset-x-auto md:top-auto md:gap-2 md:border-b md:border-white/10 md:bg-background md:bg-none md:px-4 md:pb-2 md:pt-2 " +
-    (christmas
-      ? "pt-[calc(max(0.5rem,env(safe-area-inset-top))+0.65rem)]"
-      : "pt-[max(0.5rem,env(safe-area-inset-top))]");
-  const topTabsClass =
-    "relative z-30 flex shrink-0 items-center gap-1 border-b border-white/10 bg-background px-2 pb-2 " +
-    "md:gap-2 md:px-4 md:pb-2 md:pt-2 " +
-    (christmas
-      ? "pt-[calc(max(0.5rem,env(safe-area-inset-top))+0.65rem)]"
-      : "pt-[max(0.5rem,env(safe-area-inset-top))]");
+  // full-screen video (no black bar shrinking the frame). Users can also dock
+  // the feed tab strip to the bottom or hide it completely.
+  const topTabsFeedClass = isBottomFeedTabs
+    ? `absolute inset-x-0 z-30 flex shrink-0 items-center gap-1 bg-gradient-to-t from-black/80 via-black/35 to-transparent px-2.5 pt-3 md:relative md:order-last md:inset-x-auto md:bottom-auto md:gap-2 md:border-t md:border-white/10 md:bg-background md:bg-none md:px-4 md:py-2 ${
+        hasBottomPhoneBar
+          ? "bottom-[calc(3.5rem+env(safe-area-inset-bottom))] pb-2"
+          : "bottom-0 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+      }`
+    : "absolute inset-x-0 z-30 flex shrink-0 items-center gap-1 bg-gradient-to-b from-black/65 via-black/20 to-transparent px-2.5 pb-4 " +
+      "md:relative md:inset-x-auto md:top-auto md:gap-2 md:border-b md:border-white/10 md:bg-background md:bg-none md:px-4 md:pb-2 md:pt-2 " +
+      (hasTopPhoneBar
+        ? "top-[calc(3.5rem+env(safe-area-inset-top))] pt-2"
+        : christmas
+          ? "top-0 pt-[calc(max(0.5rem,env(safe-area-inset-top))+0.65rem)]"
+          : "top-0 pt-[max(0.5rem,env(safe-area-inset-top))]");
+  const topTabsClass = isBottomFeedTabs
+    ? "relative order-last z-30 flex shrink-0 items-center gap-1 border-t border-white/10 bg-background px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:gap-2 md:px-4 md:py-2"
+    : "relative z-30 flex shrink-0 items-center gap-1 border-b border-white/10 bg-background px-2 pb-2 " +
+      "md:gap-2 md:px-4 md:pb-2 md:pt-2 " +
+      (hasTopPhoneBar
+        ? "pt-2"
+        : christmas
+          ? "pt-[calc(max(0.5rem,env(safe-area-inset-top))+0.65rem)]"
+          : "pt-[max(0.5rem,env(safe-area-inset-top))]");
   // Non-feed screens (Inbox, Subscriptions) use the same solid bar.
-  const topTabsStaticClass =
-    "relative z-30 flex shrink-0 items-center gap-1 border-b border-white/10 bg-background px-2 pb-2 pt-[calc(env(safe-area-inset-top)+0.5rem)] md:gap-2 md:px-4 md:pb-2 md:pt-2";
+  const topTabsStaticClass = isBottomFeedTabs
+    ? "relative order-last z-30 flex shrink-0 items-center gap-1 border-t border-white/10 bg-background px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:gap-2 md:px-4 md:py-2"
+    : `relative z-30 flex shrink-0 items-center gap-1 border-b border-white/10 bg-background px-2 pb-2 ${
+        hasTopPhoneBar ? "pt-2" : "pt-[calc(env(safe-area-inset-top)+0.5rem)]"
+      } md:gap-2 md:px-4 md:pb-2 md:pt-2`;
   const isFeedView =
     !onLiveTab &&
     feedTab !== "codes" &&
@@ -1914,167 +1964,196 @@ function Index() {
     });
   }, []);
 
+  const bottomNavLayout = resolveBottomNavLayout(custom);
+  const sidebarNavMap = new Map(NAV.map((item) => [item.id, item] as const));
+  const orderedSidebarIds = custom.sidebarOrder.filter(
+    (id) => !custom.hiddenSidebarItems.includes(id),
+  );
+
   return (
     <div className="flex h-[100dvh] w-full overflow-hidden bg-background">
-      <aside className="hidden w-64 shrink-0 flex-col gap-5 border-r border-white/10 bg-sidebar p-5 md:flex">
-        <div className="px-1">
-          <h1 className="font-display text-3xl tracking-tight">
-            coolerup
-            <span className="relative inline-block text-white">
-              .
-              {christmas && (
-                <SantaHat className="pointer-events-none absolute -top-[0.62em] left-1/2 h-[0.7em] w-[0.8em] -translate-x-1/2 rotate-[8deg] drop-shadow-[0_2px_3px_rgba(0,0,0,0.45)]" />
-              )}
-            </span>
-          </h1>
-          <p className="mt-1 text-[10px] font-semibold tracking-[0.28em] text-muted-foreground">
-            A LITTLE MORE YOU
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => void navigate({ to: "/search" })}
-          className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-left transition hover:border-white/20 hover:bg-white/[0.08]"
+      {custom.sidebarPosition !== "hidden" && (
+        <aside
+          className={`hidden w-64 shrink-0 flex-col gap-5 bg-sidebar p-5 md:flex ${
+            custom.sidebarPosition === "right"
+              ? "order-last border-l border-white/10"
+              : "order-first border-r border-white/10"
+          }`}
         >
-          <Search className="h-4 w-4 text-muted-foreground" />
-          <span className="text-sm text-muted-foreground">Search videos</span>
-        </button>
-
-        <nav aria-label="Main navigation" className="flex flex-col gap-1">
-          {NAV.map(({ id, label, icon: Icon }) => {
-            const isCurrent = activeTab === id && (id !== "foryou" || feedTab === "foryou");
-            return (
-              <button
-                key={id}
-                onClick={() => {
-                  setTab(id);
-                  if (id === "foryou") setFeedTab("foryou");
-                }}
-                aria-current={isCurrent ? "page" : undefined}
-                className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm transition ${
-                  isCurrent
-                    ? "bg-white/10 font-bold text-white"
-                    : "font-medium text-white/65 hover:bg-white/[0.05] hover:text-white"
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
-                  <span className="truncate">{label}</span>
-                  {id === "inbox" && unreadCount > 0 && (
-                    <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1.5 text-[10px] font-bold tabular-nums text-black">
-                      {unreadCount}
-                    </span>
-                  )}
-                </span>
-              </button>
-            );
-          })}
-          <Link
-            to="/maps"
-            className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
-          >
-            <MapPin className="size-4 shrink-0" />
-            Maps
-          </Link>
-        </nav>
-
-        <div className="border-t border-white/10 pt-3">
-          <p className="mb-1.5 px-3.5 text-[11px] font-semibold tracking-wide text-muted-foreground">
-            Library
-          </p>
-          <div className="flex flex-col gap-1">
-            <Link
-              to="/videos"
-              className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
-            >
-              <Play className="h-4 w-4 shrink-0" />
-              <span>Videos</span>
-            </Link>
-            <Link
-              to="/music"
-              className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
-            >
-              <Music className="h-4 w-4 shrink-0" />
-              <span>Music</span>
-            </Link>
-            <Link
-              to="/messages"
-              className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
-            >
-              <MessageCircle className="h-4 w-4 shrink-0" />
-              <span>Messages</span>
-            </Link>
-            <Link
-              to="/settings"
-              className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
-            >
-              <Settings className="h-4 w-4 shrink-0" />
-              <span>Settings</span>
-            </Link>
-          </div>
-        </div>
-
-        <button
-          onClick={() =>
-            guardOnboarding(() => (auth.user ? setCreateMenuOpen(true) : auth.signIn()))
-          }
-          className="flex items-center justify-center gap-2 rounded-full create-pink py-3 font-bold shadow-[0_10px_30px_-10px_#ec4899] transition hover:opacity-95"
-        >
-          <Plus className="h-5 w-5" /> Create
-        </button>
-
-        {auth.ready && auth.user ? (
-          <div className="mt-auto flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.04] p-2.5">
-            {auth.handle ? (
-              <Link
-                to="/u/$username"
-                params={{ username: auth.handle }}
-                className="flex min-w-0 flex-1 items-center gap-2.5"
-              >
-                {avatarThumb || auth.avatar ? (
-                  <img
-                    src={avatarThumb || auth.avatar!}
-                    alt=""
-                    loading="lazy"
-                    decoding="async"
-                    className="h-9 w-9 shrink-0 rounded-full object-cover"
-                  />
-                ) : (
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary font-display text-sm uppercase text-primary-foreground">
-                    {auth.name?.[0]}
-                  </div>
+          <div className="px-1">
+            <h1 className="font-display text-3xl tracking-tight">
+              {custom.appTitle.trim() || "coolerup"}
+              <span className="relative inline-block text-white">
+                .
+                {christmas && (
+                  <SantaHat className="pointer-events-none absolute -top-[0.62em] left-1/2 h-[0.7em] w-[0.8em] -translate-x-1/2 rotate-[8deg] drop-shadow-[0_2px_3px_rgba(0,0,0,0.45)]" />
                 )}
+              </span>
+            </h1>
+            <p className="mt-1 text-[10px] font-semibold tracking-[0.28em] text-muted-foreground">
+              {custom.appTagline.trim() || "A LITTLE MORE YOU"}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void navigate({ to: "/search" })}
+            className="flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5 text-left transition hover:border-white/20 hover:bg-white/[0.08]"
+          >
+            <Search className="h-4 w-4 text-muted-foreground" />
+            <span className="text-sm text-muted-foreground">Search videos</span>
+          </button>
+
+          <nav aria-label="Main navigation" className="flex flex-col gap-1">
+            {orderedSidebarIds.map((sidebarId) => {
+              if (sidebarId === "maps") {
+                return (
+                  <Link
+                    key="maps"
+                    to="/maps"
+                    className="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
+                  >
+                    <MapPin className="size-4 shrink-0" />
+                    Maps
+                  </Link>
+                );
+              }
+              const entry = sidebarNavMap.get(sidebarId);
+              if (!entry) return null;
+              const { id, label, icon: Icon } = entry;
+              const isCurrent = activeTab === id && (id !== "foryou" || feedTab === "foryou");
+              return (
+                <button
+                  key={id}
+                  onClick={() => {
+                    setTab(id);
+                    if (id === "foryou") setFeedTab("foryou");
+                  }}
+                  aria-current={isCurrent ? "page" : undefined}
+                  className={`flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm transition ${
+                    isCurrent
+                      ? "bg-white/10 font-bold text-white"
+                      : "font-medium text-white/65 hover:bg-white/[0.05] hover:text-white"
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                    <span className="truncate">{label}</span>
+                    {id === "inbox" && unreadCount > 0 && (
+                      <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1.5 text-[10px] font-bold tabular-nums text-black">
+                        {unreadCount}
+                      </span>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="border-t border-white/10 pt-3">
+            <p className="mb-1.5 px-3.5 text-[11px] font-semibold tracking-wide text-muted-foreground">
+              Library
+            </p>
+            <div className="flex flex-col gap-1">
+              <Link
+                to="/videos"
+                className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
+              >
+                <Play className="h-4 w-4 shrink-0" />
+                <span>Videos</span>
+              </Link>
+              <Link
+                to="/music"
+                className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
+              >
+                <Music className="h-4 w-4 shrink-0" />
+                <span>Music</span>
+              </Link>
+              <Link
+                to="/messages"
+                className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
+              >
+                <MessageCircle className="h-4 w-4 shrink-0" />
+                <span>Messages</span>
+              </Link>
+              <Link
+                to="/customize"
+                className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
+              >
+                <SlidersHorizontal className="h-4 w-4 shrink-0" />
+                <span>Customize</span>
+              </Link>
+              <Link
+                to="/settings"
+                className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-white/65 transition hover:bg-white/[0.05] hover:text-white"
+              >
+                <Settings className="h-4 w-4 shrink-0" />
+                <span>Settings</span>
+              </Link>
+            </div>
+          </div>
+
+          <button
+            onClick={() =>
+              guardOnboarding(() => (auth.user ? setCreateMenuOpen(true) : auth.signIn()))
+            }
+            className="flex items-center justify-center gap-2 rounded-full create-pink py-3 font-bold shadow-[0_10px_30px_-10px_#ec4899] transition hover:opacity-95"
+          >
+            <Plus className="h-5 w-5" /> Create
+          </button>
+
+          {auth.ready && auth.user ? (
+            <div className="mt-auto flex items-center gap-2.5 rounded-xl border border-white/10 bg-white/[0.04] p-2.5">
+              {auth.handle ? (
+                <Link
+                  to="/u/$username"
+                  params={{ username: auth.handle }}
+                  className="flex min-w-0 flex-1 items-center gap-2.5"
+                >
+                  {avatarThumb || auth.avatar ? (
+                    <img
+                      src={avatarThumb || auth.avatar!}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      className="h-9 w-9 shrink-0 rounded-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary font-display text-sm uppercase text-primary-foreground">
+                      {auth.name?.[0]}
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1 text-xs">
+                    <p className="truncate font-bold text-white">{auth.name}</p>
+                    <p className="truncate text-muted-foreground">@{auth.handle}</p>
+                  </div>
+                </Link>
+              ) : (
                 <div className="min-w-0 flex-1 text-xs">
                   <p className="truncate font-bold text-white">{auth.name}</p>
-                  <p className="truncate text-muted-foreground">@{auth.handle}</p>
+                  <p className="text-muted-foreground">Signed in</p>
                 </div>
-              </Link>
-            ) : (
-              <div className="min-w-0 flex-1 text-xs">
-                <p className="truncate font-bold text-white">{auth.name}</p>
-                <p className="text-muted-foreground">Signed in</p>
-              </div>
-            )}
+              )}
+              <button
+                onClick={auth.signOut}
+                aria-label="Sign out"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-white/10 hover:text-white"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
+            </div>
+          ) : (
             <button
-              onClick={auth.signOut}
-              aria-label="Sign out"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-white/10 hover:text-white"
+              onClick={auth.signIn}
+              className="mt-auto flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-secondary p-3 font-bold transition hover:bg-white/15"
             >
-              <LogOut className="h-4 w-4" />
+              Sign in
             </button>
-          </div>
-        ) : (
-          <button
-            onClick={auth.signIn}
-            className="mt-auto flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-secondary p-3 font-bold transition hover:bg-white/15"
-          >
-            Sign in
-          </button>
-        )}
-      </aside>
+          )}
+        </aside>
+      )}
 
-      <main className="relative flex h-[100dvh] w-full min-w-0 flex-1 flex-col overflow-hidden bg-background md:h-auto md:bg-transparent">
+      <main className="order-2 relative flex h-[100dvh] w-full min-w-0 flex-1 flex-col overflow-hidden bg-background md:h-auto md:bg-transparent">
         {offlineMode && (
           <div className="flex shrink-0 items-center gap-2 bg-white/10 px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] text-sm font-bold text-white md:px-10 md:py-2">
             <WifiOff className="h-4 w-4" /> You're offline — watching saved videos
@@ -2595,7 +2674,9 @@ function Index() {
                         posterUsername={v.poster_username ?? v.username}
                         preloadMode={preloadModeFor(idx, activeVideoIndex, { lite, lowData })}
                         onBrokenVideo={handleBrokenVideo}
-                        overlayBottomNav
+                        overlayBottomNav={
+                          custom.bottomNavPosition === "bottom" && !commentsSheetOpen
+                        }
                         nestedSnap
                       />
                     ) : (
@@ -2610,13 +2691,24 @@ function Index() {
           </>
         )}
 
-        {!commentsSheetOpen && (
+        {!commentsSheetOpen && custom.bottomNavPosition !== "hidden" && (
           <nav
             aria-label="Phone navigation"
+            style={
+              bottomNavLayout.visibleCount !== 7
+                ? {
+                    gridTemplateColumns: `repeat(${bottomNavLayout.visibleCount}, minmax(0, 1fr))`,
+                  }
+                : undefined
+            }
             className={`mobile-bottom-nav grid w-full grid-cols-7 place-items-center gap-0 rounded-none border-0 px-0 md:hidden ${
-              isFeedView
-                ? "absolute inset-x-0 bottom-0 z-30 border-t border-white/10 bg-black"
-                : "shrink-0 border-t border-white/10 bg-background/95 backdrop-blur"
+              custom.bottomNavPosition === "top"
+                ? isFeedView
+                  ? "order-first shrink-0 border-b border-white/10 bg-black pt-[env(safe-area-inset-top)]"
+                  : "order-first shrink-0 border-b border-white/10 bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur"
+                : isFeedView
+                  ? "absolute inset-x-0 bottom-0 z-30 border-t border-white/10 bg-black"
+                  : "shrink-0 border-t border-white/10 bg-background/95 backdrop-blur"
             }`}
           >
             {NAV.filter((n) => n.id === "foryou").map(({ id, label }) => {
@@ -2625,54 +2717,58 @@ function Index() {
                 <Button
                   key={id}
                   variant="ghost"
+                  style={{ order: bottomNavLayout.orderMap.home }}
                   onClick={() => {
                     setTab(id);
                     setFeedTab("foryou");
                   }}
                   aria-current={isCurrent ? "page" : undefined}
-                  className={`h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
+                  className={`${bottomNavLayout.hiddenSet.has("home") ? "hidden " : ""}h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
                     isCurrent
                       ? "font-semibold text-white"
                       : "font-medium text-white/60 hover:text-white"
                   }`}
                 >
                   <HomeNavIcon active={isCurrent} />
-                  {label}
+                  {custom.showBottomNavLabels && label}
                 </Button>
               );
             })}
             <Button
               variant="ghost"
               aria-label="Friends"
+              style={{ order: bottomNavLayout.orderMap.friends }}
               onClick={() => {
                 setTab("friends");
                 setActiveVideoIndex(0);
                 requestAnimationFrame(() => feedScrollRef.current?.scrollTo({ top: 0 }));
               }}
               aria-current={activeTab === "friends" ? "page" : undefined}
-              className={`h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
+              className={`${bottomNavLayout.hiddenSet.has("friends") ? "hidden " : ""}h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
                 activeTab === "friends"
                   ? "font-semibold text-white"
                   : "font-medium text-white/60 hover:text-white"
               }`}
             >
               <Users />
-              Friends
+              {custom.showBottomNavLabels && "Friends"}
             </Button>
             <Link
               to="/search"
               aria-label="Search"
-              className="flex h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none font-medium whitespace-nowrap text-white/60 transition-colors hover:text-white [&_svg]:size-[22px]"
+              style={{ order: bottomNavLayout.orderMap.search }}
+              className={`${bottomNavLayout.hiddenSet.has("search") ? "hidden " : ""}flex h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none font-medium whitespace-nowrap text-white/60 transition-colors hover:text-white [&_svg]:size-[22px]`}
             >
               <Search />
-              Search
+              {custom.showBottomNavLabels && "Search"}
             </Link>
             <Button
               aria-label="Create video or go live"
+              style={{ order: bottomNavLayout.orderMap.create }}
               onClick={() =>
                 guardOnboarding(() => (auth.user ? setCreateMenuOpen(true) : auth.signIn()))
               }
-              className="m-auto h-8 w-11 rounded-[9px] create-split-accent px-0 text-white shadow-[0_4px_14px_var(--create-side-shadow)] [&_svg]:size-6"
+              className={`${bottomNavLayout.hiddenSet.has("create") ? "hidden " : ""}m-auto h-8 w-11 rounded-[9px] create-split-accent px-0 text-white shadow-[0_4px_14px_var(--create-side-shadow)] [&_svg]:size-6`}
             >
               <Plus strokeWidth={2.75} />
             </Button>
@@ -2682,9 +2778,10 @@ function Index() {
                 <Fragment key={id}>
                   <Button
                     variant="ghost"
+                    style={{ order: bottomNavLayout.orderMap.inbox }}
                     onClick={() => setTab(id)}
                     aria-current={isCurrent ? "page" : undefined}
-                    className={`relative h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
+                    className={`${bottomNavLayout.hiddenSet.has("inbox") ? "hidden " : ""}relative h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none whitespace-nowrap transition-colors [&_svg]:size-[22px] ${
                       isCurrent
                         ? "font-semibold text-white"
                         : "font-medium text-white/60 hover:text-white"
@@ -2698,7 +2795,7 @@ function Index() {
                         </span>
                       )}
                     </span>
-                    {label}
+                    {custom.showBottomNavLabels && label}
                   </Button>
                 </Fragment>
               );
@@ -2706,68 +2803,88 @@ function Index() {
             <Link
               to="/maps"
               aria-label="Maps"
-              className="flex h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none font-medium whitespace-nowrap text-white/60 transition-colors hover:text-white [&_svg]:size-[22px]"
+              style={{ order: bottomNavLayout.orderMap.maps }}
+              className={`${bottomNavLayout.hiddenSet.has("maps") ? "hidden " : ""}flex h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none font-medium whitespace-nowrap text-white/60 transition-colors hover:text-white [&_svg]:size-[22px]`}
             >
               <MapPin />
-              Maps
+              {custom.showBottomNavLabels && "Maps"}
             </Link>
             {auth.user && auth.handle ? (
               <Link
                 to="/u/$username"
                 params={{ username: auth.handle }}
                 aria-label="Profile"
-                className="flex h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none font-medium whitespace-nowrap text-white/75 transition-colors hover:text-white [&_svg]:size-[22px]"
+                style={{ order: bottomNavLayout.orderMap.profile }}
+                className={`${bottomNavLayout.hiddenSet.has("profile") ? "hidden " : ""}flex h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none font-medium whitespace-nowrap text-white/75 transition-colors hover:text-white [&_svg]:size-[22px]`}
               >
                 <User />
-                Profile
+                {custom.showBottomNavLabels && "Profile"}
               </Link>
             ) : (
               <Button
                 variant="ghost"
                 aria-label="Profile"
+                style={{ order: bottomNavLayout.orderMap.profile }}
                 onClick={() => auth.signIn()}
-                className="h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none font-medium whitespace-nowrap text-white/75 transition-colors hover:text-white [&_svg]:size-[22px]"
+                className={`${bottomNavLayout.hiddenSet.has("profile") ? "hidden " : ""}h-14 w-full min-w-0 flex-col gap-0.5 rounded-none px-0 py-0 text-[10px] leading-none font-medium whitespace-nowrap text-white/75 transition-colors hover:text-white [&_svg]:size-[22px]`}
               >
                 <User />
-                Profile
+                {custom.showBottomNavLabels && "Profile"}
               </Button>
             )}
           </nav>
         )}
       </main>
 
-      <aside className="hidden w-72 shrink-0 flex-col justify-center border-l border-white/10 p-6 xl:flex">
-        {homeJsonLd && (
-          <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: homeJsonLd }} />
-        )}
-        <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-7">
-          <p className="font-display text-3xl leading-[0.98]">
-            LESS PERFECT.
-            <br />
-            <span className="text-primary">MORE REAL.</span>
-          </p>
-          <p className="mt-4 text-sm text-muted-foreground">The world wants your point of view</p>
-          <button
-            onClick={() =>
-              guardOnboarding(() => (auth.user ? setRecordingOpen(true) : auth.signIn()))
-            }
-            className="mt-6 w-full rounded-full border border-primary/80 py-2.5 text-sm font-bold text-primary transition hover:bg-primary hover:text-primary-foreground"
-          >
-            Share yours
-          </button>
-          <div className="mt-4 flex items-center justify-center gap-4 text-xs text-muted-foreground">
-            <Link
-              to="/updates"
-              className="underline-offset-4 hover:text-foreground hover:underline"
+      {custom.showRightPanel && (
+        <aside
+          className={`hidden w-72 shrink-0 flex-col justify-center p-6 xl:flex ${
+            custom.sidebarPosition === "right"
+              ? "order-1 border-r border-white/10"
+              : "order-3 border-l border-white/10"
+          }`}
+        >
+          {homeJsonLd && (
+            <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: homeJsonLd }} />
+          )}
+          <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-7">
+            <p className="font-display text-3xl leading-[0.98]">
+              LESS PERFECT.
+              <br />
+              <span className="text-primary">MORE REAL.</span>
+            </p>
+            <p className="mt-4 text-sm text-muted-foreground">The world wants your point of view</p>
+            <button
+              onClick={() =>
+                guardOnboarding(() => (auth.user ? setRecordingOpen(true) : auth.signIn()))
+              }
+              className="mt-6 w-full rounded-full border border-primary/80 py-2.5 text-sm font-bold text-primary transition hover:bg-primary hover:text-primary-foreground"
             >
-              Updates &amp; Stats
-            </Link>
-            <Link to="/about" className="underline-offset-4 hover:text-foreground hover:underline">
-              About
-            </Link>
+              Share yours
+            </button>
+            <div className="mt-4 flex items-center justify-center gap-4 text-xs text-muted-foreground">
+              <Link
+                to="/updates"
+                className="underline-offset-4 hover:text-foreground hover:underline"
+              >
+                Updates &amp; Stats
+              </Link>
+              <Link
+                to="/about"
+                className="underline-offset-4 hover:text-foreground hover:underline"
+              >
+                About
+              </Link>
+              <Link
+                to="/customize"
+                className="underline-offset-4 hover:text-foreground hover:underline"
+              >
+                Customize
+              </Link>
+            </div>
           </div>
-        </div>
-      </aside>
+        </aside>
+      )}
 
       {createMenuMounted && (
         <Suspense fallback={null}>

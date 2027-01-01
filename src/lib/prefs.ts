@@ -1,3 +1,5 @@
+import { applyAppCustomization } from "@/lib/appCustomization";
+
 // Client-side user preferences, persisted in localStorage and applied app-wide.
 export const prefKey = (k: string) => `settings:${k}`;
 
@@ -148,6 +150,7 @@ export function applyPrefs() {
       ".reduce-motion *,.reduce-motion *::before,.reduce-motion *::after{animation-duration:0.001ms!important;animation-iteration-count:1!important;transition-duration:0.001ms!important;scroll-behavior:auto!important}";
     document.head.appendChild(style);
   }
+  applyAppCustomization();
 }
 
 /** Short vibration when the user has haptic feedback enabled. */

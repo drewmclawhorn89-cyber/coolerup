@@ -77,6 +77,7 @@ import {
   useVideoQuality,
 } from "@/lib/videoQuality";
 import { computeVideoMediaLayout } from "@/lib/videoFit";
+import { useAppCustomization } from "@/lib/appCustomization";
 import { QualitySelector } from "@/components/QualitySelector";
 import { planById, useQualityEntitlement, type Plan } from "@/lib/subscriptions";
 import { createWatchDurationTracker, recordWatchHistory } from "@/lib/watchHistory";
@@ -547,6 +548,7 @@ function VideoCardImpl({
 
   // Read prefs once per mount instead of on every render.
   const net = useNetwork();
+  const custom = useAppCustomization();
   const lowData = useLowDataMode();
   const autoNext = useAutoNext();
   const lite = isLiteMode(net);
@@ -837,7 +839,9 @@ function VideoCardImpl({
     cardBoxSize?.width ?? 0,
     cardBoxSize?.height ?? 0,
   );
-  const mediaFitClass = mediaLayout.fit === "contain" ? "object-contain" : "object-cover";
+  const effectiveMediaFit =
+    custom.defaultVideoFit === "auto" ? mediaLayout.fit : custom.defaultVideoFit;
+  const mediaFitClass = effectiveMediaFit === "contain" ? "object-contain" : "object-cover";
 
   const [followRequested, setFollowRequested] = useState(false);
 
@@ -2354,72 +2358,82 @@ function VideoCardImpl({
                 2. Video Name / Caption (when non-empty)
                 3. Sound (always last at the bottom) */}
             <div
-              className={`video-caption pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col gap-1 pl-3 pr-[90px] pt-16 md:pb-3 md:pr-3 ${
+              className={`video-caption pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col gap-1 pt-16 md:items-start md:pl-3 md:pr-3 md:text-left ${
+                custom.actionRailSide === "left"
+                  ? "items-end pl-[90px] pr-3 text-right"
+                  : "pl-3 pr-[90px]"
+              } ${
                 overlayBottomNav
                   ? "pb-[calc(5rem+env(safe-area-inset-bottom))]"
                   : "pb-[calc(12px+env(safe-area-inset-bottom))]"
-              }`}
+              } ${custom.topTabsPosition === "bottom" && overlayBottomNav ? "pb-[calc(7.75rem+env(safe-area-inset-bottom))]" : ""}`}
             >
-              {reposter && (
-                <Link
-                  to="/u/$username"
-                  params={{ username: reposter }}
-                  aria-label={`View @${reposter}'s profile`}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => e.stopPropagation()}
-                  className="repost-label pointer-events-auto flex max-w-[calc(100vw-90px)] items-center gap-1 text-[12px] font-semibold leading-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] md:max-w-full"
-                >
-                  <Repeat2 className="h-[13px] w-[13px] shrink-0" aria-hidden />
-                  <span className="truncate">@{reposter} reposted</span>
-                </Link>
+              {custom.showCaptions && (
+                <>
+                  {reposter && (
+                    <Link
+                      to="/u/$username"
+                      params={{ username: reposter }}
+                      aria-label={`View @${reposter}'s profile`}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => e.stopPropagation()}
+                      className="repost-label pointer-events-auto flex max-w-[calc(100vw-90px)] items-center gap-1 text-[12px] font-semibold leading-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] md:max-w-full"
+                    >
+                      <Repeat2 className="h-[13px] w-[13px] shrink-0" aria-hidden />
+                      <span className="truncate">@{reposter} reposted</span>
+                    </Link>
+                  )}
+
+                  {/* Line 1: @username + badge + • time ago */}
+                  <div className="flex min-w-0 max-w-[calc(100vw-90px)] items-center gap-1.5 [text-shadow:0_1px_3px_rgba(0,0,0,0.9)] md:max-w-full">
+                    <Link
+                      to="/u/$username"
+                      params={{ username: poster }}
+                      aria-label={`View @${poster}'s profile`}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => e.stopPropagation()}
+                      className="poster-handle pointer-events-auto min-w-0 truncate text-[15px] font-bold leading-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+                    >
+                      @{poster}
+                    </Link>
+                    <VerifiedBadge username={poster} showPlan={false} />
+                    {postedLabel && (
+                      <span
+                        data-testid="video-card-posted-at"
+                        className="shrink-0 whitespace-nowrap text-[12px] font-medium leading-tight text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+                      >
+                        • {postedLabel}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Line 2: Video Name / Caption */}
+                  {(() => {
+                    const videoLabel = currentVideo.title?.trim() || captionText.trim();
+                    if (!videoLabel) return null;
+                    return (
+                      <div
+                        data-testid="video-card-caption"
+                        className="max-w-[calc(100vw-90px)] md:max-w-full"
+                      >
+                        <p className="line-clamp-3 break-words text-sm leading-snug text-white/95 [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]">
+                          {renderCaptionParts(videoLabel)}
+                        </p>
+                      </div>
+                    );
+                  })()}
+                </>
               )}
 
-              {/* Line 1: @username + badge + • time ago */}
-              <div className="flex min-w-0 max-w-[calc(100vw-90px)] items-center gap-1.5 [text-shadow:0_1px_3px_rgba(0,0,0,0.9)] md:max-w-full">
-                <Link
-                  to="/u/$username"
-                  params={{ username: poster }}
-                  aria-label={`View @${poster}'s profile`}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={(e) => e.stopPropagation()}
-                  className="poster-handle pointer-events-auto min-w-0 truncate text-[15px] font-bold leading-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
-                >
-                  @{poster}
-                </Link>
-                <VerifiedBadge username={poster} showPlan={false} />
-                {postedLabel && (
-                  <span
-                    data-testid="video-card-posted-at"
-                    className="shrink-0 whitespace-nowrap text-[12px] font-medium leading-tight text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
-                  >
-                    • {postedLabel}
-                  </span>
-                )}
-              </div>
-
-              {/* Line 2: Video Name / Caption */}
-              {(() => {
-                const videoLabel = currentVideo.title?.trim() || captionText.trim();
-                if (!videoLabel) return null;
-                return (
-                  <div
-                    data-testid="video-card-caption"
-                    className="max-w-[calc(100vw-90px)] md:max-w-full"
-                  >
-                    <p className="line-clamp-3 break-words text-sm leading-snug text-white/95 [text-shadow:0_1px_2px_rgba(0,0,0,0.85)]">
-                      {renderCaptionParts(videoLabel)}
-                    </p>
-                  </div>
-                );
-              })()}
-
               {/* Line 3: Sound — always last at the bottom */}
-              <SoundBar
-                soundId={soundId}
-                title={soundTitle}
-                creatorUsername={sound?.creator_username ?? poster}
-                onOpenSound={!soundId ? () => void openSound() : undefined}
-              />
+              {custom.showSoundBar && (
+                <SoundBar
+                  soundId={soundId}
+                  title={soundTitle}
+                  creatorUsername={sound?.creator_username ?? poster}
+                  onOpenSound={!soundId ? () => void openSound() : undefined}
+                />
+              )}
             </div>
             {!isImage && (
               <div
@@ -2450,9 +2464,19 @@ function VideoCardImpl({
           </div>
         </div>
         <div
-          className={`absolute right-2.5 z-20 flex flex-col items-center gap-3.5 md:static md:mb-10 md:gap-3.5 ${
+          className={`absolute z-20 flex flex-col items-center gap-3.5 md:static md:mb-10 md:gap-3.5 ${
+            custom.actionRailSide === "left" ? "left-2.5 md:order-first" : "right-2.5"
+          } ${
+            custom.actionRailSize === "compact"
+              ? "origin-bottom scale-90"
+              : custom.actionRailSize === "large"
+                ? "origin-bottom scale-110"
+                : ""
+          } ${
             overlayBottomNav
-              ? "bottom-[calc(4.65rem+env(safe-area-inset-bottom))]"
+              ? custom.topTabsPosition === "bottom"
+                ? "bottom-[calc(7.4rem+env(safe-area-inset-bottom))]"
+                : "bottom-[calc(4.65rem+env(safe-area-inset-bottom))]"
               : "bottom-[calc(3.25rem+env(safe-area-inset-bottom))]"
           }`}
         >
@@ -2477,7 +2501,7 @@ function VideoCardImpl({
                 video.username[0]
               )}
             </Link>
-            {video.username !== myUsername && (
+            {custom.showFollowOnCard && video.username !== myUsername && (
               <button
                 type="button"
                 onClick={toggleFollow}
@@ -2492,7 +2516,7 @@ function VideoCardImpl({
 
           {/* LIKE — tap = like, hold 600ms = Repost / Not interested sheet */}
           <RailButton
-            label={formatCount(Math.max(likes ?? 0, liked ? 1 : 0))}
+            label={custom.showActionCounts ? formatCount(Math.max(likes ?? 0, liked ? 1 : 0)) : ""}
             onClick={handleLikeClick}
             pressed={liked}
             activeClass={christmas ? "text-[#2ecc55]" : "text-[#fe2c55]"}
@@ -2525,7 +2549,10 @@ function VideoCardImpl({
           </RailButton>
 
           {/* COMMENT */}
-          <RailButton label={formatCount(comments)} onClick={() => setShowComments(true)}>
+          <RailButton
+            label={custom.showActionCounts ? formatCount(comments) : ""}
+            onClick={() => setShowComments(true)}
+          >
             <TikTokCommentIcon className="h-8 w-8 [filter:drop-shadow(0_2px_6px_rgba(0,0,0,0.45))]" />
           </RailButton>
 
@@ -2533,7 +2560,7 @@ function VideoCardImpl({
 
           {/* BOOKMARK — yellow once saved, so it reads as "on" at a glance */}
           <RailButton
-            label={isSaved ? "Saved" : ""}
+            label={custom.showActionCounts && isSaved ? "Saved" : ""}
             onClick={(e) => void toggleSave(e)}
             pressed={isSaved}
             activeClass="text-yellow-400"
@@ -2546,7 +2573,10 @@ function VideoCardImpl({
           </RailButton>
 
           {/* SHARE — Quality & Mute/Unmute live inside this sheet */}
-          <RailButton label="Share" onClick={() => setShowShare(true)}>
+          <RailButton
+            label={custom.showActionCounts ? "Share" : ""}
+            onClick={() => setShowShare(true)}
+          >
             <TikTokShareIcon className="h-8 w-8 text-white [filter:drop-shadow(0_2px_6px_rgba(0,0,0,0.45))]" />
           </RailButton>
 
@@ -2562,7 +2592,7 @@ function VideoCardImpl({
               className="flex flex-col items-center"
             >
               <SoundDisc spinning={playing} coverUrl={authorAvatar} />
-              <SoundRailLabel title={soundTitle} />
+              {custom.showActionCounts && <SoundRailLabel title={soundTitle} />}
             </Link>
           ) : (
             <button
@@ -2574,7 +2604,7 @@ function VideoCardImpl({
               className="flex flex-col items-center bg-transparent p-0 focus-visible:outline-none"
             >
               <SoundDisc spinning={playing} busy={soundBusy} coverUrl={authorAvatar} />
-              <SoundRailLabel title={soundTitle} />
+              {custom.showActionCounts && <SoundRailLabel title={soundTitle} />}
             </button>
           )}
 

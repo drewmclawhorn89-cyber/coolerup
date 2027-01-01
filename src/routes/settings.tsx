@@ -14,6 +14,7 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   UserRound,
@@ -35,6 +36,7 @@ import { toast } from "sonner";
 import { safeCopyText } from "@/lib/browserSafe";
 import { profileShareUrl } from "@/lib/siteIdentity";
 import { readBool, readPref } from "@/lib/prefs";
+import { useCustomizationActions, writeAppCustomization } from "@/lib/appCustomization";
 import { THEME_CHANGED_EVENT, saveAccountTheme } from "@/lib/themeAccount";
 import { SHOW_MATURE_PREF, setShowMatureVideos } from "@/lib/matureVideos";
 import { AgeVerificationDialog } from "@/components/AgeVerificationDialog";
@@ -188,6 +190,7 @@ function Settings() {
   const offlineMode = useOfflineMode();
   const [editing, setEditing] = useState(false);
   const [kidsPinOpen, setKidsPinOpen] = useState(false);
+  const { custom, update: updateCustom } = useCustomizationActions();
   const [section, setSection] = useState<
     "all" | "account" | "privacy" | "playback" | "notifications" | "appearance"
   >("all");
@@ -753,6 +756,12 @@ function Settings() {
   };
   const changeTheme = (t: string) => {
     setTheme(t);
+    writeAppCustomization({
+      customBgColor: "",
+      customSurfaceColor: "",
+      customAccentColor: "",
+      customTextColor: "",
+    });
     void saveAccountTheme(auth.user?.id, t);
     toast.success(`Theme: ${t}`);
   };
@@ -764,6 +773,13 @@ function Settings() {
           Sign in to manage your profile, username, notifications, and account preferences.
         </p>
         <Button onClick={auth.signIn}>Sign in</Button>
+        <Link
+          to="/customize"
+          className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-white/15 bg-white/[0.06] px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/10"
+        >
+          <SlidersHorizontal className="h-4 w-4 text-rose-400" />
+          Customize Tabs &amp; App Layout
+        </Link>
         <div className="w-full max-w-sm">
           <DownloadApp />
         </div>
@@ -2045,6 +2061,113 @@ function Settings() {
               <p className="mt-1 text-sm text-white/60">Choose an app theme.</p>
               <div className="mt-3">
                 <ThemePicker theme={theme} changeTheme={changeTheme} />
+              </div>
+            </div>
+
+            {/* App Customization & Tab Placement */}
+            <div className={cardClass}>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <SlidersHorizontal className="h-4 w-4 text-rose-400" />
+                    <h3 className="text-base font-semibold text-white">
+                      Customize App &amp; Tab Layout
+                    </h3>
+                  </div>
+                  <p className="mt-1 text-sm text-white/60">
+                    Move tabs to top, bottom, or sides, reorder every nav item, and customize
+                    colors, fonts, corners, and player controls.
+                  </p>
+                </div>
+                <Link
+                  to="/customize"
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-rose-500 px-4 py-2 text-sm font-bold text-white transition hover:bg-rose-400"
+                >
+                  <SlidersHorizontal className="h-4 w-4" />
+                  Open Customization Studio
+                </Link>
+              </div>
+
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-white/10 bg-black/30 p-3">
+                  <p className="text-xs font-semibold text-white/75">Feed Tabs Bar</p>
+                  <div className="mt-2 grid grid-cols-3 gap-1.5">
+                    {(["top", "bottom", "hidden"] as const).map((pos) => (
+                      <button
+                        key={pos}
+                        type="button"
+                        onClick={() => updateCustom({ topTabsPosition: pos })}
+                        className={`rounded-lg py-1.5 text-xs font-semibold capitalize transition ${
+                          custom.topTabsPosition === pos
+                            ? "bg-white text-black"
+                            : "bg-white/[0.06] text-white/75 hover:bg-white/10"
+                        }`}
+                      >
+                        {pos}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-white/10 bg-black/30 p-3">
+                  <p className="text-xs font-semibold text-white/75">Phone Navigation Bar</p>
+                  <div className="mt-2 grid grid-cols-3 gap-1.5">
+                    {(["bottom", "top", "hidden"] as const).map((pos) => (
+                      <button
+                        key={pos}
+                        type="button"
+                        onClick={() => updateCustom({ bottomNavPosition: pos })}
+                        className={`rounded-lg py-1.5 text-xs font-semibold capitalize transition ${
+                          custom.bottomNavPosition === pos
+                            ? "bg-white text-black"
+                            : "bg-white/[0.06] text-white/75 hover:bg-white/10"
+                        }`}
+                      >
+                        {pos}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-white/10 bg-black/30 p-3">
+                  <p className="text-xs font-semibold text-white/75">Desktop Sidebar</p>
+                  <div className="mt-2 grid grid-cols-3 gap-1.5">
+                    {(["left", "right", "hidden"] as const).map((pos) => (
+                      <button
+                        key={pos}
+                        type="button"
+                        onClick={() => updateCustom({ sidebarPosition: pos })}
+                        className={`rounded-lg py-1.5 text-xs font-semibold capitalize transition ${
+                          custom.sidebarPosition === pos
+                            ? "bg-white text-black"
+                            : "bg-white/[0.06] text-white/75 hover:bg-white/10"
+                        }`}
+                      >
+                        {pos}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-white/10 bg-black/30 p-3">
+                  <p className="text-xs font-semibold text-white/75">Video Action Rail</p>
+                  <div className="mt-2 grid grid-cols-2 gap-1.5">
+                    {(["right", "left"] as const).map((side) => (
+                      <button
+                        key={side}
+                        type="button"
+                        onClick={() => updateCustom({ actionRailSide: side })}
+                        className={`rounded-lg py-1.5 text-xs font-semibold capitalize transition ${
+                          custom.actionRailSide === side
+                            ? "bg-white text-black"
+                            : "bg-white/[0.06] text-white/75 hover:bg-white/10"
+                        }`}
+                      >
+                        {side} side
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
           </section>

@@ -13,6 +13,11 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import {
+  LOCAL_UPLOAD_QUOTA_LABEL,
+  computeLocalStorageUsage,
+  formatLocalBytes,
+} from "@/lib/localVideos";
 
 const TikTokTemplateStudio = lazy(() =>
   import("@/components/TikTokTemplateStudio").then((m) => ({
@@ -26,6 +31,7 @@ export function LocalCreateModal({
   open,
   onOpenChange,
   handle,
+  usedBytes = 0,
   onImportMediaFiles,
   onImportAudioFiles,
   onCreateStory,
@@ -33,6 +39,7 @@ export function LocalCreateModal({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   handle: string;
+  usedBytes?: number;
   onImportMediaFiles: (files: File[]) => Promise<void>;
   onImportAudioFiles: (files: File[]) => Promise<void>;
   onCreateStory: (story: {
@@ -41,6 +48,7 @@ export function LocalCreateModal({
     dataUrl: string;
   }) => void;
 }) {
+  const storageUsage = computeLocalStorageUsage(usedBytes);
   const [captureMode, setCaptureMode] = useState<CreateModalMode>(null);
   const [templateOpen, setTemplateOpen] = useState(false);
   const [storyDialogOpen, setStoryDialogOpen] = useState(false);
@@ -270,8 +278,45 @@ export function LocalCreateModal({
         <DialogContent className="border-white/10 bg-zinc-950 p-5 text-white sm:max-w-md">
           <DialogTitle className="font-display text-xl">Create on this device</DialogTitle>
           <DialogDescription className="text-xs text-white/60">
-            Everything stays locally on your device. Nothing is uploaded.
+            Everything stays locally on your device ({LOCAL_UPLOAD_QUOTA_LABEL} local upload
+            allowance for everyone).
           </DialogDescription>
+
+          <div
+            aria-label="Local mode upload storage"
+            className="mt-1 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2"
+          >
+            <div className="flex items-center justify-between text-[11px] font-semibold">
+              <span className="text-white/80">Local storage allowance</span>
+              <span className="tabular-nums text-white">
+                {formatLocalBytes(storageUsage.usedBytes)} / {LOCAL_UPLOAD_QUOTA_LABEL}
+              </span>
+            </div>
+            <div
+              role="progressbar"
+              aria-label="Local upload storage used"
+              aria-valuenow={storageUsage.percentUsed}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10"
+            >
+              <div
+                className={`h-full rounded-full transition-all ${
+                  storageUsage.percentUsed >= 95
+                    ? "bg-[#fe2c55]"
+                    : storageUsage.percentUsed >= 75
+                      ? "bg-amber-400"
+                      : "bg-emerald-400"
+                }`}
+                style={{ width: `${storageUsage.percentUsed}%` }}
+              />
+            </div>
+            <p className="mt-1 text-[10px] text-white/55">
+              {storageUsage.remainingBytes > 0
+                ? `${formatLocalBytes(storageUsage.remainingBytes)} remaining for local uploads`
+                : "1 GB limit reached — delete clips or music to upload more"}
+            </p>
+          </div>
 
           <div className="mt-2 space-y-2.5">
             <button
@@ -353,7 +398,7 @@ export function LocalCreateModal({
                   Upload a video
                 </span>
                 <span className="block w-full truncate text-[14px] leading-snug text-zinc-400">
-                  Choose videos or photos from this device
+                  Choose videos or photos (up to {LOCAL_UPLOAD_QUOTA_LABEL})
                 </span>
               </span>
             </button>

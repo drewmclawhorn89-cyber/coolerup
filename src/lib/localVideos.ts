@@ -97,6 +97,17 @@ const LOCAL_COLLECTIONS_STORAGE_KEY = "coolerup:local-collections:v1";
 const LAST_LOCAL_FIRST_KEY = "coolerup:local-last-first:v1";
 const DEFAULT_LOCAL_HANDLE = "device";
 
+/** Everyone gets 1 GB (1,073,741,824 bytes) for local mode uploads on device. */
+export const LOCAL_UPLOAD_QUOTA_BYTES = 1024 * 1024 * 1024;
+export const LOCAL_UPLOAD_QUOTA_LABEL = "1 GB";
+
+export type LocalStorageUsage = {
+  usedBytes: number;
+  limitBytes: number;
+  remainingBytes: number;
+  percentUsed: number;
+};
+
 export function validateLocalVideo(file: Pick<File, "name" | "type" | "size">): void {
   if (!file.size) throw new Error("This file is empty. Choose another video.");
   if (
@@ -149,6 +160,44 @@ export function formatLocalBytes(bytes: number): string {
   if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
   if (mb >= 0.1) return `${mb.toFixed(1)} MB`;
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+export function computeLocalStorageUsage(
+  usedBytes: number,
+  limitBytes = LOCAL_UPLOAD_QUOTA_BYTES,
+): LocalStorageUsage {
+  const safeUsed = Number.isFinite(usedBytes) && usedBytes > 0 ? usedBytes : 0;
+  const safeLimit =
+    Number.isFinite(limitBytes) && limitBytes > 0 ? limitBytes : LOCAL_UPLOAD_QUOTA_BYTES;
+  const remainingBytes = Math.max(0, safeLimit - safeUsed);
+  const percentUsed = Math.min(100, Math.round((safeUsed / safeLimit) * 100));
+  return {
+    usedBytes: safeUsed,
+    limitBytes: safeLimit,
+    remainingBytes,
+    percentUsed,
+  };
+}
+
+export function assertWithinLocalQuota(
+  incomingBytes: number,
+  usedBytes: number,
+  limitBytes = LOCAL_UPLOAD_QUOTA_BYTES,
+): void {
+  if (!Number.isFinite(incomingBytes) || incomingBytes < 0) {
+    throw new Error("Invalid file size.");
+  }
+  if (incomingBytes > limitBytes) {
+    throw new Error(
+      `This file (${formatLocalBytes(incomingBytes)}) exceeds the ${LOCAL_UPLOAD_QUOTA_LABEL} local mode upload limit.`,
+    );
+  }
+  const { remainingBytes } = computeLocalStorageUsage(usedBytes, limitBytes);
+  if (incomingBytes > remainingBytes) {
+    throw new Error(
+      `Local storage limit reached (${LOCAL_UPLOAD_QUOTA_LABEL} max, ${formatLocalBytes(remainingBytes)} free). Remove older clips or tracks to upload more.`,
+    );
+  }
 }
 
 export function formatLocalAddedTime(timestamp: number, now = Date.now()): string {
@@ -527,6 +576,27 @@ async function run<T>(
   }
 }
 
+async function requestPersistentLocalStorage(): Promise<void> {
+  try {
+    if (typeof navigator !== "undefined" && navigator.storage?.persist) {
+      await navigator.storage.persist();
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+export async function getLocalStorageUsage(): Promise<LocalStorageUsage> {
+  const [videos, tracks] = await Promise.all([
+    run<LocalVideo[]>("videos", "readonly", (store) => store.getAll()),
+    run<LocalAudioTrack[]>("audio", "readonly", (store) => store.getAll()),
+  ]);
+  const usedBytes =
+    videos.reduce((sum, item) => sum + (item.blob?.size ?? 0), 0) +
+    tracks.reduce((sum, track) => sum + (track.blob?.size ?? 0), 0);
+  return computeLocalStorageUsage(usedBytes, LOCAL_UPLOAD_QUOTA_BYTES);
+}
+
 export async function listLocalVideos(): Promise<LocalVideo[]> {
   const videos = await run<LocalVideo[]>("videos", "readonly", (store) => store.getAll());
   return videos.sort((a, b) => b.addedAt - a.addedAt);
@@ -537,6 +607,9 @@ export async function addLocalVideo(
   options?: { creator?: string; soundId?: string },
 ): Promise<LocalVideo> {
   validateLocalVideo(file);
+  void requestPersistentLocalStorage();
+  const usage = await getLocalStorageUsage();
+  assertWithinLocalQuota(file.size, usage.usedBytes);
   const item: LocalVideo = {
     id: crypto.randomUUID(),
     name: file.name,
@@ -555,6 +628,9 @@ export async function addLocalMediaFile(
   options?: { creator?: string; soundId?: string },
 ): Promise<LocalVideo> {
   const kind = detectLocalMediaKind(file);
+  void requestPersistentLocalStorage();
+  const usage = await getLocalStorageUsage();
+  assertWithinLocalQuota(file.size, usage.usedBytes);
   const item: LocalVideo = {
     id: crypto.randomUUID(),
     name: file.name,
@@ -580,6 +656,9 @@ export async function listLocalAudio(): Promise<LocalAudioTrack[]> {
 
 export async function addLocalAudio(file: File): Promise<LocalAudioTrack> {
   validateLocalAudio(file);
+  void requestPersistentLocalStorage();
+  const usage = await getLocalStorageUsage();
+  assertWithinLocalQuota(file.size, usage.usedBytes);
   const track: LocalAudioTrack = {
     id: crypto.randomUUID(),
     name: file.name,

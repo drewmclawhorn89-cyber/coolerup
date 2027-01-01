@@ -750,7 +750,12 @@ function LocalPageActive() {
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, []);
 
-  const totalBytes = useMemo(() => items.reduce((sum, item) => sum + item.blob.size, 0), [items]);
+  const totalBytes = useMemo(
+    () =>
+      items.reduce((sum, item) => sum + item.blob.size, 0) +
+      audioTracks.reduce((sum, track) => sum + track.blob.size, 0),
+    [audioTracks, items],
+  );
 
   const unreadCount = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
 
@@ -1908,7 +1913,8 @@ function LocalPageActive() {
               <span className="text-primary">MORE REAL.</span>
             </p>
             <p className="mt-4 text-sm text-muted-foreground">
-              Saved in this browser on your device — nothing is uploaded
+              Saved in this browser on your device — {formatLocalBytes(totalBytes)} of 1 GB local
+              upload space used
             </p>
             <button
               type="button"
@@ -1956,7 +1962,7 @@ function LocalPageActive() {
             <Upload className="size-8" />
           </div>
           <p className="font-display text-xl text-white">Drop videos or photos to add</p>
-          <p className="text-xs text-white/65">Saved locally only — never uploaded</p>
+          <p className="text-xs text-white/65">Up to 1 GB saved locally — never uploaded</p>
         </div>
       )}
 
@@ -1965,6 +1971,7 @@ function LocalPageActive() {
         open={createMenuOpen}
         onOpenChange={setCreateMenuOpen}
         handle={profile.handle}
+        usedBytes={totalBytes}
         onImportMediaFiles={importMediaFiles}
         onImportAudioFiles={importAudioFiles}
         onCreateStory={(story) => {

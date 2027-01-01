@@ -1,8 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
+  LOCAL_UPLOAD_QUOTA_BYTES,
+  LOCAL_UPLOAD_QUOTA_LABEL,
   addLocalMessage,
   addLocalStory,
+  assertWithinLocalQuota,
   cleanLocalVideoTitle,
+  computeLocalStorageUsage,
   deleteLocalVideoMeta,
   detectLocalMediaKind,
   formatLocalAddedTime,
@@ -130,5 +134,26 @@ describe("device-only video imports", () => {
 
     saveLocalCollection("Summer", "Trip clips", ["v1", "v2"]);
     expect(readLocalCollections()[0]?.videoIds).toEqual(["v1", "v2"]);
+  });
+
+  it("enforces and reports a 1 GB upload quota for everyone in local mode", () => {
+    expect(LOCAL_UPLOAD_QUOTA_BYTES).toBe(1024 * 1024 * 1024);
+    expect(LOCAL_UPLOAD_QUOTA_LABEL).toBe("1 GB");
+
+    const halfUsed = 512 * 1024 * 1024;
+    const usage = computeLocalStorageUsage(halfUsed);
+    expect(usage.usedBytes).toBe(halfUsed);
+    expect(usage.limitBytes).toBe(LOCAL_UPLOAD_QUOTA_BYTES);
+    expect(usage.remainingBytes).toBe(halfUsed);
+    expect(usage.percentUsed).toBe(50);
+
+    expect(() => assertWithinLocalQuota(halfUsed, 0)).not.toThrow();
+    expect(() => assertWithinLocalQuota(LOCAL_UPLOAD_QUOTA_BYTES, 0)).not.toThrow();
+    expect(() => assertWithinLocalQuota(LOCAL_UPLOAD_QUOTA_BYTES + 1, 0)).toThrow(
+      "exceeds the 1 GB local mode upload limit",
+    );
+    expect(() => assertWithinLocalQuota(halfUsed + 1024, halfUsed)).toThrow(
+      "Local storage limit reached (1 GB max",
+    );
   });
 });

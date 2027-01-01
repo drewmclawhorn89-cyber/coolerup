@@ -39,7 +39,9 @@ import {
 import { setAutoNextEnabled, useAutoNext } from "@/lib/autoNext";
 import { readBool, readPref, writePref } from "@/lib/prefs";
 import {
+  LOCAL_UPLOAD_QUOTA_LABEL,
   cleanLocalVideoTitle,
+  computeLocalStorageUsage,
   formatLocalAddedTime,
   formatLocalBytes,
   type LocalAudioTrack,
@@ -1379,22 +1381,54 @@ export function LocalSettingsView({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-          <div>
-            <p className="text-sm font-semibold text-white">Browser storage</p>
-            <p className="text-xs tabular-nums text-white/60">
-              {totalCount} clips · {formatLocalBytes(totalBytes)} used on this device
-            </p>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={totalCount === 0}
-            onClick={() => setConfirmClear(true)}
-            className="border-[#fe2c55]/40 text-[#fe2c55] hover:bg-[#fe2c55]/15"
-          >
-            Clear local library
-          </Button>
+        <div className="space-y-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+          {(() => {
+            const usage = computeLocalStorageUsage(totalBytes);
+            return (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold text-white">
+                      Browser storage ({LOCAL_UPLOAD_QUOTA_LABEL} local limit)
+                    </p>
+                    <p className="text-xs tabular-nums text-white/60">
+                      {totalCount} clips · {formatLocalBytes(usage.usedBytes)} of{" "}
+                      {LOCAL_UPLOAD_QUOTA_LABEL} used ({formatLocalBytes(usage.remainingBytes)}{" "}
+                      remaining)
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={totalCount === 0 && totalBytes === 0}
+                    onClick={() => setConfirmClear(true)}
+                    className="border-[#fe2c55]/40 text-[#fe2c55] hover:bg-[#fe2c55]/15"
+                  >
+                    Clear local library
+                  </Button>
+                </div>
+                <div
+                  role="progressbar"
+                  aria-label="Local browser storage usage"
+                  aria-valuenow={usage.percentUsed}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  className="h-2 w-full overflow-hidden rounded-full bg-white/10"
+                >
+                  <div
+                    className={`h-full rounded-full transition-all ${
+                      usage.percentUsed >= 95
+                        ? "bg-[#fe2c55]"
+                        : usage.percentUsed >= 75
+                          ? "bg-amber-400"
+                          : "bg-emerald-400"
+                    }`}
+                    style={{ width: `${usage.percentUsed}%` }}
+                  />
+                </div>
+              </>
+            );
+          })()}
         </div>
 
         <Link
